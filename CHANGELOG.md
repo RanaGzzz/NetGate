@@ -1,5 +1,12 @@
 # What's New — NetGate 3.9.8
 
+### Interface & Appearance
+- **Firewall filters stay visible:** app search and filter chips are always available, without opening a separate filter menu.
+- **Refined glass tabs and chips:** segmented controls and filter chips have clearer selection states, while the bottom navigation stays compact when its tabs scroll.
+- **Clearer rule states:** Wi-Fi and Data controls use status dots, tinted fills, and strike-through labels to make blocked rules easier to recognize.
+- **Protection status colors:** ad-blocking and safety cards use green for active protection, red for disabled protection, and amber when protection is waiting on the firewall.
+- **Accent-tinted frosted cards:** cards with an accent now carry a subtle matching color in their glass fill.
+
 ### Reliability
 - **The VPN service always reaches the foreground.** The filter service is started with `startForegroundService()`, but the notification was only posted after the consent and VPN-slot checks, so an early return on Android 26+ could kill the app with `ForegroundServiceDidNotStartInTimeException`. The notification now goes up first on every path.
 - **A refused start no longer crashes the caller.** Android 12+ can reject a background `startForegroundService()`; the request is skipped and the current state is kept instead of throwing out of the widget, the timer receiver or the settings screen.
