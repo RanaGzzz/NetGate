@@ -1,6 +1,8 @@
 # NetGate — Build Toolchain
 
-The repository previously shipped **no Gradle wrapper** and required a locally installed Gradle, JDK and Android SDK. This document records the exact toolchain and every local prerequisite so any machine (or CI) can reproduce a build and a test run.
+The repository ships a committed Gradle wrapper — `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` and `gradle/wrapper/gradle-wrapper.properties` — so **`./gradlew` is the intended build and test entry point** and a locally installed Gradle is not required. A JDK and an Android SDK still have to be present; this document records the exact toolchain and every local prerequisite so any machine (or CI) can reproduce a build and a test run.
+
+> **Verification status:** the commands below have *not* been executed in the environment where this document was last corrected (no JDK and no Android SDK were installed there). Nothing here should be read as a claim that the build, the tests or lint currently pass.
 
 ## Versions (from the project, do not change casually)
 
@@ -47,13 +49,37 @@ yes | sdkmanager --licenses
 ## Build and test
 
 ```shell
-# unit + Robolectric suite (101 tests)
+# JVM/Robolectric suite: 282 @Test methods across 32 classes in app/src/test
+# (plus 6 instrumented tests in app/src/androidTest that need a device)
 ./gradlew :app:testDebugUnitTest
 
-# debug APKs (ABI splits are on: one per architecture plus a universal APK)
-./gradlew assembleDebug
-# → app/build/outputs/apk/debug/app-universal-debug.apk
-# → app/build/outputs/apk/debug/app-<abi>-debug.apk
+# Android lint; `lint { abortOnError = true }` in app/build.gradle.kts, so an
+# error-severity finding fails this task.
+./gradlew :app:lintDebug
+
+# Debug APK. ABI splits are enabled only when GITHUB_ACTIONS=true or a *Release*
+# task is requested (see `splits {}` in app/build.gradle.kts), so a local build
+# produces the single app-debug.apk while CI produces a universal APK plus one
+# APK per architecture.
+./gradlew :app:assembleDebug
+# local → app/build/outputs/apk/debug/app-debug.apk
+# CI    → app/build/outputs/apk/debug/app-universal-debug.apk
+#         app/build/outputs/apk/debug/app-<abi>-debug.apk
+```
+
+Count results from the JUnit XML rather than from the console summary, because
+the summary line is not machine-checkable:
+
+```shell
+python3 - <<'PY'
+import glob, xml.etree.ElementTree as ET
+t = f = e = s = 0
+for path in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+    root = ET.parse(path).getroot()
+    t += int(root.get('tests', 0)); f += int(root.get('failures', 0))
+    e += int(root.get('errors', 0)); s += int(root.get('skipped', 0))
+print(f"tests={t} passed={t - f - e - s} failures={f} errors={e} skipped={s}")
+PY
 ```
 
 ## Device verification
@@ -126,4 +152,4 @@ helped.
   To make plain `./gradlew` work everywhere on that machine, install the same script as a user-level init script instead (`~/.gradle/init.d/central-mirror.gradle`). This is machine configuration, not project configuration — nothing is committed and the repository's own repositories stay untouched.
 
 - **Memory.** `gradle.properties` sets `org.gradle.jvmargs=-Xmx4g`. On a small VM (≤3 GB RAM) override per run: `-Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"`, optionally with `--no-parallel --no-configuration-cache`.
-- **CI gap.** `.github/workflows/build-apk.yml` only runs `gradle assembleDebug` against a system Gradle. It does not run tests. Consider switching it to `./gradlew` now that the wrapper is committed, and adding `./gradlew :app:testDebugUnitTest`.
+- **CI runs the full gate, not only a build.** `.github/workflows/build-apk.yml` runs `gradle :app:testDebugUnitTest`, then `gradle :app:lintDebug` (with `abortOnError = true`), and only then `gradle assembleDebug`; on failure it publishes the failing test names as check-run annotations and uploads the test and lint reports. `.github/workflows/instrumentation.yml` runs `:app:connectedDebugAndroidTest` on an API 34 emulator, and `.github/workflows/release-apk.yml` re-runs the unit suite before signing. The workflows call a Gradle installed by `gradle/actions/setup-gradle` and pinned to `9.3.1` in `.github/actions/setup-android/action.yml`; `./gradlew` resolves the same `9.3.1` distribution from `gradle/wrapper/gradle-wrapper.properties`, so the local and CI entry points match. CI also installs Temurin **JDK 21** through that same action.
