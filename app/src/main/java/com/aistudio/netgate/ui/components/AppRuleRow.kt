@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.ActiveNetworkType
@@ -349,33 +351,17 @@ private fun NetworkRuleToggleButton(
     onClick: () -> Unit,
     testTag: String
 ) {
+    // High-contrast states: label always uses the normal text colour (never green-on-green);
+    // the state is carried by a status dot, a tinted fill/border and a strike-through when blocked.
     val isDark = LocalIsDarkTheme.current
-    val activeColor = EmeraldPrimary
+    val stateColor = if (!isBlocked) EmeraldPrimary else BlockedRed
     val containerColor by animateColorAsState(
-        targetValue = when {
-            !isBlocked -> activeColor.copy(alpha = if (isDark) 0.26f else 0.16f)
-            isDark -> Color.Black.copy(alpha = 0.28f)
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
-        },
+        targetValue = stateColor.copy(alpha = if (isDark) 0.22f else 0.14f),
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "toggleBg"
     )
-    val contentColor by animateColorAsState(
-        targetValue = if (!isBlocked) {
-            activeColor
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "toggleFg"
-    )
-    val borderColor = if (!isBlocked) {
-        activeColor.copy(alpha = 0.72f)
-    } else if (isDark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    }
+    val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.78f)
+    val borderColor = stateColor.copy(alpha = 0.70f)
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -409,14 +395,23 @@ private fun NetworkRuleToggleButton(
             border = BorderStroke(1.dp, borderColor),
             modifier = Modifier.height(34.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 12.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 10.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(stateColor)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (!isBlocked) FontWeight.SemiBold else FontWeight.Medium
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = if (isBlocked) TextDecoration.LineThrough else TextDecoration.None
                     ),
                     color = contentColor,
                     maxLines = 1

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +41,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -248,266 +252,203 @@ private fun GlassPillSegmentTabs(
 ) {
     val hasSelection = selectedIndex in items.indices
     val clampedSelected = if (hasSelection) selectedIndex else 0
-    val sharedShape = CircleShape
-    val outerPadding = 4.dp
-    val gap = if (variant == GlassTabVariant.CHIP) 4.dp else 4.dp
-    val segmentHeight = 48.dp
+    val compact = variant == GlassTabVariant.CHIP
+    val gap = 8.dp
 
-    val motionSpec = if (blur.isReducedMotion) {
-        snap<Dp>()
-    } else {
-        tween<Dp>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
-    val alphaSpec = if (blur.isReducedMotion) {
-        snap<Float>()
-    } else {
-        tween<Float>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val minRequiredForEqual = if (items.size <= 2 && variant == GlassTabVariant.TOP_SEGMENTED) {
+            0.dp
+        } else {
+            minScrollableTabWidth * items.size + gap * (items.size - 1)
+        }
+        val useScrollable = !forceEqualWidth && maxWidth < minRequiredForEqual
 
-    val indicatorAlpha by animateFloatAsState(
-        targetValue = if (hasSelection) 1f else 0f,
-        animationSpec = alphaSpec,
-        label = "glassTabsIndicatorAlpha"
-    )
-
-    GlassContainerSurface(
-        blur = blur,
-        shape = sharedShape,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(outerPadding)
-        ) {
-            val minRequiredForEqual = if (items.size <= 2 && variant == GlassTabVariant.TOP_SEGMENTED) {
-                0.dp
-            } else {
-                minScrollableTabWidth * items.size + gap * (items.size - 1)
+        if (!useScrollable) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    GlassOptionChip(
+                        item = item,
+                        selected = hasSelection && index == clampedSelected,
+                        blur = blur,
+                        compact = compact,
+                        fillWidth = true,
+                        onClick = {
+                            item.onClick?.invoke()
+                            onSelect(index)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-            val useScrollable = !forceEqualWidth && maxWidth < minRequiredForEqual
+        } else {
+            val scrollState = rememberScrollState()
+            val density = LocalDensity.current
+            val itemLeftsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
+            val itemWidthsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
+            val selectedLeft = itemLeftsPx.getOrElse(clampedSelected) { 0f }
+            val selectedWidth = itemWidthsPx.getOrElse(clampedSelected) { 0f }
 
-            if (!useScrollable) {
-                val segmentWidth = ((maxWidth - gap * (items.size - 1)) / items.size)
-                    .coerceAtLeast(48.dp)
-                val targetOffset = (segmentWidth + gap) * clampedSelected
-                val indicatorOffset by animateDpAsState(
-                    targetValue = targetOffset,
-                    animationSpec = motionSpec,
-                    label = "glassTabsEqualOffset"
-                )
-
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    // Single sliding active pill indicator (zero shadow glow, zero double outlines)
-                    if (indicatorAlpha > 0.01f) {
-                        Box(
-                            modifier = Modifier
-                                .offset(x = indicatorOffset)
-                                .width(segmentWidth)
-                                .height(segmentHeight)
-                                .graphicsLayer { alpha = indicatorAlpha }
-                                .clip(sharedShape)
-                                .background(blur.indicatorColor)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items.forEachIndexed { index, item ->
-                            val isSelected = hasSelection && index == clampedSelected
-                            GlassSegmentLabel(
-                                item = item,
-                                selected = isSelected,
-                                blur = blur,
-                                compact = variant == GlassTabVariant.CHIP,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = segmentHeight)
-                                    .clip(sharedShape)
-                                    .semantics { selected = isSelected }
-                                    .clickable(
-                                        enabled = item.enabled,
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        role = Role.Tab,
-                                        onClick = {
-                                            item.onClick?.invoke()
-                                            onSelect(index)
-                                        }
-                                    )
-                                    .then(
-                                        if (item.testTag.isNotEmpty()) Modifier.testTag(item.testTag) else Modifier
-                                    )
-                            )
-                        }
-                    }
+            LaunchedEffect(clampedSelected, hasSelection, items.size, selectedLeft, selectedWidth) {
+                if (hasSelection && scrollState.maxValue > 0 && selectedWidth > 0f) {
+                    val centerPx = selectedLeft + selectedWidth / 2f
+                    val viewportPx = with(density) { maxWidth.toPx() }
+                    val target = (centerPx - viewportPx / 2f).roundToInt().coerceIn(0, scrollState.maxValue)
+                    scrollState.animateScrollTo(target)
                 }
-            } else {
-                val scrollState = rememberScrollState()
-                val density = LocalDensity.current
-                val itemLeftsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
-                val itemWidthsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
+            }
 
-                val rawLeftDp = with(density) { itemLeftsPx.getOrElse(clampedSelected) { 0f }.toDp() }
-                val rawWidthDp = with(density) { itemWidthsPx.getOrElse(clampedSelected) { 0f }.toDp() }
-
-                val indicatorOffset by animateDpAsState(
-                    targetValue = rawLeftDp,
-                    animationSpec = motionSpec,
-                    label = "glassTabsScrollOffset"
-                )
-                val indicatorWidth by animateDpAsState(
-                    targetValue = rawWidthDp,
-                    animationSpec = motionSpec,
-                    label = "glassTabsScrollWidth"
-                )
-
-                LaunchedEffect(clampedSelected, hasSelection, items.size, rawLeftDp, rawWidthDp) {
-                    if (hasSelection && scrollState.maxValue > 0 && rawWidthDp > 0.dp) {
-                        val centerPx = with(density) { (rawLeftDp + rawWidthDp / 2f).toPx() }
-                        val viewportPx = with(density) { maxWidth.toPx() }
-                        val targetScroll = (centerPx - viewportPx / 2f)
-                            .roundToInt()
-                            .coerceIn(0, scrollState.maxValue)
-                        scrollState.animateScrollTo(targetScroll)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState)
-                ) {
-                    Box {
-                        if (indicatorAlpha > 0.01f && indicatorWidth > 0.dp) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = indicatorOffset)
-                                    .width(indicatorWidth)
-                                    .height(segmentHeight)
-                                    .graphicsLayer { alpha = indicatorAlpha }
-                                    .clip(sharedShape)
-                                    .background(blur.indicatorColor)
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(gap),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            items.forEachIndexed { index, item ->
-                                val isSelected = hasSelection && index == clampedSelected
-                                val chipMinWidth = if (variant == GlassTabVariant.CHIP) 56.dp else minScrollableTabWidth
-                                GlassSegmentLabel(
-                                    item = item,
-                                    selected = isSelected,
-                                    blur = blur,
-                                    compact = variant == GlassTabVariant.CHIP,
-                                    horizontalPadding = if (variant == GlassTabVariant.CHIP) 14.dp else 14.dp,
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = chipMinWidth)
-                                        .heightIn(min = segmentHeight)
-                                        .onGloballyPositioned { coords ->
-                                            if (index < itemLeftsPx.size) {
-                                                val left = coords.positionInParent().x
-                                                val w = coords.size.width.toFloat()
-                                                if (itemLeftsPx[index] != left) itemLeftsPx[index] = left
-                                                if (itemWidthsPx[index] != w) itemWidthsPx[index] = w
-                                            }
-                                        }
-                                        .clip(sharedShape)
-                                        .semantics { selected = isSelected }
-                                        .clickable(
-                                            enabled = item.enabled,
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            role = Role.Tab,
-                                            onClick = {
-                                                item.onClick?.invoke()
-                                                onSelect(index)
-                                            }
-                                        )
-                                        .then(
-                                            if (item.testTag.isNotEmpty()) Modifier.testTag(item.testTag) else Modifier
-                                        )
-                                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    GlassOptionChip(
+                        item = item,
+                        selected = hasSelection && index == clampedSelected,
+                        blur = blur,
+                        compact = compact,
+                        fillWidth = false,
+                        onClick = {
+                            item.onClick?.invoke()
+                            onSelect(index)
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = if (compact) 56.dp else minScrollableTabWidth)
+                            .onGloballyPositioned { coords ->
+                                if (index < itemLeftsPx.size) {
+                                    val left = coords.positionInParent().x
+                                    val w = coords.size.width.toFloat()
+                                    if (itemLeftsPx[index] != left) itemLeftsPx[index] = left
+                                    if (itemWidthsPx[index] != w) itemWidthsPx[index] = w
+                                }
                             }
-                        }
-                    }
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * The one option chip used by every tab strip, segmented control and chip group in the app. It
+ * follows the Smart Protection Profiles chip: a compact rounded chip, tonal fill + accent border
+ * and a check mark when selected, a soft outlined chip otherwise. Fill alpha follows the blur
+ * style so it stays readable whether the user picked a glass blur or Off.
+ */
 @Composable
-private fun GlassSegmentLabel(
+private fun GlassOptionChip(
     item: GlassTabItem,
     selected: Boolean,
     blur: GlassBlurStyle,
-    compact: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = 10.dp
+    compact: Boolean = true,
+    fillWidth: Boolean = false
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val hasAccentOverride = item.accentColor != null
+    val accent = item.accentColor ?: scheme.primary
+    val chipShape = RoundedCornerShape(20.dp)
+
+    val selectedBg = if (hasAccentOverride) accent.copy(alpha = 0.20f) else scheme.primaryContainer
+    val selectedFg = if (hasAccentOverride) scheme.onSurface else scheme.onPrimaryContainer
+    val unselectedBg = scheme.surfaceVariant.copy(alpha = if (blur.isBlurActive) 0.35f else 0.50f)
+    val unselectedBorder = scheme.outlineVariant.copy(alpha = 0.45f)
+
     val colorSpec = if (blur.isReducedMotion) {
         snap<Color>()
     } else {
         tween<Color>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
     }
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) blur.activeContentColor else blur.inactiveContentColor,
-        animationSpec = colorSpec,
-        label = "glassSegmentContentColor"
+    val bg by animateColorAsState(if (selected) selectedBg else unselectedBg, colorSpec, label = "glassChipBg")
+    val fg by animateColorAsState(if (selected) selectedFg else scheme.onSurface, colorSpec, label = "glassChipFg")
+    val border by animateColorAsState(
+        if (selected) accent.copy(alpha = 0.65f) else unselectedBorder,
+        colorSpec,
+        label = "glassChipBorder"
     )
     val displayIcon = if (selected) item.activeIcon else (item.inactiveIcon ?: item.activeIcon)
 
-    Row(
-        modifier = modifier.padding(horizontal = horizontalPadding, vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (displayIcon != null) {
-            Icon(
-                imageVector = displayIcon,
-                contentDescription = item.contentDescription,
-                tint = contentColor,
-                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+    Surface(
+        shape = chipShape,
+        color = bg,
+        border = BorderStroke(1.dp, border),
+        modifier = modifier
+            .alpha(if (item.enabled) 1f else 0.5f)
+            .clip(chipShape)
+            .semantics { this.selected = selected }
+            .clickable(
+                enabled = item.enabled,
+                role = Role.Tab,
+                onClick = onClick
             )
-            Spacer(modifier = Modifier.width(6.dp))
-        }
-        Text(
-            text = item.label,
-            style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = contentColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (!item.badgeText.isNullOrBlank()) {
-            Spacer(modifier = Modifier.width(5.dp))
-            val resolvedBadgeBg = if (selected) blur.activeBadgeBgColor else blur.inactiveBadgeBgColor
-            val resolvedBadgeText = if (selected) {
-                blur.activeBadgeTextColor
-            } else {
-                item.badgeColor ?: blur.inactiveBadgeTextColor
-            }
-            Surface(
-                shape = CircleShape,
-                color = resolvedBadgeBg
-            ) {
-                Text(
-                    text = item.badgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = resolvedBadgeText,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+            .then(if (item.testTag.isNotEmpty()) Modifier.testTag(item.testTag) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .heightIn(min = if (compact) 38.dp else 44.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (displayIcon != null) {
+                Icon(
+                    imageVector = displayIcon,
+                    contentDescription = item.contentDescription,
+                    tint = if (selected) accent else fg,
+                    modifier = Modifier.size(if (compact) 16.dp else 18.dp)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
+            } else if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.20f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = item.label,
+                style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!item.badgeText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = if (selected) 0.28f else 0.14f)
+                ) {
+                    Text(
+                        text = item.badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (selected) fg else (item.badgeColor ?: scheme.onSurfaceVariant),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
             }
         }
     }
@@ -882,58 +823,38 @@ fun GlassChipFlowGroup(
     selectedIndex: Int?,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    showContainerTrack: Boolean = true,
-    horizontalSpacing: Dp = 6.dp,
-    verticalSpacing: Dp = 6.dp
+    @Suppress("UNUSED_PARAMETER") showContainerTrack: Boolean = true,
+    horizontalSpacing: Dp = 8.dp,
+    verticalSpacing: Dp = 8.dp
 ) {
     if (items.isEmpty()) return
     val selectedAccent = selectedIndex?.let { items.getOrNull(it)?.accentColor }
         ?: MaterialTheme.colorScheme.primary
     val blur = useBlurStyle(accentColor = selectedAccent)
-    val trackShape = RoundedCornerShape(22.dp)
 
-    val rowContent: @Composable () -> Unit = {
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (showContainerTrack) Modifier.padding(4.dp) else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
-            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-            itemVerticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEachIndexed { index, item ->
-                val isSelected = selectedIndex == index
-                GlassChipPill(
-                    item = item,
-                    selected = isSelected,
-                    blur = blur,
-                    onClick = {
-                        item.onClick?.invoke()
-                        onSelect(index)
-                    }
-                )
-            }
-        }
-    }
-
-    if (showContainerTrack) {
-        GlassContainerSurface(
-            blur = blur,
-            shape = trackShape,
-            modifier = modifier.fillMaxWidth()
-        ) {
-            rowContent()
-        }
-    } else {
-        Box(modifier = modifier.fillMaxWidth()) {
-            rowContent()
+    // Wrapping chips, no dark tray behind them: same look as Smart Protection Profiles.
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEachIndexed { index, item ->
+            GlassChipPill(
+                item = item,
+                selected = selectedIndex == index,
+                blur = blur,
+                onClick = {
+                    item.onClick?.invoke()
+                    onSelect(index)
+                }
+            )
         }
     }
 }
 
 /**
- * Single chip / option pill powered by [useBlurStyle].
- * Unselected state always uses [Color.Transparent] with zero ripple/hover/focus fill clutter.
+ * Single chip / option pill, rendered with the shared [GlassOptionChip] look.
  */
 @Composable
 fun GlassChipPill(
@@ -944,66 +865,15 @@ fun GlassChipPill(
     blur: GlassBlurStyle = useBlurStyle(accentColor = item.accentColor ?: MaterialTheme.colorScheme.primary),
     fillWidth: Boolean = false
 ) {
-    val pillShape = CircleShape
-    val colorSpec = if (blur.isReducedMotion) {
-        snap<Color>()
-    } else {
-        tween<Color>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
-    val containerFill by animateColorAsState(
-        targetValue = if (selected) blur.indicatorColor else Color.Transparent,
-        animationSpec = colorSpec,
-        label = "glassChipBg"
+    GlassOptionChip(
+        item = item,
+        selected = selected,
+        blur = blur,
+        onClick = onClick,
+        modifier = modifier,
+        compact = true,
+        fillWidth = fillWidth
     )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) blur.activeContentColor else blur.inactiveContentColor,
-        animationSpec = colorSpec,
-        label = "glassChipFg"
-    )
-    val displayIcon = if (selected) item.activeIcon else (item.inactiveIcon ?: item.activeIcon)
-
-    Row(
-        modifier = modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-            .minimumInteractiveComponentSize()
-            .heightIn(min = 48.dp)
-            .clip(pillShape)
-            .background(containerFill)
-            .semantics { this.selected = selected }
-            .clickable(
-                enabled = item.enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .then(
-                if (item.testTag.isNotEmpty()) Modifier.testTag(item.testTag) else Modifier
-            ),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (displayIcon != null) {
-            Icon(
-                imageVector = displayIcon,
-                contentDescription = item.contentDescription,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-        }
-        Text(
-            text = item.label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = contentColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
 }
 
 /**

@@ -182,7 +182,6 @@ fun FirewallScreen(
         androidx.lifecycle.viewmodel.compose.viewModel()
     var isSniDpiSelected by rememberSaveable { mutableStateOf(false) }
     var selectedFirewallTab by rememberSaveable { mutableStateOf(FirewallContentTab.ALL_APPS) }
-    var areAppFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var selectedWebsiteSection by rememberSaveable { mutableStateOf(WebsiteTabSection.BLOCKLIST) }
     var websiteDomainInput by rememberSaveable { mutableStateOf("") }
     var bypassAppSearchQuery by rememberSaveable { mutableStateOf("") }
@@ -930,10 +929,6 @@ fun FirewallScreen(
                                                     Spacer(modifier = Modifier.height(12.dp))
                                                     SearchAndFiltersBlock(
                                                         uiState = uiState,
-                                                        filtersExpanded = areAppFiltersExpanded,
-                                                        onToggleFiltersExpanded = {
-                                                            areAppFiltersExpanded = !areAppFiltersExpanded
-                                                        },
                                                         onSearchQueryChange = viewModel::onSearchQueryChange,
                                                         onFilterModeChange = viewModel::onFilterModeChange
                                                     )
@@ -1075,10 +1070,6 @@ fun FirewallScreen(
                                                                 Spacer(modifier = Modifier.height(10.dp))
                                                                 SearchAndFiltersBlock(
                                                                     uiState = uiState,
-                                                                    filtersExpanded = areAppFiltersExpanded,
-                                                                    onToggleFiltersExpanded = {
-                                                                        areAppFiltersExpanded = !areAppFiltersExpanded
-                                                                    },
                                                                     onSearchQueryChange = viewModel::onSearchQueryChange,
                                                                     onFilterModeChange = viewModel::onFilterModeChange
                                                                 )
@@ -1480,24 +1471,20 @@ private fun FirewallSegmentedTabToggle(
 @Composable
 private fun SearchAndFiltersBlock(
     uiState: FirewallUiState,
-    filtersExpanded: Boolean,
-    onToggleFiltersExpanded: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (AppFilterMode) -> Unit
 ) {
-    val isDark = LocalIsDarkTheme.current
-    val hasActiveFilter = uiState.filterMode != AppFilterMode.ALL
-    val showFilters = filtersExpanded || hasActiveFilter || uiState.isSelectionMode
-
+    // Filters remain visible so app rules are easy to discover without an extra tap.
     Column(modifier = Modifier.fillMaxWidth()) {
         FrostedSurface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -1542,73 +1529,40 @@ private fun SearchAndFiltersBlock(
                         )
                     }
                 }
-                IconButton(
-                    onClick = onToggleFiltersExpanded,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("toggle_app_filters_button")
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterList,
-                            contentDescription = "Toggle app filters",
-                            tint = if (showFilters) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                        if (hasActiveFilter) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
-                    }
-                }
             }
         }
 
-        AnimatedVisibility(visible = showFilters) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(modifier = Modifier.height(10.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(8.dp))
 
-                val filterModes = AppFilterMode.entries
-                val filterChipItems = filterModes.map { mode ->
-                    val count = when (mode) {
-                        AppFilterMode.ALL -> uiState.allManagedApps.size
-                        AppFilterMode.BLOCKED -> uiState.anyRestrictedCount
-                        AppFilterMode.WIFI_BLOCKED -> uiState.wifiBlockedCount
-                        AppFilterMode.DATA_BLOCKED -> uiState.dataBlockedCount
-                        AppFilterMode.ALLOWED -> uiState.allManagedApps.size - uiState.anyRestrictedCount
-                        AppFilterMode.TIMERS -> uiState.activeTimersCount
-                    }
-                    GlassTabItem(
-                        label = "${mode.label} ($count)",
-                        testTag = "filter_chip_${mode.name.lowercase()}"
-                    )
+            val filterModes = AppFilterMode.entries
+            val filterChipItems = filterModes.map { mode ->
+                val count = when (mode) {
+                    AppFilterMode.ALL -> uiState.allManagedApps.size
+                    AppFilterMode.BLOCKED -> uiState.anyRestrictedCount
+                    AppFilterMode.WIFI_BLOCKED -> uiState.wifiBlockedCount
+                    AppFilterMode.DATA_BLOCKED -> uiState.dataBlockedCount
+                    AppFilterMode.ALLOWED -> uiState.allManagedApps.size - uiState.anyRestrictedCount
+                    AppFilterMode.TIMERS -> uiState.activeTimersCount
                 }
-                GlassTabs(
-                    items = filterChipItems,
-                    selectedIndex = filterModes.indexOf(uiState.filterMode).coerceAtLeast(0),
-                    onSelect = { index -> onFilterModeChange(filterModes[index]) },
-                    variant = GlassTabVariant.CHIP,
-                    minScrollableTabWidth = 72.dp,
-                    modifier = Modifier.fillMaxWidth()
+                GlassTabItem(
+                    label = "${mode.label} ($count)",
+                    testTag = "filter_chip_${mode.name.lowercase()}"
                 )
+            }
+            GlassTabs(
+                items = filterChipItems,
+                selectedIndex = filterModes.indexOf(uiState.filterMode).coerceAtLeast(0),
+                onSelect = { index -> onFilterModeChange(filterModes[index]) },
+                variant = GlassTabVariant.CHIP,
+                minScrollableTabWidth = 72.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
 
+            if (uiState.isSelectionMode) {
                 Spacer(modifier = Modifier.height(6.dp))
-
                 Text(
-                    text = if (uiState.isSelectionMode) {
-                        "Tap apps to select, then apply Wi-Fi or Data rules below."
-                    } else {
-                        "Tap an app for Timer, long-press to select, or toggle Wi-Fi / Data."
-                    },
+                    text = "Tap apps to select, then apply Wi-Fi or Data rules below.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

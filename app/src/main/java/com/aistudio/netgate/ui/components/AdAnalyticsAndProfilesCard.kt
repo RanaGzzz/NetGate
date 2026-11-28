@@ -349,7 +349,8 @@ fun AdAnalyticsDashboardCard(
     analytics: AdAnalyticsSummary,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    // Blocked activity is about what was stopped, so the card carries the "blocked" red.
+    val accent = BlockedRed
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = accent.copy(alpha = 0.36f),

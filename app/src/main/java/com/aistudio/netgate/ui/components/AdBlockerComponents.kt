@@ -126,15 +126,12 @@ fun AdBlockerHeroCard(
     showUpstreamAndPassthroughInHero: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val activeAccent = if (state.isAdBlockerEnabled) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    // Status colour: green while the blocker is on, red while it is off.
+    val activeAccent = if (state.isAdBlockerEnabled) EmeraldPrimary else BlockedRed
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = if (state.isAdBlockerEnabled) activeAccent.copy(alpha = 0.50f) else null,
+        borderAccent = activeAccent.copy(alpha = 0.50f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("ad_blocker_hero_card")
@@ -183,7 +180,7 @@ fun AdBlockerHeroCard(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = when {
-                                !state.isAdBlockerEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                !state.isAdBlockerEnabled -> BlockedRed
                                 isFirewallActive -> EmeraldPrimary
                                 else -> WarningAmber
                             }
@@ -230,7 +227,7 @@ fun AdBlockerHeroCard(
                 AdStatPill(
                     label = "Domains",
                     value = formatCompactNumber(state.loadedAdDomainsCount.toLong()),
-                    accent = activeAccent,
+                    accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -377,10 +374,10 @@ fun SafeSearchAndYoutubeCard(
     val isAnySafetyActive = state.isSafeSearchEnabled ||
         state.youtubeRestrictedMode != YouTubeRestrictedMode.OFF ||
         state.isYoutubeAdBlockEnabled
-    val primaryAccent = MaterialTheme.colorScheme.primary
+    // Green while enforcing, amber while it is waiting for the firewall, neutral when nothing is on.
     val accent = when {
-        isAnySafetyActive && isFirewallActive -> primaryAccent
-        isAnySafetyActive -> WifiAccent
+        isAnySafetyActive && isFirewallActive -> EmeraldPrimary
+        isAnySafetyActive -> WarningAmber
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 

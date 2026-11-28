@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -502,7 +503,7 @@ fun FrostedSurface(
         }
     }
 
-    val glassFill = tintColor ?: when (themeStyle) {
+    val baseGlassFill = tintColor ?: when (themeStyle) {
         NetGateThemeStyle.MATERIAL_YOU_LITE ->
             MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = targetAlpha)
         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE ->
@@ -512,6 +513,17 @@ fun FrostedSurface(
         } else {
             MaterialTheme.colorScheme.surface.copy(alpha = targetAlpha)
         }
+    }
+
+    // Cyber Slate: a card that carries an accent (its icon colour) also gets a soft wash of that
+    // hue in its fill, not just a coloured border. Cards that pass their own tintColor keep it.
+    val glassFill = if (tintColor == null &&
+        borderAccent != null &&
+        themeStyle == NetGateThemeStyle.NETGATE_DEFAULT
+    ) {
+        borderAccent.copy(alpha = if (isDark) 0.13f else 0.10f).compositeOver(baseGlassFill)
+    } else {
+        baseGlassFill
     }
 
     val sheenStrength = when (themeStyle) {
