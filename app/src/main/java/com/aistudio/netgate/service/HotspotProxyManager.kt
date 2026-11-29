@@ -97,6 +97,22 @@ object HotspotProxyManager {
 
     private val policyBundle = java.util.concurrent.atomic.AtomicReference(HotspotPolicyBundle())
 
+    /**
+     * How long the OS tethering counter is reused.
+     *
+     * [queryOsTetheringBytesToday] runs two `NetworkStatsManager` queries (mobile and Wi-Fi) over the
+     * last 24 h for the tethering UID, and the service's refresh loop asked for it every 3 s. It is a
+     * cumulative day total for a display card, so a bounded reuse costs no accuracy that matters and
+     * removes ~2 400 binder queries an hour.
+     */
+    private const val OS_TETHERING_CACHE_MS = 30_000L
+
+    @Volatile
+    private var osTetheringCachedAtMs = 0L
+
+    @Volatile
+    private var osTetheringCachedBytes = -1L
+
     private val alertScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val alertedPendingIps = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
@@ -246,7 +262,7 @@ object HotspotProxyManager {
     fun refreshEnvironment(context: Context) {
         val detected = detectHotspotInterface()
         val isExternalVpn = isExternalVpnConnected(context)
-        val osTetheringBytes = queryOsTetheringBytesToday(context)
+        val osTetheringBytes = cachedOsTetheringBytes(context)
         val isNetGateVpn = NetGateVpnService.runtimeState.value.isServiceRunning
         val isRunning = ProxyCoordinator.instance.isActive(ProxyRole.HOTSPOT)
 
@@ -503,6 +519,19 @@ object HotspotProxyManager {
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
             }
         }.getOrDefault(false)
+    }
+
+    /** Reuses the last tethering total for [OS_TETHERING_CACHE_MS]; see the constant. */
+    private fun cachedOsTetheringBytes(context: Context): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (osTetheringCachedAtMs != 0L) {
+            val age = now - osTetheringCachedAtMs
+            if (age in 0 until OS_TETHERING_CACHE_MS) return osTetheringCachedBytes
+        }
+        val fresh = queryOsTetheringBytesToday(context)
+        osTetheringCachedAtMs = now
+        osTetheringCachedBytes = fresh
+        return fresh
     }
 
     private fun queryOsTetheringBytesToday(context: Context): Long {

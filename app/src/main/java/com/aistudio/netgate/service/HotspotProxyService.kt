@@ -40,6 +40,7 @@ class HotspotProxyService : Service() {
     private var advancedJob: Job? = null
     private lateinit var preferences: FirewallPreferences
     private lateinit var advancedPreferences: AdvancedPreferences
+    private lateinit var screenMonitor: ScreenStateMonitor
     private var lastAdSignature: String? = null
 
     /** Last notification content actually posted, so an unchanged 3 s refresh costs nothing. */
@@ -54,6 +55,7 @@ class HotspotProxyService : Service() {
         preferences = FirewallPreferences(applicationContext)
         advancedPreferences = AdvancedPreferences(applicationContext)
         createNotificationChannel()
+        screenMonitor = ScreenStateMonitor(this).also { it.start() }
         observePolicies()
         observeAdvancedPreferences()
         startRefreshLoop()
@@ -77,6 +79,7 @@ class HotspotProxyService : Service() {
         configJob?.cancel()
         refreshJob?.cancel()
         advancedJob?.cancel()
+        screenMonitor.stop()
         HotspotProxyManager.stop(applicationContext)
         serviceScope.cancel()
         super.onDestroy()
@@ -143,14 +146,30 @@ class HotspotProxyService : Service() {
         }
     }
 
+    /**
+     * Keeps the hotspot card and notification current — but only while someone can see them.
+     *
+     * This used to wake every 3 s for the service's whole lifetime, including overnight with no
+     * clients and the screen off, and each pass enumerated network interfaces and queried OS tethering
+     * counters. While the screen is off the loop now suspends on [ScreenStateMonitor] instead, and its
+     * first pass after the screen returns republishes from absolute counters.
+     */
     private fun startRefreshLoop() {
         refreshJob = serviceScope.launch {
             while (isActive) {
-                delay(3000L)
-                HotspotProxyManager.refreshEnvironment(applicationContext)
-                postNotification(HotspotProxyManager.runtimeState.value)
+                refreshEnvironmentAndNotification()
+                if (screenMonitor.isInteractive) {
+                    delay(REFRESH_INTERVAL_MS)
+                } else {
+                    screenMonitor.awaitInteractive()
+                }
             }
         }
+    }
+
+    private fun refreshEnvironmentAndNotification() {
+        HotspotProxyManager.refreshEnvironment(applicationContext)
+        postNotification(HotspotProxyManager.runtimeState.value)
     }
 
     private fun stopHotspotService() {
@@ -240,6 +259,7 @@ class HotspotProxyService : Service() {
         const val ACTION_STOP = "com.aistudio.netgate.service.HOTSPOT_PROXY_STOP"
         private const val CHANNEL_ID = "netgate_hotspot_proxy_channel"
         private const val NOTIFICATION_ID = 4088
+        private const val REFRESH_INTERVAL_MS = 3_000L
 
         fun start(context: Context) {
             val intent = Intent(context, HotspotProxyService::class.java).apply {
