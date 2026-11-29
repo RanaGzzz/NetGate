@@ -19,6 +19,9 @@ import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.formatDataBytes
+import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
+import com.aistudio.netgate.service.power.DeviceResourceState
+import com.aistudio.netgate.service.power.DeviceStateSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +44,7 @@ class HotspotProxyService : Service() {
     private lateinit var preferences: FirewallPreferences
     private lateinit var advancedPreferences: AdvancedPreferences
     private lateinit var screenMonitor: ScreenStateMonitor
+    private var deviceState: DeviceStateSource? = null
     private var lastAdSignature: String? = null
 
     /** Last notification content actually posted, so an unchanged 3 s refresh costs nothing. */
@@ -56,6 +60,7 @@ class HotspotProxyService : Service() {
         advancedPreferences = AdvancedPreferences(applicationContext)
         createNotificationChannel()
         screenMonitor = ScreenStateMonitor(this).also { it.start() }
+        deviceState = DeviceStateSource(this).also { it.start() }
         observePolicies()
         observeAdvancedPreferences()
         startRefreshLoop()
@@ -80,6 +85,8 @@ class HotspotProxyService : Service() {
         refreshJob?.cancel()
         advancedJob?.cancel()
         screenMonitor.stop()
+        deviceState?.stop()
+        deviceState = null
         HotspotProxyManager.stop(applicationContext)
         serviceScope.cancel()
         super.onDestroy()
@@ -159,7 +166,13 @@ class HotspotProxyService : Service() {
             while (isActive) {
                 refreshEnvironmentAndNotification()
                 if (screenMonitor.isInteractive) {
-                    delay(REFRESH_INTERVAL_MS)
+                    // Battery saver, doze and severe thermal pressure widen this refresh; the proxy,
+                    // its policy and every client connection keep running unchanged either way.
+                    delay(
+                        AdaptiveLoadPolicy.hotspotRefreshIntervalMs(
+                            deviceState?.state?.value ?: DeviceResourceState()
+                        )
+                    )
                 } else {
                     screenMonitor.awaitInteractive()
                 }
@@ -259,7 +272,6 @@ class HotspotProxyService : Service() {
         const val ACTION_STOP = "com.aistudio.netgate.service.HOTSPOT_PROXY_STOP"
         private const val CHANNEL_ID = "netgate_hotspot_proxy_channel"
         private const val NOTIFICATION_ID = 4088
-        private const val REFRESH_INTERVAL_MS = 3_000L
 
         fun start(context: Context) {
             val intent = Intent(context, HotspotProxyService::class.java).apply {
