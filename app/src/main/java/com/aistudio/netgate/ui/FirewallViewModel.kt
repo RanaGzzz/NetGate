@@ -416,7 +416,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         registerNetworkMonitor()
         observeActiveTimerTicker()
         observeTemporaryWebsiteRuleExpiry()
-        observeLiveNetworkTelemetry()
         initHotspotAndWifiObservers()
         viewModelScope.launch {
             val shouldCheckForUpdates = try {
@@ -1105,6 +1104,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = FirewallUiState()
     )
+
+    init {
+        observeLiveNetworkTelemetry()
+    }
 
     fun refreshConnectionDetails() {
         if (!connectionRefreshPending.compareAndSet(false, true)) return
