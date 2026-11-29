@@ -1,3 +1,26 @@
+# What's New — NetGate 3.9.9
+
+### Interface & Appearance
+- **Customizable scrolling navigation:** choose which destinations appear in the bottom bar and scroll through them when they do not fit.
+- **Refined frosted-glass UI:** clearer selected states, provider-matched accents, improved firewall filters and rule controls, and more legible protection statuses.
+- **VPN Hub naming:** navigation and guidance now reflect support for WireGuard, OpenVPN, and WARP.
+
+### Reliability & Performance
+- **VPN startup is more reliable:** the service enters the foreground before early-return checks, and failed tunnel establishment attempts retry with a visible status reason.
+- **Bounded network work:** proxy relay concurrency and DNS lookups are capped to prevent unbounded thread and coroutine growth.
+- **Safer background operations:** service state updates are guarded during shutdown, timer-triggered starts handle Android restrictions, and API-specific Private DNS access is protected.
+
+### Diagnostics & Privacy
+- **In-app self-test:** run policy, DNS, tunnel, parser, storage, and read-only device checks; share redacted Markdown or JSON results when needed.
+- **Local-only failure log:** selected service failures are recorded in app-private storage with sensitive network and configuration data excluded; logs are not uploaded.
+- **Sensitive data stays on-device:** rules and usage snapshots are excluded from Android backup and device transfer, and WireGuard profiles are encrypted with an Android Keystore key.
+
+### New Features
+- **Optional DNS response cache:** successful upstream responses can be cached with bounded TTLs and invalidation when network rules or settings change.
+- **Settings export and import:** move supported rules, custom filter lists, and preferences between devices without exporting profiles or usage history.
+- **Always-on VPN shortcut:** open Android's VPN settings directly from NetGate settings.
+- **Widget action hardening:** widget broadcasts are no longer exported to other apps.
+
 # What's New — NetGate 3.9.8
 
 ### Interface & Appearance
