@@ -905,6 +905,10 @@ class NetGateUiFixesTest {
 
     @Test
     fun `AppearanceSettingsSheet renders Bottom Navigation Bar settings accordion and options`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        BottomNavConfigManager.init(context)
+        BottomNavConfigManager.resetToDefaults(context)
+
         composeRule.setContent {
             NetGateTheme(dynamicColor = false) {
                 AppearanceSettingsAccordionBody(
@@ -926,18 +930,20 @@ class NetGateUiFixesTest {
         composeRule.onNodeWithTag("settings_bottom_nav_header").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("nav_height_compact").assertExists()
-        composeRule.onNodeWithTag("nav_height_standard").assertExists()
-        composeRule.onNodeWithTag("nav_height_spacious").assertExists()
+        composeRule.onNodeWithTag("nav_height_compact").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_width_compact").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_scale_small").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_move_up_firewall").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_move_down_firewall").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("nav_width_compact").assertExists()
-        composeRule.onNodeWithTag("nav_width_standard").assertExists()
-        composeRule.onNodeWithTag("nav_width_expanded").assertExists()
-
-        composeRule.onNodeWithTag("nav_scale_small").assertExists()
-        composeRule.onNodeWithTag("nav_scale_standard").assertExists()
-        composeRule.onNodeWithTag("nav_scale_large").assertExists()
-
+        composeRule.onNodeWithTag("nav_visible_count_slider").assertExists()
+        composeRule.onNodeWithTag("nav_drag_handle_firewall").assertExists()
+        composeRule.onNodeWithTag("nav_toggle_firewall").assertExists()
         composeRule.onNodeWithTag("nav_reset_defaults_button").assertExists()
+
+        val initialOrder = BottomNavConfigManager.configFlow.value.orderedTabIds
+        BottomNavConfigManager.moveTab(context, 0, 2)
+        assertEquals(initialOrder[0], BottomNavConfigManager.configFlow.value.orderedTabIds[2])
+        BottomNavConfigManager.resetToDefaults(context)
     }
 }

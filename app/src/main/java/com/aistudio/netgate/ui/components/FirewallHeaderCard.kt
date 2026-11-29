@@ -125,12 +125,22 @@ fun FirewallHeaderCard(
         label = "firewallStatusAccent"
     )
 
+    val panelBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            firewallStatusColor.copy(alpha = if (isDark) 0.85f else 0.90f),
+            firewallStatusColor.copy(alpha = if (isDark) 0.40f else 0.48f),
+            firewallStatusColor.copy(alpha = if (isDark) 0.72f else 0.80f)
+        )
+    )
+
     FrostedSurface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("firewall_header_card"),
         shape = RoundedCornerShape((24 + themeStyle.cornerRadiusBoostDp).dp),
-        borderAccent = firewallStatusColor.copy(alpha = if (isFirewallActive) 0.55f else 0.50f),
+        tintColor = firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f),
+        borderAccent = firewallStatusColor,
+        borderBrushOverride = panelBorderBrush,
         enableLiquidTouch = true
     ) {
         Column(

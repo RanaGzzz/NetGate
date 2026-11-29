@@ -114,6 +114,7 @@ data class GlassTabItem(
     val contentDescription: String = label,
     val enabled: Boolean = true,
     val accentColor: Color? = null,
+    val showSelectedCheckmark: Boolean = true,
     val onClick: (() -> Unit)? = null
 )
 
@@ -394,8 +395,8 @@ private fun GlassOptionChip(
         Row(
             modifier = Modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = if (compact) 38.dp else 44.dp)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .heightIn(min = if (compact) 40.dp else 44.dp)
+                .padding(horizontal = if (compact && fillWidth) 6.dp else 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -407,7 +408,7 @@ private fun GlassOptionChip(
                     modifier = Modifier.size(if (compact) 16.dp else 18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-            } else if (selected) {
+            } else if (selected && item.showSelectedCheckmark) {
                 Box(
                     modifier = Modifier
                         .size(18.dp)

@@ -224,6 +224,16 @@ object BottomNavConfigManager {
         }
     }
 
+    fun moveTab(context: Context, fromIndex: Int, toIndex: Int) {
+        val current = _configFlow.value.orderedTabIds.toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val moved = current.removeAt(fromIndex)
+        current.add(toIndex, moved)
+        val updated = _configFlow.value.copy(orderedTabIds = current)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
     fun moveTabUp(context: Context, tabId: BottomNavTabId) {
         val current = _configFlow.value.orderedTabIds.toMutableList()
         val index = current.indexOf(tabId)

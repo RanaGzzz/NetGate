@@ -64,6 +64,7 @@ import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 
 private val CHUNK_SIZE_OPTIONS = listOf(2, 3, 4, 8, 16)
@@ -264,33 +265,75 @@ fun DpiBypassShieldCard(
                 }
             }
 
+            val isDarkMode = LocalIsDarkTheme.current
             if (collapsibleTuning) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        tuningExpanded -> primaryAccent.copy(alpha = if (isDarkMode) 0.16f else 0.10f)
+                        isDarkMode -> Color.Black.copy(alpha = 0.22f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            tuningExpanded -> primaryAccent.copy(alpha = 0.48f)
+                            isDarkMode -> Color.White.copy(alpha = 0.12f)
+                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { tuningExpanded = !tuningExpanded }
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                        .testTag("dpi_tuning_accordion_toggle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("dpi_tuning_accordion_toggle")
                 ) {
-                    Text(
-                        text = "Bypass Tuning & Chunk Size",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = primaryAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = if (tuningExpanded) "Collapse Bypass Tuning" else "Expand Bypass Tuning",
-                        tint = primaryAccent,
+                    Row(
                         modifier = Modifier
-                            .size(20.dp)
-                            .rotate(chevronRotation)
-                    )
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Bypass Tuning & Chunk Size",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = primaryAccent.copy(alpha = 0.16f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = if (tuningExpanded) "Collapse Bypass Tuning" else "Expand Bypass Tuning",
+                                    tint = primaryAccent,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .rotate(chevronRotation)
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -302,10 +345,26 @@ fun DpiBypassShieldCard(
                 enter = fadeIn(tween(180)) + expandVertically(tween(220)),
                 exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (collapsibleTuning) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isDarkMode) {
+                        Color.Black.copy(alpha = 0.20f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        primaryAccent.copy(alpha = if (isDarkMode) 0.28f else 0.24f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (collapsibleTuning) 8.dp else 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
                     Text(
                         text = "DPI Reshaping Mode",
                         style = MaterialTheme.typography.labelLarge,
@@ -348,7 +407,8 @@ fun DpiBypassShieldCard(
                                 items = CHUNK_SIZE_OPTIONS.map { size ->
                                     GlassTabItem(
                                         label = "${size}B",
-                                        testTag = "dpi_chunk_$size"
+                                        testTag = "dpi_chunk_$size",
+                                        showSelectedCheckmark = false
                                     )
                                 },
                                 selectedIndex = CHUNK_SIZE_OPTIONS.indexOf(dpiFragmentChunkSize),
@@ -386,6 +446,7 @@ fun DpiBypassShieldCard(
                         onSelect = { index -> onSelectDnsTransportMode(dnsModes[index]) },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    }
                 }
             }
 

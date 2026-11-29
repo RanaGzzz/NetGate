@@ -462,42 +462,34 @@ private fun HotspotProxyCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Port Presets
+            // Port Presets + Custom in one uniform 4-pill row
             val presetPorts = listOf(8890, 8080, 3128)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassTabs(
-                    items = presetPorts.map { port ->
-                        GlassTabItem(
-                            label = ":$port",
-                            testTag = "hotspot_port_$port"
-                        )
-                    },
-                    selectedIndex = presetPorts.indexOf(preferences.hotspotProxyPort),
-                    onSelect = { index -> onSelectHotspotPort(presetPorts[index]) },
-                    variant = GlassTabVariant.CHIP,
-                    forceEqualWidth = true,
-                    modifier = Modifier.weight(1f)
+            val isCustomPort = preferences.hotspotProxyPort !in presetPorts
+            val portItems = presetPorts.map { port ->
+                GlassTabItem(
+                    label = ":$port",
+                    testTag = "hotspot_port_$port",
+                    showSelectedCheckmark = false
                 )
-                OutlinedButton(
-                    onClick = onOpenCustomPortDialog,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text(
-                        text = if (preferences.hotspotProxyPort !in presetPorts) {
-                            ":${preferences.hotspotProxyPort}"
-                        } else {
-                            "Custom"
-                        },
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
+            } + GlassTabItem(
+                label = if (isCustomPort) ":${preferences.hotspotProxyPort}" else "Custom",
+                testTag = "hotspot_port_custom",
+                showSelectedCheckmark = false
+            )
+            GlassTabs(
+                items = portItems,
+                selectedIndex = if (isCustomPort) presetPorts.size else presetPorts.indexOf(preferences.hotspotProxyPort),
+                onSelect = { index ->
+                    if (index < presetPorts.size) {
+                        onSelectHotspotPort(presetPorts[index])
+                    } else {
+                        onOpenCustomPortDialog()
+                    }
+                },
+                variant = GlassTabVariant.CHIP,
+                forceEqualWidth = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -550,6 +542,7 @@ private fun HotspotProxyCard(
                 FilledTonalButton(
                     onClick = onOpenHotspotSettings,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -561,12 +554,13 @@ private fun HotspotProxyCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Hotspot Settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Hotspot Settings", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
                     onClick = { showGuide = !showGuide },
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("hotspot_guide_toggle")
@@ -577,7 +571,7 @@ private fun HotspotProxyCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (showGuide) "Hide Guide" else "Setup Guide")
+                    Text(if (showGuide) "Hide Guide" else "Setup Guide", maxLines = 1, softWrap = false)
                 }
             }
 

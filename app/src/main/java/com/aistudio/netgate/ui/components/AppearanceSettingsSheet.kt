@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Navigation
@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -45,20 +44,34 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
@@ -94,7 +107,7 @@ fun AppearanceSettingsAccordionBody(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
             .testTag("appearance_settings_view"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -392,12 +405,13 @@ fun AppearanceSettingsAccordionBody(
 
         val navConfig = LocalBottomNavConfig.current
         val context = LocalContext.current
+        val haptic = LocalHapticFeedback.current
 
         SettingsAccordionCard(
             title = "Bottom Navigation Bar",
-            summary = "Height, width, tab size, visibility & ordering",
+            summary = "Visible count, tab visibility & drag order",
             icon = Icons.Rounded.Navigation,
-            statusLabel = "${navConfig.heightOption.label.substringBefore(" ")} • ${navConfig.visibleCount} icons • ${navConfig.activeOrderedTabs.size}/${BottomNavTabId.entries.size} tabs",
+            statusLabel = "${navConfig.visibleCount} icons • ${navConfig.activeOrderedTabs.size}/${BottomNavTabId.entries.size}",
             expanded = bottomNavExpanded,
             onToggleExpand = { bottomNavExpanded = !bottomNavExpanded },
             modifier = Modifier.testTag("settings_bottom_nav_card"),
@@ -409,81 +423,6 @@ fun AppearanceSettingsAccordionBody(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Section: Bar Height
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Bar Height",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val heightOptions = BottomNavHeightOption.entries
-                    GlassTabs(
-                        items = heightOptions.map { option ->
-                            GlassTabItem(
-                                label = option.label.substringBefore(" "),
-                                testTag = "nav_height_${option.name.lowercase()}"
-                            )
-                        },
-                        selectedIndex = heightOptions.indexOf(navConfig.heightOption).coerceAtLeast(0),
-                        onSelect = { index ->
-                            BottomNavConfigManager.setHeightOption(context, heightOptions[index])
-                        },
-                        variant = GlassTabVariant.CHIP,
-                        forceEqualWidth = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // Section: Container Width
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Container Width",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val widthOptions = BottomNavWidthOption.entries
-                    GlassTabs(
-                        items = widthOptions.map { option ->
-                            GlassTabItem(
-                                label = option.label.substringBefore(" "),
-                                testTag = "nav_width_${option.name.lowercase()}"
-                            )
-                        },
-                        selectedIndex = widthOptions.indexOf(navConfig.widthOption).coerceAtLeast(0),
-                        onSelect = { index ->
-                            BottomNavConfigManager.setWidthOption(context, widthOptions[index])
-                        },
-                        variant = GlassTabVariant.CHIP,
-                        forceEqualWidth = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // Section: Tab & Icon Scale
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Icon & Tab Scale",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val scaleOptions = BottomNavIconScale.entries
-                    GlassTabs(
-                        items = scaleOptions.map { scale ->
-                            GlassTabItem(
-                                label = scale.label,
-                                testTag = "nav_scale_${scale.name.lowercase()}"
-                            )
-                        },
-                        selectedIndex = scaleOptions.indexOf(navConfig.iconScale).coerceAtLeast(0),
-                        onSelect = { index ->
-                            BottomNavConfigManager.setIconScale(context, scaleOptions[index])
-                        },
-                        variant = GlassTabVariant.CHIP,
-                        forceEqualWidth = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
                 // Section: Icons shown at once
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val maxVisibleCount = BottomNavTabId.entries.size
@@ -524,7 +463,7 @@ fun AppearanceSettingsAccordionBody(
                     )
                 }
 
-                // Section: Visible Tabs & Ordering
+                // Section: Visible Tabs & Ordering (drag to reorder)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -543,6 +482,11 @@ fun AppearanceSettingsAccordionBody(
                         )
                     }
 
+                    var draggedTabId by remember { mutableStateOf<BottomNavTabId?>(null) }
+                    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                    val rowHeightsPx = remember { mutableStateMapOf<BottomNavTabId, Int>() }
+                    val latestOrderedTabs by rememberUpdatedState(navConfig.orderedTabIds)
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -556,87 +500,184 @@ fun AppearanceSettingsAccordionBody(
                             .padding(vertical = 4.dp)
                     ) {
                         navConfig.orderedTabIds.forEachIndexed { index, tabId ->
-                            val isVisible = tabId in navConfig.activeOrderedTabs
-                            val isFirst = index == 0
-                            val isLast = index == navConfig.orderedTabIds.lastIndex
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = tabId.resolveIcon(),
-                                        contentDescription = null,
-                                        tint = if (isVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = tabId.title,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = if (isVisible) FontWeight.Medium else FontWeight.Normal
-                                        ),
-                                        color = if (isVisible) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            key(tabId) {
+                                val isVisible = tabId in navConfig.activeOrderedTabs
+                                val isDragging = draggedTabId == tabId
+                                val isFirst = index == 0
+                                val isLast = index == navConfig.orderedTabIds.lastIndex
 
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    IconButton(
-                                        onClick = { BottomNavConfigManager.moveTabUp(context, tabId) },
-                                        enabled = !isFirst,
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .testTag("nav_move_up_${tabId.name.lowercase()}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = "Move ${tabId.title} up",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = if (!isFirst) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { BottomNavConfigManager.moveTabDown(context, tabId) },
-                                        enabled = !isLast,
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .testTag("nav_move_down_${tabId.name.lowercase()}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = "Move ${tabId.title} down",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = if (!isLast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                                        )
-                                    }
-                                    Switch(
-                                        checked = isVisible,
-                                        onCheckedChange = {
-                                            val changed = BottomNavConfigManager.toggleTabVisibility(context, tabId)
-                                            if (!changed && isVisible) {
-                                                Toast.makeText(
-                                                    context,
-                                                    "At least one navigation tab must stay visible.",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(if (isDragging) 1f else 0f)
+                                        .onSizeChanged { rowHeightsPx[tabId] = it.height }
+                                        .graphicsLayer {
+                                            translationY = if (isDragging) dragOffsetY else 0f
+                                            scaleX = if (isDragging) 1.02f else 1f
+                                            scaleY = if (isDragging) 1.02f else 1f
+                                        }
+                                        .then(
+                                            if (isDragging) {
+                                                Modifier
+                                                    .padding(horizontal = 4.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                                        shape = RoundedCornerShape(10.dp)
+                                                    )
+                                            } else {
+                                                Modifier
                                             }
-                                        },
-                                        modifier = Modifier
-                                            .padding(start = 4.dp)
-                                            .testTag("nav_toggle_${tabId.name.lowercase()}")
-                                    )
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .semantics {
+                                            customActions = buildList {
+                                                if (!isFirst) {
+                                                    add(
+                                                        CustomAccessibilityAction("Move ${tabId.title} up") {
+                                                            BottomNavConfigManager.moveTabUp(context, tabId)
+                                                            true
+                                                        }
+                                                    )
+                                                }
+                                                if (!isLast) {
+                                                    add(
+                                                        CustomAccessibilityAction("Move ${tabId.title} down") {
+                                                            BottomNavConfigManager.moveTabDown(context, tabId)
+                                                            true
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .testTag("nav_order_row_${tabId.name.lowercase()}"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = tabId.resolveIcon(),
+                                            contentDescription = null,
+                                            tint = if (isVisible) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            },
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = tabId.title,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = if (isVisible) FontWeight.Medium else FontWeight.Normal
+                                            ),
+                                            color = if (isVisible) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(width = 40.dp, height = 44.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isDragging) {
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                                    } else {
+                                                        Color.Transparent
+                                                    }
+                                                )
+                                                .pointerInput(tabId) {
+                                                    detectVerticalDragGestures(
+                                                        onDragStart = {
+                                                            draggedTabId = tabId
+                                                            dragOffsetY = 0f
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        },
+                                                        onVerticalDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragOffsetY += dragAmount
+                                                            var currentIdx = latestOrderedTabs.indexOf(tabId)
+                                                            val selfHeight = (rowHeightsPx[tabId] ?: 110)
+                                                                .toFloat()
+                                                                .coerceAtLeast(48f)
+                                                            while (currentIdx in 0 until latestOrderedTabs.lastIndex &&
+                                                                dragOffsetY > selfHeight * 0.55f
+                                                            ) {
+                                                                val nextIdx = currentIdx + 1
+                                                                val neighborHeight = (rowHeightsPx[latestOrderedTabs[nextIdx]] ?: selfHeight.toInt())
+                                                                    .toFloat()
+                                                                    .coerceAtLeast(48f)
+                                                                BottomNavConfigManager.moveTab(context, currentIdx, nextIdx)
+                                                                dragOffsetY -= neighborHeight
+                                                                currentIdx = nextIdx
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                            while (currentIdx > 0 && dragOffsetY < -selfHeight * 0.55f) {
+                                                                val prevIdx = currentIdx - 1
+                                                                val neighborHeight = (rowHeightsPx[latestOrderedTabs[prevIdx]] ?: selfHeight.toInt())
+                                                                    .toFloat()
+                                                                    .coerceAtLeast(48f)
+                                                                BottomNavConfigManager.moveTab(context, currentIdx, prevIdx)
+                                                                dragOffsetY += neighborHeight
+                                                                currentIdx = prevIdx
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        },
+                                                        onDragEnd = {
+                                                            draggedTabId = null
+                                                            dragOffsetY = 0f
+                                                        },
+                                                        onDragCancel = {
+                                                            draggedTabId = null
+                                                            dragOffsetY = 0f
+                                                        }
+                                                    )
+                                                }
+                                                .testTag("nav_drag_handle_${tabId.name.lowercase()}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragHandle,
+                                                contentDescription = "Drag to reorder ${tabId.title}",
+                                                tint = if (isDragging) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                                },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        Switch(
+                                            checked = isVisible,
+                                            onCheckedChange = {
+                                                val changed = BottomNavConfigManager.toggleTabVisibility(context, tabId)
+                                                if (!changed && isVisible) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "At least one navigation tab must stay visible.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("nav_toggle_${tabId.name.lowercase()}")
+                                        )
+                                    }
                                 }
                             }
                         }

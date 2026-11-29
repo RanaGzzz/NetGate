@@ -364,8 +364,8 @@ class ScreenshotGeneratorTest {
             )
             ScreenshotShell(
                 destination = AppDestination.WEBSITES,
-                title = "Ad & Network Guard",
-                subtitle = "System Ad Filter, SNI & DPI Lockdown"
+                title = "Adblocker Hub",
+                subtitle = "System Ad Filter, Tracker Blocker & Safe Browsing"
             ) {
                 WebsiteBlockerContent(
                     state = websiteState,
@@ -506,8 +506,8 @@ class ScreenshotGeneratorTest {
             )
             ScreenshotShell(
                 destination = AppDestination.DATA_USAGE,
-                title = "Network & Usage",
-                subtitle = "Live Monitor, Sites, Regions & Audit"
+                title = "Network Monitor",
+                subtitle = "Live data usage & monitor, sites & traffic audit"
             ) {
                 DataUsageContent(
                     state = usageState,
@@ -594,8 +594,8 @@ class ScreenshotGeneratorTest {
             )
             ScreenshotShell(
                 destination = AppDestination.DNS,
-                title = "DNS & Leak Test",
-                subtitle = "Upstream DoH, Leak Test & Private DNS"
+                title = "DNS Hub",
+                subtitle = "Encrypted DoH, leak testing & private DNS routing"
             ) {
                 DnsProtectionContent(
                     connectionDetails = sampleConnection,

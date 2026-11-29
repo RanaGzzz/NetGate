@@ -309,36 +309,50 @@ fun FirewallScreen(
                             titleContentColor = MaterialTheme.colorScheme.onBackground
                         ),
                         title = {
+                            val headerKey = when {
+                                isSniDpiSelected -> "SNI_DPI"
+                                uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                    uiState.dataUsageState.selectedSubTab == DataUsageSubTab.WIFI -> "WIFI"
+                                uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                    uiState.dataUsageState.selectedSubTab == DataUsageSubTab.SPEED_TEST -> "SPEED_TEST"
+                                else -> uiState.currentDestination.name
+                            }
                             AnimatedContent(
-                                targetState = uiState.currentDestination,
+                                targetState = headerKey,
                                 transitionSpec = {
                                     (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 4 }) togetherWith
                                         (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 4 })
                                 },
                                 label = "topbar_title_transition"
-                            ) { destination ->
+                            ) { key ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = when (destination) {
-                                            AppDestination.DATA_USAGE -> stringResource(R.string.data_usage_title)
-                                            AppDestination.WEBSITES -> stringResource(R.string.websites_title)
-                                            AppDestination.DNS -> stringResource(R.string.dns_title)
-                                            AppDestination.HOTSPOT -> stringResource(R.string.hotspot_title)
-                                            AppDestination.VPN_GUARD -> stringResource(R.string.vpn_guard_title)
-                                            AppDestination.FIREWALL -> stringResource(R.string.firewall_top_title)
+                                        text = when (key) {
+                                            "SNI_DPI" -> stringResource(R.string.sni_dpi_title)
+                                            "WIFI" -> stringResource(R.string.wifi_title)
+                                            "SPEED_TEST" -> stringResource(R.string.speed_test_title)
+                                            AppDestination.DATA_USAGE.name -> stringResource(R.string.data_usage_title)
+                                            AppDestination.WEBSITES.name -> stringResource(R.string.websites_title)
+                                            AppDestination.DNS.name -> stringResource(R.string.dns_title)
+                                            AppDestination.HOTSPOT.name -> stringResource(R.string.hotspot_title)
+                                            AppDestination.VPN_GUARD.name -> stringResource(R.string.vpn_guard_title)
+                                            else -> stringResource(R.string.firewall_top_title)
                                         },
                                         style = MaterialTheme.typography.headlineSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = when (destination) {
-                                            AppDestination.DATA_USAGE -> stringResource(R.string.data_usage_subtitle)
-                                            AppDestination.WEBSITES -> stringResource(R.string.websites_subtitle)
-                                            AppDestination.DNS -> stringResource(R.string.dns_subtitle)
-                                            AppDestination.HOTSPOT -> stringResource(R.string.hotspot_subtitle)
-                                            AppDestination.VPN_GUARD -> stringResource(R.string.vpn_guard_subtitle)
-                                            AppDestination.FIREWALL -> stringResource(R.string.firewall_top_subtitle)
+                                        text = when (key) {
+                                            "SNI_DPI" -> stringResource(R.string.sni_dpi_subtitle)
+                                            "WIFI" -> stringResource(R.string.wifi_subtitle)
+                                            "SPEED_TEST" -> stringResource(R.string.speed_test_subtitle)
+                                            AppDestination.DATA_USAGE.name -> stringResource(R.string.data_usage_subtitle)
+                                            AppDestination.WEBSITES.name -> stringResource(R.string.websites_subtitle)
+                                            AppDestination.DNS.name -> stringResource(R.string.dns_subtitle)
+                                            AppDestination.HOTSPOT.name -> stringResource(R.string.hotspot_subtitle)
+                                            AppDestination.VPN_GUARD.name -> stringResource(R.string.vpn_guard_subtitle)
+                                            else -> stringResource(R.string.firewall_top_subtitle)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -884,8 +898,6 @@ fun FirewallScreen(
                                                     .fillMaxHeight()
                                                     .verticalScroll(rememberScrollState())
                                             ) {
-                                                FirewallSectionHeading()
-                                                Spacer(modifier = Modifier.height(10.dp))
                                                 FirewallHeaderCard(
                                                     isFirewallActive = isFirewallActive,
                                                     connectionDetails = uiState.connectionDetails,
@@ -1009,8 +1021,6 @@ fun FirewallScreen(
                                                             .fillMaxWidth()
                                                             .padding(bottom = 4.dp)
                                                     ) {
-                                                        FirewallSectionHeading()
-                                                        Spacer(modifier = Modifier.height(10.dp))
                                                         FirewallHeaderCard(
                                                             isFirewallActive = isFirewallActive,
                                                             connectionDetails = uiState.connectionDetails,
@@ -1421,23 +1431,6 @@ private fun navOrderIndex(key: Pair<AppDestination, Boolean>): Int =
 private enum class FirewallContentTab {
     ALL_APPS,
     WEBSITES
-}
-
-@Composable
-private fun FirewallSectionHeading() {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "App Firewall & Rules",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = "Manage app network access, Wi-Fi, and website rules.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
 }
 
 @Composable

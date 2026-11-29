@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -94,15 +95,15 @@ internal fun SettingsIconBadge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(32.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(accent.copy(alpha = 0.14f))
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = accent,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(17.dp)
         )
     }
 }
@@ -117,16 +118,21 @@ internal fun SettingsStatusPill(
         shape = RoundedCornerShape(50),
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
-        modifier = modifier.semantics(mergeDescendants = true) {}
+        modifier = modifier
+            .widthIn(max = 112.dp)
+            .semantics(mergeDescendants = true) {}
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp
+            ),
             color = accent,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
@@ -158,8 +164,8 @@ internal fun SettingsNavigationCard(
             modifier = modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .heightIn(min = 66.dp)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -168,11 +174,15 @@ internal fun SettingsNavigationCard(
                 modifier = Modifier.weight(1f)
             ) {
                 SettingsIconBadge(icon = icon, accent = iconAccent)
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(9.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -180,7 +190,10 @@ internal fun SettingsNavigationCard(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = summary,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.5.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -200,7 +213,7 @@ internal fun SettingsNavigationCard(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = "Open $title",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -243,8 +256,8 @@ internal fun SettingsAccordionCard(
                 modifier = headerModifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleExpand)
-                    .heightIn(min = 66.dp)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -253,11 +266,15 @@ internal fun SettingsAccordionCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     SettingsIconBadge(icon = icon, accent = iconAccent)
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -265,7 +282,10 @@ internal fun SettingsAccordionCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = summary,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.5.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -291,7 +311,7 @@ internal fun SettingsAccordionCard(
                         contentDescription = expandContentDescription,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(20.dp)
                             .rotate(chevronRotation)
                     )
                 }

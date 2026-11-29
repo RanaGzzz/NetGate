@@ -165,28 +165,13 @@ fun SniDpiContent(
                 .widthIn(max = if (isWide) 1280.dp else 680.dp)
                 .align(Alignment.TopCenter)
         ) {
-            Column(
+            SniDpiSegmentedTabToggle(
+                selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = sidePadding, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "SNI & DPI",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Advanced network routing, bypass strategies & logs.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                SniDpiSegmentedTabToggle(
-                    selectedTab = selectedTab,
-                    onSelectTab = { selectedTab = it }
-                )
-            }
+                    .padding(horizontal = sidePadding, vertical = 6.dp)
+            )
 
             AnimatedContent(
                 targetState = selectedTab,
@@ -378,26 +363,42 @@ fun SniDpiContent(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "live_logs_header") {
-                                Row(
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "Filter Log (Live Feed)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Filter Log (Live Feed)",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${state.dnsQueryLogs.size} events",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         OutlinedButton(
                                             onClick = onOpenDpiLogs,
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             modifier = Modifier
-                                                .heightIn(min = 48.dp)
+                                                .weight(1f)
+                                                .height(44.dp)
                                                 .testTag("sni_dpi_open_vpn_logs_button")
                                         ) {
                                             Icon(
@@ -409,13 +410,21 @@ fun SniDpiContent(
                                             Text("VPN & DPI", maxLines = 1, softWrap = false)
                                         }
                                         if (state.dnsQueryLogs.isNotEmpty()) {
-                                            TextButton(
+                                            OutlinedButton(
                                                 onClick = onClearDnsLogs,
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                                 modifier = Modifier
-                                                    .heightIn(min = 48.dp)
+                                                    .weight(1f)
+                                                    .height(44.dp)
                                                     .testTag("clear_dns_logs_button")
                                             ) {
-                                                Text("Clear (${state.dnsQueryLogs.size})")
+                                                Text(
+                                                    text = "Clear (${state.dnsQueryLogs.size})",
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }

@@ -383,7 +383,7 @@ class DpiBypassTest {
             .performScrollToNode(hasTestTag("ad_analytics_dashboard_card"))
         composeRule.onNodeWithTag("ad_analytics_dashboard_card").assertIsDisplayed()
 
-        // Websites & SNI/DPI moved out of Ad & Network Guard
+        // Websites & SNI/DPI moved out of Adblocker Hub
         composeRule.onNodeWithTag("website_mode_control_card").assertDoesNotExist()
         composeRule.onNodeWithTag("dpi_bypass_card").assertDoesNotExist()
 

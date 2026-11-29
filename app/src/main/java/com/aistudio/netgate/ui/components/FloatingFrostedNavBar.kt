@@ -32,14 +32,14 @@ private fun BottomNavTabId.resolveDestinationAction(
 
 private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
     BottomNavTabId.FIREWALL -> "Firewall"
-    BottomNavTabId.AD_BLOCKER -> "Ad & Network Guard"
-    BottomNavTabId.SNI_DPI -> "SNI Proxy & DPI Bypass"
+    BottomNavTabId.AD_BLOCKER -> "Adblocker Hub"
+    BottomNavTabId.SNI_DPI -> "SNI & DPI Hub"
     BottomNavTabId.VPN -> "VPN Hub (WireGuard, OpenVPN & WARP)"
-    BottomNavTabId.DNS -> "1.1.1.1 DNS Protection"
-    BottomNavTabId.HOTSPOT -> "Hotspot & Wi-Fi"
-    BottomNavTabId.USAGE -> "Network & Data Usage"
-    BottomNavTabId.WIFI -> "Wi-Fi Analysis & Tools"
-    BottomNavTabId.SPEED_TEST -> "Network Speed Test"
+    BottomNavTabId.DNS -> "DNS Hub"
+    BottomNavTabId.HOTSPOT -> "Hotspot Share"
+    BottomNavTabId.USAGE -> "Network Monitor"
+    BottomNavTabId.WIFI -> "Wi-Fi"
+    BottomNavTabId.SPEED_TEST -> "Speed Test"
 }
 
 @Composable

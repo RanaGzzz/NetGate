@@ -99,6 +99,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -729,33 +730,75 @@ fun HttpsFilteringProxyCard(
                 }
             }
 
+            val isDarkMode = LocalIsDarkTheme.current
             if (collapsibleDetails) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        detailsExpanded -> primaryAccent.copy(alpha = if (isDarkMode) 0.16f else 0.10f)
+                        isDarkMode -> Color.Black.copy(alpha = 0.22f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            detailsExpanded -> primaryAccent.copy(alpha = 0.48f)
+                            isDarkMode -> Color.White.copy(alpha = 0.12f)
+                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { detailsExpanded = !detailsExpanded }
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                        .testTag("sni_presets_accordion_toggle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("sni_presets_accordion_toggle")
                 ) {
-                    Text(
-                        text = "SNI Presets, Ports & Tracking",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = primaryAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = if (detailsExpanded) "Collapse SNI Presets" else "Expand SNI Presets",
-                        tint = primaryAccent,
+                    Row(
                         modifier = Modifier
-                            .size(20.dp)
-                            .rotate(chevronRotation)
-                    )
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Http,
+                                contentDescription = null,
+                                tint = primaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "SNI Presets, Ports & Tracking",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = primaryAccent.copy(alpha = 0.16f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = if (detailsExpanded) "Collapse SNI Presets" else "Expand SNI Presets",
+                                    tint = primaryAccent,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .rotate(chevronRotation)
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -767,7 +810,26 @@ fun HttpsFilteringProxyCard(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isDarkMode) {
+                        Color.Black.copy(alpha = 0.20f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        primaryAccent.copy(alpha = if (isDarkMode) 0.28f else 0.24f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (collapsibleDetails) 8.dp else 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
                     if (collapsibleDetails) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Surface(
@@ -899,7 +961,8 @@ fun HttpsFilteringProxyCard(
                             items = proxyPorts.map { presetPort ->
                                 GlassTabItem(
                                     label = presetPort.toString(),
-                                    testTag = "proxy_port_chip_$presetPort"
+                                    testTag = "proxy_port_chip_$presetPort",
+                                    showSelectedCheckmark = false
                                 )
                             },
                             selectedIndex = proxyPorts.indexOf(state.httpsProxyPort),
@@ -919,6 +982,7 @@ fun HttpsFilteringProxyCard(
                         onCheckedChange = onToggleStripTracking,
                         testTag = "proxy_strip_tracking_switch"
                     )
+                    }
                 }
             }
         }
