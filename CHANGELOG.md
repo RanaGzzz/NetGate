@@ -5,14 +5,12 @@
 - **Refined frosted-glass UI:** clearer selected states, provider-matched accents, improved firewall filters and rule controls, and more legible protection statuses.
 - **VPN Hub naming:** navigation and guidance now reflect support for WireGuard, OpenVPN, and WARP.
 
-### Performance & Battery
+### Reliability & Performance
 - **Filtering costs a fraction of what it did per packet:** the TUN read path parsed every packet into a throwaway object; it now fills one reused header view. Measured on the reference benchmark, header parsing went from ~698 B of garbage and ~244 ns per packet to **0 B and ~14 ns** (about 17×), which at 10 000 packets/s removes roughly 7 MB/s of allocation from the packet thread.
 - **Fewer copies per DNS query:** the DNS proxy loop no longer duplicates the read buffer before parsing, and TCP resets are only built for TCP traffic instead of every non-DNS packet.
 - **Connection-owner lookups are cached:** finding the app behind a flow used to be a netd binder call for every DNS query and every logged blocked packet. A bounded 128-entry, 10-second cache now answers repeated flows and is cleared when the tunnel stops. It only feeds logging and DNS-log attribution — allow/block decisions never read it.
 - **Single-package filter mode skips the owner lookup** entirely, and the tunnel cache is released on teardown.
 - **Less background wake-up work:** countdowns tick on their deadline instead of once a second, DNS statistics publish at most once every 250 ms, the Wi-Fi automation loop waits on a conflated signal instead of polling, the network snapshot is reused for 3 seconds and invalidated on connectivity changes, and VPN Guard ignores idle broadcasts that change nothing.
-
-### Reliability & Performance
 - **VPN startup is more reliable:** the service enters the foreground before early-return checks, and failed tunnel establishment attempts retry with a visible status reason.
 - **Bounded network work:** proxy relay concurrency and DNS lookups are capped to prevent unbounded thread and coroutine growth.
 - **Safer background operations:** service state updates are guarded during shutdown, timer-triggered starts handle Android restrictions, and API-specific Private DNS access is protected.
