@@ -2,7 +2,7 @@ package com.aistudio.netgate.service
 
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.WebsiteFilterMode
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,8 +13,9 @@ import org.robolectric.annotation.Config
 class NetGateVpnServiceStoppingGuardTest {
 
     @Test
-    fun `late publishRuntimeState cannot mark a stopping service as running`() {
+    fun `late publishRuntimeState cannot alter a stopping service runtime state`() {
         val service = NetGateVpnService()
+        val initialRuntimeState = NetGateVpnService.runtimeState.value
 
         val stoppingField = NetGateVpnService::class.java.getDeclaredField("stopping")
         stoppingField.isAccessible = true
@@ -31,12 +32,13 @@ class NetGateVpnServiceStoppingGuardTest {
         publish.isAccessible = true
         publish.invoke(service, true, ActiveNetworkType.WIFI, 0, WebsiteFilterMode.OFF, false)
 
-        assertFalse(NetGateVpnService.runtimeState.value.isServiceRunning)
+        assertEquals(initialRuntimeState, NetGateVpnService.runtimeState.value)
     }
 
     @Test
-    fun `late network recompute cannot revive a stopping service`() {
+    fun `late network recompute cannot alter a stopping service runtime state`() {
         val service = NetGateVpnService()
+        val initialRuntimeState = NetGateVpnService.runtimeState.value
 
         val stoppingField = NetGateVpnService::class.java.getDeclaredField("stopping")
         stoppingField.isAccessible = true
@@ -46,6 +48,6 @@ class NetGateVpnServiceStoppingGuardTest {
         recompute.isAccessible = true
         recompute.invoke(service)
 
-        assertFalse(NetGateVpnService.runtimeState.value.isServiceRunning)
+        assertEquals(initialRuntimeState, NetGateVpnService.runtimeState.value)
     }
 }
