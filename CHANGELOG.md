@@ -1,6 +1,11 @@
 # What's New — NetGate 3.9.8
 
 ### Interface & Appearance
+- **Provider-matched DNS and VPN accents:** Cloudflare DNS uses its orange brand color, while VPN profile cards, status indicators, and navigation accents follow the selected or connected provider.
+- **VPN Guard is now VPN Hub in the interface:** navigation labels and related guidance reflect WireGuard, OpenVPN, and WARP support.
+- **Clearer protection status:** DPI bypass and HTTPS proxy cards use distinct colors for active, waiting, and disabled states, with consistent shield icons.
+- **Easier filter-log actions:** Allow and Block are larger, full-width actions, with lookup and utility icons arranged beneath them.
+- **App-list guidance:** a touch hint explains how to open app details, toggle network rules, or enter selection mode.
 - **Firewall filters stay visible:** app search and filter chips are always available, without opening a separate filter menu.
 - **Refined glass tabs and chips:** segmented controls and filter chips have clearer selection states, while the bottom navigation stays compact when its tabs scroll.
 - **Clearer rule states:** Wi-Fi and Data controls use status dots, tinted fills, and strike-through labels to make blocked rules easier to recognize.
