@@ -581,10 +581,11 @@ private fun SiteConnectionCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
+        // Accent follows the action badge (DPI bypassed = amber, ad blocked = red, tunneled/allowed = green).
+        // Risky connections always show red.
         borderAccent = when (record.riskLevel) {
             ConnectionRiskLevel.CRITICAL, ConnectionRiskLevel.SUSPICIOUS -> BlockedRed.copy(alpha = 0.6f)
-            ConnectionRiskLevel.NOTICE -> WarningAmber.copy(alpha = 0.45f)
-            ConnectionRiskLevel.SAFE -> null
+            else -> actionAccent.copy(alpha = 0.50f)
         },
         modifier = Modifier
             .fillMaxWidth()

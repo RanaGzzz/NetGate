@@ -987,16 +987,16 @@ private fun DnsStatusAndSetupCards(
 ) {
     val isCfActive = connectionDetails.isCloudflarePrivateDns
     val isAnyPrivateActive = connectionDetails.isPrivateDnsActive
-    val statusBorder = when {
+    // Keep an inactive system DNS state neutral rather than showing it as protected.
+    val statusAccent = when {
         isCfActive -> CloudflareOrange
-        isAnyPrivateActive -> MaterialTheme.colorScheme.primary
-        else -> null
+        isAnyPrivateActive -> EmeraldPrimary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        tintColor = if (isCfActive) CloudflareOrange.copy(alpha = 0.14f) else null,
-        borderAccent = statusBorder,
+        borderAccent = statusAccent.copy(alpha = 0.50f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1009,12 +1009,21 @@ private fun DnsStatusAndSetupCards(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = if (isCfActive) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
-                        contentDescription = null,
-                        tint = if (isCfActive) CloudflareOrange else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = statusAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, statusAccent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isCfActive) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
+                                contentDescription = null,
+                                tint = statusAccent,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
@@ -1026,7 +1035,7 @@ private fun DnsStatusAndSetupCards(
                                 else -> "System Private DNS: Off / Default"
                             },
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (isCfActive) CloudflareOrange else MaterialTheme.colorScheme.onSurface
+                            color = statusAccent
                         )
                         Text(
                             text = when {
@@ -1041,12 +1050,21 @@ private fun DnsStatusAndSetupCards(
                         )
                     }
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Dns,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = statusAccent.copy(alpha = 0.12f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = statusAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }

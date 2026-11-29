@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkCheck
@@ -225,13 +226,26 @@ fun WifiAnalysisContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.WifiFind,
-                            contentDescription = null,
-                            tint = WifiAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        val scanAccent = state.nearbyNetworks.firstOrNull()?.quality
+                            ?.takeIf { it != WifiSignalQuality.UNAVAILABLE }
+                            ?.let { qualityAccentColor(it) }
+                            ?: WifiAccent
+                        Surface(
+                            shape = CircleShape,
+                            color = scanAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, scanAccent.copy(alpha = 0.40f)),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Radar,
+                                    contentDescription = null,
+                                    tint = scanAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Nearby Wi-Fi Networks (${state.nearbyNetworks.size})",
                             style = MaterialTheme.typography.titleMedium,
@@ -564,20 +578,43 @@ private fun WifiSignalQualityGuideCard(
     activeQuality: WifiSignalQuality?,
     activeRssiDbm: Int?
 ) {
+    // Accent follows the quality of the current connection (green / blue / amber / red).
+    val guideAccent = activeQuality
+        ?.takeIf { it != WifiSignalQuality.UNAVAILABLE }
+        ?.let { qualityAccentColor(it) }
+        ?: EmeraldPrimary
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        borderAccent = EmeraldPrimary.copy(alpha = 0.40f),
+        borderAccent = guideAccent.copy(alpha = 0.50f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("wifi_quality_guide_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Wi-Fi Signal Quality Guide",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = guideAccent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, guideAccent.copy(alpha = 0.40f)),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SignalWifi4Bar,
+                            contentDescription = null,
+                            tint = guideAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Wi-Fi Signal Quality Guide",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = guideAccent
+                )
+            }
             Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -862,7 +899,12 @@ private fun WifiNetworkTelemetryCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        borderAccent = if (network.isCurrentlyConnected) accent else null,
+        // Card accent follows the signal strength colour (green / blue / amber / red).
+        borderAccent = if (rssi != null) {
+            accent.copy(alpha = if (network.isCurrentlyConnected) 0.9f else 0.50f)
+        } else {
+            null
+        },
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -875,12 +917,27 @@ private fun WifiNetworkTelemetryCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = if (network.isCurrentlyConnected) Icons.Rounded.SignalWifi4Bar else Icons.Rounded.Wifi,
-                        contentDescription = null,
-                        tint = if (rssi != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    val badgeTint = if (rssi != null) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        shape = CircleShape,
+                        color = badgeTint.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, badgeTint.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = when (network.quality) {
+                                    WifiSignalQuality.EXCELLENT -> Icons.Rounded.SignalWifi4Bar
+                                    WifiSignalQuality.GOOD, WifiSignalQuality.FAIR -> Icons.Rounded.Wifi
+                                    WifiSignalQuality.WEAK -> Icons.Rounded.SignalWifiBad
+                                    WifiSignalQuality.UNAVAILABLE -> Icons.Rounded.WifiOff
+                                },
+                                contentDescription = null,
+                                tint = badgeTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(

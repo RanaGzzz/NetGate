@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.accentColor
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -65,13 +66,13 @@ fun SmartProtectionProfileCard(
     onSelectProfile: (SmartProtectionProfile) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val primaryAccent = MaterialTheme.colorScheme.primary
-    val selectedBg = MaterialTheme.colorScheme.primaryContainer
-    val selectedOnBg = MaterialTheme.colorScheme.onPrimaryContainer
+    // Every profile has its own accent; the card, the selected chip and the info row follow it.
+    val accent = currentProfile.accentColor()
+    val onSurface = MaterialTheme.colorScheme.onSurface
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        borderAccent = primaryAccent.copy(alpha = 0.42f),
+        borderAccent = accent.copy(alpha = 0.50f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("smart_protection_profile_card")
@@ -90,7 +91,7 @@ fun SmartProtectionProfileCard(
                     text = "Smart Protection Profiles",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = onSurface
                 )
             }
 
@@ -104,20 +105,21 @@ fun SmartProtectionProfileCard(
             ) {
                 SmartProtectionProfile.entries.forEach { profile ->
                     val isSelected = profile == currentProfile
+                    val chipAccent = profile.accentColor()
 
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isSelected) {
-                            selectedBg
+                            chipAccent.copy(alpha = 0.20f)
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                         },
                         border = BorderStroke(
                             1.dp,
                             if (isSelected) {
-                                primaryAccent.copy(alpha = 0.65f)
+                                chipAccent.copy(alpha = 0.75f)
                             } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                chipAccent.copy(alpha = 0.30f)
                             }
                         ),
                         modifier = Modifier
@@ -134,31 +136,31 @@ fun SmartProtectionProfileCard(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clip(CircleShape)
-                                        .background(primaryAccent.copy(alpha = 0.20f)),
+                                        .background(chipAccent.copy(alpha = 0.25f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Selected",
-                                        tint = selectedOnBg,
+                                        tint = chipAccent,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = profile.title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = selectedOnBg
-                                )
                             } else {
-                                Text(
-                                    text = profile.title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(chipAccent)
                                 )
                             }
+                            Spacer(modifier = Modifier.width(if (isSelected) 6.dp else 8.dp))
+                            Text(
+                                text = profile.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) chipAccent else onSurface
+                            )
                         }
                     }
                 }
@@ -168,7 +170,8 @@ fun SmartProtectionProfileCard(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                color = accent.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -180,7 +183,7 @@ fun SmartProtectionProfileCard(
                     Icon(
                         imageVector = Icons.Rounded.Bolt,
                         contentDescription = null,
-                        tint = primaryAccent,
+                        tint = accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))

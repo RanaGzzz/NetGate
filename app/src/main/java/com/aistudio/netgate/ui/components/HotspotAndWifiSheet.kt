@@ -622,14 +622,15 @@ private fun HotspotClientsCard(
     onClearAllStats: () -> Unit
 ) {
     val context = LocalContext.current
+    val clientsAccent = if (hotspotState.clients.isNotEmpty()) EmeraldPrimary else WifiAccent
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
+        borderAccent = clientsAccent.copy(alpha = 0.50f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hotspot_clients_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            val clientsAccent = if (hotspotState.clients.isNotEmpty()) EmeraldPrimary else WifiAccent
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -937,7 +938,7 @@ private fun WifiAutomationCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = if (isLocked) BlockedRed.copy(alpha = 0.6f) else null,
+        borderAccent = (if (isLocked) BlockedRed else WifiAccent).copy(alpha = if (isLocked) 0.6f else 0.50f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("wifi_automation_card")

@@ -96,6 +96,7 @@ import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.countryAccent
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
@@ -262,31 +263,43 @@ private fun SpeedTestConnectionLocationRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 10.dp)
         ) {
-            Icon(
-                imageVector = connectionIcon,
-                contentDescription = null,
-                tint = connectionTint,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = networkLabel.ifBlank { "Active Network" },
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            FrostedSurface(
+                shape = CircleShape,
+                borderAccent = connectionTint.copy(alpha = 0.50f),
+                modifier = Modifier.testTag("speed_test_connection_pill")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = connectionIcon,
+                        contentDescription = null,
+                        tint = connectionTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = networkLabel.ifBlank { "Active Network" },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = connectionTint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
+        // Country pill takes its colour from the country's flag (Saudi Arabia = green, Japan = red, ...).
+        val flagAccent = countryAccent(countryLabel) ?: MaterialTheme.colorScheme.onSurfaceVariant
         FrostedSurface(
             shape = CircleShape,
-            tintColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+            borderAccent = flagAccent.copy(alpha = 0.55f),
             modifier = Modifier.testTag("speed_test_country_pill")
         ) {
             Row(
@@ -296,14 +309,14 @@ private fun SpeedTestConnectionLocationRow(
                 Icon(
                     imageVector = Icons.Rounded.LocationOn,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = flagAccent,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = countryLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = flagAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

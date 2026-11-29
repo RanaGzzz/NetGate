@@ -123,6 +123,7 @@ import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.countryAccent
 import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.accentColor
 
@@ -525,24 +526,43 @@ fun VpnGuardContent(
                 item(key = "wg_quick_actions") {
                     FrostedSurface(
                         shape = RoundedCornerShape(22.dp),
+                        borderAccent = WifiAccent.copy(alpha = 0.50f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "Load or Generate Profiles",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Create a live Cloudflare WARP config, or import your own WireGuard (.conf) and OpenVPN (.ovpn) files to connect securely.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = WifiAccent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.40f)),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Cloud,
+                                            contentDescription = null,
+                                            tint = WifiAccent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Load or Generate Profiles",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = WifiAccent
+                                    )
+                                    Text(
+                                        text = "Create a live Cloudflare WARP config, or import your own WireGuard (.conf) and OpenVPN (.ovpn) files to connect securely.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
 
                             FilledTonalButton(
@@ -1403,9 +1423,15 @@ private fun VpnGateServerCard(
     onDownloadOvpn: () -> Unit,
     onCopyOvpn: () -> Unit
 ) {
+    // Accent follows the country flag (Japan = red, Saudi Arabia = green, ...); active servers are green.
+    val flagAccent = countryAccent(server.countryShort) ?: countryAccent(server.countryLong)
+    val serverAccent = when {
+        isActive -> EmeraldPrimary
+        else -> flagAccent ?: MaterialTheme.colorScheme.primary
+    }
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        borderAccent = if (isActive) EmeraldPrimary else null,
+        borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1421,6 +1447,7 @@ private fun VpnGateServerCard(
                 Text(
                     text = server.countryLong,
                     style = MaterialTheme.typography.titleMedium,
+                    color = serverAccent,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
