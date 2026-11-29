@@ -9,15 +9,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPInputStream
@@ -1117,38 +1125,91 @@ object AdBlockFilterEngine {
      * Forwards a wireformat DNS query over RFC 8484 DNS-over-HTTPS to the chosen upstream server.
      * Because NetGateVpnService excludes itself via addDisallowedApplication(packageName),
      * HTTPS traffic bypasses the local TUN cleanly without packet loops.
+     *
+     * Returns null when the endpoint failed, answered with a non-2xx status, or returned something
+     * that is not a DNS message.
      */
     fun forwardDnsOverHttps(
         dnsPayload: ByteArray,
-        dohEndpointUrl: String = "https://1.1.1.1/dns-query"
+        dohEndpointUrl: String = DEFAULT_DOH_ENDPOINT
     ): ByteArray? {
-        val targetUrl = dohEndpointUrl.trim().ifEmpty { "https://1.1.1.1/dns-query" }
-        var connection: HttpsURLConnection? = null
+        if (dnsPayload.size < 12 || dnsPayload.size > MAX_DOH_PAYLOAD_BYTES) return null
+        val targetUrl = dohEndpointUrl.trim().ifEmpty { DEFAULT_DOH_ENDPOINT }
         return try {
-            val url = URL(targetUrl)
-            connection = (url.openConnection() as HttpsURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 1600
-                readTimeout = 1600
-                doOutput = true
-                useCaches = false
-                setRequestProperty("Content-Type", "application/dns-message")
-                setRequestProperty("Accept", "application/dns-message")
-                setRequestProperty("Connection", "close")
-                setFixedLengthStreamingMode(dnsPayload.size)
-            }
-            connection.outputStream.use { it.write(dnsPayload) }
-            if (connection.responseCode in 200..299) {
-                val resp = connection.inputStream.use { it.readBytes() }
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Accept", "application/dns-message")
+                .post(dnsPayload.toRequestBody(DOH_MEDIA_TYPE))
+                .build()
+            dohClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body ?: return null
+                if (body.contentLength() > MAX_DOH_RESPONSE_BYTES) return null
+                val resp = readCapped(body.byteStream(), MAX_DOH_RESPONSE_BYTES) ?: return null
                 if (resp.size >= 12) resp else null
-            } else {
-                null
             }
         } catch (_: Exception) {
             null
-        } finally {
-            runCatching { connection?.disconnect() }
         }
+    }
+
+    /**
+     * Shared DNS-over-HTTPS client (RFC 8484 POST).
+     *
+     * This used to open `HttpsURLConnection` per query with `Connection: close`, so every DNS
+     * lookup paid a new TCP connection, a full TLS handshake and a fresh file descriptor. One
+     * pooled OkHttp client is now shared by the tunnel, the DoH speed test and the self-test:
+     * keep-alive connections are reused (HTTP/2 multiplexing when the endpoint offers it), stale
+     * pooled connections are retried transparently, and the pool is drained when the tunnel stops
+     * or the network changes so nothing lingers on a dead interface.
+     *
+     * TLS validation is untouched: default platform socket factory, trust manager and hostname
+     * verifier, exactly like the previous `HttpsURLConnection` path. Per-socket timeouts keep the
+     * original 1600 ms bounds, and the 4 s call timeout also bounds the retry a stale pooled
+     * connection costs. Concurrency is bounded upstream of this client by the DNS pipeline's
+     * 64-permit semaphore; calls here block the caller rather than queueing.
+     */
+    private val dohClient: OkHttpClient by lazy {
+        val client = OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(DOH_MAX_IDLE_CONNECTIONS, DOH_KEEP_ALIVE_SECONDS, TimeUnit.SECONDS))
+            .connectTimeout(DOH_CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(DOH_READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .writeTimeout(DOH_WRITE_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(DOH_CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        dohClientCreated = true
+        client
+    }
+
+    @Volatile
+    private var dohClientCreated = false
+
+    /**
+     * Drops pooled keep-alive connections and aborts in-flight DoH calls.
+     *
+     * Called when the tunnel stops and when the underlying network changes: a connection bound to
+     * the old interface would otherwise be reused and fail once before OkHttp retries it.
+     */
+    fun closeDohConnections() {
+        if (!dohClientCreated) return
+        runCatching { dohClient.dispatcher.cancelAll() }
+        runCatching { dohClient.connectionPool.evictAll() }
+    }
+
+    /** Reads at most [cap] bytes, returning null when the response is larger. */
+    private fun readCapped(stream: InputStream, cap: Int): ByteArray? {
+        val out = ByteArrayOutputStream(512)
+        val buffer = ByteArray(2048)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > cap) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     /**
@@ -1194,6 +1255,17 @@ object AdBlockFilterEngine {
             runCatching { connection?.disconnect() }
         }
     }
+
+    private const val DEFAULT_DOH_ENDPOINT = "https://1.1.1.1/dns-query"
+    private const val DOH_CONNECT_TIMEOUT_MS = 1600
+    private const val DOH_READ_TIMEOUT_MS = 1600
+    private const val DOH_WRITE_TIMEOUT_MS = 1600
+    private const val DOH_CALL_TIMEOUT_MS = 4000
+    private const val DOH_MAX_IDLE_CONNECTIONS = 4
+    private const val DOH_KEEP_ALIVE_SECONDS = 300L
+    private const val MAX_DOH_PAYLOAD_BYTES = 65_535
+    private const val MAX_DOH_RESPONSE_BYTES = 65_535
+    private val DOH_MEDIA_TYPE = "application/dns-message".toMediaType()
 
     private val YOUTUBE_AD_DOMAINS: Set<String> = setOf(
         "ads.youtube.com",

@@ -347,6 +347,7 @@ class NetGateVpnService : VpnService() {
             // The shared capture is now reused for a few seconds; a connectivity event is the one
             // moment it must not be, so drop it here instead of shortening the TTL again.
             NetworkSnapshotProvider.shared.invalidate()
+            onNetworkChanged()
             if (stopping) return
             val caps = connectivityManager?.getNetworkCapabilities(network) ?: return
             updateNetworkSet(network, caps, available = true)
@@ -360,6 +361,7 @@ class NetGateVpnService : VpnService() {
 
         override fun onLost(network: Network) {
             NetworkSnapshotProvider.shared.invalidate()
+            onNetworkChanged()
             if (stopping) return
             synchronized(this@NetGateVpnService) {
                 wifiNetworks.remove(network)
@@ -368,6 +370,18 @@ class NetGateVpnService : VpnService() {
             }
             recomputeNetworkAndRebuild()
         }
+    }
+
+    /**
+     * A different underlying network means both remembered answers and pooled DoH connections were
+     * produced for the old route. Blocked answers are never cached, so this only affects stale
+     * addresses; the pool drain avoids a failed request on a connection bound to a dead interface.
+     * Kept off [ConnectivityManager.NetworkCallback.onCapabilitiesChanged], which fires far more
+     * often than the network actually changes.
+     */
+    private fun onNetworkChanged() {
+        DnsResponseCache.clear()
+        AdBlockFilterEngine.closeDohConnections()
     }
 
     override fun onCreate() {
@@ -547,6 +561,8 @@ class NetGateVpnService : VpnService() {
         closeVpnInterface()
         // Socket ownership belongs to this session; nothing may survive a restart.
         synchronized(flowOwnerCacheLock) { flowOwnerCache.clear() }
+        // Pooled DoH connections and in-flight lookups belong to the interface that just went away.
+        AdBlockFilterEngine.closeDohConnections()
         _runtimeState.value = VpnRuntimeState()
         VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onDestroy()

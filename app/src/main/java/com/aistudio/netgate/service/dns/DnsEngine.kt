@@ -20,7 +20,8 @@ import com.aistudio.netgate.service.policy.PolicyDecision
  */
 class DnsEngine(
     private val transportManager: DnsTransportManager = DnsTransportManager(),
-    private val responder: DnsResponseBuilder = DnsResponseBuilder
+    private val responder: DnsResponseBuilder = DnsResponseBuilder,
+    private val singleFlight: DnsSingleFlight = DnsSingleFlight()
 ) {
 
     /** Parses an intercepted UDP/53 packet; returns null for non-DNS or malformed traffic. */
@@ -165,11 +166,15 @@ class DnsEngine(
             }
         }
 
-        val upstream = transportManager.resolve(
-            dnsPayload = query.dnsPayload,
-            domain = query.domain,
-            context = resolutionContext
-        )
+        // Duplicate bursts for one question share a single transport-chain run. The answer comes
+        // back rebound to this query's transaction ID, so the response below is built per client.
+        val upstream = singleFlight.resolve(query.dnsPayload) {
+            transportManager.resolve(
+                dnsPayload = query.dnsPayload,
+                domain = query.domain,
+                context = resolutionContext
+            )
+        }
         val upstreamPayload = upstream.payload ?: return DnsOutcome.Dropped
 
         // A forged/poisoned answer never taught the cache anything, and a TTL-less answer is
