@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.aistudio.netgate.data.network.SpeedTestPhase
 import com.aistudio.netgate.data.network.SpeedTestState
@@ -147,6 +148,26 @@ class VideoPlaybackTest {
             }
         }
 
+        composeRule.onNodeWithTag("speed_test_country_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("speed_test_action_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("speed_test_metrics_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("DL").assertIsDisplayed()
+        composeRule.onNodeWithText("UL").assertIsDisplayed()
+        composeRule.onNodeWithText("PING").assertIsDisplayed()
+        composeRule.onNodeWithText("JITTER").assertIsDisplayed()
+        composeRule.onNodeWithText("LOSS").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("game_latency_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("GAME LATENCY").assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_valorant").assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_league").assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_cod").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_fortnite").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_header").performScrollTo().performClick()
+        composeRule.onNodeWithTag("game_latency_card_valorant").assertDoesNotExist()
+        composeRule.onNodeWithTag("game_latency_header").performClick()
+        composeRule.onNodeWithTag("game_latency_card_valorant").assertIsDisplayed()
+
         composeRule.onNodeWithTag("video_playback_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Video Playback Test").assertIsDisplayed()
         composeRule.onNodeWithTag("video_max_resolution_badge").assertTextContains("Up to 1080p")
@@ -157,6 +178,11 @@ class VideoPlaybackTest {
                 .assertIsDisplayed()
             composeRule.onNodeWithText(tier.shortLabel).assertIsDisplayed()
         }
+
+        composeRule.onNodeWithTag("video_details_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show Details").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_details_toggle").performClick()
+        composeRule.onNodeWithText("Hide Details").assertIsDisplayed()
 
         composeRule.onNodeWithTag("video_test_action_button")
             .performScrollTo()

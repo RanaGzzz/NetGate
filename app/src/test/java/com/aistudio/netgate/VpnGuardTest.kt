@@ -231,11 +231,17 @@ class VpnGuardTest {
         }
 
         composeRule.onNodeWithTag("vpn_guard_hero_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("vpn_guard_generate_warp_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("vpn_guard_tab_quick_connect").assertIsDisplayed()
         composeRule.onNodeWithTag("vpn_guard_screen").performScrollToNode(hasText("Proton NL"))
         composeRule.onNodeWithText("Proton NL").assertIsDisplayed()
-        composeRule.onNodeWithTag("vpn_guard_screen").performScrollToIndex(1)
-        composeRule.onNodeWithTag("vpn_guard_tab_vpngate").performScrollTo().performClick()
+        composeRule.onNodeWithTag("vpn_guard_screen").performScrollToNode(hasTestTag("about_vpn_hub_card"))
+        composeRule.onNodeWithTag("about_vpn_hub_card").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("vpn_guard_screen").performScrollToIndex(0)
+        composeRule.onNodeWithTag("vpn_guard_tab_add_config").performScrollTo().performClick()
+        composeRule.onNodeWithTag("vpn_guard_generate_warp_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("vpn_guard_tab_server_list").performScrollTo().performClick()
         assertEquals(VpnGuardSubTab.VPNGATE, activeTab)
     }
 

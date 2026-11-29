@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
@@ -65,6 +67,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -122,6 +125,12 @@ import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.accentColor
+
+private enum class VpnHubMainTab(val label: String) {
+    QUICK_CONNECT("Quick Connect"),
+    ADD_CONFIG("Add Config"),
+    SERVER_LIST("Server List")
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -264,6 +273,21 @@ fun VpnGuardContent(
     val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
     val selectedProfile = state.profiles.firstOrNull { it.id == state.selectedProfileId }
 
+    var isAddConfigSelected by rememberSaveable { mutableStateOf(false) }
+    var lastServerSubTab by rememberSaveable { mutableStateOf(VpnGuardSubTab.VPNGATE) }
+    LaunchedEffect(state.selectedSubTab) {
+        if (state.selectedSubTab == VpnGuardSubTab.VPNGATE || state.selectedSubTab == VpnGuardSubTab.PROVIDERS) {
+            lastServerSubTab = state.selectedSubTab
+            isAddConfigSelected = false
+        }
+    }
+    val activeMainTab = when {
+        state.selectedSubTab == VpnGuardSubTab.VPNGATE || state.selectedSubTab == VpnGuardSubTab.PROVIDERS ->
+            VpnHubMainTab.SERVER_LIST
+        isAddConfigSelected -> VpnHubMainTab.ADD_CONFIG
+        else -> VpnHubMainTab.QUICK_CONNECT
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -277,158 +301,92 @@ fun VpnGuardContent(
             .widthIn(max = 860.dp)
             .testTag("vpn_guard_screen")
     ) {
-        item(key = "vpn_guard_hero") {
-            VpnGuardHeroCard(
-                state = state,
-                selectedProfile = selectedProfile,
-                isLocalFirewallActive = isLocalFirewallActive,
-                nowMillis = nowMillis,
-                onConnect = { profile -> connectWithPermissionCheck(profile) },
-                onDisconnect = { restoreFw -> onDisconnect(restoreFw) },
-                onQuickGenerateWarpAndConnect = {
-                    val prep = VpnService.prepare(context)
-                    if (prep == null) {
-                        onGenerateWarpProfile("Cloudflare WARP", VpnGuardRoutingMode.WHOLE_SYSTEM, emptySet(), true)
-                        } else {
-                            pendingWarpConnectAfterPermission = true
-                            vpnPermissionLauncher.launch(prep)
-                        }
-                    },
-                    onOpenVpnLogs = onOpenVpnLogs
-                )
-        }
-
         item(key = "vpn_guard_subtabs") {
-            val subTabs = VpnGuardSubTab.entries
-            val subTabItems = subTabs.map { tab ->
-                val label = when (tab) {
-                    VpnGuardSubTab.PROFILES -> "${tab.label} (${state.profiles.size})"
-                    VpnGuardSubTab.VPNGATE -> if (state.vpnGateServers.isNotEmpty()) {
-                        "${tab.label} (${state.vpnGateServers.size})"
-                    } else {
-                        tab.label
-                    }
-                    VpnGuardSubTab.PROVIDERS -> tab.label
+            val mainTabs = VpnHubMainTab.entries
+            val mainTabItems = mainTabs.map { tab ->
+                val icon = when (tab) {
+                    VpnHubMainTab.QUICK_CONNECT -> Icons.Rounded.Bolt
+                    VpnHubMainTab.ADD_CONFIG -> Icons.Rounded.Add
+                    VpnHubMainTab.SERVER_LIST -> Icons.Rounded.Public
                 }
-                val (activeIcon, inactiveIcon) = when (tab) {
-                    VpnGuardSubTab.PROFILES -> Icons.Rounded.Shield to Icons.Outlined.Shield
-                    VpnGuardSubTab.VPNGATE -> Icons.Rounded.Public to Icons.Outlined.Public
-                    VpnGuardSubTab.PROVIDERS -> Icons.Rounded.Cloud to Icons.Outlined.Cloud
+                val tag = when (tab) {
+                    VpnHubMainTab.QUICK_CONNECT -> "vpn_guard_tab_quick_connect"
+                    VpnHubMainTab.ADD_CONFIG -> "vpn_guard_tab_add_config"
+                    VpnHubMainTab.SERVER_LIST -> "vpn_guard_tab_server_list"
                 }
                 GlassTabItem(
-                    label = label,
-                    testTag = "vpn_guard_tab_${tab.name.lowercase()}",
-                    activeIcon = activeIcon,
-                    inactiveIcon = inactiveIcon
+                    label = tab.label,
+                    testTag = tag,
+                    activeIcon = icon,
+                    inactiveIcon = icon
                 )
             }
             GlassTabs(
-                items = subTabItems,
-                selectedIndex = subTabs.indexOf(state.selectedSubTab).coerceAtLeast(0),
-                onSelect = { index -> onSelectSubTab(subTabs[index]) },
+                items = mainTabItems,
+                selectedIndex = mainTabs.indexOf(activeMainTab).coerceAtLeast(0),
+                onSelect = { index ->
+                    when (mainTabs[index]) {
+                        VpnHubMainTab.QUICK_CONNECT -> {
+                            isAddConfigSelected = false
+                            onSelectSubTab(VpnGuardSubTab.PROFILES)
+                        }
+                        VpnHubMainTab.ADD_CONFIG -> {
+                            isAddConfigSelected = true
+                            onSelectSubTab(VpnGuardSubTab.PROFILES)
+                        }
+                        VpnHubMainTab.SERVER_LIST -> {
+                            isAddConfigSelected = false
+                            onSelectSubTab(lastServerSubTab)
+                        }
+                    }
+                },
                 variant = GlassTabVariant.TOP_SEGMENTED,
-                minScrollableTabWidth = 108.dp
+                minScrollableTabWidth = 104.dp
             )
         }
 
-        when (state.selectedSubTab) {
-            VpnGuardSubTab.PROFILES -> {
-                item(key = "wg_quick_actions") {
-                    FrostedSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Load or Generate VPN Configs",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Generate live Cloudflare WARP configs, or import WireGuard (.conf) and OpenVPN (.ovpn) profiles to connect directly inside NetGate with per-app split tunneling.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        onGenerateWarpProfile(
-                                            "Cloudflare WARP",
-                                            VpnGuardRoutingMode.WHOLE_SYSTEM,
-                                            emptySet(),
-                                            false
-                                        )
-                                    },
-                                    enabled = !state.isGeneratingWarp,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.testTag("vpn_guard_generate_warp_button")
-                                ) {
-                                    if (state.isGeneratingWarp) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bolt,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (state.isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf")
-                                }
-
-                                OutlinedButton(
-                                    onClick = { importFileLauncher.launch(arrayOf("*/*")) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.testTag("vpn_guard_import_conf_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FileOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Load .conf / .ovpn")
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showPasteDialog = true },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.testTag("vpn_guard_paste_conf_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentPaste,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Paste Config")
-                                }
-
-                                OutlinedButton(
-                                    onClick = { onGenerateKeypairTemplate("Custom WireGuard") },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.testTag("vpn_guard_keypair_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.EnhancedEncryption,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("New Keypair .conf")
-                                }
+        when (activeMainTab) {
+            VpnHubMainTab.QUICK_CONNECT -> {
+                item(key = "vpn_guard_hero") {
+                    VpnGuardHeroCard(
+                        state = state,
+                        selectedProfile = selectedProfile,
+                        isLocalFirewallActive = isLocalFirewallActive,
+                        nowMillis = nowMillis,
+                        onConnect = { profile -> connectWithPermissionCheck(profile) },
+                        onDisconnect = { restoreFw -> onDisconnect(restoreFw) },
+                        onQuickGenerateWarpAndConnect = {
+                            val prep = VpnService.prepare(context)
+                            if (prep == null) {
+                                onGenerateWarpProfile("Cloudflare WARP", VpnGuardRoutingMode.WHOLE_SYSTEM, emptySet(), true)
+                            } else {
+                                pendingWarpConnectAfterPermission = true
+                                vpnPermissionLauncher.launch(prep)
                             }
-                        }
+                        },
+                        onOpenVpnLogs = onOpenVpnLogs
+                    )
+                }
+
+                item(key = "saved_profiles_heading") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp)
+                            .padding(top = 2.dp)
+                    ) {
+                        Text(
+                            text = "Saved Profiles",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Manage your saved connections, adjust routing rules (split-tunneling), and connect instantly.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -459,7 +417,7 @@ fun VpnGuardContent(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Tap \"Generate WARP .conf\" for an instant free Cloudflare WARP profile, load a WireGuard .conf or OpenVPN .ovpn file, or connect directly in VPNGate Live.",
+                                    text = "Open Add Config for an instant free Cloudflare WARP profile, load a WireGuard .conf or OpenVPN .ovpn file, or connect directly in Server List.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -526,188 +484,365 @@ fun VpnGuardContent(
                         )
                     }
                 }
+
+                item(key = "about_vpn_hub") {
+                    FrostedSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("about_vpn_hub_card")
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lightbulb,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "About VPN Hub",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "VPN Hub is your central command for secure networking. It combines the speed of Cloudflare WARP for instant privacy, the flexibility of custom WireGuard & OpenVPN configs, and the power of VPNGate relays for accessing geo-restricted content. Use split-tunneling to choose exactly which apps route through the VPN without slowing down your whole device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
-            VpnGuardSubTab.VPNGATE -> {
-                item(key = "vpngate_controls") {
+            VpnHubMainTab.ADD_CONFIG -> {
+                item(key = "wg_quick_actions") {
                     FrostedSurface(
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "VPNGate Live Relay Directory",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Connect directly inside NetGate via built-in OpenVPN3 — with per-app split tunneling & live speed telemetry",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                FilledTonalButton(
-                                    onClick = { onRefreshVpnGate(true) },
-                                    enabled = !state.isLoadingVpnGate,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.testTag("vpngate_refresh_button")
-                                ) {
-                                    if (state.isLoadingVpnGate) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Refresh")
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = state.vpnGateSearchQuery,
-                                onValueChange = onVpnGateSearchChange,
-                                singleLine = true,
-                                placeholder = { Text("Filter by country (Japan, Germany, US), IP, or operator…") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Search, contentDescription = null)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("vpngate_search_input")
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            val sortModes = VpnGateSortMode.entries
-                            GlassTabs(
-                                items = sortModes.map { mode ->
-                                    GlassTabItem(label = mode.label)
-                                },
-                                selectedIndex = sortModes.indexOf(state.vpnGateSortMode),
-                                onSelect = { index -> onVpnGateSortChange(sortModes[index]) },
-                                variant = GlassTabVariant.CHIP,
-                                minScrollableTabWidth = 88.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                if (state.isLoadingVpnGate && state.vpnGateServers.isEmpty()) {
-                    item(key = "vpngate_loading") {
-                        FrostedSurface(
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text("Fetching live VPNGate server list via DoH-resilient transport…")
-                            }
-                        }
-                    }
-                } else if (state.vpnGateError != null && state.vpnGateServers.isEmpty()) {
-                    item(key = "vpngate_error") {
-                        FrostedSurface(
-                            shape = RoundedCornerShape(20.dp),
-                            borderAccent = BlockedRed,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "Unable to reach VPNGate feed",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = BlockedRed,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = "Load or Generate Profiles",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = state.vpnGateError,
+                                    text = "Create a live Cloudflare WARP config, or import your own WireGuard (.conf) and OpenVPN (.ovpn) files to connect securely.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                OutlinedButton(onClick = { onRefreshVpnGate(true) }) {
-                                    Text("Retry Fetch")
-                                }
                             }
-                        }
-                    }
-                } else {
-                    items(state.vpnGateServers.take(80), key = { "${it.hostName}_${it.ip}" }) { server ->
-                        val deterministicId = "vpngate_${server.ip.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
-                        val matchesActive = (isConnected || isConnecting) &&
-                            (runtime.activeProfileId == deterministicId || runtime.activeServerIp == server.ip)
-                        VpnGateServerCard(
-                            server = server,
-                            isActive = matchesActive,
-                            isConnecting = isConnecting && matchesActive,
-                            onConnectDirect = { connectVpnGateWithPermissionCheck(server) },
-                            onDisconnect = { onDisconnect(false) },
-                            onSaveProfile = {
-                                val saveCallback = onSaveVpnGateServer
-                                if (saveCallback != null) {
-                                    saveCallback(server)
-                                } else {
-                                    onImportWireGuardConfig(
-                                        server.ovpnConfig,
-                                        "${server.countryLong} (${server.ip}).ovpn",
+
+                            FilledTonalButton(
+                                onClick = {
+                                    onGenerateWarpProfile(
+                                        "Cloudflare WARP",
                                         VpnGuardRoutingMode.WHOLE_SYSTEM,
-                                        emptySet()
+                                        emptySet(),
+                                        false
+                                    )
+                                },
+                                enabled = !state.isGeneratingWarp,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vpn_guard_generate_warp_button")
+                            ) {
+                                if (state.isGeneratingWarp) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bolt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            },
-                            onDownloadOvpn = {
-                                val fileName = "vpngate_${server.countryShort.lowercase()}_${server.ip.replace('.', '_')}.ovpn"
-                                startExportConfig(fileName, server.ovpnConfig)
-                            },
-                            onCopyOvpn = {
-                                copyToClipboard(context, "VPNGate .ovpn (${server.countryLong})", server.ovpnConfig)
-                                onNotifyMessage("Copied ${server.countryLong} .ovpn config")
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (state.isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf")
                             }
-                        )
+
+                            OutlinedButton(
+                                onClick = { importFileLauncher.launch(arrayOf("*/*")) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vpn_guard_import_conf_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Load .conf / .ovpn File")
+                            }
+
+                            OutlinedButton(
+                                onClick = { showPasteDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vpn_guard_paste_conf_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentPaste,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Paste Config Text")
+                            }
+
+                            OutlinedButton(
+                                onClick = { onGenerateKeypairTemplate("Custom WireGuard") },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vpn_guard_keypair_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EnhancedEncryption,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("New Keypair .conf")
+                            }
+                        }
                     }
                 }
             }
 
-            VpnGuardSubTab.PROVIDERS -> {
-                item(key = "open_source_providers") {
-                    OpenSourceProvidersSection(
-                        isGeneratingWarp = state.isGeneratingWarp,
-                        onGenerateWarp = {
-                            onGenerateWarpProfile(
-                                "Cloudflare WARP",
-                                VpnGuardRoutingMode.WHOLE_SYSTEM,
-                                emptySet(),
-                                false
+            VpnHubMainTab.SERVER_LIST -> {
+                val activeServerSubTab = if (state.selectedSubTab == VpnGuardSubTab.PROVIDERS) {
+                    VpnGuardSubTab.PROVIDERS
+                } else {
+                    VpnGuardSubTab.VPNGATE
+                }
+
+                item(key = "server_list_subtabs") {
+                    val serverTabs = listOf(VpnGuardSubTab.VPNGATE, VpnGuardSubTab.PROVIDERS)
+                    GlassTabs(
+                        items = serverTabs.map { tab ->
+                            val label = when (tab) {
+                                VpnGuardSubTab.VPNGATE -> if (state.vpnGateServers.isNotEmpty()) {
+                                    "${tab.label} (${state.vpnGateServers.size})"
+                                } else {
+                                    tab.label
+                                }
+                                else -> tab.label
+                            }
+                            GlassTabItem(
+                                label = label,
+                                testTag = "vpn_guard_tab_${tab.name.lowercase()}",
+                                showSelectedCheckmark = false
                             )
                         },
-                        onImportConf = { importFileLauncher.launch(arrayOf("*/*")) },
-                        onPasteConf = { showPasteDialog = true },
-                        onOpenVpnGate = { onSelectSubTab(VpnGuardSubTab.VPNGATE) },
-                        onOpenUrl = { url -> openBrowserUrl(context, url, onNotifyMessage) }
+                        selectedIndex = serverTabs.indexOf(activeServerSubTab).coerceAtLeast(0),
+                        onSelect = { index ->
+                            val target = serverTabs[index]
+                            lastServerSubTab = target
+                            onSelectSubTab(target)
+                        },
+                        variant = GlassTabVariant.CHIP,
+                        forceEqualWidth = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
+                }
+
+                if (activeServerSubTab == VpnGuardSubTab.PROVIDERS) {
+                    item(key = "open_source_providers") {
+                        OpenSourceProvidersSection(
+                            isGeneratingWarp = state.isGeneratingWarp,
+                            onGenerateWarp = {
+                                onGenerateWarpProfile(
+                                    "Cloudflare WARP",
+                                    VpnGuardRoutingMode.WHOLE_SYSTEM,
+                                    emptySet(),
+                                    false
+                                )
+                            },
+                            onImportConf = { importFileLauncher.launch(arrayOf("*/*")) },
+                            onPasteConf = { showPasteDialog = true },
+                            onOpenVpnGate = {
+                                lastServerSubTab = VpnGuardSubTab.VPNGATE
+                                onSelectSubTab(VpnGuardSubTab.VPNGATE)
+                            },
+                            onOpenUrl = { url -> openBrowserUrl(context, url, onNotifyMessage) }
+                        )
+                    }
+                } else {
+                    item(key = "vpngate_controls") {
+                        FrostedSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = state.vpnGateSearchQuery,
+                                        onValueChange = onVpnGateSearchChange,
+                                        singleLine = true,
+                                        placeholder = {
+                                            Text(
+                                                "Filter by country, IP, or operator…",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Search, contentDescription = null)
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("vpngate_search_input")
+                                    )
+                                    FilledTonalIconButton(
+                                        onClick = { onRefreshVpnGate(true) },
+                                        enabled = !state.isLoadingVpnGate,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("vpngate_refresh_button")
+                                    ) {
+                                        if (state.isLoadingVpnGate) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "Refresh VPNGate servers"
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                val sortModes = VpnGateSortMode.entries
+                                GlassTabs(
+                                    items = sortModes.map { mode ->
+                                        GlassTabItem(
+                                            label = mode.label,
+                                            showSelectedCheckmark = false
+                                        )
+                                    },
+                                    selectedIndex = sortModes.indexOf(state.vpnGateSortMode),
+                                    onSelect = { index -> onVpnGateSortChange(sortModes[index]) },
+                                    variant = GlassTabVariant.CHIP,
+                                    forceEqualWidth = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.isLoadingVpnGate && state.vpnGateServers.isEmpty()) {
+                        item(key = "vpngate_loading") {
+                            FrostedSurface(
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text("Fetching live VPNGate server list via DoH-resilient transport…")
+                                }
+                            }
+                        }
+                    } else if (state.vpnGateError != null && state.vpnGateServers.isEmpty()) {
+                        item(key = "vpngate_error") {
+                            FrostedSurface(
+                                shape = RoundedCornerShape(20.dp),
+                                borderAccent = BlockedRed,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(18.dp)) {
+                                    Text(
+                                        text = "Unable to reach VPNGate feed",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = BlockedRed,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = state.vpnGateError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    OutlinedButton(onClick = { onRefreshVpnGate(true) }) {
+                                        Text("Retry Fetch")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(state.vpnGateServers.take(80), key = { "${it.hostName}_${it.ip}" }) { server ->
+                            val deterministicId = "vpngate_${server.ip.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
+                            val matchesActive = (isConnected || isConnecting) &&
+                                (runtime.activeProfileId == deterministicId || runtime.activeServerIp == server.ip)
+                            VpnGateServerCard(
+                                server = server,
+                                isActive = matchesActive,
+                                isConnecting = isConnecting && matchesActive,
+                                onConnectDirect = { connectVpnGateWithPermissionCheck(server) },
+                                onDisconnect = { onDisconnect(false) },
+                                onSaveProfile = {
+                                    val saveCallback = onSaveVpnGateServer
+                                    if (saveCallback != null) {
+                                        saveCallback(server)
+                                    } else {
+                                        onImportWireGuardConfig(
+                                            server.ovpnConfig,
+                                            "${server.countryLong} (${server.ip}).ovpn",
+                                            VpnGuardRoutingMode.WHOLE_SYSTEM,
+                                            emptySet()
+                                        )
+                                    }
+                                },
+                                onDownloadOvpn = {
+                                    val fileName = "vpngate_${server.countryShort.lowercase()}_${server.ip.replace('.', '_')}.ovpn"
+                                    startExportConfig(fileName, server.ovpnConfig)
+                                },
+                                onCopyOvpn = {
+                                    copyToClipboard(context, "VPNGate .ovpn (${server.countryLong})", server.ovpnConfig)
+                                    onNotifyMessage("Copied ${server.countryLong} .ovpn config")
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1187,9 +1322,9 @@ private fun VpnGuardProfileCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            FlowRow(
+            Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Button(
@@ -1200,45 +1335,63 @@ private fun VpnGuardProfileCard(
                     } else {
                         ButtonDefaults.buttonColors()
                     },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        when {
+                        text = when {
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
-                        }
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 OutlinedButton(
                     onClick = onDownloadConf,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = if (isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.45f)
-                    )
+                    ),
+                    modifier = Modifier.weight(1.2f)
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Download .${profile.protocol.fileExtension}")
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Download .${profile.protocol.fileExtension}",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onViewConf,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(0.8f)
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("View")
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "View",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VpnGateServerCard(
     server: VpnGateServer,
@@ -1257,37 +1410,22 @@ private fun VpnGateServerCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = server.countryFlag,
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = server.countryLong,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${server.ip} • ${server.hostName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
+                Text(
+                    text = server.countryFlag,
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = server.countryLong,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = EmeraldPrimary.copy(alpha = 0.16f)
@@ -1297,26 +1435,39 @@ private fun VpnGateServerCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = EmeraldPrimary,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Speed: ${server.speedMbpsText} • Sessions: ${server.numVpnSessions} • Operator: ${server.operatorName.ifBlank { "Academic Volunteer" }}",
+                text = "${server.ip} • ${server.hostName}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Text(
+                text = "Speed: ${server.speedMbpsText} • Sessions: ${server.numVpnSessions} • ${server.operatorName.ifBlank { "Academic Volunteer" }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            FlowRow(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnectDirect() },
@@ -1327,7 +1478,10 @@ private fun VpnGateServerCard(
                         ButtonDefaults.buttonColors()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("vpngate_connect_${server.ip}")
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .testTag("vpngate_connect_${server.ip}")
                 ) {
                     if (isConnecting) {
                         CircularProgressIndicator(
@@ -1344,39 +1498,57 @@ private fun VpnGateServerCard(
                     }
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        when {
+                        text = when {
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
-                        }
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 FilledTonalButton(
                     onClick = onSaveProfile,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Save")
+                    Text(
+                        text = "Save",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onDownloadOvpn,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 40.dp)
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Download .ovpn")
+                    Icon(
+                        Icons.Rounded.Download,
+                        contentDescription = "Download .ovpn",
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onCopyOvpn,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 40.dp)
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Copy")
+                    Icon(
+                        Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy .ovpn",
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }
