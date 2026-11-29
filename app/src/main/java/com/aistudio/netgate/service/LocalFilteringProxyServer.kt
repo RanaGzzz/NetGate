@@ -246,7 +246,8 @@ class LocalFilteringProxyServer(
                     method = method,
                     target = target,
                     version = version,
-                    headerLines = lines.drop(1)
+                    // subList is a view: `drop(1)` copied the whole header block list per request.
+                    headerLines = lines.subList(1, lines.size)
                 )
             }
         } catch (_: Exception) {
@@ -316,8 +317,10 @@ class LocalFilteringProxyServer(
             val initialPayload = readInitialConnectPayload(clientIn)
             val peekLen = initialPayload.size
             if (peekLen > 0) {
-                val isClientHello = isTlsClientHello(initialPayload, peekLen)
-                val sniHost = if (isClientHello) extractTlsSniHostname(initialPayload, peekLen) else null
+                // Parsed once: the same walk feeds the SNI block decision and the segmentation below.
+                val hello = DpiBypassEngine.parseTlsClientHello(initialPayload, peekLen)
+                val isClientHello = hello != null
+                val sniHost = hello?.sniHost
                 if (!sniHost.isNullOrEmpty() && !sniHost.equals(host, ignoreCase = true)) {
                     val sniDecision = decisionFor(clientIp, sniHost, null)
                     val sniFullUrl = "https://$sniHost${if (targetPort != 443) ":$targetPort" else ""}"
@@ -353,7 +356,8 @@ class LocalFilteringProxyServer(
                             length = peekLen,
                             strategy = activeStrategy,
                             chunkSize = dpiConfig.chunkSize,
-                            fragmentDelayMs = dpiConfig.fragmentDelayMs
+                            fragmentDelayMs = dpiConfig.fragmentDelayMs,
+                            hello = hello
                         )
 
                         if (firstResp != null) {
@@ -390,7 +394,8 @@ class LocalFilteringProxyServer(
                                         length = peekLen,
                                         strategy = escalated,
                                         chunkSize = dpiConfig.chunkSize,
-                                        fragmentDelayMs = dpiConfig.fragmentDelayMs
+                                        fragmentDelayMs = dpiConfig.fragmentDelayMs,
+                                        hello = hello
                                     )
                                     if (escalatedResp != null) {
                                         clientOut.write(escalatedResp)
@@ -433,7 +438,8 @@ class LocalFilteringProxyServer(
                             length = peekLen,
                             strategy = activeStrategy,
                             chunkSize = dpiConfig.chunkSize,
-                            fragmentDelayMs = dpiConfig.fragmentDelayMs
+                            fragmentDelayMs = dpiConfig.fragmentDelayMs,
+                            hello = hello
                         )
                         if (activeStrategy != DpiStrategy.DIRECT) {
                             DpiBypassEngine.recordSuccess(activeHost, activeStrategy)
@@ -466,40 +472,46 @@ class LocalFilteringProxyServer(
         }
     }
 
+    /**
+     * Reads the first payload of a CONNECT tunnel, assembling a complete TLS ClientHello record when
+     * it arrives split across reads.
+     *
+     * The assembly buffer is allocated once at the record's declared size and filled in place; the
+     * previous version copied the first read into a `ByteArrayOutputStream`, grew it through a
+     * scratch buffer and then copied again on `toByteArray()`. The whole first read is handed back
+     * as-is when it already fills the scratch buffer, which is the common case for large
+     * post-quantum ClientHellos.
+     */
     private fun readInitialConnectPayload(clientIn: BufferedInputStream): ByteArray {
         val firstChunk = ByteArray(4096)
         val firstLen = runCatching { clientIn.read(firstChunk) }.getOrDefault(-1)
         if (firstLen <= 0) return ByteArray(0)
 
-        // If this is a TLS Handshake record (0x16 0x03 ...), assemble the complete ClientHello record
-        if (firstLen >= 5 &&
-            (firstChunk[0].toInt() and 0xFF) == 0x16 &&
-            (firstChunk[1].toInt() and 0xFF) == 0x03
+        // If this is not a TLS Handshake record (0x16 0x03 ...), hand the raw bytes over untouched.
+        if (firstLen < 5 ||
+            (firstChunk[0].toInt() and 0xFF) != 0x16 ||
+            (firstChunk[1].toInt() and 0xFF) != 0x03
         ) {
-            val recordPayloadLen = ((firstChunk[3].toInt() and 0xFF) shl 8) or (firstChunk[4].toInt() and 0xFF)
-            val totalExpected = (5 + recordPayloadLen).coerceIn(5, 16_384)
-            if (firstLen >= totalExpected) {
-                return firstChunk.copyOf(firstLen)
-            }
-            val assembled = ByteArrayOutputStream(totalExpected)
-            assembled.write(firstChunk, 0, firstLen)
-            val extraBuf = ByteArray(2048)
-            while (assembled.size() < totalExpected) {
-                val want = minOf(extraBuf.size, totalExpected - assembled.size())
-                val readMore = runCatching { clientIn.read(extraBuf, 0, want) }.getOrDefault(-1)
-                if (readMore <= 0) break
-                assembled.write(extraBuf, 0, readMore)
-            }
-            return assembled.toByteArray()
+            return if (firstLen == firstChunk.size) firstChunk else firstChunk.copyOf(firstLen)
         }
 
-        return firstChunk.copyOf(firstLen)
-    }
+        val recordPayloadLen = ((firstChunk[3].toInt() and 0xFF) shl 8) or (firstChunk[4].toInt() and 0xFF)
+        val totalExpected = (5 + recordPayloadLen).coerceIn(5, 16_384)
+        if (firstLen >= totalExpected) {
+            return if (firstLen == firstChunk.size) firstChunk else firstChunk.copyOf(firstLen)
+        }
 
-    private fun isTlsClientHello(packet: ByteArray, length: Int): Boolean {
-        return length >= 43 &&
-            (packet[0].toInt() and 0xFF) == 0x16 &&
-            (packet[5].toInt() and 0xFF) == 0x01
+        val assembled = ByteArray(totalExpected)
+        System.arraycopy(firstChunk, 0, assembled, 0, firstLen)
+        var filled = firstLen
+        while (filled < totalExpected) {
+            val readMore = runCatching {
+                clientIn.read(assembled, filled, totalExpected - filled)
+            }.getOrDefault(-1)
+            if (readMore <= 0) break
+            filled += readMore
+        }
+        return if (filled == assembled.size) assembled else assembled.copyOf(filled)
     }
 
     private fun writeAndProbeTlsServerHello(
@@ -508,7 +520,8 @@ class LocalFilteringProxyServer(
         length: Int,
         strategy: DpiStrategy,
         chunkSize: Int,
-        fragmentDelayMs: Int
+        fragmentDelayMs: Int,
+        hello: TlsClientHelloInfo? = null
     ): ByteArray? {
         return runCatching {
             DpiBypassEngine.writeTlsClientHello(
@@ -517,7 +530,8 @@ class LocalFilteringProxyServer(
                 length = length,
                 strategy = strategy,
                 chunkSize = chunkSize,
-                fragmentDelayMs = fragmentDelayMs
+                fragmentDelayMs = fragmentDelayMs,
+                hello = hello
             )
             upstream.soTimeout = 1_600
             val serverProbe = ByteArray(4096)
@@ -1044,9 +1058,11 @@ class LocalFilteringProxyServer(
 
     private fun writeForbiddenResponse(out: OutputStream, reason: String) {
         val body = "Blocked by NetGate HTTPS Filtering Proxy ($reason)"
+        // Encoded once: the old code encoded the body a second time just to measure it.
+        val bodyBytes = body.toByteArray(Charsets.UTF_8)
         val resp = "HTTP/1.1 403 Forbidden\r\n" +
             "Content-Type: text/plain; charset=utf-8\r\n" +
-            "Content-Length: ${body.toByteArray().size}\r\n" +
+            "Content-Length: ${bodyBytes.size}\r\n" +
             "Connection: close\r\n\r\n$body"
         runCatching {
             out.write(resp.toByteArray(Charsets.UTF_8))
@@ -1101,55 +1117,11 @@ class LocalFilteringProxyServer(
         /**
          * Parses an unencrypted TLS ClientHello packet (record type 0x16, handshake type 0x01)
          * to extract the SNI server_name hostname without decrypting or MITM-ing TLS payloads.
+         *
+         * Kept as a named entry point for callers that only want the hostname; it delegates to the
+         * engine's single ClientHello walk so the proxy and the DPI segmenter share one parser.
          */
-        fun extractTlsSniHostname(packet: ByteArray, length: Int): String? {
-            if (length < 43) return null
-            if ((packet[0].toInt() and 0xFF) != 0x16) return null // TLS Handshake
-            if ((packet[5].toInt() and 0xFF) != 0x01) return null // ClientHello
-
-            var pos = 5 + 4 + 2 + 32 // Record(5) + HandshakeHdr(4) + Version(2) + Random(32)
-            if (pos >= length) return null
-
-            val sessionIdLen = packet[pos].toInt() and 0xFF
-            pos += 1 + sessionIdLen
-            if (pos + 2 > length) return null
-
-            val cipherSuitesLen = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-            pos += 2 + cipherSuitesLen
-            if (pos + 1 > length) return null
-
-            val compressionLen = packet[pos].toInt() and 0xFF
-            pos += 1 + compressionLen
-            if (pos + 2 > length) return null
-
-            val extensionsLen = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-            pos += 2
-            val extensionsEnd = (pos + extensionsLen).coerceAtMost(length)
-
-            while (pos + 4 <= extensionsEnd) {
-                val extType = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-                val extLen = ((packet[pos + 2].toInt() and 0xFF) shl 8) or (packet[pos + 3].toInt() and 0xFF)
-                pos += 4
-                if (pos + extLen > extensionsEnd) break
-
-                if (extType == 0x0000 && extLen >= 5) { // server_name extension
-                    val sniListLen = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-                    var sniPos = pos + 2
-                    val sniEnd = (sniPos + sniListLen).coerceAtMost(pos + extLen)
-                    while (sniPos + 3 <= sniEnd) {
-                        val nameType = packet[sniPos].toInt() and 0xFF
-                        val nameLen = ((packet[sniPos + 1].toInt() and 0xFF) shl 8) or (packet[sniPos + 2].toInt() and 0xFF)
-                        sniPos += 3
-                        if (sniPos + nameLen > sniEnd) break
-                        if (nameType == 0x00 && nameLen in 1..253) {
-                            return String(packet, sniPos, nameLen, Charsets.US_ASCII).lowercase()
-                        }
-                        sniPos += nameLen
-                    }
-                }
-                pos += extLen
-            }
-            return null
-        }
+        fun extractTlsSniHostname(packet: ByteArray, length: Int): String? =
+            DpiBypassEngine.parseTlsClientHello(packet, length)?.sniHost
     }
 }

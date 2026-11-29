@@ -23,6 +23,19 @@ data class DpiBypassConfig(
 )
 
 /**
+ * One parse of an outbound TLS ClientHello, shared by the SNI *filtering* decision and the SNI
+ * *segmentation* decision.
+ *
+ * [sniRange] is the byte span of the hostname inside the buffer (null when the ClientHello carries
+ * no usable `server_name`), [sniHost] is that hostname lowercased. Both come from the same walk, so
+ * a connection is inspected once instead of once per consumer.
+ */
+data class TlsClientHelloInfo(
+    val sniRange: IntRange?,
+    val sniHost: String?
+)
+
+/**
  * Stateless + per-host adaptive DPI circumvention engine for Kotlin userspace sockets.
  *
  * - Locates the SNI hostname range inside TLS ClientHello records (RFC 8446 / RFC 6066)
@@ -34,6 +47,31 @@ data class DpiBypassConfig(
 object DpiBypassEngine {
 
     private const val MAX_AUTOPILOT_CACHE = 512
+
+    /**
+     * Micro-chunking fragments a fixed prefix of the ClientHello. 512 bytes covers the record
+     * header, handshake header, random, session id, cipher suites and every SNI seen in practice.
+     */
+    private const val MICRO_CHUNK_PREFIX_BYTES = 512
+
+    /**
+     * Hard ceiling for the micro-chunked prefix. It is only stretched past [MICRO_CHUNK_PREFIX_BYTES]
+     * when the SNI hostname itself starts after that mark (large session IDs, post-quantum key
+     * shares, unusual extension order): fragmenting through a name that is left beyond the prefix
+     * would hand the DPI the whole hostname in one segment.
+     */
+    private const val MICRO_CHUNK_MAX_PREFIX_BYTES = 1024
+
+    /**
+     * Upper bound on inter-chunk gaps per connection. Chunk boundaries, not wall-clock spacing, are
+     * what split the SNI across TCP segments on a `TCP_NODELAY` socket; the configured delay only
+     * matters while the hostname is on the wire, so gaps are limited to that span and to this count.
+     *
+     * 64 covers a maximum-length (253 byte) hostname at the default 4-byte chunk, so the whole SNI
+     * span stays paced, while the previous loop spent ~128 gaps on every ClientHello regardless of
+     * where the hostname sat.
+     */
+    private const val MAX_MICRO_CHUNK_DELAYS = 64
 
     private data class CachedStrategyEntry(
         val strategy: DpiStrategy,
@@ -103,7 +141,31 @@ object DpiBypassEngine {
      * Parses a TLS ClientHello record to return the exact byte range [start until endExclusive]
      * of the SNI `server_name` hostname string.
      */
-    fun locateTlsSniRange(packet: ByteArray, length: Int): IntRange? {
+    fun locateTlsSniRange(packet: ByteArray, length: Int): IntRange? = findSniRange(packet, length)
+
+    /**
+     * Parses [packet] once into [TlsClientHelloInfo], or returns null when it is not a ClientHello
+     * (record type 0x16, handshake type 0x01, at least 43 bytes).
+     *
+     * A ClientHello without a usable `server_name` still parses: the result carries a null range, so
+     * callers can tell "not TLS" apart from "TLS without SNI". Uses [Charsets.US_ASCII] for the
+     * hostname exactly like the proxy's own extractor, so both paths yield the same string.
+     */
+    fun parseTlsClientHello(packet: ByteArray, length: Int): TlsClientHelloInfo? {
+        val safeLen = minOf(length, packet.size)
+        if (safeLen < 43) return null
+        if ((packet[0].toInt() and 0xFF) != 0x16) return null // TLS Handshake
+        if ((packet[5].toInt() and 0xFF) != 0x01) return null // ClientHello
+        val range = findSniRange(packet, safeLen)
+        val host = range?.let { String(packet, it.first, it.count(), Charsets.US_ASCII).lowercase() }
+        return TlsClientHelloInfo(sniRange = range, sniHost = host)
+    }
+
+    /**
+     * Walks the ClientHello extensions and returns the SNI hostname span. Allocates nothing: this is
+     * called on the per-connection path purely to decide where to fragment.
+     */
+    private fun findSniRange(packet: ByteArray, length: Int): IntRange? {
         val safeLen = minOf(length, packet.size)
         if (safeLen < 43) return null
         if ((packet[0].toInt() and 0xFF) != 0x16) return null // TLS Handshake
@@ -182,7 +244,13 @@ object DpiBypassEngine {
             }
             DpiStrategy.MICRO_CHUNKS -> {
                 val step = chunkSize.coerceIn(1, 32)
-                val fragmentedPrefixLimit = minOf(safeLen, 512)
+                // Fragment through the end of the hostname when it starts past the default prefix.
+                val prefixTarget = if (sniRange != null) {
+                    maxOf(MICRO_CHUNK_PREFIX_BYTES, sniRange.last + 1)
+                } else {
+                    MICRO_CHUNK_PREFIX_BYTES
+                }
+                val fragmentedPrefixLimit = minOf(safeLen, minOf(prefixTarget, MICRO_CHUNK_MAX_PREFIX_BYTES))
                 val segments = ArrayList<Int>(fragmentedPrefixLimit / step + 2)
                 var offset = 0
                 while (offset < fragmentedPrefixLimit) {
@@ -210,7 +278,8 @@ object DpiBypassEngine {
         length: Int,
         strategy: DpiStrategy,
         chunkSize: Int,
-        fragmentDelayMs: Int
+        fragmentDelayMs: Int,
+        hello: TlsClientHelloInfo? = null
     ) {
         runCatching { socket.tcpNoDelay = true }
         writeTlsClientHello(
@@ -219,7 +288,8 @@ object DpiBypassEngine {
             length = length,
             strategy = strategy,
             chunkSize = chunkSize,
-            fragmentDelayMs = fragmentDelayMs
+            fragmentDelayMs = fragmentDelayMs,
+            hello = hello
         )
     }
 
@@ -227,6 +297,10 @@ object DpiBypassEngine {
      * Writes an outbound TLS ClientHello buffer to [output] using [strategy].
      * When [strategy] == [DpiStrategy.TLS_RECORD_SPLIT], wraps the handshake into two
      * separate TLS Handshake records (0x16) split inside the SNI field.
+     *
+     * [hello] is the already-parsed ClientHello from [parseTlsClientHello]. Callers on the hot path
+     * (the filtering proxy parses it once for the block decision) pass it so the buffer is not
+     * walked a second time; null means "parse it here".
      */
     fun writeTlsClientHello(
         output: OutputStream,
@@ -234,18 +308,20 @@ object DpiBypassEngine {
         length: Int,
         strategy: DpiStrategy,
         chunkSize: Int,
-        fragmentDelayMs: Int
+        fragmentDelayMs: Int,
+        hello: TlsClientHelloInfo? = null
     ) {
         val safeLen = minOf(length, packet.size)
         if (safeLen <= 0) return
 
-        val sniRange = if (strategy != DpiStrategy.DIRECT && strategy != DpiStrategy.MICRO_CHUNKS) {
-            locateTlsSniRange(packet, safeLen)
-        } else {
-            null
-        }
-
         val delay = fragmentDelayMs.coerceIn(0, 15).toLong()
+        // Both splitting strategies need the hostname span: record split cuts inside it, micro
+        // chunks must fragment through it and pace gaps only while it is on the wire.
+        val sniRange = if (strategy == DpiStrategy.DIRECT) {
+            null
+        } else {
+            hello?.sniRange ?: findSniRange(packet, safeLen)
+        }
 
         // Check if this is a single TLS Handshake record (content type 0x16)
         val recordPayloadLen = if (safeLen >= 5) {
@@ -286,30 +362,123 @@ object DpiBypassEngine {
 
             output.write(rec1)
             output.flush()
-            if (delay > 0L) {
-                runCatching { Thread.sleep(delay) }
-            }
+            if (delay > 0L && !gap(delay)) return
             output.write(rec2)
             output.flush()
             return
         }
 
+        if (strategy == DpiStrategy.MICRO_CHUNKS) {
+            writeMicroChunks(output, packet, safeLen, sniRange, chunkSize, delay)
+            return
+        }
+
+        // At most two segments here, so the list is a return value and not a hot-path allocation.
         val segments = computeTlsSegmentSizes(safeLen, sniRange, strategy, chunkSize)
         var offset = 0
         for (i in segments.indices) {
+            if (Thread.currentThread().isInterrupted) return
             val segLen = segments[i]
             output.write(packet, offset, segLen)
             output.flush()
             offset += segLen
             if (delay > 0L && i < segments.lastIndex) {
-                runCatching { Thread.sleep(delay) }
+                if (!gap(delay)) return
             }
         }
     }
 
+    /**
+     * Streams the micro-chunk layout straight into [output].
+     *
+     * The segments tile `[0, safeLen)` in the exact order [computeTlsSegmentSizes] produces, but
+     * without materialising them: the list version boxed every 4-byte chunk into an `Integer` and
+     * grew an `ArrayList` on every connection (~130 boxed ints for a typical ClientHello).
+     */
+    private fun writeMicroChunks(
+        output: OutputStream,
+        packet: ByteArray,
+        safeLen: Int,
+        sniRange: IntRange?,
+        chunkSize: Int,
+        delayMs: Long
+    ) {
+        val step = chunkSize.coerceIn(1, 32)
+        val prefixTarget = if (sniRange != null) {
+            maxOf(MICRO_CHUNK_PREFIX_BYTES, sniRange.last + 1)
+        } else {
+            MICRO_CHUNK_PREFIX_BYTES
+        }
+        val prefixLimit = minOf(safeLen, minOf(prefixTarget, MICRO_CHUNK_MAX_PREFIX_BYTES))
+        var offset = 0
+        var gaps = 0
+        while (offset < safeLen) {
+            if (Thread.currentThread().isInterrupted) return
+            val segLen = if (offset < prefixLimit) {
+                minOf(step, prefixLimit - offset)
+            } else {
+                safeLen - offset
+            }
+            output.write(packet, offset, segLen)
+            output.flush()
+            val chunkStart = offset
+            offset += segLen
+            if (delayMs > 0L && offset < safeLen &&
+                shouldGap(DpiStrategy.MICRO_CHUNKS, sniRange, chunkStart, offset, gaps)
+            ) {
+                gaps++
+                if (!gap(delayMs)) return
+            }
+        }
+    }
+
+    /**
+     * Whether a chunk boundary deserves a wall-clock gap.
+     *
+     * Two-part splits always do. Micro chunks only do while the SNI hostname is crossing the wire:
+     * each chunk is already its own TCP segment (`tcpNoDelay` + per-chunk flush), so spacing the
+     * other ~120 chunks of a ClientHello only added latency and thread wake-ups.
+     */
+    private fun shouldGap(
+        strategy: DpiStrategy,
+        sniRange: IntRange?,
+        chunkStart: Int,
+        chunkEnd: Int,
+        gapsSoFar: Int
+    ): Boolean = when (strategy) {
+        DpiStrategy.MICRO_CHUNKS ->
+            sniRange != null &&
+                gapsSoFar < MAX_MICRO_CHUNK_DELAYS &&
+                chunkStart <= sniRange.last &&
+                chunkEnd > sniRange.first
+        else -> true
+    }
+
+    /**
+     * Sleeps [ms] unless the thread is being torn down. Returns false when interrupted, so a proxy
+     * shutdown aborts the write instead of waiting out the remaining gaps (the old code swallowed
+     * the interrupt with `runCatching` and kept writing a ClientHello nobody was listening for).
+     */
+    private fun gap(ms: Long): Boolean {
+        if (ms <= 0L) return true
+        return try {
+            Thread.sleep(ms)
+            true
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    /**
+     * Compiled once: the pattern used to be built on every proxied request.
+     * `Regex` is immutable and safe to share across the proxy worker threads.
+     */
+    private val hostHeaderLinePattern = Regex("(?im)^Host:")
+
     fun transformPlainHttpHeaders(headerText: String, strategy: DpiStrategy): String {
         if (strategy != DpiStrategy.HTTP_HEADER_DESYNC) return headerText
-        return headerText.replace(Regex("(?im)^Host:"), "hOsT:")
+        return headerText.replace(hostHeaderLinePattern, "hOsT:")
     }
 
     fun writeHttpRequest(
@@ -353,26 +522,32 @@ object DpiBypassEngine {
         val delay = fragmentDelayMs.coerceIn(0, 15).toLong()
         if (strategy == DpiStrategy.MICRO_CHUNKS) {
             val step = chunkSize.coerceIn(1, 32)
+            val hostRange = if (delay > 0L) findHostHeaderValueRange(effectiveBytes) else null
             var offset = 0
+            var gaps = 0
             while (offset < effectiveBytes.size) {
+                if (Thread.currentThread().isInterrupted) return
                 val seg = minOf(step, effectiveBytes.size - offset)
                 output.write(effectiveBytes, offset, seg)
                 output.flush()
+                val chunkStart = offset
                 offset += seg
-                if (delay > 0L && offset < effectiveBytes.size) {
-                    runCatching { Thread.sleep(delay) }
+                if (delay > 0L && offset < effectiveBytes.size &&
+                    shouldGap(DpiStrategy.MICRO_CHUNKS, hostRange, chunkStart, offset, gaps)
+                ) {
+                    gaps++
+                    if (!gap(delay)) return
                 }
             }
             return
         }
 
-        val headerStr = String(effectiveBytes, Charsets.ISO_8859_1)
-        val hostIdx = headerStr.indexOf("host:", ignoreCase = true)
-        val splitPoint = if (hostIdx >= 0) {
-            val lineEnd = headerStr.indexOf("\r\n", startIndex = hostIdx).let {
-                if (it < 0) effectiveBytes.size else it
-            }
-            val valueStart = (hostIdx + 5).coerceAtMost(lineEnd)
+        // Scanned as bytes: the previous version allocated the whole header block as a String just
+        // to locate the `Host:` value.
+        val hostRange = findHostHeaderValueRange(effectiveBytes)
+        val splitPoint = if (hostRange != null) {
+            val valueStart = hostRange.first
+            val lineEnd = hostRange.last + 1
             ((valueStart + lineEnd) / 2).coerceIn(1, effectiveBytes.size - 1)
         } else {
             minOf(effectiveBytes.size / 2, 16).coerceIn(1, effectiveBytes.size - 1)
@@ -380,12 +555,43 @@ object DpiBypassEngine {
 
         output.write(effectiveBytes, 0, splitPoint)
         output.flush()
-        if (delay > 0L) {
-            runCatching { Thread.sleep(delay) }
-        }
+        if (delay > 0L && !gap(delay)) return
         output.write(effectiveBytes, splitPoint, effectiveBytes.size - splitPoint)
         output.flush()
     }
+
+    /**
+     * Returns the span of the first `host:` value in [bytes] (header value only, no line endings).
+     *
+     * Case-insensitive and position-independent, matching the `indexOf("host:", ignoreCase = true)`
+     * it replaces, but without decoding the header block into a String.
+     */
+    private fun findHostHeaderValueRange(bytes: ByteArray): IntRange? {
+        if (bytes.size < 5) return null
+        var i = 0
+        val limit = bytes.size - 5
+        while (i <= limit) {
+            if (matchesHostColon(bytes, i)) {
+                val valueStart = i + 5
+                var end = valueStart
+                while (end < bytes.size) {
+                    val b = bytes[end].toInt() and 0xFF
+                    if (b == '\r'.code || b == '\n'.code) break
+                    end++
+                }
+                return valueStart until end
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun matchesHostColon(bytes: ByteArray, at: Int): Boolean =
+        (bytes[at].toInt() or 0x20) == 'h'.code &&
+            (bytes[at + 1].toInt() or 0x20) == 'o'.code &&
+            (bytes[at + 2].toInt() or 0x20) == 's'.code &&
+            (bytes[at + 3].toInt() or 0x20) == 't'.code &&
+            (bytes[at + 4].toInt() and 0xFF) == ':'.code
 
     fun isLikelyForgedDnsResponse(domain: String, resolvedIps: List<String>): Boolean {
         if (resolvedIps.isEmpty()) return false
