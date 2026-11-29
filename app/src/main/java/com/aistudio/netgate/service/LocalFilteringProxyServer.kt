@@ -93,6 +93,14 @@ class LocalFilteringProxyServer(
     private val activeClients: MutableSet<Socket> =
         Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
 
+    /**
+     * Upstream sockets of in-flight relays. They are closed on stop for the same reason as
+     * [activeClients]: a relay pump blocked in a read on the far side would otherwise survive the
+     * executor shutdown and hold its worker thread.
+     */
+    private val activeUpstreams: MutableSet<Socket> =
+        Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
+
     @Volatile
     var boundPort: Int = port
         private set
@@ -162,6 +170,12 @@ class LocalFilteringProxyServer(
             runCatching { client.close() }
         }
         activeClients.clear()
+
+        // Same for the far side of a relay: an interrupted pump still sits in a socket read.
+        for (upstream in activeUpstreams.toList()) {
+            runCatching { upstream.close() }
+        }
+        activeUpstreams.clear()
 
         val accept = acceptExecutor
         acceptExecutor = null
@@ -841,6 +855,7 @@ class LocalFilteringProxyServer(
         // Both pumps report here. The last one to finish flushes the remaining counters and
         // closes both sockets, so a tunnel never needs a third thread parked on a latch.
         val pumpsRemaining = AtomicInteger(2)
+        activeUpstreams.add(upstream)
 
         fun enforceClientQuotaOrBan(): Boolean {
             if (clientIp.isNotEmpty() && clientBlockReason(clientIp) != null) {
@@ -863,12 +878,19 @@ class LocalFilteringProxyServer(
                 }
             }
         }
-        if (enforceClientQuotaOrBan()) return
+        if (enforceClientQuotaOrBan()) {
+            // The ban path closed both sockets above but no pump will ever run for this relay, so
+            // drop the registration here: finishPump() is what normally removes it, and a closed
+            // socket left in the set would accumulate for the life of the proxy.
+            activeUpstreams.remove(upstream)
+            return
+        }
 
         // The worker pool is nulled when the proxy stops. Handing the relay to a null executor used
         // to leave both sockets open forever, so fail closed and release them here.
         val executor = workerExecutor
         if (executor == null) {
+            activeUpstreams.remove(upstream)
             runCatching { client.close() }
             runCatching { upstream.close() }
             return
@@ -886,6 +908,7 @@ class LocalFilteringProxyServer(
             }
             runCatching { upstream.close() }
             runCatching { client.close() }
+            activeUpstreams.remove(upstream)
         }
 
         // A rejected submit means the pool is at its cap; that pump can never run, so release its

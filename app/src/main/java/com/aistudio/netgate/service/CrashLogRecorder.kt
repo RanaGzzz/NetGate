@@ -43,8 +43,9 @@ object CrashLogRecorder {
             if (previous != null) {
                 previous.uncaughtException(thread, throwable)
             } else {
-                android.os.Process.killProcess(android.os.Process.myPid())
-                kotlin.system.exitProcess(10)
+                // Last handler in the chain: same termination path as before, behind the seam
+                // that keeps a Robolectric run from ending the Gradle test executor.
+                ProcessTerminator.terminate()
             }
         }
     }

@@ -489,29 +489,34 @@ class DpiBypassTest {
 
         val mockServer = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val receivedLen = AtomicInteger(0)
-        val serverThread = thread {
-            mockServer.use { srv ->
-                val conn = srv.accept()
-                conn.use { sock ->
-                    val input = sock.getInputStream()
-                    val hdr = ByteArray(5)
-                    var n = 0
-                    while (n < 5) {
-                        val r = input.read(hdr, n, 5 - n)
-                        if (r <= 0) break
-                        n += r
+        // Daemon thread, and cleanup-driven IO failures are swallowed: a mock server still in
+        // accept()/read() when the test ends must not keep the JVM alive or report an uncaught
+        // exception from a socket the test itself closed. Assertions stay on the test thread.
+        val serverThread = thread(isDaemon = true) {
+            runCatching {
+                mockServer.use { srv ->
+                    val conn = srv.accept()
+                    conn.use { sock ->
+                        val input = sock.getInputStream()
+                        val hdr = ByteArray(5)
+                        var n = 0
+                        while (n < 5) {
+                            val r = input.read(hdr, n, 5 - n)
+                            if (r <= 0) break
+                            n += r
+                        }
+                        val recLen = ((hdr[3].toInt() and 0xFF) shl 8) or (hdr[4].toInt() and 0xFF)
+                        val rest = ByteArray(recLen)
+                        var got = 0
+                        while (got < recLen) {
+                            val r = input.read(rest, got, recLen - got)
+                            if (r <= 0) break
+                            got += r
+                        }
+                        receivedLen.set(5 + got)
+                        sock.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x02, 0x02, 0x00))
+                        sock.getOutputStream().flush()
                     }
-                    val recLen = ((hdr[3].toInt() and 0xFF) shl 8) or (hdr[4].toInt() and 0xFF)
-                    val rest = ByteArray(recLen)
-                    var got = 0
-                    while (got < recLen) {
-                        val r = input.read(rest, got, recLen - got)
-                        if (r <= 0) break
-                        got += r
-                    }
-                    receivedLen.set(5 + got)
-                    sock.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x02, 0x02, 0x00))
-                    sock.getOutputStream().flush()
                 }
             }
         }
@@ -572,18 +577,20 @@ class DpiBypassTest {
     fun `proxy server falls back to DIRECT when Autopilot probes fail to receive ServerHello`() {
         val mockServer = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val attemptCount = AtomicInteger(0)
-        val serverThread = thread {
-            mockServer.use { srv ->
-                // Attempt 1 (SNI split) & Attempt 2 (Micro chunks): immediately close; Attempt 3 (DIRECT): reply!
-                while (attemptCount.get() < 3) {
-                    val conn = runCatching { srv.accept() }.getOrNull() ?: break
-                    val attempt = attemptCount.incrementAndGet()
-                    conn.use { sock ->
-                        val buf = ByteArray(4096)
-                        runCatching { sock.getInputStream().read(buf) }
-                        if (attempt >= 3) {
-                            sock.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x02, 0x02, 0x00))
-                            sock.getOutputStream().flush()
+        val serverThread = thread(isDaemon = true) {
+            runCatching {
+                mockServer.use { srv ->
+                    // Attempt 1 (SNI split) & Attempt 2 (Micro chunks): immediately close; Attempt 3 (DIRECT): reply!
+                    while (attemptCount.get() < 3) {
+                        val conn = runCatching { srv.accept() }.getOrNull() ?: break
+                        val attempt = attemptCount.incrementAndGet()
+                        conn.use { sock ->
+                            val buf = ByteArray(4096)
+                            runCatching { sock.getInputStream().read(buf) }
+                            if (attempt >= 3) {
+                                sock.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x02, 0x02, 0x00))
+                                sock.getOutputStream().flush()
+                            }
                         }
                     }
                 }

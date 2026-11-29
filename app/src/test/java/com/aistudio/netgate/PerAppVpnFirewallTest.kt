@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowVpnService
 
@@ -309,6 +310,12 @@ class PerAppVpnFirewallTest {
         )
         assertEquals(android.app.Service.START_NOT_STICKY, unconsentedResult)
 
+        // The no-consent branch hands teardown to the service's own coroutine scope. Wait for that
+        // work to finish here: its stopForeground() must not run after Robolectric has torn the
+        // environment down, where it would throw on a background thread and surface as an uncaught
+        // exception in whichever test runs next.
+        awaitStoppedBySelf(controller.get())
+
         // Grant VPN consent
         ShadowVpnService.setPrepareResult(null)
         assertNull(VpnService.prepare(context))
@@ -321,6 +328,25 @@ class PerAppVpnFirewallTest {
 
         controller.destroy()
         assertFalse(NetGateVpnService.runtimeState.value.isServiceRunning)
+    }
+
+    /**
+     * Waits (bounded) for the service's own asynchronous teardown to reach stopSelf(), and fails
+     * the test if it never does. `stopSelf()` is the last statement of the teardown, so reaching it
+     * means `stopForeground()` and the rest of the cleanup already ran on the service's coroutine
+     * scope. Letting the wait time out silently would restore the original flake: the test would
+     * pass, and the pending teardown would run after Robolectric tore the environment down.
+     */
+    private fun awaitStoppedBySelf(service: NetGateVpnService, timeoutMs: Long = 5_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!shadowOf(service).isStoppedBySelf && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(
+            "service teardown did not reach stopSelf() within ${timeoutMs}ms; " +
+                "its coroutine cleanup would outlive the Robolectric environment",
+            shadowOf(service).isStoppedBySelf
+        )
     }
 
     private fun buildIpv4UdpPacket(

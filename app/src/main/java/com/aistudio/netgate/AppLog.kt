@@ -1,7 +1,7 @@
 package com.aistudio.netgate
 
 import android.content.Context
-import android.os.Process
+import com.aistudio.netgate.service.ProcessTerminator
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -39,8 +39,9 @@ object AppLog {
             if (previous != null) {
                 previous.uncaughtException(thread, throwable)
             } else {
-                Process.killProcess(Process.myPid())
-                kotlin.system.exitProcess(10)
+                // Last handler in the chain: end the process exactly as the platform would.
+                // The seam keeps a Robolectric run (tests) from ending the Gradle test executor.
+                ProcessTerminator.terminate()
             }
         }
     }

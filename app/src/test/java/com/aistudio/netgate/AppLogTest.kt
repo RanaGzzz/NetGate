@@ -6,10 +6,12 @@ import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.service.NetGateVpnService
+import com.aistudio.netgate.service.ProcessTerminator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +22,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Local-only diagnostics: the append-only log, its rotation, the promise that exception messages
  * are never written, and the crash handler chaining.
+ *
+ * The uncaught-exception handler and the process-termination step are JVM-global state, so every
+ * test captures what it found and restores exactly that afterwards. A test that left real
+ * termination installed could end the Gradle test executor, and a test that left a handler other
+ * than the one it found would change how every later test reacts to a leaked uncaught exception.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -27,9 +34,21 @@ class AppLogTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private var originalHandler: Thread.UncaughtExceptionHandler? = null
+    private var originalTermination: ((Int) -> Unit)? = null
+
+    @Before
+    fun captureGlobalState() {
+        originalHandler = Thread.getDefaultUncaughtExceptionHandler()
+        originalTermination = ProcessTerminator.installForTesting { }
+    }
 
     @After
-    fun restoreHandler() {
+    fun restoreGlobalState() {
+        ProcessTerminator.installForTesting(originalTermination)
+        // Restore exactly what was found, `null` included. A null default handler is the pristine
+        // JVM state rather than contamination: the JVM's built-in handler prints the stack trace, so
+        // a leaked thread's exception stays diagnosable. Install a no-op handler instead and that
+        // exception would vanish for every test that runs afterwards.
         Thread.setDefaultUncaughtExceptionHandler(originalHandler)
     }
 
@@ -78,7 +97,6 @@ class AppLogTest {
 
     @Test
     fun `crash handler logs the crash and still chains to the previous handler`() {
-        originalHandler = Thread.getDefaultUncaughtExceptionHandler()
         val chained = AtomicBoolean(false)
         Thread.setDefaultUncaughtExceptionHandler { _, _ -> chained.set(true) }
 
@@ -91,6 +109,30 @@ class AppLogTest {
         assertTrue(text.contains("F/Crash: uncaught exception"))
         assertTrue(text.contains("java.lang.IllegalStateException"))
         assertFalse(text.contains("boom"))
+    }
+
+    @Test
+    fun `crash handler requests termination only when no previous handler exists`() {
+        val terminationCodes = mutableListOf<Int>()
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        ProcessTerminator.installForTesting { code -> terminationCodes += code }
+
+        AppLog.install(context)
+        val handler = requireNotNull(Thread.getDefaultUncaughtExceptionHandler())
+        handler.uncaughtException(Thread.currentThread(), IllegalStateException("boom"))
+
+        // The chained-handler case is covered above; here the recorder is the last handler, so it
+        // must ask for the platform's fatal exit code instead of leaving the process half-dead.
+        assertEquals(listOf(10), terminationCodes)
+        assertTrue(logFile().readText().contains("F/Crash: uncaught exception"))
+    }
+
+    @Test
+    fun `termination is safe under Robolectric instead of ending the test JVM`() {
+        // No test replacement: the Robolectric guard is what must keep this call from reaching
+        // exitProcess(10), which would kill the Gradle test executor mid-suite.
+        ProcessTerminator.installForTesting(null)
+        ProcessTerminator.terminate()
     }
 
     @Test
