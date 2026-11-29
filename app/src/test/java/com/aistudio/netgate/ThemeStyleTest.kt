@@ -25,6 +25,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import com.aistudio.netgate.data.model.AppDestination
+import com.aistudio.netgate.data.model.DnsProviderPreset
+import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.ui.components.BottomNavConfigManager
 import com.aistudio.netgate.ui.components.BottomNavTabId
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
@@ -35,12 +37,14 @@ import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
+import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
 import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.NetGateTheme
+import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.theme.wcagContrastRatio
 import io.github.fletchmckee.liquid.LiquidState
@@ -329,5 +333,23 @@ class ThemeStyleTest {
 
         BottomNavConfigManager.resetToDefaults(context)
         assertEquals(BottomNavTabId.entries.toSet(), BottomNavConfigManager.configFlow.value.visibleTabIds)
+    }
+
+    @Test
+    fun `DNS providers use Cloudflare orange only for Cloudflare and distinct brand colors for others`() {
+        val cf = UpstreamDnsServer.CLOUDFLARE_STANDARD.providerAccent()
+        val adguard = UpstreamDnsServer.ADGUARD_DNS.providerAccent()
+        val quad9 = UpstreamDnsServer.QUAD9_SECURITY.providerAccent()
+        val google = UpstreamDnsServer.GOOGLE_DNS.providerAccent()
+        val custom = UpstreamDnsServer.CUSTOM_DNS.providerAccent()
+
+        assertEquals(CloudflareOrange, cf)
+        assertTrue(adguard != cf)
+        assertTrue(quad9 != cf && quad9 != adguard)
+        assertTrue(google != cf && google != quad9 && google != adguard)
+        assertTrue(custom != cf && custom != google && custom != quad9)
+
+        assertEquals(google, DnsProviderPreset.GOOGLE_DNS.providerAccent())
+        assertEquals(quad9, DnsProviderPreset.QUAD9_DNS.providerAccent())
     }
 }

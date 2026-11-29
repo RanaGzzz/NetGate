@@ -806,9 +806,11 @@ private fun VpnUpstreamDnsSelectorCard(
         mutableStateOf(preferences.customUdpDnsIp)
     }
 
+    val headerAccent = preferences.selectedUpstreamDns.providerAccent()
+
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        borderAccent = WifiAccent.copy(alpha = 0.4f),
+        borderAccent = headerAccent.copy(alpha = 0.45f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_upstream_dns_card")
@@ -816,9 +818,23 @@ private fun VpnUpstreamDnsSelectorCard(
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = headerAccent.copy(alpha = 0.16f),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = headerAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "VPN Upstream DNS Server",
@@ -831,12 +847,6 @@ private fun VpnUpstreamDnsSelectorCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Dns,
-                    contentDescription = null,
-                    tint = WifiAccent,
-                    modifier = Modifier.size(22.dp)
-                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -881,18 +891,10 @@ private fun VpnUpstreamDnsSelectorCard(
                     val providerAccent = server.providerAccent()
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = when {
-                            providerAccent != null -> providerAccent.copy(alpha = if (selected) 0.22f else 0.12f)
-                            selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                        },
+                        color = providerAccent.copy(alpha = if (selected) 0.22f else 0.12f),
                         border = BorderStroke(
                             width = 1.dp,
-                            color = when {
-                                providerAccent != null -> providerAccent.copy(alpha = if (selected) 0.85f else 0.40f)
-                                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                            }
+                            color = providerAccent.copy(alpha = if (selected) 0.85f else 0.40f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -909,17 +911,13 @@ private fun VpnUpstreamDnsSelectorCard(
                             RadioButton(
                                 selected = selected,
                                 onClick = { onSelectUpstreamDns(server) },
-                                colors = if (providerAccent != null) {
-                                    RadioButtonDefaults.colors(selectedColor = providerAccent)
-                                } else {
-                                    RadioButtonDefaults.colors()
-                                }
+                                colors = RadioButtonDefaults.colors(selectedColor = providerAccent)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = server.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = providerAccent ?: MaterialTheme.colorScheme.onSurface
+                                    color = providerAccent
                                 )
                                 Text(
                                     text = server.subtitle,
@@ -930,7 +928,7 @@ private fun VpnUpstreamDnsSelectorCard(
                                     Text(
                                         text = "${server.primaryUdpIp} • ${server.dohUrl}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = providerAccent ?: MaterialTheme.colorScheme.primary
+                                        color = providerAccent
                                     )
                                 }
                             }
@@ -1196,16 +1194,8 @@ private fun DnsPresetsList(
             val presetAccent = preset.providerAccent()
             FrostedSurface(
                 shape = RoundedCornerShape(16.dp),
-                tintColor = when {
-                    presetAccent != null -> presetAccent.copy(alpha = if (selected) 0.20f else 0.10f)
-                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                    else -> null
-                },
-                borderAccent = when {
-                    presetAccent != null -> presetAccent.copy(alpha = if (selected) 0.90f else 0.45f)
-                    selected -> MaterialTheme.colorScheme.primary
-                    else -> null
-                },
+                tintColor = presetAccent.copy(alpha = if (selected) 0.20f else 0.10f),
+                borderAccent = presetAccent.copy(alpha = if (selected) 0.90f else 0.45f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -1221,22 +1211,18 @@ private fun DnsPresetsList(
                     RadioButton(
                         selected = selected,
                         onClick = { onSelectPreset(preset) },
-                        colors = if (presetAccent != null) {
-                            RadioButtonDefaults.colors(selectedColor = presetAccent)
-                        } else {
-                            RadioButtonDefaults.colors()
-                        }
+                        colors = RadioButtonDefaults.colors(selectedColor = presetAccent)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = preset.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = presetAccent ?: MaterialTheme.colorScheme.onSurface
+                            color = presetAccent
                         )
                         Text(
                             text = preset.hostname,
                             style = MaterialTheme.typography.labelMedium,
-                            color = presetAccent ?: MaterialTheme.colorScheme.primary
+                            color = presetAccent
                         )
                         Text(
                             text = preset.subtitle,

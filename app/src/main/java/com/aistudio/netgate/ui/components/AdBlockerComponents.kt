@@ -334,10 +334,13 @@ fun AdUpstreamAndPassthroughCard(
     onToggleEssentialPassthrough: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val upstreamAccent = if (upstreamTitle.contains("Cloudflare", ignoreCase = true)) CloudflareOrange else null
+    val upstreamAccent = com.aistudio.netgate.data.model.UpstreamDnsServer.entries
+        .firstOrNull { it.title.equals(upstreamTitle, ignoreCase = true) }
+        ?.providerAccent()
+        ?: if (upstreamTitle.contains("Cloudflare", ignoreCase = true)) CloudflareOrange else MaterialTheme.colorScheme.primary
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = (upstreamAccent ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.34f),
+        borderAccent = upstreamAccent.copy(alpha = 0.34f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("ad_upstream_passthrough_card")
@@ -381,11 +384,11 @@ fun SafeSearchAndYoutubeCard(
     val isAnySafetyActive = state.isSafeSearchEnabled ||
         state.youtubeRestrictedMode != YouTubeRestrictedMode.OFF ||
         state.isYoutubeAdBlockEnabled
-    // Green while enforcing, amber while it is waiting for the firewall, neutral when nothing is on.
+    // Green while enforcing, amber while waiting for firewall, cyan-blue when standby so the icon stays vivid.
     val accent = when {
         isAnySafetyActive && isFirewallActive -> EmeraldPrimary
         isAnySafetyActive -> WarningAmber
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> WifiAccent
     }
 
     FrostedSurface(

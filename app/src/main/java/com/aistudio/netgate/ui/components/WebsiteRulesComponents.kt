@@ -410,9 +410,9 @@ fun WebsiteModeControlCard(
     onOpenDnsProtection: () -> Unit
 ) {
     val accent = when (state.filterMode) {
-        WebsiteFilterMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+        WebsiteFilterMode.OFF -> WifiAccent
         WebsiteFilterMode.BLOCKLIST -> BlockedRed
-        WebsiteFilterMode.WHITELIST_ONLY -> MaterialTheme.colorScheme.primary
+        WebsiteFilterMode.WHITELIST_ONLY -> EmeraldPrimary
     }
 
     FrostedSurface(

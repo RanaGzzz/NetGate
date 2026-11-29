@@ -335,15 +335,15 @@ private fun HotspotProxyCard(
 ) {
     val active = hotspotState.isProxyRunning
     val accent = when {
-        active && hotspotState.isExternalVpnActive -> EmeraldPrimary
-        active -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outline
+        active && hotspotState.isExternalVpnActive -> WifiAccent
+        active -> EmeraldPrimary
+        else -> BlockedRed
     }
     var showGuide by remember { mutableStateOf(false) }
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = if (active) accent.copy(alpha = 0.55f) else null,
+        borderAccent = accent.copy(alpha = if (active) 0.55f else 0.35f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hotspot_proxy_card")
@@ -376,13 +376,13 @@ private fun HotspotProxyCard(
                     Column {
                         Text(
                             text = "Hotspot Proxy Sharing",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = accent
                         )
                         Text(
                             text = hotspotState.shareModeLabel,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = accent.copy(alpha = 0.90f)
                         )
                     }
                 }
@@ -629,24 +629,36 @@ private fun HotspotClientsCard(
             .testTag("hotspot_clients_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
+            val clientsAccent = if (hotspotState.clients.isNotEmpty()) EmeraldPrimary else WifiAccent
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Devices,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = clientsAccent.copy(alpha = 0.16f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Devices,
+                                contentDescription = null,
+                                tint = clientsAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
                             text = "Hotspot Data & Connected Devices",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = clientsAccent
                         )
                         Text(
                             text = "${hotspotState.clients.size} tracked proxy device(s)",

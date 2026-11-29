@@ -23,9 +23,25 @@ fun VpnGuardUiState.currentProviderAccent(): Color? {
     return profiles.firstOrNull { it.id == id }?.providerType?.accentColor()
 }
 
-/** Cloudflare DNS entries are orange; other providers keep the default accent (null). */
-fun UpstreamDnsServer.providerAccent(): Color? =
-    if (name.startsWith("CLOUDFLARE")) CloudflareOrange else null
+val AdGuardGreen = Color(0xFF68BC71)
+val Quad9Cyan = Color(0xFF26C6DA)
+val GoogleDnsBlue = Color(0xFF4285F4)
 
-fun DnsProviderPreset.providerAccent(): Color? =
-    if (name.startsWith("CLOUDFLARE")) CloudflareOrange else null
+/** Brand accent colors for each DNS provider so every card has its own authentic tint. */
+fun UpstreamDnsServer.providerAccent(): Color = when (this) {
+    UpstreamDnsServer.CLOUDFLARE_STANDARD,
+    UpstreamDnsServer.CLOUDFLARE_SECURITY,
+    UpstreamDnsServer.CLOUDFLARE_FAMILY -> CloudflareOrange
+    UpstreamDnsServer.ADGUARD_DNS -> AdGuardGreen
+    UpstreamDnsServer.QUAD9_SECURITY -> Quad9Cyan
+    UpstreamDnsServer.GOOGLE_DNS -> GoogleDnsBlue
+    UpstreamDnsServer.CUSTOM_DNS -> DataAccent
+}
+
+fun DnsProviderPreset.providerAccent(): Color = when (this) {
+    DnsProviderPreset.CLOUDFLARE_FAST,
+    DnsProviderPreset.CLOUDFLARE_SECURITY,
+    DnsProviderPreset.CLOUDFLARE_FAMILY -> CloudflareOrange
+    DnsProviderPreset.GOOGLE_DNS -> GoogleDnsBlue
+    DnsProviderPreset.QUAD9_DNS -> Quad9Cyan
+}
