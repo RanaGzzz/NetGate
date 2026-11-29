@@ -34,9 +34,9 @@
     <string name="hotspot_proxy_channel_description">Shares filtering or active VPN over Hotspot and tracks connected proxy devices</string>
     <string name="wifi_automation_channel_name">Wi-Fi Timer &amp; Idle Lock</string>
     <string name="wifi_automation_channel_description">Alerts when Wi-Fi timer expires or auto-lock pauses Wi-Fi traffic</string>
-    <string name="nav_vpn_guard">VPN Guard</string>
-    <string name="vpn_guard_title">VPN Guard</string>
-    <string name="vpn_guard_subtitle">OpenVPN, WireGuard, WARP &amp; VPNGate Direct</string>
+    <string name="nav_vpn_guard">VPN Hub</string>
+    <string name="vpn_guard_title">VPN Hub</string>
+    <string name="vpn_guard_subtitle">One hub for WireGuard, OpenVPN, WARP &amp; VPNGate with split tunneling</string>
     <string name="vpn_guard_channel_name">NetGate VPN Guard</string>
     <string name="vpn_guard_channel_description">Keeps built-in OpenVPN, WireGuard, WARP, or VPNGate tunnels active with per-app or system routing</string>
     <string name="widget_name">NetGate Quick Shield</string>

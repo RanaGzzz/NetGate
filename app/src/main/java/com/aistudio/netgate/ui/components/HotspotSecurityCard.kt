@@ -58,6 +58,7 @@ fun HotspotSecurityCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
+        borderAccent = EmeraldPrimary.copy(alpha = 0.45f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hotspot_security_card")

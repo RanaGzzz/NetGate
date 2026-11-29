@@ -116,36 +116,13 @@ fun FirewallHeaderCard(
     val blurConfig = LocalBlurEngineConfig.current
     val motionSpec = LocalExpressiveMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val accentColor by animateColorAsState(
-        targetValue = if (isFirewallActive) primaryColor else MaterialTheme.colorScheme.outline,
+    // The card follows the same theme rule as every other card: Cyber Slate / Liquid Glass show a hue
+    // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
+    // border. Status colour: green while the firewall is on, red while it is paused.
+    val firewallStatusColor by animateColorAsState(
+        targetValue = if (isFirewallActive) EmeraldPrimary else BlockedRed,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "firewallAccent"
-    )
-    val baseSurface = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val activeAlpha = when {
-        themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> if (isDark) 0.92f else 0.95f
-        themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> if (isDark) 0.84f else 0.90f
-        blurConfig.style == BlurEngineStyle.OFF -> if (isDark) 0.88f else 0.92f
-        else -> if (isDark) 0.54f else 0.70f
-    }
-    val pausedAlpha = when {
-        themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> if (isDark) 0.90f else 0.94f
-        themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> if (isDark) 0.84f else 0.90f
-        blurConfig.style == BlurEngineStyle.OFF -> if (isDark) 0.88f else 0.92f
-        else -> if (isDark) 0.62f else 0.74f
-    }
-    val glassTint by animateColorAsState(
-        targetValue = if (isFirewallActive) {
-            lerp(baseSurface, primaryColor, if (isDark) 0.24f else 0.14f).copy(alpha = activeAlpha)
-        } else {
-            baseSurface.copy(alpha = pausedAlpha)
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "firewallGlassTint"
+        label = "firewallStatusAccent"
     )
 
     FrostedSurface(
@@ -153,8 +130,7 @@ fun FirewallHeaderCard(
             .fillMaxWidth()
             .testTag("firewall_header_card"),
         shape = RoundedCornerShape((24 + themeStyle.cornerRadiusBoostDp).dp),
-        tintColor = glassTint,
-        borderAccent = if (isFirewallActive) primaryColor.copy(alpha = 0.45f) else null,
+        borderAccent = firewallStatusColor.copy(alpha = if (isFirewallActive) 0.55f else 0.50f),
         enableLiquidTouch = true
     ) {
         Column(

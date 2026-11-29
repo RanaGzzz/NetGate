@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -503,11 +504,33 @@ fun FrostedSurface(
         }
     }
 
-    val baseGlassFill = tintColor ?: when (themeStyle) {
+    // ---- One accent rule for every card ----------------------------------------------------------
+    //  * Cyber Slate / Liquid Glass ("hue" themes): a card with an accent (icon / text colour) gets a
+    //    standard wash of that hue in its fill plus the accent border.
+    //  * Material You Lite / Material 3 Expressive ("tonal" themes): plain tonal fill; the accent only
+    //    shows as the border.
+    // Cards used to pass their own soft tints (low alpha), which made some cards differ from others.
+    // Soft tints (alpha <= 0.25) are now treated as "this card has an accent" and normalised here;
+    // stronger tints (selected / error containers) are still used as the fill.
+    val isHueTheme = themeStyle == NetGateThemeStyle.NETGATE_DEFAULT ||
+        themeStyle == NetGateThemeStyle.LIQUID_GLASS
+    val isSoftAccentTint = tintColor != null && tintColor.alpha <= 0.25f
+    val explicitTint = if (tintColor != null && !isSoftAccentTint) tintColor else null
+    val resolvedAccent: Color? = borderAccent
+        ?: if (!isHueTheme && isSoftAccentTint) tintColor?.copy(alpha = 0.45f) else null
+    val washSource: Color? = if (isHueTheme && explicitTint == null) {
+        borderAccent ?: if (isSoftAccentTint) tintColor else null
+    } else {
+        null
+    }
+
+    val baseGlassFill = explicitTint ?: when (themeStyle) {
         NetGateThemeStyle.MATERIAL_YOU_LITE ->
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = targetAlpha)
+            (if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow)
+                .copy(alpha = targetAlpha)
         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE ->
-            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = targetAlpha)
+            (if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)
+                .copy(alpha = targetAlpha)
         else -> if (isDark) {
             MaterialTheme.colorScheme.surfaceContainer.copy(alpha = targetAlpha)
         } else {
@@ -515,13 +538,17 @@ fun FrostedSurface(
         }
     }
 
-    // Cyber Slate: a card that carries an accent (its icon colour) also gets a soft wash of that
-    // hue in its fill, not just a coloured border. Cards that pass their own tintColor keep it.
-    val glassFill = if (tintColor == null &&
-        borderAccent != null &&
-        themeStyle == NetGateThemeStyle.NETGATE_DEFAULT
-    ) {
-        borderAccent.copy(alpha = if (isDark) 0.13f else 0.10f).compositeOver(baseGlassFill)
+    // With dynamic colour on, the hue is nudged toward the wallpaper-derived primary so it follows
+    // the applied theme instead of a fixed palette.
+    val glassFill = if (washSource != null) {
+        val hue = if (useDynamicColor) {
+            lerp(washSource, MaterialTheme.colorScheme.primary, 0.25f)
+        } else {
+            washSource
+        }
+        // A faded accent (e.g. an unselected option) gets a proportionally lighter wash.
+        val strength = if (borderAccent != null) (borderAccent.alpha / 0.5f).coerceIn(0.5f, 1f) else 1f
+        hue.copy(alpha = (if (isDark) 0.18f else 0.14f) * strength).compositeOver(baseGlassFill)
     } else {
         baseGlassFill
     }
@@ -542,9 +569,9 @@ fun FrostedSurface(
     val outlineColor = MaterialTheme.colorScheme.outline
     val morphAccentPrimary = MaterialTheme.colorScheme.primary
     val morphAccentSecondary = if (useDynamicColor) MaterialTheme.colorScheme.secondary else LiquidGlassCyan
-    val borderBrush = borderBrushOverride ?: remember(isDark, borderAccent, sheenStrength, outlineColor, themeStyle, isMorph, morphAccentPrimary, morphAccentSecondary) {
+    val borderBrush = borderBrushOverride ?: remember(isDark, resolvedAccent, sheenStrength, outlineColor, themeStyle, isMorph, morphAccentPrimary, morphAccentSecondary) {
         when {
-            themeStyle == NetGateThemeStyle.LIQUID_GLASS && borderAccent == null -> {
+            themeStyle == NetGateThemeStyle.LIQUID_GLASS && resolvedAccent == null -> {
                 Brush.linearGradient(
                     colors = LiquidGlassPrismStops.mapIndexed { idx, stop ->
                         val alpha = when {
@@ -556,20 +583,20 @@ fun FrostedSurface(
                     }
                 )
             }
-            themeStyle == NetGateThemeStyle.LIQUID_GLASS && borderAccent != null -> {
+            themeStyle == NetGateThemeStyle.LIQUID_GLASS && resolvedAccent != null -> {
                 Brush.linearGradient(
                     colors = listOf(
                         Color.White.copy(alpha = if (isDark) 0.58f else 0.95f),
-                        borderAccent.copy(alpha = 0.85f),
+                        resolvedAccent.copy(alpha = 0.85f),
                         LiquidGlassPrismStops[2].copy(alpha = 0.48f)
                     )
                 )
             }
-            borderAccent != null -> {
+            resolvedAccent != null -> {
                 Brush.linearGradient(
                     colors = listOf(
-                        borderAccent.copy(alpha = (0.72f * sheenStrength).coerceIn(0.28f, 0.92f)),
-                        borderAccent.copy(alpha = 0.24f)
+                        resolvedAccent.copy(alpha = (0.72f * sheenStrength).coerceIn(0.28f, 0.92f)),
+                        resolvedAccent.copy(alpha = 0.24f)
                     )
                 )
             }
@@ -714,7 +741,7 @@ fun FrostedSurface(
                         } else {
                             Modifier.frostedChromaticEdge(
                                 shape = shape,
-                                borderAccent = borderAccent
+                                borderAccent = resolvedAccent
                             )
                         }
                     )
@@ -743,7 +770,7 @@ fun FrostedSurface(
                                 drawCircle(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
-                                            (borderAccent ?: primaryColor).copy(alpha = glowStrength.coerceAtMost(0.45f)),
+                                            ((if (isHueTheme) resolvedAccent else null) ?: primaryColor).copy(alpha = glowStrength.coerceAtMost(0.45f)),
                                             Color.Transparent
                                         ),
                                         center = topSpot,

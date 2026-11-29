@@ -790,7 +790,8 @@ private fun SpeedStatCard(
 ) {
     FrostedSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(16.dp),
+        borderAccent = accent.copy(alpha = 0.40f)
     ) {
         Row(
             modifier = Modifier

@@ -283,6 +283,7 @@ fun HistoricalTrafficChartCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(24.dp),
+        borderAccent = WifiAccent.copy(alpha = 0.40f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("historical_traffic_chart_card")

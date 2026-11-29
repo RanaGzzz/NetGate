@@ -546,6 +546,7 @@ private fun WifiSignalQualityGuideCard(
 ) {
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
+        borderAccent = EmeraldPrimary.copy(alpha = 0.40f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("wifi_quality_guide_card")
