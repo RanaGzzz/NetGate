@@ -89,8 +89,20 @@ class AdBlockMatcherSnapshot(
             return if (count <= 0L) 0L else (totalLatencyNanos.get() / count) / 1_000L
         }
 
+    /**
+     * Connectivity checks, payment gateways and push services stay reachable regardless of the
+     * active lists. The set is a fixed handful of names, so a boundary-checked suffix compare per
+     * entry replaces the parent-domain walk (one substring per label, on every request).
+     */
     fun isEssentialPassthrough(domain: String): Boolean {
-        return matchesDomainOrParent(domain, ESSENTIAL_PASSTHROUGH_DOMAINS)
+        val normalized = cleanQueriedDomain(domain) ?: return false
+        for (essential in ESSENTIAL_PASSTHROUGH_DOMAINS) {
+            if (normalized.length < essential.length) continue
+            val offset = normalized.length - essential.length
+            if (!normalized.regionMatches(offset, essential, 0, essential.length)) continue
+            if (offset == 0 || normalized[offset - 1] == '.') return true
+        }
+        return false
     }
 
     fun isBlockedByAdFilter(domain: String): Boolean {
@@ -172,11 +184,6 @@ class AdBlockMatcherSnapshot(
             "malware" in domain -> AdBlockReason.MALWARE
             else -> AdBlockReason.ADS
         }
-    }
-
-    private fun matchesDomainOrParent(domain: String, targetSet: Set<String>): Boolean {
-        val normalized = cleanQueriedDomain(domain) ?: return false
-        return matchesNormalizedOrParent(normalized, targetSet)
     }
 
     private fun matchesNormalizedOrParent(normalized: String, targetSet: Set<String>): Boolean {

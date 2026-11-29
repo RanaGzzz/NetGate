@@ -38,6 +38,28 @@ data class NetworkPolicy(
     }
 
     /**
+     * Default allow reason for device traffic. Precomputed because it is returned for most
+     * requests and building it per request allocated a fresh string.
+     */
+    val allowReason: String = "SNI Proxy ($sniProxyPresetTitle)"
+
+    private val hasWebsiteRules: Boolean
+        get() = whitelistedDomains.isNotEmpty() || blockedDomains.isNotEmpty()
+
+    /**
+     * Website-rule answers for hosts already looked up against this snapshot.
+     *
+     * This can never serve a stale decision: the rule sets are immutable constructor state, every
+     * rule or preference change publishes a brand new [NetworkPolicy] (`fromPreferencesAndRules`,
+     * `copy`) whose memo starts empty, and the cache is keyed by the exact normalized host. It only
+     * spares the second walk a connection performs (policy decision, then SafeSearch target).
+     * Bounded and cleared on overflow, so a burst of distinct hosts cannot grow it without limit.
+     */
+    private val ruleActionMemo = java.util.concurrent.ConcurrentHashMap<String, Any>(MEMO_INITIAL_CAPACITY)
+
+    private object NoRule
+
+    /**
      * Resolves the most-specific enabled website rule matching [domain] by walking from exact host
      * up through parent domains.
      *
@@ -49,16 +71,41 @@ data class NetworkPolicy(
      * - On an exact same-domain tie, [WebsiteRuleType.ALLOW] wins.
      */
     fun resolveWebsiteRuleAction(domain: String): ResolvedRuleAction? {
-        if (whitelistedDomains.isEmpty() && blockedDomains.isEmpty()) return null
-        val clean = DomainNormalizer.normalizeHost(domain)
-        if (clean.isEmpty()) return null
-        for (candidate in DomainNormalizer.parentDomainSequence(clean)) {
-            val isAllow = candidate in whitelistedDomains
-            val isBlock = candidate in blockedDomains
-            if (isAllow) return ResolvedRuleAction.ALLOW
-            if (isBlock) return ResolvedRuleAction.BLOCK
+        if (!hasWebsiteRules) return null
+        return resolveNormalizedAction(DomainNormalizer.normalizeHost(domain))
+    }
+
+    /**
+     * Same as [resolveWebsiteRuleAction] for a host that is already normalized, so callers that
+     * hold a canonical name do not pay for a second normalization.
+     *
+     * Walks parent domains by index instead of materializing a [Sequence], and returns before
+     * touching the sets when the policy carries no website rules at all.
+     */
+    fun resolveNormalizedAction(cleanDomain: String): ResolvedRuleAction? {
+        if (!hasWebsiteRules) return null
+        if (cleanDomain.isEmpty()) return null
+        val cached = ruleActionMemo[cleanDomain]
+        if (cached != null) return cached as? ResolvedRuleAction
+        val resolved = walkNormalizedAction(cleanDomain)
+        if (ruleActionMemo.size >= MAX_MEMO_ENTRIES) ruleActionMemo.clear()
+        ruleActionMemo[cleanDomain] = resolved ?: NoRule
+        return resolved
+    }
+
+    private fun walkNormalizedAction(cleanDomain: String): ResolvedRuleAction? {
+        val end = cleanDomain.length
+        var start = 0
+        while (true) {
+            val candidate = if (start == 0) cleanDomain else cleanDomain.substring(start, end)
+            // A more-specific rule always wins because the walk starts at the full host and only
+            // narrows; on the same domain an ALLOW and a BLOCK tie, and ALLOW wins.
+            if (candidate in whitelistedDomains) return ResolvedRuleAction.ALLOW
+            if (candidate in blockedDomains) return ResolvedRuleAction.BLOCK
+            val dot = cleanDomain.indexOf('.', start)
+            if (dot < 0 || dot == end - 1) return null
+            start = dot + 1
         }
-        return null
     }
 
     /**
@@ -69,6 +116,11 @@ data class NetworkPolicy(
         return resolveWebsiteRuleAction(domain) == ResolvedRuleAction.ALLOW
     }
 
+    /** [isExplicitlyWhitelisted] for an already normalized host. */
+    fun isExplicitlyWhitelistedNormalized(cleanDomain: String): Boolean {
+        return resolveNormalizedAction(cleanDomain) == ResolvedRuleAction.ALLOW
+    }
+
     /**
      * Checks if [domain] resolves to a custom website block rule.
      */
@@ -77,6 +129,11 @@ data class NetworkPolicy(
     }
 
     companion object {
+        private const val MAX_MEMO_ENTRIES = 128
+        // Room for the whole bound at the map's default load factor, so a cleared memo never pays
+        // to grow its table again.
+        private const val MEMO_INITIAL_CAPACITY = 192
+
         val EMPTY = NetworkPolicy()
 
         /**

@@ -134,8 +134,17 @@ object DnsPacketFilter {
     fun isInternalBypassCanary(domain: String): Boolean {
         val normalized = DomainNormalizer.normalizeHost(domain)
         if (normalized.isEmpty()) return false
-        return DomainNormalizer.parentDomainSequence(normalized)
-            .any { it in DOH_BYPASS_DOMAINS }
+        // The canary list is a fixed handful of names, so a boundary-checked suffix compare per
+        // entry beats walking parent domains and allocating one substring per label. Equivalent to
+        // "some parent of the host is in the list": the host itself or a dotted suffix of it.
+        if ('.' !in normalized) return false
+        for (canary in DOH_BYPASS_DOMAINS) {
+            if (normalized.length < canary.length) continue
+            val offset = normalized.length - canary.length
+            if (!normalized.regionMatches(offset, canary, 0, canary.length)) continue
+            if (offset == 0 || normalized[offset - 1] == '.') return true
+        }
+        return false
     }
 
     fun shouldBlockDomain(

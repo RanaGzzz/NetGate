@@ -2,6 +2,7 @@ package com.aistudio.netgate.service.policy
 
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.WebsiteFilterMode
+import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.DnsPacketFilter
 
@@ -90,7 +91,8 @@ object NetworkPolicyEngine {
         }
 
         // 5. Specificity-aware Website Rule Resolution & Filter Mode
-        val websiteAction = policy.resolveWebsiteRuleAction(domain)
+        // `domain` is already normalized, so the rule walk does not normalize it again.
+        val websiteAction = policy.resolveNormalizedAction(domain)
         val isWhitelisted = websiteAction == NetworkPolicy.ResolvedRuleAction.ALLOW
 
         if (!isWhitelisted && policy.websiteFilterMode != WebsiteFilterMode.OFF) {
@@ -194,7 +196,7 @@ object NetworkPolicyEngine {
         val defaultReason = if (context.isHotspot) {
             "Hotspot Proxy Allowed"
         } else {
-            "SNI Proxy (${policy.sniProxyPresetTitle})"
+            policy.allowReason
         }
 
         return PolicyDecision.Allow(
@@ -208,19 +210,28 @@ object NetworkPolicyEngine {
     /**
      * Resolves SafeSearch or YouTube restricted mode alias for [rawHost] if configured.
      * Returns the [com.aistudio.netgate.service.SafeRewriteResult] metadata or null if no alias applies or host is whitelisted.
+     *
+     * [isWhitelisted] lets a caller that already evaluated the same host and policy reuse that
+     * answer instead of walking the website rules a second time; null computes it here.
      */
     fun resolveSafeSearchRewrite(
         rawHost: String,
         context: PolicyContext,
-        policy: NetworkPolicy
+        policy: NetworkPolicy,
+        isWhitelisted: Boolean? = null
     ): com.aistudio.netgate.service.SafeRewriteResult? {
         if (context.isHotspot && !policy.hotspotApplyNetGateFilters) {
             return null
         }
-        val clean = DomainNormalizer.normalizeHost(rawHost)
-        if (clean.isEmpty() || policy.isExplicitlyWhitelisted(clean)) {
+        // With both modes off no alias can apply, so skip normalizing and reading the rule sets
+        // for the common case.
+        if (!policy.isSafeSearchEnabled && policy.youtubeRestrictedMode == YouTubeRestrictedMode.OFF) {
             return null
         }
+        val clean = DomainNormalizer.normalizeHost(rawHost)
+        if (clean.isEmpty()) return null
+        val whitelisted = isWhitelisted ?: policy.isExplicitlyWhitelistedNormalized(clean)
+        if (whitelisted) return null
         return DnsPacketFilter.resolveSafeSearchAlias(
             domain = clean,
             safeSearchEnabled = policy.isSafeSearchEnabled,

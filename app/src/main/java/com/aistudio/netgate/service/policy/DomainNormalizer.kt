@@ -69,6 +69,11 @@ object DomainNormalizer {
      * labels (e.g., `_dns.resolver.arpa`).
      */
     fun normalizeHost(rawHost: String): String {
+        // The overwhelming majority of hosts arrive already canonical (DNS parser, TLS SNI, Host
+        // header). Detecting that with one scan returns the same string instance instead of the
+        // eight intermediate strings the pipeline below allocates.
+        if (isCanonicalHost(rawHost)) return rawHost
+
         var cleaned = rawHost.trim().lowercase()
         if (cleaned.isEmpty()) return ""
 
@@ -101,6 +106,22 @@ object DomainNormalizer {
         return cleaned
             .removePrefix("*.")
             .trim('.')
+    }
+
+    /**
+     * True when [host] is already the canonical form [normalizeHost] would produce, i.e. lowercase
+     * labels of letters, digits, `-` and `_` joined by `.`, without a leading or trailing dot.
+     */
+    private fun isCanonicalHost(host: String): Boolean {
+        val length = host.length
+        if (length == 0) return false
+        if (host[0] == '.' || host[length - 1] == '.') return false
+        for (i in 0 until length) {
+            val c = host[i]
+            val allowed = (c in 'a'..'z') || (c in '0'..'9') || c == '-' || c == '_' || c == '.'
+            if (!allowed) return false
+        }
+        return true
     }
 
     /**

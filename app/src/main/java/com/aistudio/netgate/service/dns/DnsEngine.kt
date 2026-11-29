@@ -111,10 +111,13 @@ class DnsEngine(
             )
         }
 
+        // The decision above already resolved the website rules for this exact host, so the
+        // safe-search rewrite reuses that answer instead of walking them again.
         val safeRewrite = NetworkPolicyEngine.resolveSafeSearchRewrite(
             rawHost = query.domain,
             context = policyContext,
-            policy = policy
+            policy = policy,
+            isWhitelisted = isWhitelisted
         )
 
         if (safeRewrite != null) {

@@ -561,6 +561,7 @@ class NetGateVpnService : VpnService() {
         closeVpnInterface()
         // Socket ownership belongs to this session; nothing may survive a restart.
         synchronized(flowOwnerCacheLock) { flowOwnerCache.clear() }
+        clientSocketOwnerMemo.set(null)
         // Pooled DoH connections and in-flight lookups belong to the interface that just went away.
         AdBlockFilterEngine.closeDohConnections()
         _runtimeState.value = VpnRuntimeState()
@@ -1663,23 +1664,45 @@ class NetGateVpnService : VpnService() {
         if ((blockedUids.isEmpty() && blockedPkgs.isEmpty()) || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return false
         }
-        val cm = connectivityManager ?: return false
-        val clientLocal = client.remoteSocketAddress as? InetSocketAddress ?: return false
-        val proxyRemote = client.localSocketAddress as? InetSocketAddress ?: return false
-        return runCatching {
-            val uid = cm.getConnectionOwnerUid(
-                TunPacketInspector.IPPROTO_TCP,
-                clientLocal,
-                proxyRemote
-            )
-            if (uid <= 0) {
-                false
-            } else if (uid in blockedUids) {
-                true
-            } else {
-                packageManager.getPackagesForUid(uid)?.any { it in blockedPkgs } == true
-            }
-        }.getOrDefault(false)
+        val owner = resolveClientSocketOwner(client) ?: return false
+        if (owner.uid in blockedUids) return true
+        return owner.packages.any { it in blockedPkgs }
+    }
+
+    /** Owner of a proxied client socket, resolved once and reused by the block check and logging. */
+    private class ClientSocketOwner(
+        val socket: java.net.Socket,
+        val uid: Int,
+        val packages: Array<String>
+    )
+
+    /**
+     * The block check and the DNS log attribution both ask the OS which app owns the same accepted
+     * socket, which is a `getConnectionOwnerUid` binder round trip each. One slot memoises the last
+     * answer for the connection currently being served; the socket identity check makes a mismatch a
+     * plain miss, so a new connection can never inherit another app's identity.
+     */
+    private val clientSocketOwnerMemo =
+        java.util.concurrent.atomic.AtomicReference<ClientSocketOwner?>(null)
+
+    private fun resolveClientSocketOwner(client: java.net.Socket): ClientSocketOwner? {
+        clientSocketOwnerMemo.get()?.let { cached ->
+            if (cached.socket === client) return cached
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val cm = connectivityManager ?: return null
+        val clientLocal = client.remoteSocketAddress as? InetSocketAddress ?: return null
+        val proxyRemote = client.localSocketAddress as? InetSocketAddress ?: return null
+        val uid = runCatching {
+            cm.getConnectionOwnerUid(TunPacketInspector.IPPROTO_TCP, clientLocal, proxyRemote)
+        }.getOrDefault(-1)
+        if (uid <= 0) return null
+        val packages = runCatching { packageManager.getPackagesForUid(uid) }
+            .getOrNull()
+            ?: emptyArray()
+        val owner = ClientSocketOwner(client, uid, packages)
+        clientSocketOwnerMemo.set(owner)
+        return owner
     }
 
     private fun runDnsProxyLoop(pfd: ParcelFileDescriptor) {
@@ -2066,21 +2089,10 @@ class NetGateVpnService : VpnService() {
     }
 
     private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val cm = connectivityManager ?: return null
-        val clientLocal = client.remoteSocketAddress as? InetSocketAddress ?: return null
-        val proxyRemote = client.localSocketAddress as? InetSocketAddress ?: return null
-        return runCatching {
-            val uid = cm.getConnectionOwnerUid(
-                TunPacketInspector.IPPROTO_TCP,
-                clientLocal,
-                proxyRemote
-            )
-            if (uid <= 0) return null
-            val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull().orEmpty()
-            if (pkg.isEmpty()) return null
-            pkg to resolveAppLabel(pkg)
-        }.getOrNull()
+        val owner = resolveClientSocketOwner(client) ?: return null
+        val pkg = owner.packages.firstOrNull().orEmpty()
+        if (pkg.isEmpty()) return null
+        return pkg to resolveAppLabel(pkg)
     }
 
     private fun recordBlockedDomain(domain: String) {
