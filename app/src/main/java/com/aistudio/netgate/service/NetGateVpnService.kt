@@ -545,6 +545,7 @@ class NetGateVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        stopping = true
         AppLogCollector.info("Service", "NetGateVpnService destroyed", "Released wakelock and closed TUN interface")
         unregisterPhysicalNetworkCallback()
         rulesJob?.cancel()
