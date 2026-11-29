@@ -54,6 +54,7 @@ object VpnGuardManager {
     @Volatile
     private var backend: GoBackend? = null
     private var statsJob: Job? = null
+    private var statsScreenMonitor: ScreenStateMonitor? = null
 
     /** True while either the WireGuard or OpenVPN tunnel is up. */
     @Volatile
@@ -591,16 +592,30 @@ object VpnGuardManager {
         return err.message?.takeIf { it.isNotBlank() } ?: "Failed to bring up ${protocol.label} tunnel"
     }
 
+    /**
+     * Live tunnel speed for the guard notification and the VPN Guard card.
+     *
+     * Only the visible surface consumes it, so while the screen is off the loop suspends on
+     * [ScreenStateMonitor] instead of waking once a second for an invisible readout. It resumes on the
+     * screen-on broadcast, and the first sample after the gap is used as a baseline rather than
+     * reported as a one-second delta (the totals are absolute, so no byte is lost).
+     */
     private fun startStatsPolling(
         context: Context,
         readStats: () -> Pair<Long, Long>?
     ) {
-        statsJob?.cancel()
+        stopStatsPolling()
+        val screenMonitor = ScreenStateMonitor(context.applicationContext).also { it.start() }
+        statsScreenMonitor = screenMonitor
         statsJob = scope.launch {
             var prevRx = 0L
             var prevTx = 0L
             var firstSample = true
             while (isActive) {
+                if (!screenMonitor.isInteractive) {
+                    screenMonitor.awaitInteractive()
+                    firstSample = true
+                }
                 delay(1000L)
                 val current = _runtimeState.value
                 if (current.connectionState != VpnGuardConnectionState.CONNECTED) {
@@ -636,6 +651,8 @@ object VpnGuardManager {
     private fun stopStatsPolling() {
         statsJob?.cancel()
         statsJob = null
+        statsScreenMonitor?.stop()
+        statsScreenMonitor = null
     }
 
     private const val TRANSITION_TIMEOUT_MS = 45_000L

@@ -647,7 +647,8 @@ fun FirewallScreen(
                                         onTimeRangeChange = viewModel::setUsageTimeRange,
                                         onChartModeChange = viewModel::setUsageChartMode,
                                         onFilterCategoryChange = viewModel::setUsageFilterCategory,
-                                        onRefreshUsage = viewModel::refreshDataUsage,
+                                        // Explicit user action: never served from the cached snapshot.
+                                        onRefreshUsage = { viewModel.refreshDataUsage(force = true) },
                                         onClearHistory = viewModel::clearTrafficHistory,
                                         onInspectApp = viewModel::openAppDetails,
                                         onToggleStatusBarSpeed = onRequestToggleStatusBarSpeed,

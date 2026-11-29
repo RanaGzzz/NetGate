@@ -19,6 +19,9 @@ import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.formatDataBytes
+import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
+import com.aistudio.netgate.service.power.DeviceResourceState
+import com.aistudio.netgate.service.power.DeviceStateSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +43,8 @@ class HotspotProxyService : Service() {
     private var advancedJob: Job? = null
     private lateinit var preferences: FirewallPreferences
     private lateinit var advancedPreferences: AdvancedPreferences
+    private lateinit var screenMonitor: ScreenStateMonitor
+    private var deviceState: DeviceStateSource? = null
     private var lastAdSignature: String? = null
 
     /** Last notification content actually posted, so an unchanged 3 s refresh costs nothing. */
@@ -54,6 +59,8 @@ class HotspotProxyService : Service() {
         preferences = FirewallPreferences(applicationContext)
         advancedPreferences = AdvancedPreferences(applicationContext)
         createNotificationChannel()
+        screenMonitor = ScreenStateMonitor(this).also { it.start() }
+        deviceState = DeviceStateSource(this).also { it.start() }
         observePolicies()
         observeAdvancedPreferences()
         startRefreshLoop()
@@ -77,6 +84,9 @@ class HotspotProxyService : Service() {
         configJob?.cancel()
         refreshJob?.cancel()
         advancedJob?.cancel()
+        screenMonitor.stop()
+        deviceState?.stop()
+        deviceState = null
         HotspotProxyManager.stop(applicationContext)
         serviceScope.cancel()
         super.onDestroy()
@@ -143,14 +153,36 @@ class HotspotProxyService : Service() {
         }
     }
 
+    /**
+     * Keeps the hotspot card and notification current — but only while someone can see them.
+     *
+     * This used to wake every 3 s for the service's whole lifetime, including overnight with no
+     * clients and the screen off, and each pass enumerated network interfaces and queried OS tethering
+     * counters. While the screen is off the loop now suspends on [ScreenStateMonitor] instead, and its
+     * first pass after the screen returns republishes from absolute counters.
+     */
     private fun startRefreshLoop() {
         refreshJob = serviceScope.launch {
             while (isActive) {
-                delay(3000L)
-                HotspotProxyManager.refreshEnvironment(applicationContext)
-                postNotification(HotspotProxyManager.runtimeState.value)
+                refreshEnvironmentAndNotification()
+                if (screenMonitor.isInteractive) {
+                    // Battery saver, doze and severe thermal pressure widen this refresh; the proxy,
+                    // its policy and every client connection keep running unchanged either way.
+                    delay(
+                        AdaptiveLoadPolicy.hotspotRefreshIntervalMs(
+                            deviceState?.state?.value ?: DeviceResourceState()
+                        )
+                    )
+                } else {
+                    screenMonitor.awaitInteractive()
+                }
             }
         }
+    }
+
+    private fun refreshEnvironmentAndNotification() {
+        HotspotProxyManager.refreshEnvironment(applicationContext)
+        postNotification(HotspotProxyManager.runtimeState.value)
     }
 
     private fun stopHotspotService() {

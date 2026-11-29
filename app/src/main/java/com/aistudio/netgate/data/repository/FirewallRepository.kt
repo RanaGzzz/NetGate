@@ -1289,12 +1289,34 @@ class FirewallRepository(
         preferences.setDeepMonitorEnabled(enabled)
     }
 
+    /**
+     * A usage sync costs 2 NetworkStats queries for the range, 2 per day for the 7-day history, and a
+     * full rewrite of `app_traffic_usage`; that rewrite invalidates every dashboard flow, rebuilding the
+     * per-app list and the summary. Reopening the app used to pay all of it again for data that had not
+     * moved, so a sync that succeeded recently is reused unless the user asks for one explicitly.
+     */
+    private val usageSyncLock = Any()
+    private var lastUsageSyncAtMs = 0L
+    private var lastUsageSyncPeriodDays = -1
+
     suspend fun syncNetworkTrafficUsageToRoom(
         installedApps: List<InstalledAppInfo>,
-        periodDays: Int
+        periodDays: Int,
+        force: Boolean = false
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (!hasUsageStatsPermission()) {
             return@withContext Result.failure(SecurityException("Usage Access permission required"))
+        }
+
+        val requestedAtMs = System.currentTimeMillis()
+        val cachedIsFresh = synchronized(usageSyncLock) {
+            !force &&
+                periodDays == lastUsageSyncPeriodDays &&
+                shouldSkipUsageSync(lastUsageSyncAtMs, requestedAtMs)
+        }
+        if (cachedIsFresh) {
+            val rows = runCatching { trafficUsageDao.countUsageRows() }.getOrDefault(0)
+            if (rows > 0) return@withContext Result.success(0)
         }
         val nsm = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
             ?: return@withContext Result.failure(IllegalStateException("NetworkStatsManager unavailable"))
@@ -1413,6 +1435,11 @@ class FirewallRepository(
                 trafficUsageDao.upsertHistoryEntries(historyEntries)
             }
 
+            synchronized(usageSyncLock) {
+                lastUsageSyncAtMs = System.currentTimeMillis()
+                lastUsageSyncPeriodDays = periodDays
+            }
+
             Result.success(entities.size)
         } catch (se: SecurityException) {
             Result.failure(se)
@@ -1426,6 +1453,11 @@ class FirewallRepository(
         val txBytes: Long = 0L
     ) {
         val total: Long get() = rxBytes + txBytes
+    }
+
+    /** Window in which a completed usage sync is reused instead of re-querying the OS. */
+    internal companion object {
+        internal const val USAGE_SYNC_REUSE_WINDOW_MS = 60_000L
     }
 
     private fun queryRxTxByUid(
@@ -1462,4 +1494,20 @@ class FirewallRepository(
         }
         return result
     }
+}
+
+/**
+ * Whether a usage sync may be answered from the snapshot already in Room.
+ *
+ * Only a *completed* sync counts ([lastSyncAtMs] is set after the write), and a clock that moved
+ * backwards (time change, restore) is treated as stale rather than fresh so the sync runs again.
+ */
+internal fun shouldSkipUsageSync(
+    lastSyncAtMs: Long,
+    nowMs: Long,
+    reuseWindowMs: Long = FirewallRepository.USAGE_SYNC_REUSE_WINDOW_MS
+): Boolean {
+    if (lastSyncAtMs <= 0L) return false
+    val age = nowMs - lastSyncAtMs
+    return age in 0 until reuseWindowMs
 }

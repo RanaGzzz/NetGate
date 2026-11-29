@@ -2,7 +2,11 @@ package com.aistudio.netgate.service
 
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.WebsiteFilterMode
+import com.aistudio.netgate.service.VpnRuntimeState
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -11,6 +15,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class NetGateVpnServiceStoppingGuardTest {
+
+    /**
+     * `runtimeState` is process-wide, and a service torn down by another test in this Robolectric
+     * sandbox can publish one last "running" state from a queued coroutine. These tests are about the
+     * stopping guard, so each one starts from the documented stopped baseline instead of depending on
+     * which test class ran before it.
+     */
+    @Before
+    fun resetRuntimeState() {
+        val stateField = NetGateVpnService::class.java
+            .getDeclaredField("_runtimeState")
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (stateField.get(null) as MutableStateFlow<VpnRuntimeState>).value = VpnRuntimeState()
+        assertFalse(NetGateVpnService.runtimeState.value.isServiceRunning)
+    }
 
     @Test
     fun `late publishRuntimeState cannot alter a stopping service runtime state`() {
