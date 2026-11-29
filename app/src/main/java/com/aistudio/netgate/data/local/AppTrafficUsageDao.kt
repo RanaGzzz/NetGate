@@ -130,6 +130,10 @@ interface AppTrafficUsageDao {
     )
     fun observeHistoricalTotals(): Flow<HistoricalTotalsTuple>
 
+    /** Cheap probe used to decide whether a cached usage snapshot can satisfy the dashboard. */
+    @Query("SELECT COUNT(*) FROM app_traffic_usage")
+    suspend fun countUsageRows(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<AppTrafficUsageEntity>)
 

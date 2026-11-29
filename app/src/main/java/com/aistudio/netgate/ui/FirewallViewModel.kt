@@ -1303,7 +1303,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun refreshDataUsage() {
+    /**
+     * @param force re-queries NetworkStats even when the Room snapshot is fresh. Automatic callers
+     *   (startup, returning to the screen) pass false; the explicit Sync action passes true.
+     */
+    fun refreshDataUsage(force: Boolean = false) {
         val granted = repository.hasUsageStatsPermission()
         hasUsageAccessFlow.value = granted
         if (!granted) {
@@ -1314,14 +1318,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             val apps = installedAppsFlow.value.ifEmpty {
                 repository.getInstalledApps().also { installedAppsFlow.value = it }
             }
-            syncDataUsageInternal(apps)
+            syncDataUsageInternal(apps, force = force)
         }
     }
 
     fun setUsageTimeRange(range: UsageTimeRange) {
         if (usageTimeRangeFlow.value == range) return
         usageTimeRangeFlow.value = range
-        refreshDataUsage()
+        // A different range is different data, so it must be queried.
+        refreshDataUsage(force = true)
     }
 
     fun setUsageChartMode(mode: UsageChartMode) {
@@ -1339,13 +1344,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun syncDataUsageInternal(apps: List<InstalledAppInfo>) {
+    private suspend fun syncDataUsageInternal(apps: List<InstalledAppInfo>, force: Boolean = false) {
         if (isSyncingUsageFlow.value) return
         isSyncingUsageFlow.value = true
         usageErrorFlow.value = null
         val result = repository.syncNetworkTrafficUsageToRoom(
             installedApps = apps,
-            periodDays = usageTimeRangeFlow.value.days
+            periodDays = usageTimeRangeFlow.value.days,
+            force = force
         )
         result.onFailure { err ->
             usageErrorFlow.value = err.message ?: "Unable to query Android network stats"

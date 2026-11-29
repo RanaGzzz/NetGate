@@ -3,6 +3,8 @@ package com.aistudio.netgate.service
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import com.aistudio.netgate.data.local.ConnectionEventEntity
 import com.aistudio.netgate.data.local.ConnectionHistoryDao
 import com.aistudio.netgate.data.local.NetGateDatabase
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
  */
 object ConnectionMonitorHub {
 
+    private const val TAG = "ConnectionMonitorHub"
     private const val MAX_LIVE_ITEMS = 120
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -32,9 +35,30 @@ object ConnectionMonitorHub {
 
     private const val FLUSH_INTERVAL_MS = 2_000L
     private const val MAX_PENDING_EVENTS = 400
+    private const val MAX_FLUSH_ATTEMPTS = 3
     private val pendingLock = Any()
     private val pendingEvents = java.util.LinkedHashMap<String, ConnectionEventEntity>()
     private val flushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var flushFailures = 0
+
+    /**
+     * How often the live feed is republished.
+     *
+     * Every connection event used to rebuild the 120-entry list and write it to a StateFlow, on the
+     * packet/proxy thread, while holding the feed lock. That StateFlow feeds the whole dashboard
+     * state, so a busy page load rebuilt the entire UI state dozens of times per second for a list a
+     * human reads at a glance. The deque itself is still updated on every event — only the published
+     * snapshot is gated to roughly four refreshes a second, so counts and ordering stay exact.
+     */
+    private const val LIVE_PUBLISH_INTERVAL_MS = 250L
+    private val livePublisher = CoalescingPublisher(
+        minIntervalMs = LIVE_PUBLISH_INTERVAL_MS,
+        clock = { SystemClock.elapsedRealtime() },
+        scope = scope,
+        publish = {
+            synchronized(lock) { _liveConnectionsFlow.value = liveRecords.toList() }
+        }
+    )
 
     @Volatile
     private var daoRef: ConnectionHistoryDao? = null
@@ -170,25 +194,30 @@ object ConnectionMonitorHub {
     private fun enqueueForPersistence(event: ConnectionEventEntity) {
         var forceFlush = false
         synchronized(pendingLock) {
-            val key = eventKey(event)
-            val existing = pendingEvents[key]
-            pendingEvents[key] = if (existing == null) {
-                event
-            } else {
-                existing.copy(
-                    remotePort = if (event.remotePort > 0) event.remotePort else existing.remotePort,
-                    bytesSent = existing.bytesSent + event.bytesSent,
-                    bytesReceived = existing.bytesReceived + event.bytesReceived,
-                    hitCount = existing.hitCount + event.hitCount,
-                    lastSeenAt = maxOf(existing.lastSeenAt, event.lastSeenAt)
-                )
-            }
+            mergeIntoPendingLocked(event)
             forceFlush = pendingEvents.size >= MAX_PENDING_EVENTS
         }
         if (forceFlush) {
             scope.launch { flushPendingConnections() }
         } else {
             schedulePendingFlush()
+        }
+    }
+
+    /** Merges [event] into the pending batch. Caller must hold [pendingLock]. */
+    private fun mergeIntoPendingLocked(event: ConnectionEventEntity) {
+        val key = eventKey(event)
+        val existing = pendingEvents[key]
+        pendingEvents[key] = if (existing == null) {
+            event
+        } else {
+            existing.copy(
+                remotePort = if (event.remotePort > 0) event.remotePort else existing.remotePort,
+                bytesSent = existing.bytesSent + event.bytesSent,
+                bytesReceived = existing.bytesReceived + event.bytesReceived,
+                hitCount = existing.hitCount + event.hitCount,
+                lastSeenAt = maxOf(existing.lastSeenAt, event.lastSeenAt)
+            )
         }
     }
 
@@ -211,14 +240,32 @@ object ConnectionMonitorHub {
             }
         }
         if (batch.isEmpty()) return
-        runCatching { dao.recordOrMergeConnections(batch) }
-            .onSuccess {
-                synchronized(pendingLock) {
-                    if (pendingEvents.isNotEmpty() && !flushScheduled.get()) {
-                        schedulePendingFlush()
-                    }
+        val failure = runCatching { dao.recordOrMergeConnections(batch) }.exceptionOrNull()
+        if (failure == null) {
+            synchronized(pendingLock) {
+                flushFailures = 0
+                if (pendingEvents.isNotEmpty() && !flushScheduled.get()) {
+                    schedulePendingFlush()
                 }
             }
+            return
+        }
+
+        // A failed write used to drop the whole batch, so the rows the UI had already shown never
+        // reached the audit history. Merge the batch back and retry, but give up after
+        // MAX_FLUSH_ATTEMPTS so a permanently broken database cannot spin forever.
+        val giveUp = synchronized(pendingLock) {
+            flushFailures += 1
+            if (flushFailures > MAX_FLUSH_ATTEMPTS) {
+                Log.w(TAG, "Dropped ${batch.size} connection audit rows after retries", failure)
+                flushFailures = 0
+                true
+            } else {
+                for (event in batch) mergeIntoPendingLocked(event)
+                false
+            }
+        }
+        if (!giveUp) schedulePendingFlush()
     }
 
     private fun updateLiveDeque(incoming: SiteConnectionRecord) {
@@ -265,7 +312,7 @@ object ConnectionMonitorHub {
                     liveRecords.removeLast()
                 }
             }
-            _liveConnectionsFlow.value = liveRecords.toList()
+            livePublisher.request()
         }
     }
 
@@ -292,7 +339,7 @@ object ConnectionMonitorHub {
             if (changed) {
                 liveRecords.clear()
                 liveRecords.addAll(updatedList)
-                _liveConnectionsFlow.value = liveRecords.toList()
+                livePublisher.request()
             }
         }
         runCatching {

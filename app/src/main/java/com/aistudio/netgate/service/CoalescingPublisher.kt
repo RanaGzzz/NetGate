@@ -41,8 +41,11 @@ internal class PublishRateGate(
         val now = clock()
         val previous = lastRunAtMs
         if (previous == null || now - previous >= minIntervalMs) {
+            // A queued trailing publish reads the state when it runs, so it already carries a newer
+            // snapshot than the one available here. Publishing now as well sent the same feed twice
+            // within a few milliseconds, once per burst, for every caller.
+            if (trailingScheduled) return Decision.SKIP
             lastRunAtMs = now
-            trailingScheduled = false
             return Decision.RUN_NOW
         }
         if (trailingScheduled) return Decision.SKIP

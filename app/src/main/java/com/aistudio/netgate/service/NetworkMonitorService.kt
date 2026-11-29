@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.aistudio.netgate.MainActivity
@@ -51,6 +52,9 @@ class NetworkMonitorService : Service() {
     /** Last notification content actually posted, so an unchanged frame costs nothing. */
     @Volatile
     private var lastNotificationSignature: String? = null
+
+    /** Null is treated as interactive, so a missing manager never suppresses updates. */
+    private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -179,7 +183,8 @@ class NetworkMonitorService : Service() {
     private fun postNotification(telemetry: LiveNetworkTelemetry) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val signature = notificationSignature(telemetry, currentStyle, showDailyUsage)
-        if (signature == lastNotificationSignature) return
+        val interactive = powerManager?.isInteractive ?: true
+        if (!shouldRefreshNotification(interactive, signature, lastNotificationSignature)) return
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(telemetry)) }
             .onSuccess { lastNotificationSignature = signature }
     }
@@ -309,6 +314,20 @@ class NetworkMonitorService : Service() {
             return channel.importance != NotificationManager.IMPORTANCE_NONE &&
                 channel.importance < NotificationManager.IMPORTANCE_DEFAULT
         }
+
+        /**
+         * Whether a sampled frame is worth a notification rebuild.
+         *
+         * Sampling continues while the screen is off — the counters are kernel totals, so skipping a
+         * repaint loses nothing — but nobody can see the status bar then, and an idle device was paying
+         * a rebuild plus a `notify()` round trip every second for it. The first tick after the screen
+         * comes back repaints, because the signature no longer matches what was last posted.
+         */
+        internal fun shouldRefreshNotification(
+            isInteractive: Boolean,
+            signature: String,
+            lastPostedSignature: String?
+        ): Boolean = isInteractive && signature != lastPostedSignature
 
         /**
          * Everything [buildNotification] renders, so an unchanged frame can skip the rebuild and the
