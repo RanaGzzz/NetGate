@@ -10,12 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -291,31 +290,35 @@ fun FilterLogEntryCard(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 6 Quick Actions Bar (wrapping cleanly without clipping)
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
+                    // Allow / Block are full-size primary actions; the utility icons sit under them.
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                         // Action 1: Allow (Temporary / Permanent)
-                        Box {
+                        Box(modifier = Modifier.weight(1f)) {
                             OutlinedButton(
                                 onClick = { isAllowMenuOpen = true },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.55f)),
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                                     .testTag("filter_log_action_allow_${entry.domain}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(18.dp),
                                     tint = EmeraldPrimary
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Allow", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Allow", style = MaterialTheme.typography.labelLarge, color = EmeraldPrimary)
                             }
 
                             GlassDropdownMenu(
@@ -368,22 +371,30 @@ fun FilterLogEntryCard(
                         // Action 2: Permanent Block
                         OutlinedButton(
                             onClick = { onBlockPermanently(entry.domain) },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BlockedRed.copy(alpha = 0.55f)),
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
                                 .testTag("filter_log_action_block_${entry.domain}")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Block,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(18.dp),
                                 tint = BlockedRed
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Block", style = MaterialTheme.typography.labelSmall, color = BlockedRed)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Block", style = MaterialTheme.typography.labelLarge, color = BlockedRed)
+                        }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         // Action 3: Copy Domain
                         IconButton(
                             onClick = {
@@ -449,6 +460,7 @@ fun FilterLogEntryCard(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
                         }
                     }
                 }

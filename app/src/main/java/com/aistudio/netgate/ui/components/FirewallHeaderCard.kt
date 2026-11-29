@@ -71,6 +71,7 @@ import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.formatSpeedBytesPerSec
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
@@ -93,6 +94,7 @@ fun FirewallHeaderCard(
     isHotspotProxyActive: Boolean = false,
     isVpnGuardActive: Boolean = false,
     vpnGuardProfileLabel: String = "",
+    vpnGuardAccentColor: Color? = null,
     blockedWebsitesCount: Int = 0,
     websiteRulesBadgeText: String = "$blockedWebsitesCount Blocked",
     dnsSummaryLabel: String = "1.1.1.1",
@@ -415,11 +417,14 @@ fun FirewallHeaderCard(
                         .testTag("connection_info_button")
                 )
 
+                val isCloudflareDns = connectionDetails.isCloudflarePrivateDns ||
+                    dnsSummaryLabel.contains("1.1.1.1") ||
+                    dnsSummaryLabel.contains("Cloudflare", ignoreCase = true)
                 QuickInfoPill(
                     text = dnsSummaryLabel,
                     showChevron = true,
-                    highlighted = connectionDetails.isCloudflarePrivateDns,
-                    accent = primaryColor,
+                    highlighted = isCloudflareDns,
+                    accent = if (isCloudflareDns) CloudflareOrange else primaryColor,
                     onClick = onOpenDnsProtection,
                     modifier = Modifier
                         .weight(1f)
@@ -500,8 +505,12 @@ fun FirewallHeaderCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 6. Compact Inline VPN Guard Status Link
-            val vpnAccent = if (isVpnGuardActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
+            // 6. Compact Inline VPN Hub Status Link (icon follows the current profile's provider colour)
+            val vpnAccent = when {
+                vpnGuardAccentColor != null -> vpnGuardAccentColor
+                isVpnGuardActive -> primaryColor
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -513,16 +522,16 @@ fun FirewallHeaderCard(
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                    contentDescription = "Open VPN Guard",
+                    contentDescription = "Open VPN Hub",
                     tint = vpnAccent,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isVpnGuardActive) {
-                        "VPN Guard • ${vpnGuardProfileLabel.ifBlank { "WireGuard & WARP" }} Active"
+                        "VPN Hub • ${vpnGuardProfileLabel.ifBlank { "WireGuard & WARP" }} Active"
                     } else {
-                        "VPN Guard • WireGuard & WARP"
+                        "VPN Hub • WireGuard & WARP"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isVpnGuardActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

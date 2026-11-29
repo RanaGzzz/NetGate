@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -76,9 +77,11 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.providerAccent
 
 @Composable
 fun DnsProtectionContent(
@@ -875,19 +878,20 @@ private fun VpnUpstreamDnsSelectorCard(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 UpstreamDnsServer.entries.forEach { server ->
                     val selected = preferences.selectedUpstreamDns == server
+                    val providerAccent = server.providerAccent()
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                        color = when {
+                            providerAccent != null -> providerAccent.copy(alpha = if (selected) 0.22f else 0.12f)
+                            selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
                         },
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                            } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                            color = when {
+                                providerAccent != null -> providerAccent.copy(alpha = if (selected) 0.85f else 0.40f)
+                                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                             }
                         ),
                         modifier = Modifier
@@ -904,13 +908,18 @@ private fun VpnUpstreamDnsSelectorCard(
                         ) {
                             RadioButton(
                                 selected = selected,
-                                onClick = { onSelectUpstreamDns(server) }
+                                onClick = { onSelectUpstreamDns(server) },
+                                colors = if (providerAccent != null) {
+                                    RadioButtonDefaults.colors(selectedColor = providerAccent)
+                                } else {
+                                    RadioButtonDefaults.colors()
+                                }
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = server.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = providerAccent ?: MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = server.subtitle,
@@ -921,7 +930,7 @@ private fun VpnUpstreamDnsSelectorCard(
                                     Text(
                                         text = "${server.primaryUdpIp} • ${server.dohUrl}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = providerAccent ?: MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -981,14 +990,14 @@ private fun DnsStatusAndSetupCards(
     val isCfActive = connectionDetails.isCloudflarePrivateDns
     val isAnyPrivateActive = connectionDetails.isPrivateDnsActive
     val statusBorder = when {
-        isCfActive -> EmeraldPrimary
+        isCfActive -> CloudflareOrange
         isAnyPrivateActive -> MaterialTheme.colorScheme.primary
         else -> null
     }
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        tintColor = if (isCfActive) EmeraldPrimary.copy(alpha = 0.14f) else null,
+        tintColor = if (isCfActive) CloudflareOrange.copy(alpha = 0.14f) else null,
         borderAccent = statusBorder,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1005,7 +1014,7 @@ private fun DnsStatusAndSetupCards(
                     Icon(
                         imageVector = if (isCfActive) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
                         contentDescription = null,
-                        tint = if (isCfActive) EmeraldPrimary else MaterialTheme.colorScheme.primary,
+                        tint = if (isCfActive) CloudflareOrange else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1019,7 +1028,7 @@ private fun DnsStatusAndSetupCards(
                                 else -> "System Private DNS: Off / Default"
                             },
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (isCfActive) CloudflareOrange else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = when {
@@ -1184,14 +1193,19 @@ private fun DnsPresetsList(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DnsProviderPreset.entries.forEach { preset ->
             val selected = selectedPreset == preset
+            val presetAccent = preset.providerAccent()
             FrostedSurface(
                 shape = RoundedCornerShape(16.dp),
-                tintColor = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                } else {
-                    null
+                tintColor = when {
+                    presetAccent != null -> presetAccent.copy(alpha = if (selected) 0.20f else 0.10f)
+                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                    else -> null
                 },
-                borderAccent = if (selected) MaterialTheme.colorScheme.primary else null,
+                borderAccent = when {
+                    presetAccent != null -> presetAccent.copy(alpha = if (selected) 0.90f else 0.45f)
+                    selected -> MaterialTheme.colorScheme.primary
+                    else -> null
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -1206,18 +1220,23 @@ private fun DnsPresetsList(
                 ) {
                     RadioButton(
                         selected = selected,
-                        onClick = { onSelectPreset(preset) }
+                        onClick = { onSelectPreset(preset) },
+                        colors = if (presetAccent != null) {
+                            RadioButtonDefaults.colors(selectedColor = presetAccent)
+                        } else {
+                            RadioButtonDefaults.colors()
+                        }
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = preset.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = presetAccent ?: MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = preset.hostname,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = presetAccent ?: MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = preset.subtitle,

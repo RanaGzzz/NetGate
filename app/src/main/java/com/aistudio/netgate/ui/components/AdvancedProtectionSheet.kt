@@ -205,7 +205,7 @@ fun AdvancedProtectionSheet(
                 Spacer(modifier = Modifier.height(6.dp))
                 SwitchRow(
                     title = "Connect on unknown Wi-Fi",
-                    subtitle = "Automatically start the last VPN Guard profile on untrusted SSIDs",
+                    subtitle = "Automatically start the last VPN Hub profile on untrusted SSIDs",
                     checked = advanced.autoVpnOnUnknownWifi,
                     onCheckedChange = onToggleAutoVpnUnknownWifi,
                     testTag = "advanced_auto_vpn_unknown"

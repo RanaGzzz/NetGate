@@ -30,7 +30,7 @@ enum class BottomNavTabId(
     FIREWALL("Firewall", "nav_tab_firewall"),
     AD_BLOCKER("Ad Blocker", "nav_tab_websites"),
     SNI_DPI("SNI & DPI", "nav_tab_sni_dpi"),
-    VPN("VPN", "floating_nav_vpn_guard"),
+    VPN("VPN Hub", "floating_nav_vpn_guard"),
     DNS("DNS", "floating_nav_dns"),
     HOTSPOT("Hotspot", "floating_nav_hotspot"),
     USAGE("Usage", "nav_tab_data_usage"),

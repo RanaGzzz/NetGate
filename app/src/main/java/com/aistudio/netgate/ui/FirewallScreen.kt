@@ -62,6 +62,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FilterListOff
@@ -154,6 +155,7 @@ import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
@@ -898,6 +900,7 @@ fun FirewallScreen(
                                                     isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
                                                     isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
                                                     vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
+                                                    vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                     blockedWebsitesCount = websiteRulesCount,
                                                     websiteRulesBadgeText = websiteRulesBadge,
                                                     dnsSummaryLabel = dnsSummary,
@@ -1022,6 +1025,7 @@ fun FirewallScreen(
                                                             isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
                                                             isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
                                                             vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
+                                                            vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                             blockedWebsitesCount = websiteRulesCount,
                                                             websiteRulesBadgeText = websiteRulesBadge,
                                                             dnsSummaryLabel = dnsSummary,
@@ -1146,6 +1150,7 @@ fun FirewallScreen(
                     ) {
                         FloatingFrostedNavBar(
                             accentColor = if (isFirewallActive) EmeraldPrimary else BlockedRed,
+                            vpnAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                             currentDestination = uiState.currentDestination,
                             isConnectionInfoOpen = uiState.isConnectionInfoOpen,
                             onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
@@ -1559,12 +1564,30 @@ private fun SearchAndFiltersBlock(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (uiState.isSelectionMode) {
-                Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .testTag("app_list_hint")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.TouchApp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Tap apps to select, then apply Wi-Fi or Data rules below.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = if (uiState.isSelectionMode) {
+                        "Tap apps to select, then apply Wi-Fi or Data rules below."
+                    } else {
+                        "Tap an app for Countdown Timer  •  Long-press to select  •  Tap Wi-Fi / Data to toggle"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
                 )
             }
         }

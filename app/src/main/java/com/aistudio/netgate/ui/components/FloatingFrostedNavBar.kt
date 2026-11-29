@@ -34,7 +34,7 @@ private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
     BottomNavTabId.FIREWALL -> "Firewall"
     BottomNavTabId.AD_BLOCKER -> "Ad & Network Guard"
     BottomNavTabId.SNI_DPI -> "SNI Proxy & DPI Bypass"
-    BottomNavTabId.VPN -> "VPN Guard (WireGuard & OpenVPN)"
+    BottomNavTabId.VPN -> "VPN Hub (WireGuard, OpenVPN & WARP)"
     BottomNavTabId.DNS -> "1.1.1.1 DNS Protection"
     BottomNavTabId.HOTSPOT -> "Hotspot & Wi-Fi"
     BottomNavTabId.USAGE -> "Network & Data Usage"
@@ -60,6 +60,8 @@ fun FloatingFrostedNavBar(
     // Status accent for the bar's glass orb and dots (green when the firewall is on, red when off).
     // Null keeps the theme's primary colour.
     accentColor: Color? = null,
+    // Provider colour of the current VPN profile; tints the VPN tab's glass orb when it is selected.
+    vpnAccentColor: Color? = null,
     modifier: Modifier = Modifier
 ) {
     val config = LocalBottomNavConfig.current
@@ -88,7 +90,7 @@ fun FloatingFrostedNavBar(
             label = tabId.title,
             contentDescription = tabId.contentDescriptionText(),
             testTag = tabId.testTag,
-            accentColor = accentColor,
+            accentColor = if (tabId == BottomNavTabId.VPN && vpnAccentColor != null) vpnAccentColor else accentColor,
             onClick = tabId.resolveDestinationAction(
                 onSelectFirewall = onSelectFirewall,
                 onSelectWebsites = onSelectWebsites,

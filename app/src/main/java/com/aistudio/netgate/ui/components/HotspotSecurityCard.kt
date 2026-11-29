@@ -93,9 +93,9 @@ fun HotspotSecurityCard(
                 icon = Icons.Rounded.WifiTethering,
                 title = "Share NetGate VPN Tunnel",
                 subtitle = if (hotspotState.isNetGateVpnActive) {
-                    "Tethered traffic exits through the active VPN Guard tunnel"
+                    "Tethered traffic exits through the active VPN Hub tunnel"
                 } else {
-                    "Connect a VPN Guard profile to route tethered traffic through it"
+                    "Connect a VPN Hub profile to route tethered traffic through it"
                 },
                 checked = advanced.hotspotShareActiveTunnel,
                 onCheckedChange = onToggleShareActiveTunnel,

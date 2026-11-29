@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
@@ -95,9 +96,11 @@ import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.ui.WebsiteBlockerUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -303,7 +306,8 @@ fun AdBlockerHeroCard(
                     subtitle = "Encrypt allowed DNS lookups via HTTPS (automatic UDP/53 fallback)",
                     checked = state.useDohUpstream,
                     onCheckedChange = onToggleUseDohUpstream,
-                    testTag = "ad_doh_upstream_switch"
+                    testTag = "ad_doh_upstream_switch",
+                    accent = state.selectedUpstreamDns.providerAccent()
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -329,9 +333,10 @@ fun AdUpstreamAndPassthroughCard(
     onToggleEssentialPassthrough: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val upstreamAccent = if (upstreamTitle.contains("Cloudflare", ignoreCase = true)) CloudflareOrange else null
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+        borderAccent = (upstreamAccent ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.34f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("ad_upstream_passthrough_card")
@@ -347,7 +352,8 @@ fun AdUpstreamAndPassthroughCard(
                 subtitle = "Encrypt allowed DNS lookups via HTTPS",
                 checked = useDohUpstream,
                 onCheckedChange = onToggleUseDohUpstream,
-                testTag = "ad_doh_upstream_switch"
+                testTag = "ad_doh_upstream_switch",
+                accent = upstreamAccent
             )
             AdOptionToggleRow(
                 title = "Essential OS & Push Passthrough",
@@ -523,10 +529,11 @@ fun HttpsFilteringProxyCard(
     val context = LocalContext.current
     val endpoint = "127.0.0.1:${state.httpsProxyPort}"
     val primaryAccent = MaterialTheme.colorScheme.primary
+    // Green while running, amber while waiting for the firewall, red while off.
     val activeAccent = when {
         state.isHttpsProxyEnabled && isFirewallActive && state.isHttpsProxyActive -> EmeraldPrimary
-        state.isHttpsProxyEnabled -> primaryAccent
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        state.isHttpsProxyEnabled -> WarningAmber
+        else -> BlockedRed
     }
     var customHostInput by remember(state.customSniProxyHost) {
         mutableStateOf(state.customSniProxyHost)
@@ -543,7 +550,7 @@ fun HttpsFilteringProxyCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = if (state.isHttpsProxyEnabled) activeAccent.copy(alpha = 0.50f) else null,
+        borderAccent = activeAccent.copy(alpha = 0.50f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("https_filtering_proxy_card")
@@ -558,23 +565,26 @@ fun HttpsFilteringProxyCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (!collapsibleDetails) {
-                        Surface(
-                            shape = CircleShape,
-                            color = activeAccent.copy(alpha = 0.16f),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                                    contentDescription = null,
-                                    tint = activeAccent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                    Surface(
+                        shape = CircleShape,
+                        color = activeAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (state.isHttpsProxyEnabled) {
+                                    Icons.Rounded.GppGood
+                                } else {
+                                    Icons.Rounded.GppBad
+                                },
+                                contentDescription = null,
+                                tint = activeAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
                             text = if (collapsibleDetails) "SNI Proxy & HTTPS" else "SNI Proxy & HTTPS Filter",
@@ -921,12 +931,16 @@ private fun AdOptionToggleRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    testTag: String
+    testTag: String,
+    accent: Color? = null
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+        color = accent?.copy(alpha = 0.14f) ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+        border = BorderStroke(
+            1.dp,
+            accent?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -939,7 +953,7 @@ private fun AdOptionToggleRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = accent ?: MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = subtitle,
@@ -951,6 +965,14 @@ private fun AdOptionToggleRow(
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                colors = if (accent != null) {
+                    SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = accent
+                    )
+                } else {
+                    SwitchDefaults.colors()
+                },
                 modifier = Modifier.testTag(testTag)
             )
         }

@@ -31,6 +31,8 @@ val WifiAccentDeep = Color(0xFF0284C7)
 val DataAccent = Color(0xFFA78BFA)
 val DataAccentDeep = Color(0xFF7C3AED)
 val BlockedRed = Color(0xFFEF4444)
+/** Cloudflare brand orange: used wherever Cloudflare (1.1.1.1 / WARP) is shown. */
+val CloudflareOrange = Color(0xFFF6821F)
 val BlockedRedBright = Color(0xFFF87171)
 val BlockedRedContainerDark = Color(0xFF3B1219)
 val BlockedRedContainerLight = Color(0xFFFEE2E2)

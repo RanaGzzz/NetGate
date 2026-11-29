@@ -103,6 +103,7 @@ import com.aistudio.netgate.data.model.VpnGateServer
 import com.aistudio.netgate.data.model.VpnGateSortMode
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.data.model.VpnGuardProfile
+import com.aistudio.netgate.data.model.VpnGuardProviderType
 import com.aistudio.netgate.data.model.VpnGuardProtocol
 import com.aistudio.netgate.data.model.SplitTunnelPreset
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
@@ -119,6 +120,8 @@ import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.currentProviderAccent
+import com.aistudio.netgate.ui.theme.accentColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -790,12 +793,12 @@ private fun VpnGuardHeroCard(
     val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
     val isDark = LocalIsDarkTheme.current
 
+    // Icon + card hue follow the provider of the running (else selected) profile.
+    val providerAccent = state.currentProviderAccent() ?: MaterialTheme.colorScheme.primary
     val accentColor by animateColorAsState(
         targetValue = when (runtime.connectionState) {
-            VpnGuardConnectionState.CONNECTED -> EmeraldPrimary
-            VpnGuardConnectionState.CONNECTING -> WifiAccent
             VpnGuardConnectionState.ERROR -> BlockedRed
-            else -> MaterialTheme.colorScheme.primary
+            else -> providerAccent
         },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "vpnGuardAccent"
@@ -803,12 +806,8 @@ private fun VpnGuardHeroCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(26.dp),
-        borderAccent = if (isConnected || isConnecting) accentColor else null,
-        tintColor = if (isConnected) {
-            EmeraldPrimary.copy(alpha = if (isDark) 0.16f else 0.10f)
-        } else {
-            null
-        },
+        borderAccent = accentColor.copy(alpha = if (isConnected || isConnecting) 0.85f else 0.45f),
+        tintColor = accentColor.copy(alpha = if (isConnected) (if (isDark) 0.16f else 0.10f) else 0.08f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_guard_hero_card")
@@ -842,11 +841,11 @@ private fun VpnGuardHeroCard(
                     Column {
                         Text(
                             text = when (runtime.connectionState) {
-                                VpnGuardConnectionState.CONNECTED -> "VPN Guard Connected (${runtime.protocol.label})"
+                                VpnGuardConnectionState.CONNECTED -> "VPN Hub Connected (${runtime.protocol.label})"
                                 VpnGuardConnectionState.CONNECTING -> "Establishing ${runtime.protocol.label}…"
                                 VpnGuardConnectionState.DISCONNECTING -> "Disconnecting…"
                                 VpnGuardConnectionState.ERROR -> "Tunnel Error"
-                                VpnGuardConnectionState.DISCONNECTED -> "VPN Guard Ready"
+                                VpnGuardConnectionState.DISCONNECTED -> "VPN Hub Ready"
                             },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -915,7 +914,7 @@ private fun VpnGuardHeroCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Android permits one active VPN service at a time — connecting VPN Guard will pause NetGate's local firewall TUN until you disconnect.",
+                        text = "Android permits one active VPN service at a time — connecting a VPN Hub tunnel will pause NetGate's local firewall TUN until you disconnect.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1023,13 +1022,16 @@ private fun VpnGuardProfileCard(
     onDelete: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val providerAccent = profile.providerType.accentColor()
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = when {
-            isActive -> EmeraldPrimary
-            isSelected -> MaterialTheme.colorScheme.primary
-            else -> null
-        },
+        borderAccent = providerAccent.copy(
+            alpha = when {
+                isActive -> 0.95f
+                isSelected -> 0.75f
+                else -> 0.40f
+            }
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
@@ -1041,6 +1043,22 @@ private fun VpnGuardProfileCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = providerAccent.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, providerAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
+                            contentDescription = null,
+                            tint = providerAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -1053,12 +1071,12 @@ private fun VpnGuardProfileCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                            color = providerAccent.copy(alpha = 0.20f)
                         ) {
                             Text(
                                 text = profile.providerType.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = providerAccent,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -1381,7 +1399,8 @@ private fun OpenSourceProvidersSection(
             badge = "Built-In • Free",
             description = "Registers a live Curve25519 key directly with Cloudflare WARP, generates a genuine WireGuard .conf file you can download or connect inside NetGate with WhatsApp-only or Whole-System split tunneling.",
             primaryLabel = if (isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf",
-            onPrimaryClick = onGenerateWarp
+            onPrimaryClick = onGenerateWarp,
+            accent = VpnGuardProviderType.CLOUDFLARE_WARP.accentColor()
         )
 
         ProviderGuideCard(
@@ -1391,7 +1410,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = "Get Proton Config",
             secondaryLabel = "Load in NetGate",
             onPrimaryClick = { onOpenUrl("https://account.protonvpn.com/downloads") },
-            onSecondaryClick = onImportConf
+            onSecondaryClick = onImportConf,
+            accent = VpnGuardProviderType.PROTON_VPN.accentColor()
         )
 
         ProviderGuideCard(
@@ -1401,17 +1421,19 @@ private fun OpenSourceProvidersSection(
             primaryLabel = "Connect VPNGate Live",
             secondaryLabel = "Load .ovpn File",
             onPrimaryClick = onOpenVpnGate,
-            onSecondaryClick = onImportConf
+            onSecondaryClick = onImportConf,
+            accent = VpnGuardProviderType.VPNGATE.accentColor()
         )
 
         ProviderGuideCard(
             title = "RiseupVPN / Windscribe / Self-Hosted wg-easy",
             badge = "Open-Source",
-            description = "Any standard WireGuard (.conf) or OpenVPN (.ovpn) config from Riseup/LEAP, Mullvad, IVPN, Windscribe, or your own VPS loads directly into NetGate VPN Guard.",
+            description = "Any standard WireGuard (.conf) or OpenVPN (.ovpn) config from Riseup/LEAP, Mullvad, IVPN, Windscribe, or your own VPS loads directly into NetGate VPN Hub.",
             primaryLabel = "Paste Config Text",
             secondaryLabel = "Browse RiseupVPN",
             onPrimaryClick = onPasteConf,
-            onSecondaryClick = { onOpenUrl("https://riseup.net/en/vpn") }
+            onSecondaryClick = { onOpenUrl("https://riseup.net/en/vpn") },
+            accent = VpnGuardProviderType.WINDSCRIBE.accentColor()
         )
     }
 }
@@ -1425,10 +1447,12 @@ private fun ProviderGuideCard(
     primaryLabel: String,
     secondaryLabel: String? = null,
     onPrimaryClick: () -> Unit,
-    onSecondaryClick: (() -> Unit)? = null
+    onSecondaryClick: (() -> Unit)? = null,
+    accent: Color = MaterialTheme.colorScheme.primary
 ) {
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
+        borderAccent = accent.copy(alpha = 0.50f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1437,21 +1461,38 @@ private fun ProviderGuideCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = accent,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                    color = accent.copy(alpha = 0.20f)
                 ) {
                     Text(
                         text = badge,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = accent,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }

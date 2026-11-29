@@ -97,9 +97,10 @@ fun DpiBypassShieldCard(
 ) {
     val isEnabled = dpiBypassMode != DpiBypassMode.OFF
     val primaryAccent = MaterialTheme.colorScheme.primary
+    // Green while the DPI engine runs, amber while it waits for the firewall, red while off.
     val targetAccent = when {
-        !isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
-        isFirewallActive -> primaryAccent
+        !isEnabled -> BlockedRed
+        isFirewallActive -> EmeraldPrimary
         else -> WarningAmber
     }
     val accent by animateColorAsState(
@@ -116,8 +117,8 @@ fun DpiBypassShieldCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        tintColor = if (isEnabled) accent.copy(alpha = 0.08f) else null,
-        borderAccent = if (isEnabled) accent.copy(alpha = 0.56f) else null,
+        tintColor = accent.copy(alpha = 0.08f),
+        borderAccent = accent.copy(alpha = if (isEnabled) 0.56f else 0.46f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("dpi_bypass_card")
@@ -132,27 +133,22 @@ fun DpiBypassShieldCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (!collapsibleTuning) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accent.copy(alpha = 0.16f),
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (dpiBypassMode == DpiBypassMode.AUTOPILOT) {
-                                        Icons.Rounded.AutoFixHigh
-                                    } else {
-                                        ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
-                                    },
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -581,11 +577,12 @@ private fun DpiToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     switchTestTag: String
 ) {
-    val primaryAccent = MaterialTheme.colorScheme.primary
+    // Shield + row hue: green when the guard is on, red when it is off.
+    val stateAccent = if (checked) EmeraldPrimary else BlockedRed
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+        color = stateAccent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, stateAccent.copy(alpha = if (checked) 0.50f else 0.40f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -597,7 +594,7 @@ private fun DpiToggleRow(
             Icon(
                 imageVector = Icons.Rounded.Shield,
                 contentDescription = null,
-                tint = if (checked) primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = stateAccent,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -619,7 +616,7 @@ private fun DpiToggleRow(
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = primaryAccent
+                    checkedTrackColor = EmeraldPrimary
                 ),
                 modifier = Modifier.testTag(switchTestTag)
             )
