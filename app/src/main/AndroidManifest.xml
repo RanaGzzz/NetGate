@@ -201,6 +201,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".widget.NetGateWidgetActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.NetGateWidgetProvider"
             android:exported="true"
             android:label="@string/widget_name">

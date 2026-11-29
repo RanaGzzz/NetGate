@@ -43,27 +43,6 @@ class NetGateWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        val action = intent.action ?: return
-        if (action !in WIDGET_ACTIONS) return
-
-        val appContext = context.applicationContext
-        val pendingResult = runCatching { goAsync() }.getOrNull()
-        widgetScope.launch {
-            try {
-                handleWidgetAction(appContext, action)
-                val manager = AppWidgetManager.getInstance(appContext)
-                val ids = manager.getAppWidgetIds(ComponentName(appContext, NetGateWidgetProvider::class.java))
-                if (ids.isNotEmpty()) {
-                    updateWidgets(appContext, manager, ids)
-                }
-            } finally {
-                runCatching { pendingResult?.finish() }
-            }
-        }
-    }
-
     companion object {
         const val ACTION_TOGGLE_VPN = "com.aistudio.netgate.widget.ACTION_TOGGLE_VPN"
         const val ACTION_TOGGLE_DPI = "com.aistudio.netgate.widget.ACTION_TOGGLE_DPI"
@@ -71,7 +50,7 @@ class NetGateWidgetProvider : AppWidgetProvider() {
         const val ACTION_TOGGLE_HOTSPOT = "com.aistudio.netgate.widget.ACTION_TOGGLE_HOTSPOT"
         const val ACTION_REFRESH = "com.aistudio.netgate.widget.ACTION_REFRESH"
 
-        private val WIDGET_ACTIONS = setOf(
+        val WIDGET_ACTIONS = setOf(
             ACTION_TOGGLE_VPN,
             ACTION_TOGGLE_DPI,
             ACTION_TOGGLE_ADBLOCK,
@@ -350,8 +329,11 @@ class NetGateWidgetProvider : AppWidgetProvider() {
             action: String,
             requestCode: Int
         ): PendingIntent {
-            val intent = Intent(context, NetGateWidgetProvider::class.java).apply {
+            val intent = Intent(context, NetGateWidgetActionReceiver::class.java).apply {
                 this.action = action
+                // Keep delivery explicit and within this app so external callers cannot
+                // reach the (non-exported) action receiver.
+                `package` = context.packageName
             }
             return PendingIntent.getBroadcast(
                 context,
