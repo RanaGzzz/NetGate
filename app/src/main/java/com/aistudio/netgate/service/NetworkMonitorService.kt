@@ -48,6 +48,10 @@ class NetworkMonitorService : Service() {
     @Volatile
     private var latestPrefs: FirewallPreferencesState = FirewallPreferencesState()
 
+    /** Last notification content actually posted, so an unchanged frame costs nothing. */
+    @Volatile
+    private var lastNotificationSignature: String? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -55,7 +59,6 @@ class NetworkMonitorService : Service() {
         preferences = FirewallPreferences(applicationContext)
         createNotificationChannel()
         observePreferences()
-        BackgroundPowerHelper.acquireServiceWakeLock(applicationContext, "speed-monitor")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -117,7 +120,6 @@ class NetworkMonitorService : Service() {
                     if (latestPrefs.lowPowerMode) LOW_POWER_SAMPLE_INTERVAL_MS
                     else DEFAULT_SAMPLE_INTERVAL_MS
                 )
-                BackgroundPowerHelper.acquireServiceWakeLock(applicationContext, "speed-monitor")
                 val telemetry = SystemNetworkMonitor.sampleNow(applicationContext)
                 if (latestPrefs.autoBlockWifiOnIdleEnabled) {
                     WifiAutomationManager.evaluateIdleSample(
@@ -176,7 +178,10 @@ class NetworkMonitorService : Service() {
 
     private fun postNotification(telemetry: LiveNetworkTelemetry) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
+        val signature = notificationSignature(telemetry, currentStyle, showDailyUsage)
+        if (signature == lastNotificationSignature) return
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(telemetry)) }
+            .onSuccess { lastNotificationSignature = signature }
     }
 
     private fun createNotificationChannel() {
@@ -303,6 +308,35 @@ class NetworkMonitorService : Service() {
             val channel = nm.getNotificationChannel(CHANNEL_ID) ?: return false
             return channel.importance != NotificationManager.IMPORTANCE_NONE &&
                 channel.importance < NotificationManager.IMPORTANCE_DEFAULT
+        }
+
+        /**
+         * Everything [buildNotification] renders, so an unchanged frame can skip the rebuild and the
+         * `notify()` round trip. The 1 s loop used to repost "↓ 0 B/s ↑ 0 B/s" every second.
+         */
+        internal fun notificationSignature(
+            telemetry: LiveNetworkTelemetry,
+            style: StatusBarSpeedStyle,
+            showDailyUsage: Boolean
+        ): String {
+            val totals = if (showDailyUsage) {
+                "${formatDataBytes(telemetry.todayTotalRxBytes)}/${formatDataBytes(telemetry.todayTotalTxBytes)}"
+            } else {
+                "${formatDataBytes(telemetry.sessionRxBytes)}/${formatDataBytes(telemetry.sessionTxBytes)}"
+            }
+            return listOf(
+                style.name,
+                telemetry.activeNetworkType.name,
+                formatSpeedBytesPerSec(telemetry.downloadBytesPerSec),
+                formatSpeedBytesPerSec(telemetry.uploadBytesPerSec),
+                formatSpeedBytesPerSec(telemetry.peakDownloadBytesPerSec),
+                formatSpeedBytesPerSec(telemetry.peakUploadBytesPerSec),
+                totals,
+                formatDataBytes(telemetry.todayWifiRxBytes),
+                formatDataBytes(telemetry.todayWifiTxBytes),
+                formatDataBytes(telemetry.todayMobileRxBytes),
+                formatDataBytes(telemetry.todayMobileTxBytes)
+            ).joinToString("|")
         }
 
         fun start(context: Context) {

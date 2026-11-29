@@ -15,9 +15,7 @@ import com.aistudio.netgate.MainActivity
 import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
-import com.aistudio.netgate.data.model.VpnGuardRoutingMode
 import com.aistudio.netgate.data.model.VpnGuardRuntimeState
-import com.aistudio.netgate.data.model.formatDataBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +31,7 @@ class VpnGuardService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel(this)
+        channelReady.set(true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -59,9 +58,12 @@ class VpnGuardService : Service() {
                 return START_STICKY
             }
             else -> {
+                ensureChannel(this)
                 val notification = buildNotification(this, VpnGuardManager.runtimeState.value)
                 val promoted = promoteForegroundSafely(notification)
                 isForegroundStarted.set(promoted)
+                // startForeground always posts; make the first stats update render again.
+                lastNotificationSignature = null
                 if (pendingStop.getAndSet(false) || !promoted) {
                     isForegroundStarted.set(false)
                     stopSelf()
@@ -112,6 +114,19 @@ class VpnGuardService : Service() {
         private val isForegroundStarted = AtomicBoolean(false)
         private val pendingStop = AtomicBoolean(false)
 
+        /** Guards the one-time channel registration; it used to run on every stats notification. */
+        private val channelReady = AtomicBoolean(false)
+
+        /** Rendered text of the last posted notification; see [updateNotification]. */
+        @Volatile
+        private var lastNotificationSignature: String? = null
+
+        private fun ensureChannel(context: Context) {
+            if (channelReady.get()) return
+            runCatching { createNotificationChannel(context) }
+            channelReady.set(true)
+        }
+
         fun start(context: Context) {
             pendingStop.set(false)
             val intent = Intent(context, VpnGuardService::class.java).apply {
@@ -129,8 +144,13 @@ class VpnGuardService : Service() {
         fun updateNotification(context: Context, state: VpnGuardRuntimeState) {
             if (state.connectionState != VpnGuardConnectionState.CONNECTED) return
             if (!isForegroundStarted.get()) return
+            // The tunnel stats loop calls this once a second; skip the rebuild when the rendered text
+            // did not change (idle tunnel, or the same KB/MB bucket) and the notify() binder call with it.
+            val signature = vpnGuardNotificationSignature(state)
+            if (signature == lastNotificationSignature) return
+            lastNotificationSignature = signature
             runCatching {
-                createNotificationChannel(context)
+                ensureChannel(context)
                 val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 mgr?.notify(NOTIFICATION_ID, buildNotification(context, state))
             }
@@ -182,25 +202,12 @@ class VpnGuardService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val scopeText = when (state.routingMode) {
-                VpnGuardRoutingMode.WHOLE_SYSTEM -> "Whole System"
-                VpnGuardRoutingMode.SELECTED_APPS -> "${state.routedPackagesCount} Selected App(s)"
-                VpnGuardRoutingMode.EXCLUDE_APPS -> "All Except ${state.routedPackagesCount} App(s)"
-            }
-            val title = when (state.connectionState) {
-                VpnGuardConnectionState.CONNECTED -> "VPN Guard • ${state.activeProfileName}"
-                VpnGuardConnectionState.CONNECTING -> "VPN Guard Connecting…"
-                else -> "NetGate VPN Guard"
-            }
-            val text = if (state.connectionState == VpnGuardConnectionState.CONNECTED) {
-                "$scopeText • ↓ ${formatDataBytes(state.rxBytes)} • ↑ ${formatDataBytes(state.txBytes)}"
-            } else {
-                "$scopeText • ${state.endpoint}"
-            }
+            val scopeTitle = vpnGuardNotificationTitle(state)
+            val text = vpnGuardNotificationText(state)
 
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_vpn_tunnel_shield)
-                .setContentTitle(title)
+                .setContentTitle(scopeTitle)
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

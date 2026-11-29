@@ -41,6 +41,10 @@ class HotspotProxyService : Service() {
     private lateinit var preferences: FirewallPreferences
     private lateinit var advancedPreferences: AdvancedPreferences
     private var lastAdSignature: String? = null
+
+    /** Last notification content actually posted, so an unchanged 3 s refresh costs nothing. */
+    @Volatile
+    private var lastNotificationSignature: String? = null
     private var cachedMatcher: AdBlockMatcherSnapshot = AdBlockMatcherSnapshot.EMPTY
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -53,7 +57,6 @@ class HotspotProxyService : Service() {
         observePolicies()
         observeAdvancedPreferences()
         startRefreshLoop()
-        BackgroundPowerHelper.acquireServiceWakeLock(applicationContext, "hotspot-proxy")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -75,7 +78,6 @@ class HotspotProxyService : Service() {
         refreshJob?.cancel()
         advancedJob?.cancel()
         HotspotProxyManager.stop(applicationContext)
-        BackgroundPowerHelper.releaseServiceWakeLock("hotspot-proxy")
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -145,7 +147,6 @@ class HotspotProxyService : Service() {
         refreshJob = serviceScope.launch {
             while (isActive) {
                 delay(3000L)
-                BackgroundPowerHelper.acquireServiceWakeLock(applicationContext, "hotspot-proxy")
                 HotspotProxyManager.refreshEnvironment(applicationContext)
                 postNotification(HotspotProxyManager.runtimeState.value)
             }
@@ -179,7 +180,12 @@ class HotspotProxyService : Service() {
 
     private fun postNotification(state: HotspotProxyRuntimeState) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.notify(NOTIFICATION_ID, buildNotification(state))
+        // The 3 s refresh reposts the same text most of the time; skip the rebuild and the notify.
+        val signature = "${state.shareModeLabel}|${state.suggestedProxyHost}|${state.activePort}|" +
+            "${state.clients.size}|${formatDataBytes(state.totalRelayedBytes)}"
+        if (signature == lastNotificationSignature) return
+        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(state)) }
+            .onSuccess { lastNotificationSignature = signature }
     }
 
     private fun createNotificationChannel() {

@@ -18,14 +18,25 @@ import java.util.concurrent.ConcurrentHashMap
 object BackgroundPowerHelper {
 
     private const val DEFAULT_WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
+
+    /**
+     * Upper bound for a bounded operation lock, so a stuck operation cannot pin the CPU awake.
+     *
+     * Long enough for a tunnel to build or tear down (address/route/DNS/proxy setup) even on a loaded
+     * device, short enough that a leaked lock expires on its own.
+     */
+    const val OPERATION_WAKE_LOCK_TIMEOUT_MS = 20_000L
+
     private val wakeLocks = ConcurrentHashMap<String, PowerManager.WakeLock>()
 
     /**
-     * Keeps a filtering service alive through Doze / Battery Saver on Android 15-17.
+     * Acquires a partial wake lock for [tag] that expires after [timeoutMs].
      *
-     * Android 16 tightened foreground-service and Doze handling; a held partial wake lock is what
-     * keeps the VPN/TUN read loop and the speed monitor ticking while the screen is off. The lock is
-     * refreshed on every call and released in the service's `onDestroy`.
+     * NetGate used to hold one of these for the whole lifetime of each foreground service, which kept
+     * the SoC from idling for as long as the firewall, the speed readout or the hotspot proxy was on.
+     * Packet-driven work (the TUN read loop, DNS resolution, proxied connections) is woken by the
+     * network stack itself and needs no lock, so this is now only used for short, non-packet-driven
+     * windows — prefer [withServiceWakeLock], which always releases.
      */
     fun acquireServiceWakeLock(
         context: Context,
@@ -45,6 +56,27 @@ object BackgroundPowerHelper {
                 acquire(timeoutMs)
             }
             wakeLocks[tag] = lock
+        }
+    }
+
+    /**
+     * Runs [block] under a bounded partial wake lock and releases it in `finally`.
+     *
+     * For work that must not be cut in half because the CPU went to sleep (building or tearing down
+     * the tunnel), never for a service's whole lifetime and never as a substitute for packet-driven
+     * wakeups. The lock also expires on its own after [timeoutMs] if [block] never returns.
+     */
+    inline fun <T> withServiceWakeLock(
+        context: Context,
+        tag: String,
+        timeoutMs: Long = OPERATION_WAKE_LOCK_TIMEOUT_MS,
+        block: () -> T
+    ): T {
+        acquireServiceWakeLock(context, tag, timeoutMs)
+        return try {
+            block()
+        } finally {
+            releaseServiceWakeLock(tag)
         }
     }
 

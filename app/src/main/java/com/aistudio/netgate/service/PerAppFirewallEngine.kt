@@ -208,9 +208,17 @@ object PerAppFirewallEngine {
      * app fails cleanly and immediately instead of hanging on OS retransmission timeouts.
      */
     fun classifySinkholePacket(parsed: ParsedIpPacket): BlockedPacketAction {
-        return when (parsed.protocol) {
+        return classifySinkholePacket(parsed.protocol, parsed.dstPort)
+    }
+
+    /**
+     * Primitive form used by the TUN read loop, which parses into a reused header view instead of a
+     * [ParsedIpPacket] (one value object, two address copies and two formatted strings per packet).
+     */
+    fun classifySinkholePacket(protocol: Int, dstPort: Int): BlockedPacketAction {
+        return when (protocol) {
             TunPacketInspector.IPPROTO_UDP -> {
-                if (parsed.dstPort == 53) {
+                if (dstPort == 53) {
                     BlockedPacketAction.REJECT_DNS_NXDOMAIN
                 } else {
                     BlockedPacketAction.REJECT_ICMP_UNREACHABLE

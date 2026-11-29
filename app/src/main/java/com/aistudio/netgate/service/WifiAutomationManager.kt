@@ -89,6 +89,55 @@ class WifiIdleStateMachine(
     }
 }
 
+/**
+ * Deadline arithmetic for the Wi-Fi automation loop in `NetGateVpnService`.
+ *
+ * Pure on purpose: the battery cost of the loop is decided entirely by the value it returns, so the
+ * "how long may we sleep" decision is unit-tested instead of being buried in a service.
+ */
+internal object WifiAutomationScheduler {
+
+    /**
+     * Shortest re-check after a deadline was due but its state had not settled yet (the preference or
+     * rule write that clears it is asynchronous), so a fired deadline cannot spin the loop.
+     */
+    const val MIN_RECHECK_DELAY_MS = 1_000L
+
+    /** Idle auto-block is the only consumer that needs continuous throughput samples. */
+    const val IDLE_SAMPLE_INTERVAL_MS = 2_000L
+
+    /**
+     * Safety re-validation cap: a missed wake signal may delay automation by at most this much.
+     * Four wakeups an hour in the worst case, instead of the 1,800 an unconditional 2 s tick cost.
+     */
+    const val MAX_SLEEP_MS = 15 * 60 * 1000L
+
+    /**
+     * Milliseconds to sleep before the next automation pass.
+     *
+     * Returns `null` when nothing is scheduled — the caller then waits for a change signal instead of
+     * waking up to find out that nothing changed.
+     */
+    fun nextDelayMs(
+        nowMs: Long,
+        globalWifiTimerExpiresAtMs: Long,
+        earliestRuleExpiryAtMs: Long,
+        idleSamplingActive: Boolean
+    ): Long? {
+        if (idleSamplingActive) return IDLE_SAMPLE_INTERVAL_MS
+
+        var nextDeadlineMs: Long? = null
+        if (globalWifiTimerExpiresAtMs > 0L) nextDeadlineMs = globalWifiTimerExpiresAtMs
+        if (earliestRuleExpiryAtMs > 0L &&
+            (nextDeadlineMs == null || earliestRuleExpiryAtMs < nextDeadlineMs)
+        ) {
+            nextDeadlineMs = earliestRuleExpiryAtMs
+        }
+        val deadline = nextDeadlineMs ?: return null
+        return (deadline - nowMs).coerceIn(MIN_RECHECK_DELAY_MS, MAX_SLEEP_MS)
+    }
+}
+
 object WifiAutomationManager {
 
     const val ACTION_GLOBAL_WIFI_TIMER = "com.aistudio.netgate.service.ACTION_GLOBAL_WIFI_TIMER"

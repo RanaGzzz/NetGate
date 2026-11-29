@@ -306,6 +306,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     private val nowMillisFlow = MutableStateFlow(System.currentTimeMillis())
 
+    /**
+     * Whether the UI can currently see live throughput. Starts true for the first frame and is
+     * driven by the activity's lifecycle, so a backgrounded app stops sampling its own copy of the
+     * numbers the speed-monitor service keeps fresh anyway.
+     */
+    private val liveTelemetryVisibleFlow = MutableStateFlow(true)
+
     private val currentDestinationFlow = MutableStateFlow(AppDestination.FIREWALL)
     private val installedAppsFlow = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     private val isLoadingAppsFlow = MutableStateFlow(true)
@@ -494,67 +501,113 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private fun initHotspotAndWifiObservers() {
         HotspotProxyManager.refreshEnvironment(getApplication())
         viewModelScope.launch {
-            repository.preferencesFlow.collectLatest { prefs ->
+            repository.preferencesFlow.collect { prefs ->
                 HotspotProxyManager.updatePreferencesOnly(prefs)
-                if (prefs.globalWifiTimerExpiresAtMillis > 0L) {
+            }
+        }
+    }
+
+    /** Called from the activity's lifecycle; see [liveTelemetryVisibleFlow]. */
+    fun setLiveTelemetryVisible(visible: Boolean) {
+        liveTelemetryVisibleFlow.value = visible
+        // Refreshes the clock once per foreground return, so countdown labels never render against a
+        // timestamp from before the app was backgrounded.
+        if (visible) nowMillisFlow.value = System.currentTimeMillis()
+    }
+
+    /**
+     * Live throughput for the UI.
+     *
+     * It only samples while the UI is visible and the speed monitor is not already sampling — this
+     * loop and the monitor service both ran at 1 Hz, so a foreground app paid two wakeups a second
+     * for one number, and a backgrounded one kept paying them for a screen nobody was looking at.
+     */
+    private fun observeLiveNetworkTelemetry() {
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(
+                liveTelemetryVisibleFlow,
+                SystemNetworkMonitor.serviceActiveFlow
+            ) { visible, serviceActive -> visible && !serviceActive }
+                .distinctUntilChanged()
+                .collectLatest { shouldSample ->
+                    if (!shouldSample) return@collectLatest
                     while (isActive) {
-                        val now = System.currentTimeMillis()
-                        nowMillisFlow.value = now
-                        if (now >= prefs.globalWifiTimerExpiresAtMillis) {
-                            val triggered = WifiAutomationManager.processDueWifiTimer(getApplication(), now)
-                            if (triggered) {
-                                _snackbarMessages.tryEmit("Wi-Fi Timer expired — Wi-Fi traffic locked")
-                            }
-                            break
+                        val telemetry = SystemNetworkMonitor.sampleNow(getApplication())
+                        val prefs = uiState.value.preferences
+                        if (prefs.autoBlockWifiOnIdleEnabled) {
+                            WifiAutomationManager.evaluateIdleSample(
+                                context = getApplication(),
+                                activeNetworkType = telemetry.activeNetworkType,
+                                totalBytesPerSec = telemetry.totalBytesPerSec,
+                                prefs = prefs
+                            )
                         }
                         delay(1000L)
                     }
                 }
-            }
         }
     }
 
-    private fun observeLiveNetworkTelemetry() {
-        viewModelScope.launch(Dispatchers.Default) {
-            SystemNetworkMonitor.sampleNow(getApplication())
-            while (isActive) {
-                delay(1000L)
-                if (!SystemNetworkMonitor.isServiceActive) {
-                    val telemetry = SystemNetworkMonitor.sampleNow(getApplication())
-                    val prefs = uiState.value.preferences
-                    if (prefs.autoBlockWifiOnIdleEnabled) {
-                        WifiAutomationManager.evaluateIdleSample(
-                            context = getApplication(),
-                            activeNetworkType = telemetry.activeNetworkType,
-                            totalBytesPerSec = telemetry.totalBytesPerSec,
-                            prefs = prefs
-                        )
-                    }
-                }
-            }
-        }
-    }
-
+    /**
+     * Drives the countdown labels and the timer expiry for the whole screen.
+     *
+     * This used to be two independent 1 Hz loops — one for app timers, one for the global Wi-Fi timer —
+     * that kept running while the app was in the background, and every tick published a new
+     * [nowMillisFlow] value, which rebuilds the entire UI state (app list, filters, VPN snapshot) for a
+     * screen nobody could see. Both loops are now one ticker that only wakes when there is work:
+     *
+     *  * UI visible → 1 s ticks so the countdown stays live (the pre-existing behavior).
+     *  * UI hidden → sleeps straight to the nearest deadline, then processes the expiry.
+     *  * No pending timer → no wakeups at all.
+     *
+     * The repository's expiry alarms stay the backstop if the process is killed, and every deadline is
+     * recomputed from the focused flows, so scheduling or cancelling a timer restarts the wait at once.
+     */
     private fun observeActiveTimerTicker() {
         viewModelScope.launch {
             repository.processDueTimers()
-            repository.appTimersFlow.collectLatest { timers ->
-                if (timers.isEmpty()) return@collectLatest
+            combine(
+                repository.appTimersFlow,
+                repository.preferencesFlow
+            ) { timers, prefs ->
+                timers.map { it.expiresAtMillis } to prefs.globalWifiTimerExpiresAtMillis
+            }.collectLatest { (timerExpiries, wifiExpiresAtMillis) ->
+                val deadline = TimerCountdownScheduler.earliestDeadline(
+                    timerExpiriesMillis = timerExpiries,
+                    wifiExpiresAtMillis = wifiExpiresAtMillis
+                ) ?: return@collectLatest
+
                 while (isActive) {
                     val now = System.currentTimeMillis()
-                    nowMillisFlow.value = now
-                    if (timers.any { it.expiresAtMillis <= now }) {
-                        val expired = repository.processDueTimers(now)
-                        if (expired.isNotEmpty()) {
-                            val count = expired.size
-                            _snackbarMessages.tryEmit(
-                                "Timer ended — auto-disabled network for $count app${if (count == 1) "" else "s"}"
-                            )
-                            break
-                        }
+                    if (deadline <= now) {
+                        handleCountdownDeadline(now, wifiExpiresAtMillis)
+                        // Normally the expiry removes the timer row / clears the preference, which
+                        // re-emits and cancels this block. One bounded retry covers a missed emission
+                        // instead of falling back to the old 1 Hz poll.
+                        delay(1_000L)
+                        continue
                     }
-                    delay(1000L)
+                    val visible = liveTelemetryVisibleFlow.value
+                    if (visible) nowMillisFlow.value = now
+                    delay(TimerCountdownScheduler.wakeDelayMs(now, deadline, visible))
                 }
+            }
+        }
+    }
+
+    private suspend fun handleCountdownDeadline(now: Long, wifiExpiresAtMillis: Long) {
+        nowMillisFlow.value = now
+        val expired = repository.processDueTimers(now)
+        if (expired.isNotEmpty()) {
+            val count = expired.size
+            _snackbarMessages.tryEmit(
+                "Timer ended — auto-disabled network for $count app${if (count == 1) "" else "s"}"
+            )
+        }
+        if (wifiExpiresAtMillis in 1..now) {
+            val triggered = WifiAutomationManager.processDueWifiTimer(getApplication(), now)
+            if (triggered) {
+                _snackbarMessages.tryEmit("Wi-Fi Timer expired — Wi-Fi traffic locked")
             }
         }
     }

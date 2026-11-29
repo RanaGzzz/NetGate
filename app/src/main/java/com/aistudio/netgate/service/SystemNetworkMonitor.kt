@@ -2,6 +2,10 @@ package com.aistudio.netgate.service
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.TrafficStats
 import android.os.Build
 import com.aistudio.netgate.data.model.ActiveNetworkType
@@ -12,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToLong
 
 /**
@@ -205,6 +210,38 @@ class TrafficRateCalculator(
     }
 }
 
+/**
+ * The five values [SystemNetworkMonitor] persists for the daily totals.
+ *
+ * Comparing these is what lets an idle device skip the write entirely.
+ */
+internal data class DailyTrafficSnapshot(
+    val dayKey: Long,
+    val wifiRx: Long,
+    val wifiTx: Long,
+    val mobileRx: Long,
+    val mobileTx: Long
+) {
+    companion object {
+        fun from(dayKey: Long, telemetry: LiveNetworkTelemetry) = DailyTrafficSnapshot(
+            dayKey = dayKey,
+            wifiRx = telemetry.todayWifiRxBytes,
+            wifiTx = telemetry.todayWifiTxBytes,
+            mobileRx = telemetry.todayMobileRxBytes,
+            mobileTx = telemetry.todayMobileTxBytes
+        )
+    }
+}
+
+/**
+ * Whether the daily totals need a write. A new day always does (the totals reset), and so does any
+ * movement in a counter; nothing else does.
+ */
+internal fun shouldPersistDailyTotals(
+    lastPersisted: DailyTrafficSnapshot?,
+    next: DailyTrafficSnapshot
+): Boolean = lastPersisted != next
+
 object SystemNetworkMonitor {
 
     private const val PREFS_NAME = "netgate_live_usage_prefs"
@@ -214,13 +251,32 @@ object SystemNetworkMonitor {
     private const val KEY_MOBILE_RX = "today_mobile_rx"
     private const val KEY_MOBILE_TX = "today_mobile_tx"
 
+    /** Matches the previous unconditional persistence cadence, now as a floor rather than a trigger. */
+    private const val PERSIST_MIN_INTERVAL_MS = 2_000L
+
     private val lock = Any()
     private val calculator = TrafficRateCalculator(maxHistorySamples = 45)
+
+    /**
+     * One process-wide connectivity callback that drops the shared network capture on every change.
+     * Registered lazily on the first sample so the cache never has to be short enough to cover a
+     * transport switch by timing alone.
+     */
+    private val snapshotInvalidationRegistered = AtomicBoolean(false)
     private var isSeededFromPrefs = false
     private var lastPersistedAtMs = 0L
+    private var lastPersistedTotals: DailyTrafficSnapshot? = null
 
     private val _telemetryFlow = MutableStateFlow(LiveNetworkTelemetry())
     val telemetryFlow: StateFlow<LiveNetworkTelemetry> = _telemetryFlow.asStateFlow()
+
+    private val _serviceActiveFlow = MutableStateFlow(false)
+
+    /**
+     * Whether the speed monitor is sampling. Collectors use this to stop their own duplicate
+     * sampling loop instead of polling [isServiceActive] every second.
+     */
+    val serviceActiveFlow: StateFlow<Boolean> = _serviceActiveFlow.asStateFlow()
 
     @Volatile
     var isServiceActive: Boolean = false
@@ -228,6 +284,7 @@ object SystemNetworkMonitor {
 
     fun markServiceRunning(running: Boolean) {
         isServiceActive = running
+        _serviceActiveFlow.value = running
         _telemetryFlow.value = _telemetryFlow.value.copy(isMonitorServiceRunning = running)
     }
 
@@ -261,9 +318,15 @@ object SystemNetworkMonitor {
                 isServiceRunning = isServiceActive
             )
 
-            if (nowMs - lastPersistedAtMs >= 2000L) {
-                persistDailyTotalsLocked(prefs, dayKey, updated)
-                lastPersistedAtMs = nowMs
+            // Persist at most every 2 s, and then only when a total actually moved: an idle device
+            // used to rewrite five SharedPreferences keys every 2 s for no change at all.
+            if (nowMs - lastPersistedAtMs >= PERSIST_MIN_INTERVAL_MS) {
+                val nextTotals = DailyTrafficSnapshot.from(dayKey, updated)
+                if (shouldPersistDailyTotals(lastPersistedTotals, nextTotals)) {
+                    persistDailyTotalsLocked(prefs, dayKey, updated)
+                    lastPersistedTotals = nextTotals
+                    lastPersistedAtMs = nowMs
+                }
             }
 
             updated
@@ -279,7 +342,9 @@ object SystemNetworkMonitor {
         val appContext = context.applicationContext
         synchronized(lock) {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            persistDailyTotalsLocked(prefs, dayKey, _telemetryFlow.value)
+            val telemetry = _telemetryFlow.value
+            persistDailyTotalsLocked(prefs, dayKey, telemetry)
+            lastPersistedTotals = DailyTrafficSnapshot.from(dayKey, telemetry)
             lastPersistedAtMs = nowMs
         }
     }
@@ -320,10 +385,42 @@ object SystemNetworkMonitor {
         val interfaceName: String?
     )
 
+    private fun ensureSnapshotInvalidation(context: Context) {
+        if (!snapshotInvalidationRegistered.compareAndSet(false, true)) return
+        runCatching {
+            val cm = context.applicationContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            cm.registerNetworkCallback(
+                request,
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        NetworkSnapshotProvider.shared.invalidate()
+                    }
+
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        networkCapabilities: NetworkCapabilities
+                    ) {
+                        NetworkSnapshotProvider.shared.invalidate()
+                    }
+
+                    override fun onLost(network: Network) {
+                        NetworkSnapshotProvider.shared.invalidate()
+                    }
+                }
+            )
+        }
+    }
+
     private fun readSystemNetworkCounters(context: Context): CounterSnapshot {
-        // The 1 s cadence is unchanged; the shared cache only collapses duplicate captures taken
-        // within the same tick. TrafficStats remains the only counter source here
+        // The 1 s cadence is unchanged; the shared capture is reused across ticks and dropped on every
+        // connectivity change (see below). TrafficStats remains the only counter source here
         // (NetworkStatsManager stays hotspot-only).
+        ensureSnapshotInvalidation(context)
         val snapshot = NetworkSnapshotProvider.shared.snapshot(context)
         val physicalNetwork = snapshot.activePhysicalNetwork()
         val networkType = snapshot.activeNetworkType()

@@ -614,13 +614,20 @@ object VpnGuardManager {
                     prevRx = rx
                     prevTx = tx
                     firstSample = false
-                    _runtimeState.value = _runtimeState.value.copy(
-                        rxBytes = rx,
-                        txBytes = tx,
-                        rxSpeedBytesPerSec = rxRate,
-                        txSpeedBytesPerSec = txRate
-                    )
-                    VpnGuardService.updateNotification(context, _runtimeState.value)
+                    // An idle tunnel returns identical totals every second; re-publishing the state
+                    // rebuilt the whole runtime object (and every collector of it) for no change.
+                    val latest = _runtimeState.value
+                    if (latest.rxBytes != rx || latest.txBytes != tx ||
+                        latest.rxSpeedBytesPerSec != rxRate || latest.txSpeedBytesPerSec != txRate
+                    ) {
+                        _runtimeState.value = latest.copy(
+                            rxBytes = rx,
+                            txBytes = tx,
+                            rxSpeedBytesPerSec = rxRate,
+                            txSpeedBytesPerSec = txRate
+                        )
+                        VpnGuardService.updateNotification(context, _runtimeState.value)
+                    }
                 }
             }
         }

@@ -16,6 +16,7 @@ import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.aistudio.netgate.AppLog
 import com.aistudio.netgate.MainActivity
@@ -37,6 +38,7 @@ import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
+import com.aistudio.netgate.data.network.NetworkSnapshotProvider
 import com.aistudio.netgate.service.dns.DnsEngine
 import com.aistudio.netgate.service.dns.DnsOutcome
 import com.aistudio.netgate.service.dns.DnsResolutionContext
@@ -57,6 +59,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +68,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -71,6 +76,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -139,6 +145,13 @@ class NetGateVpnService : VpnService() {
     private var rulesJob: Job? = null
     private var timerJob: Job? = null
     private var wifiAutomationJob: Job? = null
+
+    /**
+     * Conflated "re-evaluate Wi-Fi automation now" signal: preferences, rules or the throughput
+     * sampler changed. Conflated so a change that lands while the loop is busy is not lost, and a
+     * burst of changes collapses into one extra pass instead of a queue.
+     */
+    private val automationWake = Channel<Unit>(Channel.CONFLATED)
 
     /** Pending self-healing retry; cancelled by a new rebuild, ACTION_STOP and onDestroy. */
     private var tunnelRetryJob: Job? = null
@@ -308,24 +321,45 @@ class NetGateVpnService : VpnService() {
 
     private val recentBlockedLock = Any()
     private val recentBlockedQueue = ArrayDeque<String>()
+    private val dnsStatsPublisher = CoalescingPublisher(
+        minIntervalMs = DNS_STATS_MIN_PUBLISH_INTERVAL_MS,
+        clock = { SystemClock.elapsedRealtime() },
+        scope = serviceScope,
+        publish = { publishDnsStatsNow() },
+        canPublish = { !stopping }
+    )
     private val packetLogThrottleMap = HashMap<String, Long>()
     private val appLabelCache = ConcurrentHashMap<String, String>(64)
+
+    /**
+     * Memoises `getConnectionOwnerUid` per 4-tuple for the two packet-thread call sites
+     * ([resolveInterceptedPacketPackage] and [resolveDnsQueryOwner]). Each lookup is a binder round
+     * trip to netd; the owner of a live socket never changes, so repeating it per packet or per DNS
+     * query only stalls the TUN read loop. Bounded (128 entries, 10 s) and cleared on teardown.
+     */
+    private val flowOwnerCache = BoundedFlowCache<PacketOwner>()
+    private val flowOwnerCacheLock = Any()
 
     private lateinit var preferences: FirewallPreferences
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            // The shared capture is now reused for a few seconds; a connectivity event is the one
+            // moment it must not be, so drop it here instead of shortening the TTL again.
+            NetworkSnapshotProvider.shared.invalidate()
             if (stopping) return
             val caps = connectivityManager?.getNetworkCapabilities(network) ?: return
             updateNetworkSet(network, caps, available = true)
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            NetworkSnapshotProvider.shared.invalidate()
             if (stopping) return
             updateNetworkSet(network, networkCapabilities, available = true)
         }
 
         override fun onLost(network: Network) {
+            NetworkSnapshotProvider.shared.invalidate()
             if (stopping) return
             synchronized(this@NetGateVpnService) {
                 wifiNetworks.remove(network)
@@ -346,7 +380,6 @@ class NetGateVpnService : VpnService() {
         observeTimers()
         observeWifiAutomation()
         observeAdvancedSettings()
-        BackgroundPowerHelper.acquireServiceWakeLock(applicationContext, "firewall-vpn")
     }
 
     private fun observeAdvancedSettings() {
@@ -507,10 +540,13 @@ class NetGateVpnService : VpnService() {
         drainJob?.cancel()
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
-        BackgroundPowerHelper.releaseServiceWakeLock("firewall-vpn")
+        // Releases an operation lock that a tunnel rebuild may still be holding when we are torn down.
+        BackgroundPowerHelper.releaseServiceWakeLock(TUNNEL_WAKE_LOCK_TAG)
         serviceScope.cancel()
         stopProxyServerLocked()
         closeVpnInterface()
+        // Socket ownership belongs to this session; nothing may survive a restart.
+        synchronized(flowOwnerCacheLock) { flowOwnerCache.clear() }
         _runtimeState.value = VpnRuntimeState()
         VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onDestroy()
@@ -530,36 +566,86 @@ class NetGateVpnService : VpnService() {
         }
     }
 
+    /**
+     * Deadline-driven Wi-Fi automation.
+     *
+     * This loop used to wake every 2 s for the whole session — 1,800 wakeups an hour even with every
+     * automation feature off. It now sleeps until the next real deadline (the global Wi-Fi timer or
+     * the earliest expiring website rule) and is resumed immediately by [automationWake] when
+     * preferences, rules or the throughput sampler change, so enforcement still reacts at once. Idle
+     * auto-block is the only consumer that needs continuous throughput, so it keeps a fixed sample
+     * interval — and only while it is enabled and nothing else is already sampling.
+     */
     private fun observeWifiAutomation() {
         wifiAutomationJob = serviceScope.launch {
-            while (isActive) {
-                delay(2000L)
-                // Refresh the Doze-proof wake lock on every tick (no-op while it is still held).
-                BackgroundPowerHelper.acquireServiceWakeLock(applicationContext, "firewall-vpn")
-                val prefs = latestFullPreferences
-                if (prefs.globalWifiTimerExpiresAtMillis > 0L &&
-                    System.currentTimeMillis() >= prefs.globalWifiTimerExpiresAtMillis
-                ) {
-                    WifiAutomationManager.processDueWifiTimer(applicationContext)
+            coroutineScope {
+                launch {
+                    // Starting or stopping the speed monitor changes who samples throughput for idle.
+                    SystemNetworkMonitor.serviceActiveFlow
+                        .drop(1)
+                        .collect { automationWake.trySend(Unit) }
                 }
-                if (prefs.autoBlockWifiOnIdleEnabled && !SystemNetworkMonitor.isServiceActive) {
-                    val telemetry = SystemNetworkMonitor.sampleNow(applicationContext)
-                    WifiAutomationManager.evaluateIdleSample(
-                        context = applicationContext,
-                        activeNetworkType = telemetry.activeNetworkType,
-                        totalBytesPerSec = telemetry.totalBytesPerSec,
-                        prefs = prefs
+                while (isActive) {
+                    val prefs: FirewallPreferencesState
+                    val rules: List<WebsiteRuleEntity>
+                    synchronized(policyLock) {
+                        prefs = latestFullPreferences
+                        rules = latestWebsiteRules
+                    }
+                    val nowMs = System.currentTimeMillis()
+
+                    if (prefs.globalWifiTimerExpiresAtMillis > 0L &&
+                        nowMs >= prefs.globalWifiTimerExpiresAtMillis
+                    ) {
+                        WifiAutomationManager.processDueWifiTimer(applicationContext)
+                    }
+
+                    val idleSampling = prefs.autoBlockWifiOnIdleEnabled &&
+                        !SystemNetworkMonitor.isServiceActive
+                    if (idleSampling) {
+                        val telemetry = SystemNetworkMonitor.sampleNow(applicationContext)
+                        WifiAutomationManager.evaluateIdleSample(
+                            context = applicationContext,
+                            activeNetworkType = telemetry.activeNetworkType,
+                            totalBytesPerSec = telemetry.totalBytesPerSec,
+                            prefs = prefs
+                        )
+                    }
+
+                    if (rules.any { it.isEnabled && it.expiresAtMillis in 1..nowMs }) {
+                        runCatching {
+                            NetGateDatabase.getInstance(applicationContext)
+                                .websiteRuleDao()
+                                .deleteExpiredRules(nowMs)
+                        }
+                    }
+
+                    val earliestRuleExpiryAtMs = rules.asSequence()
+                        .filter { it.isEnabled && it.expiresAtMillis > 0L }
+                        .minOfOrNull { it.expiresAtMillis } ?: 0L
+                    awaitAutomationWork(
+                        WifiAutomationScheduler.nextDelayMs(
+                            nowMs = nowMs,
+                            globalWifiTimerExpiresAtMs = prefs.globalWifiTimerExpiresAtMillis,
+                            earliestRuleExpiryAtMs = earliestRuleExpiryAtMs,
+                            idleSamplingActive = idleSampling
+                        )
                     )
                 }
-                val nowMs = System.currentTimeMillis()
-                if (latestWebsiteRules.any { it.isEnabled && it.expiresAtMillis in 1..nowMs }) {
-                    runCatching {
-                        NetGateDatabase.getInstance(applicationContext)
-                            .websiteRuleDao()
-                            .deleteExpiredRules(nowMs)
-                    }
-                }
             }
+        }
+    }
+
+    /**
+     * Suspends until [delayMs] has elapsed, or indefinitely (until a state change) when it is null.
+     * [automationWake] is conflated, so a change that arrives while work is running already wakes the
+     * next wait instead of being lost.
+     */
+    private suspend fun awaitAutomationWork(delayMs: Long?) {
+        if (delayMs == null) {
+            automationWake.receive()
+        } else {
+            withTimeoutOrNull(delayMs) { automationWake.receive() }
         }
     }
 
@@ -690,6 +776,10 @@ class NetGateVpnService : VpnService() {
                         )
                     )
                 }
+
+                // Timers, idle thresholds and temporary-rule expiries just changed: wake the
+                // automation loop instead of letting it poll for them.
+                automationWake.trySend(Unit)
 
                 rebuildTunnel(forceRebuild = false)
             }
@@ -836,7 +926,22 @@ class NetGateVpnService : VpnService() {
         true
     }.getOrDefault(false)
 
-    private suspend fun rebuildTunnel(forceRebuild: Boolean) = tunnelMutex.withLock {
+    private suspend fun rebuildTunnel(forceRebuild: Boolean) =
+        // A bounded wake lock, not a session-long one: this is the one tunnel path that is not driven
+        // by packets arriving, so the CPU must not doze off between establish() and the drain job
+        // starting. It ends with the block (or the 20 s safety timeout) instead of with the service.
+        BackgroundPowerHelper.withServiceWakeLock(
+            context = applicationContext,
+            tag = TUNNEL_WAKE_LOCK_TAG,
+            timeoutMs = BackgroundPowerHelper.OPERATION_WAKE_LOCK_TIMEOUT_MS
+        ) {
+            tunnelMutex.withLock {
+                rebuildTunnelLocked(forceRebuild)
+            }
+        }
+
+    /** Body of [rebuildTunnel]; runs under [tunnelMutex] and a bounded wake lock. */
+    private suspend fun rebuildTunnelLocked(forceRebuild: Boolean) {
         if (stopping) return
         // A new rebuild supersedes any retry that was waiting for its backoff to elapse.
         tunnelRetryJob?.cancel()
@@ -1345,6 +1450,9 @@ class NetGateVpnService : VpnService() {
         blockedPackages: List<String>
     ) {
         val buffer = ByteArray(32767)
+        // Reused across packets: the loop only needs the protocol and ports to classify, so it never
+        // builds a ParsedIpPacket (address copies + formatted strings) for packets it drops.
+        val header = IpHeaderView()
         val output = TunOutput(FileOutputStream(pfd.fileDescriptor))
         try {
             FileInputStream(pfd.fileDescriptor).use { input ->
@@ -1354,18 +1462,18 @@ class NetGateVpnService : VpnService() {
                     if (bytesRead == 0) continue
 
                     blockedPacketsCount.incrementAndGet()
-                    val parsed = TunPacketInspector.parseIpPacket(buffer, bytesRead) ?: continue
+                    if (!TunPacketInspector.parseIpHeader(buffer, bytesRead, header)) continue
 
                     // Kill switch: the tunnel died, stay fail-closed until it comes back.
                     if (killSwitchLockdown) continue
 
-                    when (PerAppFirewallEngine.classifySinkholePacket(parsed)) {
+                    when (PerAppFirewallEngine.classifySinkholePacket(header.protocol, header.dstPort)) {
                         BlockedPacketAction.REJECT_DNS_NXDOMAIN -> {
                             val dnsQuery = DnsPacketFilter.parseUdpDnsQuery(buffer, bytesRead)
                             if (dnsQuery != null) {
                                 output.write(dnsEngine.buildBlockedResponse(dnsQuery))
                                 recordInterceptedAppPacket(
-                                    parsed = parsed,
+                                    parsed = TunPacketInspector.toParsedIpPacket(buffer, header),
                                     domainOrHost = dnsQuery.domain,
                                     blockedPackages = blockedPackages
                                 )
@@ -1395,6 +1503,8 @@ class NetGateVpnService : VpnService() {
                         BlockedPacketAction.DROP_SILENTLY -> Unit
                     }
 
+                    // Only rejected packets reach this point, so the value object is built once, here.
+                    val parsed = TunPacketInspector.toParsedIpPacket(buffer, header)
                     recordInterceptedAppPacket(
                         parsed = parsed,
                         domainOrHost = parsed.dstIpText,
@@ -1472,26 +1582,62 @@ class NetGateVpnService : VpnService() {
         parsed: ParsedIpPacket,
         blockedPackages: List<String>
     ): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            (parsed.protocol == TunPacketInspector.IPPROTO_TCP || parsed.protocol == TunPacketInspector.IPPROTO_UDP) &&
-            parsed.srcPort > 0 && parsed.dstPort > 0
+        // The sinkhole routes exactly one app, so its owner is known without asking netd at all.
+        if (blockedPackages.size == 1) return blockedPackages.first()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
+        if (parsed.protocol != TunPacketInspector.IPPROTO_TCP &&
+            parsed.protocol != TunPacketInspector.IPPROTO_UDP
         ) {
-            val cm = connectivityManager
-            val srcAddr = DnsPacketFilter.ipBytesToInetAddress(parsed.srcIp)
-            val dstAddr = DnsPacketFilter.ipBytesToInetAddress(parsed.dstIp)
-            if (cm != null && srcAddr != null && dstAddr != null) {
-                val resolved = runCatching {
-                    val uid = cm.getConnectionOwnerUid(
-                        parsed.protocol,
-                        InetSocketAddress(srcAddr, parsed.srcPort),
-                        InetSocketAddress(dstAddr, parsed.dstPort)
-                    )
-                    if (uid > 0) packageManager.getPackagesForUid(uid)?.firstOrNull().orEmpty() else ""
-                }.getOrDefault("")
-                if (resolved.isNotBlank()) return resolved
-            }
+            return ""
         }
-        return if (blockedPackages.size == 1) blockedPackages.first() else ""
+        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) return ""
+        return resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
+            ?.primaryPackage
+            .orEmpty()
+    }
+
+    /**
+     * Single memoised implementation of the "which app owns this socket" lookup shared by the
+     * blocked-packet logger and the DNS resolver. [flowOwnerCache] removes the binder round trip for
+     * every packet of a flow that was already attributed.
+     */
+    private fun resolvePacketOwner(
+        protocol: Int,
+        srcIp: ByteArray,
+        srcPort: Int,
+        dstIp: ByteArray,
+        dstPort: Int
+    ): PacketOwner? {
+        // Socket-to-UID attribution only exists from Android 10; older releases fall back to the
+        // sinkhole's package list at the call site.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        synchronized(flowOwnerCacheLock) {
+            flowOwnerCache.get(protocol, srcIp, srcPort, dstIp, dstPort)
+        }?.let { return it }
+
+        val cm = connectivityManager ?: return null
+        val srcAddr = DnsPacketFilter.ipBytesToInetAddress(srcIp) ?: return null
+        val dstAddr = DnsPacketFilter.ipBytesToInetAddress(dstIp) ?: return null
+        return runCatching {
+            val uid = cm.getConnectionOwnerUid(
+                protocol,
+                InetSocketAddress(srcAddr, srcPort),
+                InetSocketAddress(dstAddr, dstPort)
+            )
+            if (uid <= 0) return null
+            val packages = packageManager.getPackagesForUid(uid) ?: emptyArray()
+            val owner = PacketOwner(
+                uid = uid,
+                primaryPackage = packages.firstOrNull().orEmpty(),
+                packages = packages
+            )
+            if (owner.primaryPackage.isNotBlank()) {
+                synchronized(flowOwnerCacheLock) {
+                    flowOwnerCache.put(protocol, srcIp, srcPort, dstIp, dstPort, owner)
+                }
+            }
+            owner
+        }.getOrNull()
     }
 
     private fun isProxyClientSocketBlocked(client: java.net.Socket): Boolean {
@@ -1522,6 +1668,7 @@ class NetGateVpnService : VpnService() {
 
     private fun runDnsProxyLoop(pfd: ParcelFileDescriptor) {
         val buffer = ByteArray(32767)
+        val header = IpHeaderView()
         val output = TunOutput(FileOutputStream(pfd.fileDescriptor))
         try {
             FileInputStream(pfd.fileDescriptor).use { input ->
@@ -1530,14 +1677,18 @@ class NetGateVpnService : VpnService() {
                     if (bytesRead < 0) break
                     if (bytesRead == 0) continue
 
-                    val packetCopy = buffer.copyOf(bytesRead)
-                    val query = DnsPacketFilter.parseUdpDnsQuery(packetCopy, bytesRead)
+                    // No defensive copy of the read buffer: parseUdpDnsQuery copies the payload it
+                    // keeps (and the resets it builds are fresh arrays), so nothing outlives the loop.
+                    val query = DnsPacketFilter.parseUdpDnsQuery(buffer, bytesRead)
                     if (query != null) {
                         dispatchDnsQuery(query, output)
-                    } else {
+                    } else if (
+                        TunPacketInspector.parseIpHeader(buffer, bytesRead, header) &&
+                        header.protocol == TunPacketInspector.IPPROTO_TCP
+                    ) {
                         // Send immediate TCP RST to DoH (443) / DoT (853) connections on routed resolver IPs
                         // so Chrome & Firefox instantly fall back to NetGate's filtered DNS.
-                        val tcpReset = DnsPacketFilter.buildTcpResetPacket(packetCopy, bytesRead)
+                        val tcpReset = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
                         if (tcpReset != null) {
                             output.write(tcpReset)
                         }
@@ -1875,23 +2026,13 @@ class NetGateVpnService : VpnService() {
 
     private fun resolveDnsQueryOwner(query: ParsedDnsQuery): PacketOwner? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val cm = connectivityManager ?: return null
-        val srcAddr = DnsPacketFilter.ipBytesToInetAddress(query.srcIp) ?: return null
-        val dstAddr = DnsPacketFilter.ipBytesToInetAddress(query.dstIp) ?: return null
-        return runCatching {
-            val uid = cm.getConnectionOwnerUid(
-                TunPacketInspector.IPPROTO_UDP,
-                InetSocketAddress(srcAddr, query.srcPort),
-                InetSocketAddress(dstAddr, query.dstPort)
-            )
-            if (uid <= 0) return null
-            val packages = packageManager.getPackagesForUid(uid) ?: emptyArray()
-            PacketOwner(
-                uid = uid,
-                primaryPackage = packages.firstOrNull().orEmpty(),
-                packages = packages
-            )
-        }.getOrNull()
+        return resolvePacketOwner(
+            protocol = TunPacketInspector.IPPROTO_UDP,
+            srcIp = query.srcIp,
+            srcPort = query.srcPort,
+            dstIp = query.dstIp,
+            dstPort = query.dstPort
+        )
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -1977,7 +2118,21 @@ class NetGateVpnService : VpnService() {
         }
     }
 
+    /**
+     * Coalesced publish of the DNS/proxy counters and activity log.
+     *
+     * Every logged request used to republish the whole runtime state immediately — two list copies
+     * (up to 120 log entries) plus a ~39-field state object per packet — so a busy page produced dozens
+     * of identical snapshots per second. The first event of a burst still publishes immediately, further
+     * events within [DNS_STATS_MIN_PUBLISH_INTERVAL_MS] fold into one trailing publish, and the counters
+     * themselves are read at publish time so nothing is lost.
+     */
     private fun publishDnsStatsOnly() {
+        dnsStatsPublisher.request()
+    }
+
+    private fun publishDnsStatsNow() {
+        if (stopping) return
         val current = _runtimeState.value
         val recentSnapshot = synchronized(recentBlockedLock) { recentBlockedQueue.toList() }
         val logSnapshot = synchronized(dnsLogLock) { dnsLogQueue.toList() }
@@ -2230,6 +2385,9 @@ class NetGateVpnService : VpnService() {
         const val ACTION_RELOAD_RULES = "com.aistudio.netgate.service.ACTION_RELOAD_RULES"
 
         private const val VIRTUAL_DNS_SERVER = "10.1.10.2"
+
+        private const val TUNNEL_WAKE_LOCK_TAG = "firewall-tunnel"
+
         private const val VIRTUAL_IPV6_ADDR = "fd00:1:fd00:1:fd00:1:fd00:1"
         private const val VIRTUAL_IPV6_DNS_SERVER = "fd00:1:fd00:1:fd00:1:fd00:2"
         private const val PROXY_DNS_CACHE_TTL_MS = 45_000L
@@ -2296,6 +2454,9 @@ class NetGateVpnService : VpnService() {
         )
         private const val MAX_RECENT_BLOCKED_DOMAINS = 8
         private const val MAX_DNS_LOGS = 120
+
+        /** UI-visible refresh window for the DNS/proxy feed; see [publishDnsStatsOnly]. */
+        private const val DNS_STATS_MIN_PUBLISH_INTERVAL_MS = 250L
         private const val MAX_IN_FLIGHT_DNS_QUERIES = 64
         private const val DNS_QUERY_CONCURRENCY = 16
 

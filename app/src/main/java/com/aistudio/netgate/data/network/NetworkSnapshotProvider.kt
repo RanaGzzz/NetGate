@@ -18,7 +18,10 @@ import java.net.Inet6Address
  * `TrafficStats` (monitor) and `NetworkStatsManager` (hotspot) remain separate measurement sources.
  *
  * Snapshots are immutable and cheap to reuse; a short TTL cache avoids re-enumerating when several
- * diagnostics run back to back, and the 1 s monitoring loop naturally captures once per tick.
+ * diagnostics run back to back. Because a capture costs a `getNetworkCapabilities` +
+ * `getLinkProperties` binder call per network, the entry is reused across several monitor ticks and is
+ * dropped explicitly when the system reports a connectivity change ([invalidate]), so correctness does
+ * not depend on the TTL expiring at the right moment.
  */
 class NetworkSnapshotProvider(
     private val cacheTtlMs: Long = DEFAULT_CACHE_TTL_MS,
@@ -148,8 +151,11 @@ class NetworkSnapshotProvider(
     }
 
     companion object {
-        /** A capture is reused for at most this long (well below the 1 s monitor cadence). */
-        const val DEFAULT_CACHE_TTL_MS = 1_000L
+        /**
+         * A capture is reused for at most this long. Connectivity changes invalidate it immediately,
+         * so this only bounds how stale a capture can get on a device that never reports one.
+         */
+        const val DEFAULT_CACHE_TTL_MS = 3_000L
 
         /** Process-wide provider used by diagnostics, security audit and the network monitor. */
         val shared: NetworkSnapshotProvider by lazy { NetworkSnapshotProvider() }

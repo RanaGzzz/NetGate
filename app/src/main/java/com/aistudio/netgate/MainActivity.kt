@@ -221,6 +221,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    // Live throughput is sampled only while this screen can show it.
+                    viewModel.setLiveTelemetryVisible(true)
                     if (uiState.preferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
                         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                             ContextCompat.checkSelfPermission(
@@ -232,6 +234,10 @@ class MainActivity : ComponentActivity() {
                             runCatching { NetworkMonitorService.start(this@MainActivity) }
                         }
                     }
+                }
+
+                androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+                    viewModel.setLiveTelemetryVisible(false)
                 }
 
                 var showStartupAnimation by rememberSaveable { mutableStateOf(true) }

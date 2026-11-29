@@ -264,6 +264,45 @@ class NetworkSnapshotTest {
     }
 
     @Test
+    fun `the default TTL shares one capture across monitor ticks`() {
+        var now = 1_000L
+        var captures = 0
+        val provider = NetworkSnapshotProvider(clock = { now })
+
+        // Three consecutive 1 s ticks used to re-enumerate every network three times.
+        repeat(3) {
+            provider.cachedOrCapture {
+                captures += 1
+                NetworkSnapshot(capturedAtMs = now)
+            }
+            now += 1_000L
+        }
+        assertEquals(1, captures)
+        assertEquals(3_000L, NetworkSnapshotProvider.DEFAULT_CACHE_TTL_MS)
+    }
+
+    @Test
+    fun `a connectivity change invalidates the shared capture immediately`() {
+        var now = 1_000L
+        var captures = 0
+        val provider = NetworkSnapshotProvider(clock = { now })
+        fun capture() = provider.cachedOrCapture {
+            captures += 1
+            NetworkSnapshot(capturedAtMs = now)
+        }
+
+        capture()
+        now += 500L
+        assertSame("still inside the TTL", capture(), capture())
+
+        // This is what the network callbacks call; a transport switch must not wait out the TTL.
+        provider.invalidate()
+        now += 10L
+        capture()
+        assertEquals(2, captures)
+    }
+
+    @Test
     fun `zero TTL provider always captures`() {
         var captures = 0
         val provider = NetworkSnapshotProvider(cacheTtlMs = 0L)
