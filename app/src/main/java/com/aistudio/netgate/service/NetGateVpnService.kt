@@ -294,6 +294,18 @@ class NetGateVpnService : VpnService() {
     private val dnsLogSeq = AtomicLong(1L)
     @Volatile private var stopping = false
 
+    /**
+     * Monotonic id of the newest start request delivered to this instance.
+     *
+     * A stop command runs its teardown on [serviceScope] while the platform may already have queued
+     * a newer start for the same instance. Teardown therefore demotes and stops only while its own
+     * generation is still the newest, so a stop that was already in flight can never demote or
+     * destroy the service a later start has taken over. That race used to leave a
+     * `startForegroundService()` request unanswered, which Android reports as
+     * `RemoteServiceException$ForegroundServiceDidNotStartInTimeException`.
+     */
+    private val startGeneration = AtomicInteger(0)
+
     private val recentBlockedLock = Any()
     private val recentBlockedQueue = ArrayDeque<String>()
     private val packetLogThrottleMap = HashMap<String, Long>()
@@ -347,27 +359,31 @@ class NetGateVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every delivery is a new start request. Bump the generation before anything else so a
+        // teardown already running for an earlier stop request can see that it was superseded.
+        val generation = startGeneration.incrementAndGet()
+
+        // Answer the start request first: consent checks, the VPN slot claim, rule observers and
+        // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
+        // which can be delivered while a foreground-service start is pending and must never return
+        // without a startForeground() call.
+        promoteToForeground()
+
         when (intent?.action) {
             ACTION_STOP -> {
                 AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
                 serviceScope.launch {
                     preferences.setFirewallEnabled(false)
-                    stopFirewall()
+                    stopFirewall(generation)
                 }
                 return START_NOT_STICKY
             }
             ACTION_RELOAD_RULES -> {
-                // The service is started with startForegroundService(), so the foreground
-                // notification must go up before any early return, otherwise Android 26+ kills the
-                // app with ForegroundServiceDidNotStartInTimeException.
-                startForegroundCompat(
-                    buildNotification(0, currentNetworkType, latestWebsiteFilterMode)
-                )
                 if (prepare(this) != null) {
                     AppLogCollector.warn("Service", "Firewall reload aborted", "Missing VpnService consent")
                     serviceScope.launch {
                         preferences.setFirewallEnabled(false)
-                        stopFirewall()
+                        stopFirewall(generation)
                     }
                     return START_NOT_STICKY
                 }
@@ -377,7 +393,7 @@ class NetGateVpnService : VpnService() {
                     AppLogCollector.warn("Service", "Firewall reload skipped", "VPN Guard currently holds the system VPN slot")
                     serviceScope.launch {
                         preferences.setFirewallEnabled(false)
-                        stopFirewall()
+                        stopFirewall(generation)
                     }
                     return START_NOT_STICKY
                 }
@@ -388,15 +404,11 @@ class NetGateVpnService : VpnService() {
             else -> {
                 // A fresh firewall start supersedes any in-flight stop of a reused service instance.
                 stopping = false
-                // See ACTION_RELOAD_RULES: start foreground before the consent/claim early returns.
-                startForegroundCompat(
-                    buildNotification(0, currentNetworkType, latestWebsiteFilterMode)
-                )
                 if (prepare(this) != null) {
                     AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
                     serviceScope.launch {
                         preferences.setFirewallEnabled(false)
-                        stopFirewall()
+                        stopFirewall(generation)
                     }
                     return START_NOT_STICKY
                 }
@@ -404,7 +416,7 @@ class NetGateVpnService : VpnService() {
                     AppLogCollector.warn("Service", "Firewall start deferred", "VPN Guard holds the VPN slot")
                     serviceScope.launch {
                         preferences.setFirewallEnabled(false)
-                        stopFirewall()
+                        stopFirewall(generation)
                     }
                     return START_NOT_STICKY
                 }
@@ -418,11 +430,69 @@ class NetGateVpnService : VpnService() {
         }
     }
 
+    /**
+     * Answers a start request by promoting this service to the foreground immediately.
+     *
+     * The platform allows only a few seconds between `startForegroundService()` and
+     * `startForeground()`, and a missed promotion kills the process whatever made startup slow, so
+     * this runs before the consent check, the VPN slot claim, database observers and tunnel setup.
+     * Notification construction is the one fallible step here; if it throws, a minimal notification
+     * still answers the platform requirement and the failure is logged, instead of turning into a
+     * foreground-service timeout crash.
+     */
+    internal fun promoteToForeground(
+        notificationFactory: () -> Notification = {
+            buildNotification(0, currentNetworkType, latestWebsiteFilterMode)
+        }
+    ) {
+        val notification = runCatching(notificationFactory).getOrElse { error ->
+            AppLogCollector.warn(
+                "Service",
+                "Foreground notification build failed",
+                error::class.simpleName ?: "error"
+            )
+            minimalForegroundNotification()
+        }
+        startForegroundCompat(notification)
+    }
+
+    private fun minimalForegroundNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_shield_notification)
+            .setContentTitle(getString(R.string.firewall_notification_title))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+
+    /**
+     * Completes a teardown only while [generation] is still the newest start request.
+     *
+     * Returns false, leaving foreground promotion and runtime state untouched, when a later start has
+     * superseded this stop; [stopping] is cleared because that newer start wants the service running.
+     */
+    internal fun finalizeStopIfCurrent(generation: Int): Boolean {
+        if (startGeneration.get() != generation) {
+            stopping = false
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        _runtimeState.value = VpnRuntimeState()
+        stopSelf()
+        return true
+    }
+
     override fun onRevoke() {
         AppLogCollector.warn("Service", "VPN permission revoked", "Android system or another VPN app revoked NetGate TUN")
+        val generation = startGeneration.get()
         serviceScope.launch {
             preferences.setFirewallEnabled(false)
-            stopFirewall()
+            stopFirewall(generation)
         }
         super.onRevoke()
     }
@@ -2021,7 +2091,9 @@ class NetGateVpnService : VpnService() {
         vpnInterface = null
     }
 
-    private suspend fun stopFirewall() {
+    private suspend fun stopFirewall(expectedGeneration: Int) {
+        // A newer start already owns this instance: there is nothing left to tear down.
+        if (startGeneration.get() != expectedGeneration) return
         stopping = true
         AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
         tunnelMutex.withLock {
@@ -2035,17 +2107,13 @@ class NetGateVpnService : VpnService() {
         tunnelRetryJob = null
         tunnelEstablishAttempts = 0
         latestTunnelError = null
-        _runtimeState.value = VpnRuntimeState()
         killSwitchLockdown = false
         TunnelWatchdog.releaseKillSwitch(applicationContext)
         VpnSessionCoordinator.instance.releaseLocalFirewall()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
-        stopSelf()
+        // Publish "stopped" and demote only once the teardown has actually finished. Callers restart
+        // the service as soon as runtimeState reports it stopped, and a restart that landed inside
+        // this teardown used to lose its foreground notification and get stopped again.
+        finalizeStopIfCurrent(expectedGeneration)
     }
 
     private fun startForegroundCompat(notification: Notification) {

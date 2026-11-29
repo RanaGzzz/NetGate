@@ -682,7 +682,11 @@ object SelfTestChecks {
             id = "active-firewall-restart",
             group = GROUP_ACTIVE,
             name = "Firewall stop and start",
-            active = true
+            active = true,
+            // This check waits up to 12 s for the stop and another 12 s for the restart. The 8 s
+            // default used to cancel it mid-flight, leaving a stop running while the recovery
+            // restart raced it; the restart needs the platform's own start/stop budget.
+            timeoutMs = 30_000L
         ) {
             val wasRunning = NetGateVpnService.runtimeState.value.isServiceRunning
             if (!wasRunning) {

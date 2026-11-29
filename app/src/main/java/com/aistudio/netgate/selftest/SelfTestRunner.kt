@@ -10,12 +10,19 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeout
 
-/** One named check. [active] marks checks that must only run when the user opted in. */
+/**
+ * One named check. [active] marks checks that must only run when the user opted in.
+ *
+ * [timeoutMs] overrides [SelfTestRunner.DEFAULT_TIMEOUT_MS] for a check that legitimately needs a
+ * longer budget than a single probe; a check cancelled by the default budget half-way through its
+ * own work can leave service lifecycle work in flight behind it.
+ */
 class SelfTestCheck(
     val id: String,
     val group: String,
     val name: String,
     val active: Boolean = false,
+    val timeoutMs: Long? = null,
     val body: suspend () -> TestOutcome
 )
 
@@ -52,10 +59,11 @@ class SelfTestRunner(
     }.flowOn(Dispatchers.Default)
 
     private suspend fun execute(check: SelfTestCheck): TestOutcome {
+        val limit = check.timeoutMs ?: timeoutMs
         return try {
-            withTimeout(timeoutMs) { check.body() }
+            withTimeout(limit) { check.body() }
         } catch (timeout: TimeoutCancellationException) {
-            TestOutcome.fail("Timed out after $timeoutMs ms")
+            TestOutcome.fail("Timed out after $limit ms")
         } catch (cancel: CancellationException) {
             // A cancelled collector must stay cancelled; anything else that surfaces as a
             // CancellationException is treated as a failed check.
