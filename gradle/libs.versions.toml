@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.3"
+agp = "9.1.1"
 baselineProfile = "1.5.0"
 benchmarkMacroJunit4 = "1.5.0"
 profileinstaller = "1.4.1"
