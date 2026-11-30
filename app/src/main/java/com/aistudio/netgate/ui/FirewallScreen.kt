@@ -873,6 +873,14 @@ fun FirewallScreen(
                                     SystemPerformanceContent(
                                         uiState = uiState,
                                         onOpenSelfTest = { showSelfTest = true },
+                                        onRequestEnableFirewall = onRequestEnableFirewall,
+                                        onDisableFirewall = viewModel::disableFirewall,
+                                        onOpenDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                                        onOpenVpnHub = { selectAppDestination(AppDestination.VPN_GUARD) },
+                                        onOpenSniDpi = { isSniDpiSelected = true },
+                                        onToggleLowPowerMode = viewModel::setLowPowerMode,
+                                        onToggleDeepMonitor = viewModel::setDeepMonitorEnabled,
+                                        onResetNetworkStats = viewModel::resetLiveSessionStats,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }

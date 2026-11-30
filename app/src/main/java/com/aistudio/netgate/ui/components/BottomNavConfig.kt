@@ -104,6 +104,7 @@ object BottomNavConfigManager {
     private const val KEY_SCALE = "key_nav_scale"
     private const val KEY_ORDER = "key_nav_order"
     private const val KEY_VISIBLE = "key_nav_visible_v2"
+    private const val KEY_KNOWN_TABS = "key_nav_known_tabs"
     private const val KEY_VISIBLE_COUNT = "key_nav_visible_count"
     private const val KEY_NUDGE_COUNT = "key_nav_nudge_count"
 
@@ -111,6 +112,11 @@ object BottomNavConfigManager {
     val configFlow: StateFlow<BottomNavConfig> = _configFlow.asStateFlow()
 
     private var isInitialized = false
+
+    internal fun reinitForTesting(context: Context) {
+        isInitialized = false
+        init(context)
+    }
 
     fun init(context: Context) {
         if (isInitialized) return
@@ -130,22 +136,42 @@ object BottomNavConfigManager {
         }.getOrDefault(BottomNavIconScale.STANDARD)
 
         val orderRaw = prefs.getString(KEY_ORDER, null)
-        val orderedList = if (!orderRaw.isNullOrBlank()) {
+        val loadedOrder = if (!orderRaw.isNullOrBlank()) {
             orderRaw.split(",").mapNotNull { name ->
                 runCatching { BottomNavTabId.valueOf(name) }.getOrNull()
-            }.distinct().let { loaded ->
-                val missing = BottomNavTabId.entries.filter { it !in loaded }
-                loaded + missing
-            }
+            }.distinct()
+        } else {
+            emptyList()
+        }
+        val orderedList = if (loadedOrder.isNotEmpty()) {
+            val missing = BottomNavTabId.entries.filter { it !in loadedOrder }
+            loadedOrder + missing
         } else {
             BottomNavTabId.entries
         }
 
         val visibleRaw = prefs.getString(KEY_VISIBLE, null)
-        val visibleSet = if (!visibleRaw.isNullOrBlank()) {
+        val loadedVisible = if (!visibleRaw.isNullOrBlank()) {
             visibleRaw.split(",").mapNotNull { name ->
                 runCatching { BottomNavTabId.valueOf(name) }.getOrNull()
-            }.toSet().ifEmpty { BottomNavTabId.entries.toSet() }
+            }.toSet()
+        } else {
+            emptySet()
+        }
+
+        val knownRaw = prefs.getString(KEY_KNOWN_TABS, null)
+        val knownTabs = when {
+            !knownRaw.isNullOrBlank() -> knownRaw.split(",").mapNotNull { name ->
+                runCatching { BottomNavTabId.valueOf(name) }.getOrNull()
+            }.toSet()
+            loadedOrder.isNotEmpty() -> loadedOrder.toSet()
+            loadedVisible.isNotEmpty() -> loadedVisible
+            else -> BottomNavTabId.entries.toSet()
+        }
+        val newlyAddedTabs = BottomNavTabId.entries.filter { it !in knownTabs }.toSet()
+
+        val visibleSet = if (!visibleRaw.isNullOrBlank() && loadedVisible.isNotEmpty()) {
+            loadedVisible + newlyAddedTabs
         } else {
             BottomNavTabId.entries.toSet()
         }
@@ -153,7 +179,7 @@ object BottomNavConfigManager {
         val visibleCount = prefs.getInt(KEY_VISIBLE_COUNT, DEFAULT_NAV_VISIBLE_COUNT)
             .coerceIn(1, BottomNavTabId.entries.size)
 
-        _configFlow.value = BottomNavConfig(
+        val config = BottomNavConfig(
             heightOption = height,
             widthOption = width,
             iconScale = scale,
@@ -161,6 +187,11 @@ object BottomNavConfigManager {
             visibleTabIds = visibleSet,
             visibleCount = visibleCount
         )
+        _configFlow.value = config
+
+        if (newlyAddedTabs.isNotEmpty() || (knownRaw.isNullOrBlank() && (!orderRaw.isNullOrBlank() || !visibleRaw.isNullOrBlank()))) {
+            persist(context, config)
+        }
     }
 
     /** Sets how many tabs are fully visible at once (1..all). The rest are reached by swiping. */
@@ -277,6 +308,7 @@ object BottomNavConfigManager {
             .putString(KEY_SCALE, config.iconScale.name)
             .putString(KEY_ORDER, config.orderedTabIds.joinToString(",") { it.name })
             .putString(KEY_VISIBLE, config.visibleTabIds.joinToString(",") { it.name })
+            .putString(KEY_KNOWN_TABS, BottomNavTabId.entries.joinToString(",") { it.name })
             .putInt(KEY_VISIBLE_COUNT, config.visibleCount)
             .apply()
     }

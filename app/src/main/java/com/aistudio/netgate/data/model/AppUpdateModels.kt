@@ -56,6 +56,46 @@ data class ChangelogEntry(
 object BundledChangelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            versionLabel = "NetGate 3.10.0-beta1",
+            subtitle = "System & Performance 5-Tab Telemetry Center & Provider Accents",
+            sections = listOf(
+                ChangelogSection(
+                    heading = "System & Performance",
+                    bullets = listOf(
+                        "Redesigned System & Performance into 5 pill tabs: All Vitals, App & RAM, Services, Thermals, and Network.",
+                        "Added full battery ring gauge, voltage/current/power estimates, segmented memory & CPU/thread graphs, multi-zone thermal trend chart, 8-row runtime matrix, and 18 network & protection counters.",
+                        "Added adaptive performance self-test coverage for battery and thermal intervals."
+                    )
+                ),
+                ChangelogSection(
+                    heading = "Interface & Visual Polish",
+                    bullets = listOf(
+                        "Added provider-matched accents across DNS Hub, Adblocker Hub (SafeSearch & YouTube Guard), Website Filter Mode, Hotspot Proxy Sharing, and Game Latency selection."
+                    )
+                )
+            )
+        ),
+        ChangelogEntry(
+            versionLabel = "NetGate 3.9.9",
+            subtitle = "Customizable Bottom Nav, Frosted UI, VPN Hub & Packet Engine Speedups",
+            sections = listOf(
+                ChangelogSection(
+                    heading = "Interface & Appearance",
+                    bullets = listOf(
+                        "Customizable scrolling bottom navigation bar so you can choose visible destinations and reorder tabs.",
+                        "Refined frosted-glass UI, clearer active statuses, and VPN Hub naming for WireGuard, OpenVPN, and WARP."
+                    )
+                ),
+                ChangelogSection(
+                    heading = "Reliability & Performance",
+                    bullets = listOf(
+                        "Zero-garbage packet header parsing, pooled DoH connections, deduplicated DNS lookups, and bounded DPI hostname fragmentation.",
+                        "Adaptive telemetry cadence synced with Android battery saver, doze, and thermal status."
+                    )
+                )
+            )
+        ),
+        ChangelogEntry(
             versionLabel = "NetGate 3.9.8",
             subtitle = "Foreground-Service Fixes, Local Diagnostics & Bounded Relays",
             sections = listOf(
