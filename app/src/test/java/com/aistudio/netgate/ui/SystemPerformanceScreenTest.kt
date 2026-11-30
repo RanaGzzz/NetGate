@@ -91,10 +91,16 @@ class SystemPerformanceScreenTest {
         composeRule.onNodeWithTag("sysperf_tab_thermals").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_tab_network").performScrollTo().assertIsDisplayed()
 
-        // All Vitals tab
+        // All Vitals tab (compact Device Overview + 2x2 Bento + Runtime Status + Battery Details + Buttons)
         composeRule.onNodeWithTag("sysperf_tab_all_vitals").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("sysperf_all_vitals_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_device_overview_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_bento_battery_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_bento_memory_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_bento_cpu_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_bento_thermals_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_bento_services_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_battery_monitor_details_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(
             "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available."
@@ -107,6 +113,7 @@ class SystemPerformanceScreenTest {
         // App & RAM tab
         composeRule.onNodeWithTag("sysperf_tab_app_ram").performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_cpu_app_runtime_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_memory_detail_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_cpu_thread_detail_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_app_ram_history_clear_button").performScrollTo().assertIsDisplayed()
