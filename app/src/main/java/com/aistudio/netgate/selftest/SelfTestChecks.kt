@@ -45,6 +45,7 @@ import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
 import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
 import com.aistudio.netgate.service.power.DeviceResourceState
+import com.aistudio.netgate.system.SystemPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -706,7 +707,17 @@ object SelfTestChecks {
             if (pressureInterval != AdaptiveLoadPolicy.PRESSURE_SAMPLE_INTERVAL_MS) {
                 return@SelfTestCheck TestOutcome.fail("Unexpected pressure interval: $pressureInterval")
             }
-            TestOutcome.pass("Adaptive intervals verified")
+                        TestOutcome.pass("Adaptive intervals verified")
+        },
+        SelfTestCheck("system-performance-monitor-lifecycle", GROUP_SYSTEM_PERFORMANCE, "SystemPerformanceMonitor start/stop lifecycle") {
+            val monitor = SystemPerformanceMonitor(context)
+            monitor.start()
+            delay(100)
+            val populated = monitor.state.value.deviceInfo != null
+            monitor.stop()
+            monitor.destroy()
+            if (!populated) TestOutcome.fail("Device info not populated after start")
+            else TestOutcome.pass("Monitor started, polled and stopped cleanly")
         }
     )
 

@@ -61,7 +61,9 @@ data class DeviceInfo(
     val javaHeapUsedBytes: Long,
     val nativeHeapUsedBytes: Long,
     val processCpuTimeMs: Long,
-    val appUptimeMs: Long
+    val appUptimeMs: Long,
+    val threadCount: Int = 0,
+    val openFileDescriptorCount: Int = 0
 )
 
 data class SystemHistorySample(
@@ -243,6 +245,10 @@ class SystemPerformanceMonitor(private val context: Context) {
         val processPss = (procMem?.totalPss ?: 0) * 1024L
         val javaHeap = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()
         val nativeHeap = android.os.Debug.getNativeHeapAllocatedSize()
+        val threadCount = Thread.activeCount()
+        val fdCount = try {
+            java.io.File("/proc/self/fd").listFiles()?.size ?: 0
+        } catch (_: Exception) { 0 }
 
         // Device info
         val pi = try { appContext.packageManager.getPackageInfo(appContext.packageName, 0) } catch (_: Exception) { null }
@@ -264,7 +270,9 @@ class SystemPerformanceMonitor(private val context: Context) {
             javaHeapUsedBytes = javaHeap,
             nativeHeapUsedBytes = nativeHeap,
             processCpuTimeMs = Process.getElapsedCpuTime(),
-            appUptimeMs = SystemClock.elapsedRealtime() - appStartMs
+            appUptimeMs = SystemClock.elapsedRealtime() - appStartMs,
+            threadCount = threadCount,
+            openFileDescriptorCount = fdCount
         )
 
         // History

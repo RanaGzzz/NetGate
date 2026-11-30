@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -22,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -70,6 +72,8 @@ fun SystemPerformanceContent(
                     InfoRow("Java heap used", formatBytes(d.javaHeapUsedBytes))
                     InfoRow("Native heap used", formatBytes(d.nativeHeapUsedBytes))
                     InfoRow("Process CPU time", "${d.processCpuTimeMs} ms")
+                    InfoRow("App threads", "${d.threadCount}")
+                    InfoRow("Open file descriptors", "${d.openFileDescriptorCount}")
                     InfoRow("App uptime", formatDuration(d.appUptimeMs))
                 }
             }
@@ -118,9 +122,9 @@ fun SystemPerformanceContent(
                 )
                 InfoRow("CPU temperature (device-reported)", t.cpuTemperatureCelsius?.let { String.format("%.1f °C", it) } ?: "Unavailable")
                 InfoRow("GPU temperature (device-reported)", t.gpuTemperatureCelsius?.let { String.format("%.1f °C", it) } ?: "Unavailable")
-                InfoRow("Skin temperature (device-reported)", t.skinTemperatureCelsius?.let { String.format("%.1f °C", it) } ?: "Unavailable")
+                InfoRow("Skin (surface) temperature (device-reported)", t.skinTemperatureCelsius?.let { String.format("%.1f °C", it) } ?: "Unavailable")
                 Text(
-                    "CPU/GPU/skin readings are best-effort from device thermal zones and may be unavailable; thermal headroom is not a temperature in °C.",
+                    "Skin temperature is the device's surface/skin thermal sensor (not battery temperature). CPU/GPU/skin readings are best-effort from device thermal zones and may be unavailable; thermal headroom is not a temperature in °C.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -202,7 +206,33 @@ fun SystemPerformanceContent(
                 if (state.history.isEmpty()) {
                     Text("No samples yet.", style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    state.history.takeLast(5).forEach { s ->
+                    val samples = state.history.takeLast(30)
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(80.dp)
+                            .padding(vertical = 4.dp)
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val n = samples.size.coerceAtLeast(1)
+                        val barWidth = w / n
+                        samples.forEachIndexed { i, s ->
+                            val pct = (s.batteryPercent ?: 0).coerceIn(0, 100) / 100f
+                            val barH = h * pct
+                            drawRect(
+                                color = Color(0xFF4CAF50),
+                                topLeft = androidx.compose.ui.geometry.Offset(i * barWidth + 1f, h - barH),
+                                size = androidx.compose.ui.geometry.Size((barWidth - 2f).coerceAtLeast(1f), barH.coerceAtLeast(1f))
+                            )
+                        }
+                    }
+                    Text(
+                        "Battery % over last ${samples.size} samples (green).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    samples.takeLast(5).forEach { s ->
                         Text(
                             "${formatTime(s.timestampMs)} • batt ${s.batteryPercent ?: "?"}% • ${s.batteryTempC?.let { String.format("%.1f", it) } ?: "?"}°C • mem ${formatBytes(s.processMemoryBytes)}",
                             style = MaterialTheme.typography.bodySmall
