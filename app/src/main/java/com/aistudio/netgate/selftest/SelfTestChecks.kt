@@ -43,6 +43,9 @@ import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
+import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
+import com.aistudio.netgate.service.power.DeviceResourceState
+import com.aistudio.netgate.system.SystemPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -78,6 +81,7 @@ object SelfTestChecks {
     const val GROUP_DATABASE = "Database"
     const val GROUP_PERMISSIONS = "Device & permissions"
     const val GROUP_SERVICE = "Service & network"
+    const val GROUP_SYSTEM_PERFORMANCE = "System & performance"
     const val GROUP_ACTIVE = "Active tests"
 
     private const val SELF_TEST_TARGET_PACKAGE = "com.aistudio.netgate.selftest.target"
@@ -89,7 +93,7 @@ object SelfTestChecks {
         val appContext = context.applicationContext
         return policyChecks() + dnsChecks() + dpiChecks() + firewallChecks() + wireGuardChecks() +
             adListChecks() + preferenceChecks() + databaseChecks(appContext) +
-            permissionChecks(appContext) + serviceChecks(appContext) + activeChecks(appContext)
+            permissionChecks(appContext) + serviceChecks(appContext) + systemPerformanceChecks(appContext) + activeChecks(appContext)
     }
 
     // ---- Pure engine checks ---------------------------------------------------------------
@@ -676,6 +680,46 @@ object SelfTestChecks {
     )
 
     // ---- Active checks (opt-in) -----------------------------------------------------------
+
+    private fun systemPerformanceChecks(context: Context): List<SelfTestCheck> = listOf(
+        SelfTestCheck("adaptive-load-policy", GROUP_SYSTEM_PERFORMANCE, "Adaptive performance management (battery/thermal)") {
+            val normalState = DeviceResourceState()
+            val normalInterval = AdaptiveLoadPolicy.sampleIntervalMs(
+                userLowPowerMode = false,
+                state = normalState,
+                isScreenInteractive = true
+            )
+            if (normalInterval != AdaptiveLoadPolicy.NORMAL_SAMPLE_INTERVAL_MS) {
+                return@SelfTestCheck TestOutcome.fail("Unexpected normal interval: $normalInterval")
+            }
+            if (normalInterval > AdaptiveLoadPolicy.MAX_SAMPLE_INTERVAL_MS) {
+                return@SelfTestCheck TestOutcome.fail("Interval exceeds max: $normalInterval")
+            }
+            val pressureState = DeviceResourceState(powerSave = true)
+            if (!pressureState.isUnderPressure) {
+                return@SelfTestCheck TestOutcome.fail("Pressure state not detected")
+            }
+            val pressureInterval = AdaptiveLoadPolicy.sampleIntervalMs(
+                userLowPowerMode = false,
+                state = pressureState,
+                isScreenInteractive = true
+            )
+            if (pressureInterval != AdaptiveLoadPolicy.PRESSURE_SAMPLE_INTERVAL_MS) {
+                return@SelfTestCheck TestOutcome.fail("Unexpected pressure interval: $pressureInterval")
+            }
+                        TestOutcome.pass("Adaptive intervals verified")
+        },
+        SelfTestCheck("system-performance-monitor-lifecycle", GROUP_SYSTEM_PERFORMANCE, "SystemPerformanceMonitor start/stop lifecycle") {
+            val monitor = SystemPerformanceMonitor(context)
+            monitor.start()
+            delay(100)
+            val populated = monitor.state.value.deviceInfo != null
+            monitor.stop()
+            monitor.destroy()
+            if (!populated) TestOutcome.fail("Device info not populated after start")
+            else TestOutcome.pass("Monitor started, polled and stopped cleanly")
+        }
+    )
 
     private fun activeChecks(context: Context): List<SelfTestCheck> = listOf(
         SelfTestCheck(

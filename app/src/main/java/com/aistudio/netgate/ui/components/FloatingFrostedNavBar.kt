@@ -17,7 +17,8 @@ private fun BottomNavTabId.resolveDestinationAction(
     onSelectVpnGuard: () -> Unit,
     onSelectSniDpi: () -> Unit,
     onSelectWifi: () -> Unit,
-    onSelectSpeedTest: () -> Unit
+    onSelectSpeedTest: () -> Unit,
+    onSelectSystemPerformance: () -> Unit = {}
 ): () -> Unit = when (this) {
     BottomNavTabId.FIREWALL -> onSelectFirewall
     BottomNavTabId.AD_BLOCKER -> onSelectWebsites
@@ -28,6 +29,7 @@ private fun BottomNavTabId.resolveDestinationAction(
     BottomNavTabId.USAGE -> onSelectDataUsage
     BottomNavTabId.WIFI -> onSelectWifi
     BottomNavTabId.SPEED_TEST -> onSelectSpeedTest
+    BottomNavTabId.SYSTEM_PERF -> onSelectSystemPerformance
 }
 
 private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
@@ -40,6 +42,7 @@ private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
     BottomNavTabId.USAGE -> "Network Monitor"
     BottomNavTabId.WIFI -> "Wi-Fi"
     BottomNavTabId.SPEED_TEST -> "Speed Test"
+    BottomNavTabId.SYSTEM_PERF -> "System & Performance"
 }
 
 @Composable
@@ -57,6 +60,7 @@ fun FloatingFrostedNavBar(
     currentDataUsageSubTab: DataUsageSubTab? = null,
     onSelectWifi: () -> Unit = {},
     onSelectSpeedTest: () -> Unit = {},
+    onSelectSystemPerformance: () -> Unit = {},
     // Status accent for the bar's glass orb and dots (green when the firewall is on, red when off).
     // Null keeps the theme's primary colour.
     accentColor: Color? = null,
@@ -81,6 +85,7 @@ fun FloatingFrostedNavBar(
                 else -> BottomNavTabId.USAGE
             }
         }
+        currentDestination == AppDestination.SYSTEM_PERFORMANCE -> BottomNavTabId.SYSTEM_PERF
         else -> BottomNavTabId.FIREWALL
     }
 
@@ -100,7 +105,8 @@ fun FloatingFrostedNavBar(
                 onSelectVpnGuard = onSelectVpnGuard,
                 onSelectSniDpi = onSelectSniDpi,
                 onSelectWifi = onSelectWifi,
-                onSelectSpeedTest = onSelectSpeedTest
+                onSelectSpeedTest = onSelectSpeedTest,
+                onSelectSystemPerformance = onSelectSystemPerformance
             )
         )
     }

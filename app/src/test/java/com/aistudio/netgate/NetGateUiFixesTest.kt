@@ -946,4 +946,36 @@ class NetGateUiFixesTest {
         assertEquals(initialOrder[0], BottomNavConfigManager.configFlow.value.orderedTabIds[2])
         BottomNavConfigManager.resetToDefaults(context)
     }
+
+    @Test
+    fun `FloatingFrostedNavBar selects System and Performance destination`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        BottomNavConfigManager.init(context)
+        BottomNavConfigManager.resetToDefaults(context)
+
+        var clickedSystemPerformance = false
+
+        composeRule.setContent {
+            val navConfig by BottomNavConfigManager.configFlow.collectAsState()
+            NetGateTheme(dynamicColor = false) {
+                CompositionLocalProvider(LocalBottomNavConfig provides navConfig) {
+                    FloatingFrostedNavBar(
+                        currentDestination = AppDestination.FIREWALL,
+                        isConnectionInfoOpen = false,
+                        onSelectFirewall = {},
+                        onSelectWebsites = {},
+                        onSelectDataUsage = {},
+                        onSelectDnsProtection = {},
+                        onSelectHotspot = {},
+                        onSelectVpnGuard = {},
+                        onSelectSystemPerformance = { clickedSystemPerformance = true }
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_system_performance").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(clickedSystemPerformance)
+    }
 }

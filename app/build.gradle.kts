@@ -19,8 +19,8 @@ android {
     applicationId = "com.aistudio.netgate.xkqmpt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 21
-    versionName = "3.9.9"
+    versionCode = 22
+    versionName = "3.10.0-beta1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -702,7 +702,8 @@ enum class AppDestination(val label: String) {
     DATA_USAGE("Data Usage"),
     DNS("1.1.1.1 DNS"),
     HOTSPOT("Hotspot & Wi-Fi"),
-    VPN_GUARD("VPN Guard")
+    VPN_GUARD("VPN Guard"),
+    SYSTEM_PERFORMANCE("System & Performance")
 }
 
 data class HotspotClientInfo(

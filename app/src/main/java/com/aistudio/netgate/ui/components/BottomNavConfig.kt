@@ -3,6 +3,7 @@ package com.aistudio.netgate.ui.components
 import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
@@ -35,7 +36,8 @@ enum class BottomNavTabId(
     HOTSPOT("Hotspot", "floating_nav_hotspot"),
     USAGE("Usage", "nav_tab_data_usage"),
     WIFI("Wi-Fi", "nav_tab_wifi"),
-    SPEED_TEST("Speed Test", "nav_tab_speed_test");
+    SPEED_TEST("Speed Test", "nav_tab_speed_test"),
+    SYSTEM_PERF("System & Performance", "nav_tab_system_performance");
 
     @Composable
     fun resolveIcon(): ImageVector {
@@ -49,6 +51,7 @@ enum class BottomNavTabId(
             USAGE -> Icons.Rounded.BarChart
             WIFI -> Icons.Rounded.Wifi
             SPEED_TEST -> Icons.Rounded.Speed
+            SYSTEM_PERF -> Icons.Rounded.Dashboard
         }
     }
 }

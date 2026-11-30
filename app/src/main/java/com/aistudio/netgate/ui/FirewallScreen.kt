@@ -62,6 +62,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FilterList
@@ -336,6 +337,7 @@ fun FirewallScreen(
                                             AppDestination.DNS.name -> stringResource(R.string.dns_title)
                                             AppDestination.HOTSPOT.name -> stringResource(R.string.hotspot_title)
                                             AppDestination.VPN_GUARD.name -> stringResource(R.string.vpn_guard_title)
+                                            AppDestination.SYSTEM_PERFORMANCE.name -> stringResource(R.string.system_performance_title)
                                             else -> stringResource(R.string.firewall_top_title)
                                         },
                                         style = MaterialTheme.typography.headlineSmall,
@@ -352,6 +354,7 @@ fun FirewallScreen(
                                             AppDestination.DNS.name -> stringResource(R.string.dns_subtitle)
                                             AppDestination.HOTSPOT.name -> stringResource(R.string.hotspot_subtitle)
                                             AppDestination.VPN_GUARD.name -> stringResource(R.string.vpn_guard_subtitle)
+                                            AppDestination.SYSTEM_PERFORMANCE.name -> stringResource(R.string.system_performance_subtitle)
                                             else -> stringResource(R.string.firewall_top_subtitle)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
@@ -518,6 +521,18 @@ fun FirewallScreen(
                                 },
                                 label = { Text("Speed Test") },
                                 modifier = Modifier.testTag("nav_rail_speed_test")
+                            )
+                            NavigationRailItem(
+                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.SYSTEM_PERFORMANCE,
+                                onClick = { selectAppDestination(AppDestination.SYSTEM_PERFORMANCE) },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Dashboard,
+                                        contentDescription = stringResource(R.string.nav_system_performance)
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.nav_system_performance)) },
+                                modifier = Modifier.testTag("nav_rail_system_performance")
                             )
                         }
                     }
@@ -854,6 +869,14 @@ fun FirewallScreen(
                                     )
                                 }
 
+                                AppDestination.SYSTEM_PERFORMANCE -> {
+                                    SystemPerformanceContent(
+                                        uiState = uiState,
+                                        onOpenSelfTest = { showSelfTest = true },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+
                                 AppDestination.FIREWALL -> {
                                     val websiteState = uiState.websiteBlockerState
                                     val activeBlocklistCount = websiteState.blocklistRules.count { it.isEnabled }
@@ -1183,6 +1206,9 @@ fun FirewallScreen(
                             onSelectSpeedTest = {
                                 selectAppDestination(AppDestination.DATA_USAGE)
                                 viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                            },
+                            onSelectSystemPerformance = {
+                                selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
                             }
                         )
                     }
@@ -1426,6 +1452,7 @@ private fun navOrderIndex(key: Pair<AppDestination, Boolean>): Int =
             AppDestination.DNS -> 4
             AppDestination.HOTSPOT -> 5
             AppDestination.DATA_USAGE -> 6
+            AppDestination.SYSTEM_PERFORMANCE -> 7
         }
     }
 
