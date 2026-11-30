@@ -712,8 +712,14 @@ object SelfTestChecks {
         SelfTestCheck("system-performance-monitor-lifecycle", GROUP_SYSTEM_PERFORMANCE, "SystemPerformanceMonitor start/stop lifecycle") {
             val monitor = SystemPerformanceMonitor(context)
             monitor.start()
-            delay(100)
-            val populated = monitor.state.value.deviceInfo != null
+            // The monitor polls on Dispatchers.Default, the same dispatcher this check runs on,
+            // so a fixed short delay can lose the race under load. Take one sample directly and
+            // keep a bounded wait as a fallback for a slow first poll.
+            monitor.refreshNow()
+            val populated = withTimeoutOrNull(3_000L) {
+                while (monitor.state.value.deviceInfo == null) delay(50)
+                true
+            } ?: false
             monitor.stop()
             monitor.destroy()
             if (!populated) TestOutcome.fail("Device info not populated after start")

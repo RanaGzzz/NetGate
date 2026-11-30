@@ -130,6 +130,19 @@ class SystemPerformanceMonitor(private val context: Context) {
         }
     }
 
+    /**
+     * Collects one sample on the calling thread.
+     *
+     * The poll job runs on [Dispatchers.Default]; callers that need device info without waiting
+     * for the next scheduled sample (the self-test runs on the same shared dispatcher) can ask for
+     * it directly instead of racing a fixed delay.
+     */
+    fun refreshNow() {
+        if (_state.value.monitoringEnabled) {
+            runCatching { refreshNonBattery() }
+        }
+    }
+
     fun stop() {
         pollJob?.cancel()
         pollJob = null

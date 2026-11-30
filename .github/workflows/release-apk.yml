@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag (blank = v<versionName>); must match versionName in app/build.gradle.kts'
+        description: 'Optional tag override (beta runs default to "beta"; a normal run tags v<versionName>)'
         required: false
         default: ''
       prerelease:
-        description: 'Mark release as prerelease'
+        description: 'Publish as a beta build under the rolling "beta" tag instead of a full release'
         required: false
         type: boolean
         default: false
@@ -58,6 +58,7 @@ jobs:
         id: meta
         env:
           INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -71,28 +72,37 @@ jobs:
             exit 1
           fi
 
-          RAW_TAG="$INPUT_TAG"
-          if [ -z "$RAW_TAG" ] && [ "$REF_TYPE" = "tag" ]; then
+          # A manual run chooses the channel: prerelease publishes the rolling "beta"
+          # tag (testers always get the newest beta), while a normal run publishes
+          # v<versionName> as a full release. Tag pushes keep their version-derived
+          # channel and still have to match versionName.
+          if [ "$REF_TYPE" = "tag" ]; then
             RAW_TAG="$REF_NAME"
+            VERSION="${RAW_TAG#v}"
+            case "$VERSION" in
+              *-*) PRERELEASE=true ;;
+              *) PRERELEASE=false ;;
+            esac
+            # The tag must agree with the versionName that was actually built.
+            if [ "$VERSION" != "$VERSION_NAME" ]; then
+              echo "::error::Tag '$RAW_TAG' does not match versionName '$VERSION_NAME' in app/build.gradle.kts. Bump versionName (and versionCode) before releasing."
+              exit 1
+            fi
+          else
+            VERSION="$VERSION_NAME"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
+            if [ -n "$INPUT_TAG" ]; then
+              RAW_TAG="$INPUT_TAG"
+            elif [ "$PRERELEASE" = "true" ]; then
+              RAW_TAG="beta"
+            else
+              RAW_TAG="v${VERSION_NAME}"
+            fi
+            if [ "$PRERELEASE" != "true" ] && [ "$RAW_TAG" != "v${VERSION_NAME}" ]; then
+              echo "::error::A full release must use the tag 'v${VERSION_NAME}'. Use the prerelease option for a beta channel build."
+              exit 1
+            fi
           fi
-          if [ -z "$RAW_TAG" ]; then
-            RAW_TAG="v${VERSION_NAME}"
-          fi
-          VERSION="${RAW_TAG#v}"
-
-          # The tag must agree with the versionName that was actually built.
-          if [ "$VERSION" != "$VERSION_NAME" ]; then
-            echo "::error::Tag '$RAW_TAG' does not match versionName '$VERSION_NAME' in app/build.gradle.kts. Bump versionName (and versionCode) before releasing."
-            exit 1
-          fi
-
-          # A version with a pre-release suffix (for example 3.6-beta.1) publishes a
-          # GitHub prerelease, so the stable channel keeps pointing at the last
-          # full release while testers can install the beta.
-          case "$VERSION" in
-            *-*) PRERELEASE=true ;;
-            *) PRERELEASE=false ;;
-          esac
 
           # Releasing from an unmerged branch would publish code that never passed
           # the default-branch build, so require the tagged commit to be on it.
@@ -360,13 +370,26 @@ jobs:
             netgate-release-${{ steps.meta.outputs.version }}.apk
             netgate-release-${{ steps.meta.outputs.version }}.apk.sha256
 
+      - name: Point the beta tag at this commit
+        if: steps.meta.outputs.tag == 'beta'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The beta channel is a single moving tag: move it to the commit built here so the
+          # existing beta release always resolves to the newest prerelease.
+          git tag -f beta "$GITHUB_SHA"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN:-}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force origin "refs/tags/beta"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: NetGate ${{ steps.meta.outputs.version }}
+          name: ${{ steps.meta.outputs.prerelease == 'true' && 'NetGate Beta' || 'NetGate' }} ${{ steps.meta.outputs.version }}
           body_path: release-notes.md
-          prerelease: ${{ github.event.inputs.prerelease == 'true' || steps.meta.outputs.prerelease == 'true' }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          overwrite_files: true
           files: |
             netgate-release-${{ steps.meta.outputs.version }}-*.apk
             netgate-release-${{ steps.meta.outputs.version }}-*.apk.sha256

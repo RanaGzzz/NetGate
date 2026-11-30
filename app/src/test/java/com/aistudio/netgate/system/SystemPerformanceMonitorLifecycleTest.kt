@@ -18,8 +18,14 @@ class SystemPerformanceMonitorLifecycleTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val monitor = SystemPerformanceMonitor(context)
         monitor.start()
-        // Allow one polling cycle to populate device info.
-        kotlinx.coroutines.delay(100)
+        // Allow the first polling cycle to populate device info without racing it.
+        val populated = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+            while (monitor.state.value.deviceInfo == null) {
+                kotlinx.coroutines.delay(50)
+            }
+            true
+        } ?: false
+        assertTrue(populated)
         val state = monitor.state.first()
         assertNotNull(state.deviceInfo)
         monitor.destroy()

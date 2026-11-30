@@ -95,7 +95,9 @@ Attestations need the `release` job's `id-token: write` and `attestations: write
 
 ### Beta releases
 
-Set `versionName` to a pre-release version (for example `3.6-beta.1`), bump `versionCode`, add the matching `# What's New — NetGate 3.6-beta.1` section, and tag `v3.6-beta.1`. The tag must still equal `versionName` exactly. Any version containing a `-` is published as a GitHub **prerelease**, so it never takes over the "latest release" pointer. Because the beta consumes its own `versionCode`, the next stable release must use a higher one.
+Set `versionName` to a pre-release version (for example `3.6-beta.1`), bump `versionCode`, and add the matching `# What's New — NetGate 3.6-beta.1` section. Then either push the matching tag `v3.6-beta.1`, or run the release workflow manually on `main` with **prerelease** checked.
+
+A manual run with prerelease checked publishes under the rolling `beta` tag (the tag and its release are moved to the commit that was built), so testers always resolve the newest beta. A manual run without it publishes `v<versionName>` as a full release. Pushed tags must still equal `versionName` exactly, and any version containing a `-` is published as a GitHub **prerelease**, so it never takes over the "latest release" pointer. Because the beta consumes its own `versionCode`, the next stable release must use a higher one.
 
 ## Checking a build locally
 

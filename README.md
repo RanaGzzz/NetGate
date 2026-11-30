@@ -100,13 +100,13 @@ Release builds use the keystore configured in `app/build.gradle.kts`; supply `ST
 
 ### Beta releases
 
-A version with a pre-release suffix publishes a GitHub prerelease instead of a full release, so testers can install it while the stable channel keeps pointing at the last full release. To cut one:
+A beta publishes a GitHub prerelease instead of a full release, so testers can install it while the stable channel keeps pointing at the last full release. To cut one:
 
 1. Set `versionName` to the beta version (for example `3.6-beta.1`) and bump `versionCode` in `app/build.gradle.kts`.
 2. Add a matching `# What's New — NetGate 3.6-beta.1` section to `CHANGELOG.md`.
-3. Tag the commit on the default branch with `v3.6-beta.1`.
+3. Run the **Release Signed NetGate APK** workflow on `main` with **prerelease** checked, or push a matching version tag such as `v3.6-beta.1`.
 
-The tag must still equal `versionName` exactly. Because a beta carries its own `versionCode`, the next stable release must use a higher one.
+A manual run with prerelease checked publishes under the rolling `beta` tag, so testers always resolve the newest beta. A manual run without it publishes `v<versionName>` as a full release. Pushed tags must still equal `versionName` exactly, and any version containing a `-` is published as a prerelease. Because a beta carries its own `versionCode`, the next stable release must use a higher one.
 
 ## How it works
 
