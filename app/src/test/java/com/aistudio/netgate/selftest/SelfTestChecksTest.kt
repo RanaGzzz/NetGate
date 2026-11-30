@@ -26,7 +26,8 @@ class SelfTestChecksTest {
         SelfTestChecks.GROUP_AD_LISTS,
         SelfTestChecks.GROUP_PREFS,
         SelfTestChecks.GROUP_DATABASE,
-        SelfTestChecks.GROUP_SERVICE
+        SelfTestChecks.GROUP_SERVICE,
+        SelfTestChecks.GROUP_SYSTEM_PERFORMANCE
     )
 
     private val networkDependentCheckIds = setOf("dns-resolver", "dns-leak")

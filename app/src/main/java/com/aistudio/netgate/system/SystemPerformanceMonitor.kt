@@ -1,0 +1,339 @@
+package com.aistudio.netgate.system
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileReader
+
+data class BatteryMetrics(
+    val levelPercent: Int? = null,
+    val temperatureCelsius: Float? = null,
+    val voltageMv: Int? = null,
+    val chargingStatus: String = "Unavailable",
+    val chargingSource: String? = null,
+    val health: String? = null,
+    val technology: String? = null,
+    val currentMa: Int? = null,
+    val currentAvgMa: Int? = null,
+    val isCharging: Boolean? = null
+)
+
+data class ThermalMetrics(
+    val status: Int = -1,
+    val statusLabel: String = "Unavailable",
+    val headroom: Float? = null,
+    val cpuTemperatureCelsius: Float? = null,
+    val gpuTemperatureCelsius: Float? = null,
+    val skinTemperatureCelsius: Float? = null
+)
+
+data class DeviceInfo(
+    val manufacturer: String,
+    val model: String,
+    val androidVersion: String,
+    val apiLevel: Int,
+    val kernelVersion: String?,
+    val appVersion: String,
+    val appVersionCode: Long,
+    val uptimeMs: Long,
+    val totalRamBytes: Long,
+    val availableRamBytes: Long,
+    val processMemoryBytes: Long,
+    val javaHeapUsedBytes: Long,
+    val nativeHeapUsedBytes: Long,
+    val processCpuTimeMs: Long,
+    val appUptimeMs: Long
+)
+
+data class SystemHistorySample(
+    val timestampMs: Long,
+    val batteryPercent: Int?,
+    val batteryTempC: Float?,
+    val thermalStatus: Int,
+    val processMemoryBytes: Long
+)
+
+data class SystemPerformanceState(
+    val deviceInfo: DeviceInfo? = null,
+    val battery: BatteryMetrics = BatteryMetrics(),
+    val thermal: ThermalMetrics = ThermalMetrics(),
+    val monitoringEnabled: Boolean = true,
+    val history: List<SystemHistorySample> = emptyList()
+)
+
+class SystemPerformanceMonitor(private val context: Context) {
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(SystemPerformanceState())
+    val state: StateFlow<SystemPerformanceState> = _state.asStateFlow()
+
+    private var batteryReceiverRegistered = false
+    private var batteryReceiver: BroadcastReceiver? = null
+    private var pollJob: Job? = null
+    private val appStartMs = SystemClock.elapsedRealtime()
+
+    fun start() {
+        if (!batteryReceiverRegistered) {
+            try {
+                val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        if (intent != null) updateBattery(intent)
+                    }
+                }
+                val sticky = appContext.registerReceiver(receiver, filter)
+                if (sticky != null) updateBattery(sticky)
+                batteryReceiver = receiver
+                batteryReceiverRegistered = true
+            } catch (_: Exception) {
+                // ignore
+            }
+        }
+        if (pollJob == null || pollJob?.isActive != true) {
+            pollJob = scope.launch {
+                while (isActive) {
+                    if (_state.value.monitoringEnabled) {
+                        refreshNonBattery()
+                    }
+                    delay(2000L)
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        pollJob?.cancel()
+        pollJob = null
+        try {
+            batteryReceiver?.let { appContext.unregisterReceiver(it) }
+        } catch (_: Exception) {
+        }
+        batteryReceiver = null
+        batteryReceiverRegistered = false
+    }
+
+    fun setMonitoringEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(monitoringEnabled = enabled)
+        if (!enabled) {
+            _state.value = _state.value.copy(history = _state.value.history)
+        }
+    }
+
+    fun clearHistory() {
+        _state.value = _state.value.copy(history = emptyList())
+    }
+
+    private fun updateBattery(intent: Intent) {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val percent = SystemPerformanceParsers.batteryLevelPercent(level, scale)
+
+        val tempRaw = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val tempC = SystemPerformanceParsers.batteryTemperatureCelsius(tempRaw)
+
+        val voltage = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1).let { if (it > 0) it else null }
+
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val statusLabel = when (status) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
+            BatteryManager.BATTERY_STATUS_FULL -> "Full"
+            else -> "Unavailable"
+        }
+        val isCharging = when (status) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> true
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> false
+            BatteryManager.BATTERY_STATUS_FULL -> false
+            else -> null
+        }
+
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
+        val source = when (plugged) {
+            BatteryManager.BATTERY_PLUGGED_AC -> "AC"
+            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+            else -> null
+        }
+
+        val healthRaw = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)
+        val health = when (healthRaw) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheat"
+            BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over voltage"
+            BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failure"
+            BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+            else -> null
+        }
+
+        val tech = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)
+
+        val bm = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val currentNow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val v = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            if (v != null && v != Int.MIN_VALUE) v / 1000 else null // microamps -> mA
+        } else null
+        val currentAvg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val v = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+            if (v != null && v != Int.MIN_VALUE) v / 1000 else null
+        } else null
+
+        val battery = BatteryMetrics(
+            levelPercent = percent,
+            temperatureCelsius = tempC,
+            voltageMv = voltage,
+            chargingStatus = statusLabel,
+            chargingSource = source,
+            health = health,
+            technology = tech,
+            currentMa = currentNow,
+            currentAvgMa = currentAvg,
+            isCharging = isCharging
+        )
+        _state.value = _state.value.copy(battery = battery)
+    }
+
+    private fun refreshNonBattery() {
+        // Thermal
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try { pm?.currentThermalStatus ?: -1 } catch (_: Exception) { -1 }
+        } else -1
+        val thermalLabel = SystemPerformanceParsers.thermalStatusLabel(thermalStatus)
+        val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try { pm?.getThermalHeadroom(10) } catch (_: Exception) { null }
+        } else null
+        val (cpuTemp, gpuTemp, skinTemp) = readThermalZones()
+        val thermal = ThermalMetrics(
+            status = thermalStatus,
+            statusLabel = thermalLabel,
+            headroom = headroom,
+            cpuTemperatureCelsius = cpuTemp,
+            gpuTemperatureCelsius = gpuTemp,
+            skinTemperatureCelsius = skinTemp
+        )
+
+        // Memory
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        try { am?.getMemoryInfo(memInfo) } catch (_: Exception) { }
+        val pids = intArrayOf(Process.myPid())
+        val procMem = try { am?.getProcessMemoryInfo(pids)?.firstOrNull() } catch (_: Exception) { null }
+        val processPss = (procMem?.totalPss ?: 0) * 1024L
+        val javaHeap = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()
+        val nativeHeap = android.os.Debug.getNativeHeapAllocatedSize()
+
+        // Device info
+        val pi = try { appContext.packageManager.getPackageInfo(appContext.packageName, 0) } catch (_: Exception) { null }
+        @Suppress("DEPRECATION")
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi?.longVersionCode ?: 0L else (pi?.versionCode ?: 0).toLong()
+        val kernel = readKernelVersion()
+        val deviceInfo = DeviceInfo(
+            manufacturer = Build.MANUFACTURER ?: "Unavailable",
+            model = Build.MODEL ?: "Unavailable",
+            androidVersion = Build.VERSION.RELEASE ?: "Unavailable",
+            apiLevel = Build.VERSION.SDK_INT,
+            kernelVersion = kernel,
+            appVersion = pi?.versionName ?: "Unavailable",
+            appVersionCode = versionCode,
+            uptimeMs = SystemClock.uptimeMillis(),
+            totalRamBytes = memInfo.totalMem,
+            availableRamBytes = memInfo.availMem,
+            processMemoryBytes = if (processPss > 0) processPss else javaHeap + nativeHeap,
+            javaHeapUsedBytes = javaHeap,
+            nativeHeapUsedBytes = nativeHeap,
+            processCpuTimeMs = Process.getElapsedCpuTime(),
+            appUptimeMs = SystemClock.elapsedRealtime() - appStartMs
+        )
+
+        // History
+        val prev = _state.value
+        val sample = SystemHistorySample(
+            timestampMs = System.currentTimeMillis(),
+            batteryPercent = prev.battery.levelPercent,
+            batteryTempC = prev.battery.temperatureCelsius,
+            thermalStatus = thermal.status,
+            processMemoryBytes = deviceInfo.processMemoryBytes
+        )
+        val newHistory = (prev.history + sample).takeLast(60)
+
+        _state.value = prev.copy(
+            deviceInfo = deviceInfo,
+            thermal = thermal,
+            history = newHistory
+        )
+    }
+
+    private fun readKernelVersion(): String? {
+        return try {
+            val file = File("/proc/version")
+            if (!file.canRead()) return System.getProperty("os.version")
+            BufferedReader(FileReader(file)).use { it.readLine() }?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            System.getProperty("os.version")
+        }
+    }
+
+    private fun readThermalZones(): Triple<Float?, Float?, Float?> {
+        var cpu: Float? = null
+        var gpu: Float? = null
+        var skin: Float? = null
+        try {
+            val thermalDir = File("/sys/class/thermal")
+            val zones = thermalDir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: emptyArray()
+            for (zone in zones) {
+                val type = try { File(zone, "type").readText().trim().lowercase() } catch (_: Exception) { "" }
+                val tempRaw = try { File(zone, "temp").readText().trim() } catch (_: Exception) { "" }
+                val temp = tempRaw.toFloatOrNull()?.let { it / 1000f } // millidegrees
+                if (temp == null || temp <= 0f || temp > 200f) continue
+                when {
+                    type.contains("cpu") || type.contains("soc") -> if (cpu == null || temp > cpu) cpu = temp
+                    type.contains("gpu") -> if (gpu == null || temp > gpu) gpu = temp
+                    type.contains("skin") || type.contains("battery") -> if (skin == null || temp > skin) skin = temp
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return Triple(cpu, gpu, skin)
+    }
+
+    fun thermalStatusLabel(status: Int): String {
+        if (status < 0) return "Unavailable"
+        return when (status) {
+            PowerManager.THERMAL_STATUS_NONE -> "None"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+            else -> "Unknown ($status)"
+        }
+    }
+
+    fun destroy() {
+        stop()
+        scope.cancel()
+    }
+}
