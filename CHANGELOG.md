@@ -1,4 +1,4 @@
-# What's New — NetGate 3.10.0-beta1
+# What's New — NetGate 3.10.0
 
 ### New Features
 - **System & Performance Center:** new "System & Performance" destination (navigation rail + bottom nav) with device overview, battery monitor (level, temperature via ACTION_BATTERY_CHANGED, voltage, charging status/source/health, technology, current draw, estimated power), device thermal monitor (thermal status, headroom, best-effort CPU/GPU/skin temperatures from thermal zones), performance monitor (memory, CPU time, uptime), NetGate runtime status, network & protection statistics, optimization & efficiency, session history (60 samples, clearable), and battery-usage shortcuts. All metrics use public APIs only; unavailable metrics show "Unavailable" instead of fabricated values.

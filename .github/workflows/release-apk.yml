@@ -102,6 +102,17 @@ jobs:
               echo "::error::A full release must use the tag 'v${VERSION_NAME}'. Use the prerelease option for a beta channel build."
               exit 1
             fi
+
+            # A stable run must not publish a pre-release version as "latest": the
+            # stable channel would then be offered a beta build.
+            case "$VERSION" in
+              *-*)
+                if [ "$PRERELEASE" != "true" ]; then
+                  echo "::error::versionName '$VERSION_NAME' is a pre-release (it contains '-'). Check the prerelease option, or bump versionName to a stable version such as 3.10.0."
+                  exit 1
+                fi
+                ;;
+            esac
           fi
 
           # Releasing from an unmerged branch would publish code that never passed
@@ -147,7 +158,9 @@ jobs:
 
           # Notes must exist for exactly this version; falling back to another
           # section would publish the wrong changelog to users.
-          if ! grep -qxF "# What's New — NetGate ${VERSION}" CHANGELOG.md; then
+          # CHANGELOG.md uses CRLF line endings, which would otherwise make an exact
+          # line match fail for every version.
+          if ! tr -d '\r' < CHANGELOG.md | grep -qxF "# What's New — NetGate ${VERSION}"; then
             echo "::error::CHANGELOG.md has no '# What's New — NetGate ${VERSION}' section. Add release notes before tagging."
             exit 1
           fi
@@ -398,3 +411,63 @@ jobs:
             netgate-release-${{ steps.meta.outputs.version }}-sbom.cdx.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The in-app updater reads this file from the default branch, so a stable release
+      # must publish it or installed copies only learn about updates from the GitHub API.
+      # A prerelease never writes it: stable users must never be offered a beta build.
+      - name: Publish the stable OTA manifest
+        if: steps.meta.outputs.prerelease != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          META_VERSION: ${{ steps.meta.outputs.version }}
+          META_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          META_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APK="netgate-release-${META_VERSION}.apk"
+          SHA256=$(cut -d' ' -f1 "${APK}.sha256")
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Commit on top of the current default branch rather than the tagged commit,
+          # so the manifest push cannot be rejected as non-fast-forward.
+          git fetch --no-tags --quiet origin main
+          git checkout -B ota-manifest FETCH_HEAD
+
+          python3 - "$META_VERSION" "$META_VERSION_CODE" "$META_TAG" "$APK" "$SHA256" <<'PY'
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          version, version_code, tag, apk, sha256 = sys.argv[1:6]
+          repo = "RanaGzzz/NetGate"
+          notes_path = Path("release-notes.md")
+          notes = ""
+          if notes_path.exists():
+              lines = notes_path.read_text(encoding="utf-8").splitlines()
+              notes = "\n".join(lines[1:]).strip()[:1500]
+          manifest = {
+              "versionName": version,
+              "versionCode": int(version_code),
+              "buildId": os.environ.get("GITHUB_SHA", ""),
+              "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk}",
+              "sha256": sha256,
+              "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+              "notes": notes or f"NetGate {version} is available.",
+          }
+          Path("ota/update.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
+          )
+          PY
+
+          git add ota/update.json
+          if git diff --cached --quiet; then
+            echo "OTA manifest already describes ${META_VERSION}; nothing to commit."
+            exit 0
+          fi
+          git commit -m "Publish OTA manifest for ${META_VERSION}"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN:-}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin "HEAD:refs/heads/main"

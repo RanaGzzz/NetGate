@@ -79,6 +79,8 @@ The workflow then runs unit/Robolectric tests, builds the signed release, and ve
 | `*.apk.sha256` | checksum per APK |
 | `netgate-release-<version>-sbom.cdx.json` | CycloneDX SBOM of the packaged APKs |
 
+A **stable** release also rewrites `ota/update.json` (version, build id, publish time, universal-APK URL and its SHA-256) and commits it to the default branch, because that is the file the in-app updater reads. A prerelease never touches it, so stable users are never offered a beta build. The commit is pushed with the workflow token, so a protected `main` must allow that push.
+
 The job also uploads `netgate-release-<version>-mapping` (the R8 `mapping.txt`) as a workflow artifact, **not** as a release asset.
 
 ### Provenance and SBOM
