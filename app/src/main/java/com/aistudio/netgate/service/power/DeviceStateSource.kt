@@ -59,12 +59,29 @@ object AdaptiveLoadPolicy {
     const val PRESSURE_SAMPLE_INTERVAL_MS = 5_000L
 
     /**
+     * Sampling interval while the display is off.
+     *
+     * The status-bar icon cannot be seen then, so its refresh resolution is worth nothing, but the
+     * sample still feeds the Wi-Fi idle auto-block timer and the persisted daily totals. 10 s is the
+     * coarsest interval that keeps both exact: `WifiAutomationManager.evaluateIdleSample` counts idle
+     * time from real elapsed milliseconds capped at 10 s per tick, and the rate calculator only
+     * derives a rate for gaps up to 15 s.
+     */
+    const val SCREEN_OFF_SAMPLE_INTERVAL_MS = 10_000L
+
+    /**
      * Longest interval that still yields a rate: [com.aistudio.netgate.service.TrafficRateCalculator]
      * only reports a rate for gaps up to 15 s, so no policy may exceed this.
      */
     const val MAX_SAMPLE_INTERVAL_MS = 15_000L
 
-    fun sampleIntervalMs(userLowPowerMode: Boolean, state: DeviceResourceState): Long {
+    fun sampleIntervalMs(
+        userLowPowerMode: Boolean,
+        state: DeviceResourceState,
+        isScreenInteractive: Boolean = true
+    ): Long {
+        // A dark screen outranks every other condition: nothing that consumes the frame is visible.
+        if (!isScreenInteractive) return SCREEN_OFF_SAMPLE_INTERVAL_MS
         if (userLowPowerMode) return LOW_POWER_SAMPLE_INTERVAL_MS
         return if (state.isUnderPressure) PRESSURE_SAMPLE_INTERVAL_MS else NORMAL_SAMPLE_INTERVAL_MS
     }

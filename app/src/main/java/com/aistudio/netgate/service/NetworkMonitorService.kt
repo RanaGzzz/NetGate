@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.aistudio.netgate.MainActivity
@@ -56,11 +55,17 @@ class NetworkMonitorService : Service() {
     @Volatile
     private var lastNotificationSignature: String? = null
 
-    /** Null is treated as interactive, so a missing manager never suppresses updates. */
-    private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
-
     /** Battery saver, doze and thermal edge signals; only the sampling cadence reads it. */
     private var deviceState: DeviceStateSource? = null
+
+    /**
+     * Screen-interactive gate, shared by the sampling cadence and the notification repaint.
+     *
+     * Event-driven like [DeviceStateSource]: the receiver is the only thing that changes the value, so
+     * a tick reads a cached flow instead of asking the platform (`isInteractive` is a binder call, and
+     * the 1 Hz loop used to make it on every sample).
+     */
+    private lateinit var screenMonitor: ScreenStateMonitor
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -68,6 +73,7 @@ class NetworkMonitorService : Service() {
         super.onCreate()
         preferences = FirewallPreferences(applicationContext)
         createNotificationChannel()
+        screenMonitor = ScreenStateMonitor(this).also { it.start() }
         deviceState = DeviceStateSource(this).also { it.start() }
         observePreferences()
     }
@@ -93,6 +99,7 @@ class NetworkMonitorService : Service() {
     override fun onDestroy() {
         monitorJob?.cancel()
         prefsJob?.cancel()
+        screenMonitor.stop()
         deviceState?.stop()
         deviceState = null
         BackgroundPowerHelper.releaseServiceWakeLock("speed-monitor")
@@ -127,14 +134,15 @@ class NetworkMonitorService : Service() {
         if (monitorJob?.isActive == true) return
         monitorJob = serviceScope.launch {
             while (isActive) {
-                // The cadence trades refresh resolution for wakeups; the user's Low Power Mode and
-                // platform pressure (battery saver, doze, severe thermal) both select the coarse one.
-                // Enforcement never depends on this loop, and totals stay exact because the counters
-                // are cumulative and the rate is derived from the actual elapsed time.
+                // The cadence trades refresh resolution for wakeups; a dark screen, the user's Low
+                // Power Mode and platform pressure (battery saver, doze, severe thermal) each select
+                // a coarser one. Enforcement never depends on this loop, and totals stay exact
+                // because the counters are cumulative and the rate is derived from elapsed time.
                 delay(
                     AdaptiveLoadPolicy.sampleIntervalMs(
                         userLowPowerMode = latestPrefs.lowPowerMode,
-                        state = deviceState?.state?.value ?: DeviceResourceState()
+                        state = deviceState?.state?.value ?: DeviceResourceState(),
+                        isScreenInteractive = screenMonitor.isInteractive
                     )
                 )
                 val telemetry = SystemNetworkMonitor.sampleNow(applicationContext)
@@ -196,8 +204,7 @@ class NetworkMonitorService : Service() {
     private fun postNotification(telemetry: LiveNetworkTelemetry) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val signature = notificationSignature(telemetry, currentStyle, showDailyUsage)
-        val interactive = powerManager?.isInteractive ?: true
-        if (!shouldRefreshNotification(interactive, signature, lastNotificationSignature)) return
+        if (!shouldRefreshNotification(screenMonitor.isInteractive, signature, lastNotificationSignature)) return
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(telemetry)) }
             .onSuccess { lastNotificationSignature = signature }
     }
@@ -332,7 +339,8 @@ class NetworkMonitorService : Service() {
          * Sampling continues while the screen is off — the counters are kernel totals, so skipping a
          * repaint loses nothing — but nobody can see the status bar then, and an idle device was paying
          * a rebuild plus a `notify()` round trip every second for it. The first tick after the screen
-         * comes back repaints, because the signature no longer matches what was last posted.
+         * comes back repaints, because the signature no longer matches what was last posted. The
+         * cadence itself slows to [AdaptiveLoadPolicy.SCREEN_OFF_SAMPLE_INTERVAL_MS] meanwhile.
          */
         internal fun shouldRefreshNotification(
             isInteractive: Boolean,

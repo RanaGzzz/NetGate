@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 
 data class GeoLocationResult(
     val ip: String,
@@ -15,9 +16,121 @@ data class GeoLocationResult(
     val isAuthoritative: Boolean = false
 )
 
+/**
+ * Least-recently-used cache for geolocation answers, bounded by entry count.
+ *
+ * The resolver used to keep one entry per IP ever contacted for the life of the process, which grows
+ * without limit on a device that browses for days. Access order is what gets evicted, so the hosts a
+ * user actually keeps visiting survive and one-off CDN edges do not.
+ */
+internal class GeoIpCache(private val maxEntries: Int = 256) {
+
+    private val entries = object : LinkedHashMap<String, GeoLocationResult>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, GeoLocationResult>
+        ): Boolean = size > maxEntries
+    }
+
+    fun get(ip: String): GeoLocationResult? = synchronized(entries) { entries[ip] }
+
+    fun put(ip: String, result: GeoLocationResult) {
+        synchronized(entries) { entries[ip] = result }
+    }
+
+    fun size(): Int = synchronized(entries) { entries.size }
+
+    fun clear() {
+        synchronized(entries) { entries.clear() }
+    }
+}
+
+/**
+ * Short-lived memory of lookups that just failed.
+ *
+ * A failed (or unparseable) lookup used to be retried by the very next connection to the same address,
+ * so a host behind an unreachable edge cost a fresh 3 s HTTP attempt per page. A failure now
+ * suppresses repeat attempts for [ttlMs]; the heuristic result stays on the row either way, and a real
+ * answer is accepted as soon as the cooldown expires.
+ */
+internal class GeoIpFailureCache(
+    private val maxEntries: Int = 128,
+    private val ttlMs: Long = 10 * 60_000L
+) {
+
+    private val failedAtMs = object : LinkedHashMap<String, Long>(16, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean =
+            size > maxEntries
+    }
+
+    fun isCoolingDown(ip: String, nowMs: Long): Boolean {
+        return synchronized(failedAtMs) {
+            val failedAt = failedAtMs[ip] ?: return@synchronized false
+            if (nowMs - failedAt < ttlMs && nowMs >= failedAt) {
+                true
+            } else {
+                // Expired (or the clock moved backwards): forget it so the next attempt is allowed.
+                failedAtMs.remove(ip)
+                false
+            }
+        }
+    }
+
+    fun record(ip: String, nowMs: Long) {
+        synchronized(failedAtMs) { failedAtMs[ip] = nowMs }
+    }
+
+    fun forget(ip: String) {
+        synchronized(failedAtMs) { failedAtMs.remove(ip) }
+    }
+
+    fun size(): Int = synchronized(failedAtMs) { failedAtMs.size }
+
+    fun clear() {
+        synchronized(failedAtMs) { failedAtMs.clear() }
+    }
+}
+
+/**
+ * Caps how many online lookups may hold an HTTP connection at once.
+ *
+ * Every connection event launched its own coroutine with its own `HttpURLConnection`, so a page with
+ * 150 first-seen hosts opened as many bounded-timeout sockets on `Dispatchers.IO` and saturated it.
+ * The callers are fire-and-forget: when the limit is already reached the lookup is dropped instead of
+ * queued, because the row keeps its heuristic country and the next connection to that address retries.
+ */
+internal class LookupConcurrencyLimiter(private val maxConcurrent: Int = 4) {
+
+    init {
+        require(maxConcurrent > 0) { "maxConcurrent must be positive" }
+    }
+
+    private val permits = Semaphore(maxConcurrent)
+
+    /** True when a lookup slot was taken; the caller must [release] it in a `finally`. */
+    fun tryAcquire(): Boolean = permits.tryAcquire()
+
+    fun release() {
+        permits.release()
+    }
+
+    val availablePermits: Int
+        get() = permits.availablePermits()
+}
+
 object GeoIpResolver {
 
-    private val cache = ConcurrentHashMap<String, GeoLocationResult>()
+    /** Upper bound on remembered IPs; see [GeoIpCache]. */
+    internal const val MAX_CACHE_ENTRIES = 256
+
+    /** Upper bound on simultaneous online lookups; see [LookupConcurrencyLimiter]. */
+    internal const val MAX_CONCURRENT_LOOKUPS = 4
+
+    private const val CONNECT_TIMEOUT_MS = 3_000
+    private const val READ_TIMEOUT_MS = 3_000
+
+    private val cache = GeoIpCache(MAX_CACHE_ENTRIES)
+    private val failures = GeoIpFailureCache()
+    private val limiter = LookupConcurrencyLimiter(MAX_CONCURRENT_LOOKUPS)
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     private val KNOWN_INFRA_IPS: Map<String, GeoLocationResult> = mapOf(
@@ -65,9 +178,9 @@ object GeoIpResolver {
     fun resolveImmediate(remoteIp: String, domain: String = ""): GeoLocationResult {
         val cleanIp = remoteIp.trim()
         if (cleanIp.isNotEmpty()) {
-            cache[cleanIp]?.let { return it }
+            cache.get(cleanIp)?.let { return it }
             KNOWN_INFRA_IPS[cleanIp]?.let {
-                cache[cleanIp] = it
+                cache.put(cleanIp, it)
                 return it
             }
             if (isPrivateOrLocalIp(cleanIp)) {
@@ -119,47 +232,87 @@ object GeoIpResolver {
         )
     }
 
-    fun shouldFetchOnline(ip: String): Boolean {
+    /**
+     * Whether [ip] needs a network lookup.
+     *
+     * False for LAN addresses, for an answer already cached as authoritative, and while a recent
+     * failure is still cooling down — so a page that keeps reconnecting to the same unreachable host
+     * does not keep re-querying it.
+     */
+    fun shouldFetchOnline(ip: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (ip.isBlank()) return false
         if (isPrivateOrLocalIp(ip)) return false
-        val existing = cache[ip]
+        val existing = cache.get(ip)
         if (existing != null && existing.isAuthoritative) return false
+        if (failures.isCoolingDown(ip, nowMs)) return false
         return true
     }
 
     fun lookupOnlineBlocking(ip: String): GeoLocationResult? {
         val cleanIp = ip.trim()
         if (cleanIp.isBlank() || isPrivateOrLocalIp(cleanIp)) return null
-        cache[cleanIp]?.takeIf { it.isAuthoritative }?.let { return it }
+        cache.get(cleanIp)?.takeIf { it.isAuthoritative }?.let { return it }
+        if (failures.isCoolingDown(cleanIp, System.currentTimeMillis())) return null
+        // Another thread is already asking about this address; its answer will be cached.
         if (!inFlight.add(cleanIp)) return null
+        if (!limiter.tryAcquire()) {
+            // Saturated: drop this attempt rather than queue a socket behind the limit. The row keeps
+            // its heuristic country and a later connection to the same address retries.
+            inFlight.remove(cleanIp)
+            return null
+        }
 
+        var conn: HttpURLConnection? = null
         return try {
             val url = URL("https://ipwho.is/$cleanIp")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3000
-                readTimeout = 3000
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "NetGate-Android/1.0")
             }
-            val code = conn.responseCode
+            conn = connection
+            val code = connection.responseCode
             if (code !in 200..299) {
-                conn.disconnect()
+                failures.record(cleanIp, System.currentTimeMillis())
                 return null
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
             val parsed = parseGeoJson(cleanIp, body)
             if (parsed != null) {
-                cache[cleanIp] = parsed
+                cache.put(cleanIp, parsed)
+                failures.forget(cleanIp)
+            } else {
+                failures.record(cleanIp, System.currentTimeMillis())
             }
             parsed
         } catch (_: Exception) {
+            // Timeout, DNS failure, TLS failure, malformed body: remember it so the next connection
+            // does not immediately pay the same 3 s timeout again.
+            failures.record(cleanIp, System.currentTimeMillis())
             null
         } finally {
+            // The connection used to stay open on any failure path (only the success and non-2xx
+            // paths disconnected), leaking a socket until the GC collected it.
+            runCatching { conn?.disconnect() }
+            limiter.release()
             inFlight.remove(cleanIp)
         }
     }
+
+    /** Test seam: forget every cached answer and cooldown. */
+    internal fun clearLookupState() {
+        cache.clear()
+        failures.clear()
+        inFlight.clear()
+    }
+
+    /** Test seam: number of cached answers. */
+    internal fun cachedEntryCount(): Int = cache.size()
+
+    /** Test seam: number of currently-free lookup slots. */
+    internal fun availableLookupSlots(): Int = limiter.availablePermits
 
     fun parseGeoJson(ip: String, jsonText: String): GeoLocationResult? {
         return runCatching {

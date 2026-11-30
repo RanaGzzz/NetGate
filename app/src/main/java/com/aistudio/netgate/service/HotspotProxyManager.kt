@@ -68,6 +68,19 @@ object HotspotPolicyEvaluator {
     }
 }
 
+/**
+ * Whether the remembered OS tethering total may be reused at [nowElapsedMs].
+ *
+ * Pure so the reuse window can be pinned by a test: the network-stats query is the expensive part of a
+ * hotspot refresh (two historical 24 h `NetworkStatsManager` scans), and it only feeds a day total on a
+ * card, so a bounded reuse costs no accuracy that matters.
+ */
+internal fun isOsTetheringCacheFresh(
+    cachedAtElapsedMs: Long,
+    nowElapsedMs: Long,
+    windowMs: Long = HotspotProxyManager.OS_TETHERING_CACHE_MS
+): Boolean = cachedAtElapsedMs != 0L && nowElapsedMs - cachedAtElapsedMs in 0 until windowMs
+
 object HotspotProxyManager {
 
     private data class MutableClientStats(
@@ -105,7 +118,7 @@ object HotspotProxyManager {
      * cumulative day total for a display card, so a bounded reuse costs no accuracy that matters and
      * removes ~2 400 binder queries an hour.
      */
-    private const val OS_TETHERING_CACHE_MS = 30_000L
+    internal const val OS_TETHERING_CACHE_MS = 30_000L
 
     @Volatile
     private var osTetheringCachedAtMs = 0L
@@ -524,10 +537,7 @@ object HotspotProxyManager {
     /** Reuses the last tethering total for [OS_TETHERING_CACHE_MS]; see the constant. */
     private fun cachedOsTetheringBytes(context: Context): Long {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (osTetheringCachedAtMs != 0L) {
-            val age = now - osTetheringCachedAtMs
-            if (age in 0 until OS_TETHERING_CACHE_MS) return osTetheringCachedBytes
-        }
+        if (isOsTetheringCacheFresh(osTetheringCachedAtMs, now)) return osTetheringCachedBytes
         val fresh = queryOsTetheringBytesToday(context)
         osTetheringCachedAtMs = now
         osTetheringCachedBytes = fresh
