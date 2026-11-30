@@ -544,6 +544,7 @@ object HotspotProxyManager {
         return fresh
     }
 
+    @Suppress("DEPRECATION")
     private fun queryOsTetheringBytesToday(context: Context): Long {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return -1L
         val nsm = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager ?: return -1L
@@ -552,7 +553,6 @@ object HotspotProxyManager {
         return runCatching {
             var total = 0L
             for (transport in listOf(ConnectivityManager.TYPE_MOBILE, ConnectivityManager.TYPE_WIFI)) {
-                @Suppress("DEPRECATION")
                 val stats = nsm.queryDetailsForUid(
                     transport,
                     null,

@@ -43,8 +43,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.toClipEntry
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -151,7 +154,8 @@ fun ExportRulesDialog(
     onDismiss: () -> Unit,
     onNotifyCopied: (String) -> Unit
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -204,7 +208,9 @@ fun ExportRulesDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(exportedText))
+                    coroutineScope.launch {
+                        clipboard.setClipEntry(android.content.ClipData.newPlainText("Exported Rules", exportedText).toClipEntry())
+                    }
                     onNotifyCopied("Copied exported rules to clipboard")
                     onDismiss()
                 },
@@ -231,7 +237,8 @@ fun BackupAndRestoreRulesDialog(
     onRestore: (rawJson: String) -> Unit,
     onNotifyCopied: (String) -> Unit
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var restoreJsonInput by rememberSaveable { mutableStateOf("") }
 
@@ -327,7 +334,9 @@ fun BackupAndRestoreRulesDialog(
             if (selectedTab == 0) {
                 Button(
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(backupJson))
+                        coroutineScope.launch {
+                            clipboard.setClipEntry(android.content.ClipData.newPlainText("Backup JSON", backupJson).toClipEntry())
+                        }
                         onNotifyCopied("Copied backup JSON to clipboard")
                         onDismiss()
                     },

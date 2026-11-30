@@ -1763,6 +1763,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    @Suppress("DEPRECATION")
     fun currentWifiSsid(): String? {
         val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             ?: return null

@@ -978,4 +978,26 @@ class NetGateUiFixesTest {
         composeRule.onNodeWithTag("nav_tab_system_performance").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(clickedSystemPerformance)
     }
+
+    @Test
+    fun `BottomNavConfigManager reveals newly added tabs on upgrade while preserving hidden tabs`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("netgate_bottom_nav_customization", Context.MODE_PRIVATE)
+        val legacyTabs = BottomNavTabId.entries.filter { it != BottomNavTabId.SYSTEM_PERF }
+        val legacyVisible = legacyTabs.filter { it != BottomNavTabId.WIFI }
+
+        prefs.edit().clear()
+            .putString("key_nav_order", legacyTabs.joinToString(",") { it.name })
+            .putString("key_nav_visible_v2", legacyVisible.joinToString(",") { it.name })
+            .commit()
+
+        BottomNavConfigManager.reinitForTesting(context)
+
+        val migrated = BottomNavConfigManager.configFlow.value
+        assertTrue(BottomNavTabId.SYSTEM_PERF in migrated.visibleTabIds)
+        assertTrue(BottomNavTabId.SYSTEM_PERF in migrated.orderedTabIds)
+        assertFalse(BottomNavTabId.WIFI in migrated.visibleTabIds)
+
+        BottomNavConfigManager.resetToDefaults(context)
+    }
 }

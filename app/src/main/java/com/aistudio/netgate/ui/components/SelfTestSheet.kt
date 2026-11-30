@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
@@ -45,9 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.toClipEntry
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +79,8 @@ fun SelfTestSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val results by viewModel.results.collectAsStateWithLifecycle()
     val isRunning by viewModel.isRunning.collectAsStateWithLifecycle()
@@ -210,9 +214,11 @@ fun SelfTestSheet(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                clipboardManager.setText(
-                                    AnnotatedString(viewModel.failuresOnlyText())
-                                )
+                                coroutineScope.launch {
+                                    clipboard.setClipEntry(
+                                        android.content.ClipData.newPlainText("Failures", viewModel.failuresOnlyText()).toClipEntry()
+                                    )
+                                }
                             },
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
@@ -396,5 +402,5 @@ private fun statusIcon(status: TestStatus): ImageVector = when (status) {
     TestStatus.PASS -> Icons.Rounded.CheckCircle
     TestStatus.FAIL -> Icons.Rounded.Error
     TestStatus.WARN -> Icons.Rounded.Warning
-    TestStatus.SKIP -> Icons.Rounded.HelpOutline
+    TestStatus.SKIP -> Icons.AutoMirrored.Rounded.HelpOutline
 }

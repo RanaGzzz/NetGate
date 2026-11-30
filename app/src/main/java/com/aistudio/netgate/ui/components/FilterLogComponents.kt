@@ -53,8 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.toClipEntry
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +87,8 @@ fun FilterLogEntryCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var isExpanded by rememberSaveable { mutableStateOf(false) }
     var isAllowMenuOpen by remember { mutableStateOf(false) }
     var showFalsePositiveDialog by remember { mutableStateOf(false) }
@@ -398,7 +402,9 @@ fun FilterLogEntryCard(
                         // Action 3: Copy Domain
                         IconButton(
                             onClick = {
-                                clipboardManager.setText(AnnotatedString(entry.domain))
+                                coroutineScope.launch {
+                                    clipboard.setClipEntry(android.content.ClipData.newPlainText("domain", entry.domain).toClipEntry())
+                                }
                                 onNotifyCopied("Copied ${entry.domain} to clipboard")
                             },
                             modifier = Modifier

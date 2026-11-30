@@ -1,0 +1,152 @@
+package com.aistudio.netgate.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.aistudio.netgate.data.model.ActiveNetworkType
+import com.aistudio.netgate.data.model.DpiBypassMode
+import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
+import com.aistudio.netgate.data.model.LiveNetworkTelemetry
+import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.ui.theme.NetGateTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SystemPerformanceScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleUiState(): FirewallUiState = FirewallUiState(
+        preferences = FirewallPreferencesState(
+            isFirewallEnabled = true,
+            useDohUpstream = true,
+            dpiBypassMode = DpiBypassMode.AUTOPILOT,
+            lowPowerMode = false,
+            isDeepMonitorEnabled = true
+        ),
+        vpnRuntimeState = VpnRuntimeState(
+            isServiceRunning = true,
+            allowedDnsQueriesCount = 42,
+            blockedDnsQueriesCount = 7,
+            blockedAdsCount = 19,
+            allowedProxyRequestsCount = 15,
+            blockedProxyRequestsCount = 3,
+            blockedPacketsCount = 11,
+            dpiBypassedConnectionsCount = 8,
+            dpiAutopilotLearnedCount = 4,
+            quicStrippedCount = 6,
+            antiDnsPoisonBlockedCount = 2
+        ),
+        liveTelemetry = LiveNetworkTelemetry(
+            downloadBytesPerSec = 25_600L,
+            uploadBytesPerSec = 1_300L,
+            sessionRxBytes = 10_485_760L,
+            sessionTxBytes = 2_097_152L,
+            todayWifiRxBytes = 50_000_000L,
+            todayMobileRxBytes = 5_000_000L,
+            activeNetworkType = ActiveNetworkType.WIFI,
+            isMonitorServiceRunning = true,
+            isTrafficStatsSupported = true
+        ),
+        hotspotProxyState = HotspotProxyRuntimeState(
+            isProxyRunning = true,
+            totalRelayedSentBytes = 1_024_000L
+        )
+    )
+
+    @Test
+    fun `system performance tabs display all required sections and fire actions`() {
+        var openedSelfTest = false
+        var toggledLowPower = false
+        var toggledDeepMonitor = false
+        var resetStats = false
+
+        composeRule.setContent {
+            NetGateTheme {
+                SystemPerformanceContent(
+                    uiState = sampleUiState(),
+                    onOpenSelfTest = { openedSelfTest = true },
+                    onToggleLowPowerMode = { toggledLowPower = true },
+                    onToggleDeepMonitor = { toggledDeepMonitor = true },
+                    onResetNetworkStats = { resetStats = true }
+                )
+            }
+        }
+
+        // Verify 5 pill tabs exist
+        composeRule.onNodeWithTag("sysperf_tab_all_vitals").assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_tab_app_ram").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_tab_services").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_tab_thermals").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_tab_network").performScrollTo().assertIsDisplayed()
+
+        // All Vitals tab
+        composeRule.onNodeWithTag("sysperf_tab_all_vitals").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_all_vitals_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_battery_monitor_details_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available."
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature."
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_all_vitals_battery_usage_button").performScrollTo().assertIsDisplayed()
+
+        // App & RAM tab
+        composeRule.onNodeWithTag("sysperf_tab_app_ram").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_memory_detail_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_cpu_thread_detail_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_app_ram_history_clear_button").performScrollTo().assertIsDisplayed()
+
+        // Services tab
+        composeRule.onNodeWithTag("sysperf_tab_services").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_runtime_matrix_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1. VPN service").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("8. Active monitoring tasks").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_optimization_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Benchmark results are labeled separately from device measurements; no specific battery savings are claimed."
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_low_power_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sysperf_deep_monitor_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sysperf_services_self_test_button").performScrollTo().performClick()
+
+        // Thermals tab
+        composeRule.onNodeWithTag("sysperf_tab_thermals").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_thermal_monitor_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Thermal status").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Thermal headroom").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CPU temperature (device-reported)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("GPU temperature (device-reported)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Skin (surface) temperature (device-reported)").performScrollTo().assertIsDisplayed()
+
+        // Network tab
+        composeRule.onNodeWithTag("sysperf_tab_network").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_network_stats_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("42 / 7").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Anti-DNS-poison blocked").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Hotspot relayed").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_reset_network_stats_button").performScrollTo().performClick()
+
+        assertTrue(openedSelfTest)
+        assertTrue(toggledLowPower)
+        assertTrue(toggledDeepMonitor)
+        assertTrue(resetStats)
+    }
+}

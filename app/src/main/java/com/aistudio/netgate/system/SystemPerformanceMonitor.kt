@@ -71,7 +71,14 @@ data class SystemHistorySample(
     val batteryPercent: Int?,
     val batteryTempC: Float?,
     val thermalStatus: Int,
-    val processMemoryBytes: Long
+    val processMemoryBytes: Long,
+    val cpuTempC: Float? = null,
+    val gpuTempC: Float? = null,
+    val skinTempC: Float? = null,
+    val thermalHeadroom: Float? = null,
+    val cpuTimeMs: Long = 0L,
+    val javaHeapBytes: Long = 0L,
+    val nativeHeapBytes: Long = 0L
 )
 
 data class SystemPerformanceState(
@@ -282,7 +289,14 @@ class SystemPerformanceMonitor(private val context: Context) {
             batteryPercent = prev.battery.levelPercent,
             batteryTempC = prev.battery.temperatureCelsius,
             thermalStatus = thermal.status,
-            processMemoryBytes = deviceInfo.processMemoryBytes
+            processMemoryBytes = deviceInfo.processMemoryBytes,
+            cpuTempC = thermal.cpuTemperatureCelsius,
+            gpuTempC = thermal.gpuTemperatureCelsius,
+            skinTempC = thermal.skinTemperatureCelsius,
+            thermalHeadroom = thermal.headroom,
+            cpuTimeMs = deviceInfo.processCpuTimeMs,
+            javaHeapBytes = deviceInfo.javaHeapUsedBytes,
+            nativeHeapBytes = deviceInfo.nativeHeapUsedBytes
         )
         val newHistory = (prev.history + sample).takeLast(60)
 

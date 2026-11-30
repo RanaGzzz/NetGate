@@ -254,6 +254,7 @@ object TunnelWatchdog {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun currentSsid(context: Context): String? {
         val wifiManager = context.applicationContext
             .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null

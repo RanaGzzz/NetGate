@@ -66,7 +66,9 @@ object CrashLogRecorder {
                     "device: ${Build.MANUFACTURER} ${Build.MODEL} • " +
                         "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
                 )
-                appendLine("thread: ${thread.name} (id ${thread.id})")
+                @Suppress("DEPRECATION")
+                val threadId = thread.id
+                appendLine("thread: ${thread.name} (id $threadId)")
                 appendLine("$EXCEPTION_PREFIX${throwable.javaClass.name}: ${throwable.message}")
                 appendLine()
                 appendLine(throwable.stackTraceToString().take(MAX_DETAIL_CHARS))
