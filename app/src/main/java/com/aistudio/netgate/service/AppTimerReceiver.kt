@@ -12,7 +12,10 @@ import kotlinx.coroutines.launch
 class AppTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        if (action != AppTimerScheduler.ACTION_CHECK_TIMERS &&
+        val systemReschedule = action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (!systemReschedule &&
+            action != AppTimerScheduler.ACTION_CHECK_TIMERS &&
             action != WifiAutomationManager.ACTION_GLOBAL_WIFI_TIMER &&
             action != WifiAutomationManager.ACTION_UNLOCK_GLOBAL_WIFI
         ) {
@@ -22,20 +25,13 @@ class AppTimerReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                when (action) {
-                    AppTimerScheduler.ACTION_CHECK_TIMERS -> {
-                        val expired = AppTimerScheduler.processDueTimers(appContext)
-                        if (expired.isNotEmpty()) {
-                            val prefs = FirewallPreferences(appContext).preferencesFlow.first()
-                            if (prefs.isFirewallEnabled) {
-                                NetGateVpnService.startOrReload(appContext)
-                            }
-                        }
-                    }
-                    WifiAutomationManager.ACTION_GLOBAL_WIFI_TIMER -> {
+                when {
+                    systemReschedule -> rescheduleAfterSystemEvent(appContext)
+                    action == AppTimerScheduler.ACTION_CHECK_TIMERS -> applyDueAppTimers(appContext)
+                    action == WifiAutomationManager.ACTION_GLOBAL_WIFI_TIMER -> {
                         WifiAutomationManager.processDueWifiTimer(appContext)
                     }
-                    WifiAutomationManager.ACTION_UNLOCK_GLOBAL_WIFI -> {
+                    action == WifiAutomationManager.ACTION_UNLOCK_GLOBAL_WIFI -> {
                         WifiAutomationManager.setGlobalWifiLocked(appContext, locked = false)
                     }
                 }
@@ -45,6 +41,28 @@ class AppTimerReceiver : BroadcastReceiver() {
             } finally {
                 pendingResult.finish()
             }
+        }
+    }
+
+    /**
+     * Re-arms every timer the system lost with the process.
+     *
+     * AlarmManager drops all pending alarms when the device reboots or the app is replaced, while the
+     * app timers live in Room and the global Wi-Fi deadline in DataStore. Without this both would
+     * stay armed only on paper: a timer that expired while the device was off is applied now, and a
+     * timer still in the future gets its alarm back.
+     */
+    internal suspend fun rescheduleAfterSystemEvent(context: Context) {
+        applyDueAppTimers(context)
+        WifiAutomationManager.processDueWifiTimer(context)
+    }
+
+    private suspend fun applyDueAppTimers(context: Context) {
+        val expired = AppTimerScheduler.processDueTimers(context)
+        if (expired.isEmpty()) return
+        val prefs = FirewallPreferences(context).preferencesFlow.first()
+        if (prefs.isFirewallEnabled) {
+            NetGateVpnService.startOrReload(context)
         }
     }
 }
