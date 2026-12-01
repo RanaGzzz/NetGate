@@ -131,6 +131,7 @@ class VpnDpiLogMonitor {
 
         if (prev.isServiceRunning != current.isServiceRunning || prev.isTunnelActive != current.isTunnelActive) {
             val statusLabel = when {
+                current.isKillSwitchActive -> "Kill Switch Active (Traffic Blocked)"
                 current.isServiceRunning && current.isTunnelActive -> "Firewall TUN Active"
                 current.isServiceRunning -> "Firewall Service Running (TUN Standby)"
                 else -> "Firewall TUN Stopped"

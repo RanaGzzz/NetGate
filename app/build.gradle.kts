@@ -1,5 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import java.time.Instant
+import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -144,10 +145,35 @@ secrets {
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
-// Robolectric fetches SDK jars itself. Use Maven Central's canonical endpoint
-// instead of repo1.maven.org, which returned HTTP 429 in CI.
+// Robolectric normally downloads its Android SDK jars at test runtime, which is
+// fragile in CI (Maven Central rate limits and transient HTTP failures abort every
+// Robolectric class before its tests run). Resolve the two SDK jars through Gradle
+// instead, copy them to a stable folder, and run Robolectric in offline mode.
+val robolectricSdk35Jars = configurations.create("robolectricSdk35Jars") {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+val robolectricSdk36Jars = configurations.create("robolectricSdk36Jars") {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
+dependencies {
+  add("robolectricSdk35Jars", "org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+  add("robolectricSdk36Jars", "org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
+}
+
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val prepareRobolectricSdkJars = tasks.register<Sync>("prepareRobolectricSdkJars") {
+  from(robolectricSdk35Jars)
+  from(robolectricSdk36Jars)
+  into(robolectricSdkDir)
+}
+
 tasks.withType<Test>().configureEach {
-  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+  dependsOn(prepareRobolectricSdkJars)
+  systemProperty("robolectric.offline", "true")
+  systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
 }
 
 // Some unused dependencies are commented out below instead of being removed.

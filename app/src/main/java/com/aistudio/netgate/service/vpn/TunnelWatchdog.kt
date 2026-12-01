@@ -128,6 +128,7 @@ object TunnelWatchdog {
                 val result = VpnGuardManager.connect(context, profile)
                 if (result.isSuccess) {
                     AdvancedPreferences(context).setKillSwitchEngaged(false)
+                    VpnGuardManager.clearDpiBypassSnapshot()
                     return@launch
                 }
             }
@@ -135,6 +136,7 @@ object TunnelWatchdog {
             if (prefs.killSwitchEnabled) {
                 AdvancedPreferences(context).setKillSwitchEngaged(true)
                 runCatching { NetGateVpnService.startOrReload(context) }
+                VpnGuardManager.clearDpiBypassSnapshot()
             }
         }
     }

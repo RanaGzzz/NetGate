@@ -72,6 +72,49 @@ class VpnSessionCoordinatorTest {
     private fun newCoordinator() = VpnSessionCoordinator(timeouts)
 
     @Test
+    fun `watchdog recovery clears a stale firewallRestorePending flag`() = runTest {
+        val endpoints = FakeEndpoints().apply { firewallRunning = true }
+        val coordinator = newCoordinator()
+
+        // Tunnel took the slot and paused the firewall.
+        val connect = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        assertTrue(connect is VpnTransitionResult.Success)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+
+        // Tunnel drops unexpectedly: coordinator releases ownership but keeps the pending flag.
+        endpoints.tunnelRunning = false
+        val drop = coordinator.handleUnexpectedTunnelDisconnect("unexpected")
+        assertTrue(drop is VpnTransitionResult.UnexpectedDisconnect)
+        assertEquals(VpnSlotOwner.NONE, coordinator.state.value.owner)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+
+        // Watchdog restarts the firewall directly: claiming the slot must clear the stale flag.
+        endpoints.firewallRunning = true
+        assertTrue(coordinator.claimLocalFirewall())
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+        assertFalse(coordinator.state.value.firewallWasRunningBeforeTunnel)
+    }
+
+    @Test
+    fun `after watchdog recovery a later connect does not inherit a stale pending flag`() = runTest {
+        val endpoints = FakeEndpoints().apply { firewallRunning = true }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+        coordinator.handleUnexpectedTunnelDisconnect("unexpected")
+        endpoints.firewallRunning = true
+        coordinator.claimLocalFirewall()
+
+        // Simulate the firewall being stopped for a fresh tunnel connect.
+        endpoints.firewallRunning = true
+        val result = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        assertTrue(result is VpnTransitionResult.Success)
+        // The firewall was running at connect time, so pending reflects this connect only.
+        assertTrue(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
     fun `connect stops the running firewall before activating the tunnel`() = runTest {
         val endpoints = FakeEndpoints().apply { firewallRunning = true }
         val coordinator = newCoordinator()

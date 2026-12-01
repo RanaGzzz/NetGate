@@ -101,6 +101,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.R
+import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.VpnGateServer
 import com.aistudio.netgate.data.model.VpnGateSortMode
@@ -121,6 +122,7 @@ import com.aistudio.netgate.service.security.KeystoreSecretBox
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.countryAccent
@@ -139,6 +141,7 @@ fun VpnGuardContent(
     state: VpnGuardUiState,
     allManagedApps: List<ManagedApp>,
     isLocalFirewallActive: Boolean,
+    dpiBypassMode: DpiBypassMode = DpiBypassMode.OFF,
     nowMillis: Long,
     loadIcon: suspend (String) -> ImageBitmap?,
     onSelectSubTab: (VpnGuardSubTab) -> Unit,
@@ -353,6 +356,7 @@ fun VpnGuardContent(
                         state = state,
                         selectedProfile = selectedProfile,
                         isLocalFirewallActive = isLocalFirewallActive,
+                        dpiBypassMode = dpiBypassMode,
                         nowMillis = nowMillis,
                         onConnect = { profile -> connectWithPermissionCheck(profile) },
                         onDisconnect = { restoreFw -> onDisconnect(restoreFw) },
@@ -937,6 +941,7 @@ private fun VpnGuardHeroCard(
     state: VpnGuardUiState,
     selectedProfile: VpnGuardProfile?,
     isLocalFirewallActive: Boolean,
+    dpiBypassMode: DpiBypassMode = DpiBypassMode.OFF,
     nowMillis: Long,
     onConnect: (VpnGuardProfile) -> Unit,
     onDisconnect: (Boolean) -> Unit,
@@ -1058,6 +1063,59 @@ private fun VpnGuardHeroCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                val dpiEnabled = dpiBypassMode != DpiBypassMode.OFF
+                val dpiPausedByVpn = dpiEnabled && isConnected
+                val dpiRunning = dpiEnabled && !dpiPausedByVpn && isLocalFirewallActive
+                val dpiStatus = when {
+                    !dpiEnabled -> "Disabled"
+                    dpiPausedByVpn -> "Paused"
+                    dpiRunning -> "Running"
+                    else -> "Inactive"
+                }
+                val dpiColor = when {
+                    dpiPausedByVpn -> WarningAmber
+                    dpiRunning -> EmeraldPrimary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Firewall: ${if (isLocalFirewallActive) "Active" else "Inactive"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isLocalFirewallActive) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = dpiColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "DPI Bypass: $dpiStatus",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = dpiColor
+                    )
+                }
+                if (dpiPausedByVpn) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = WarningAmber.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.30f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "DPI Bypass is temporarily paused because VPN is active. It will automatically resume when you disconnect VPN.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WarningAmber,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
             }
 
             if (isLocalFirewallActive && !isConnected && !isConnecting) {

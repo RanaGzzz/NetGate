@@ -82,6 +82,7 @@ fun DpiBypassShieldCard(
     antiDnsPoisonBlockedCount: Long,
     quicStrippedCount: Long,
     isFirewallActive: Boolean,
+    isVpnActive: Boolean = false,
     onSelectDpiMode: (DpiBypassMode) -> Unit,
     onSelectChunkSize: (Int) -> Unit,
     onToggleIdleKeepAlive: (Boolean) -> Unit,
@@ -97,10 +98,12 @@ fun DpiBypassShieldCard(
     modifier: Modifier = Modifier
 ) {
     val isEnabled = dpiBypassMode != DpiBypassMode.OFF
+    val isPausedByVpn = isEnabled && isVpnActive
     val primaryAccent = MaterialTheme.colorScheme.primary
-    // Green while the DPI engine runs, amber while it waits for the firewall, red while off.
+    // Green while the DPI engine runs, amber while it waits for the firewall or VPN, red while off.
     val targetAccent = when {
         !isEnabled -> BlockedRed
+        isPausedByVpn -> WarningAmber
         isFirewallActive -> EmeraldPrimary
         else -> WarningAmber
     }
@@ -183,24 +186,22 @@ fun DpiBypassShieldCard(
                         Text(
                             text = when {
                                 !isEnabled -> "Rootless TLS SNI fragmentation & anti-DPI engine"
+                                isPausedByVpn -> "Temporarily Paused"
                                 isFirewallActive && collapsibleTuning -> "${dpiBypassMode.title} Active"
                                 isFirewallActive -> dpiBypassMode.subtitle
                                 else -> "Ready • Activate NetGate Firewall to intercept DPI"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isEnabled && !isFirewallActive) {
-                                WarningAmber
-                            } else if (isEnabled && collapsibleTuning) {
-                                accent
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            color = when {
+                                isPausedByVpn || (isEnabled && !isFirewallActive) -> WarningAmber
+                                isEnabled && collapsibleTuning -> accent
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
-
                 Switch(
                     checked = isEnabled,
                     onCheckedChange = { checked ->
@@ -216,6 +217,35 @@ fun DpiBypassShieldCard(
                     ),
                     modifier = Modifier.testTag("dpi_master_switch")
                 )
+            }
+
+            if (isPausedByVpn) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = WarningAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = WarningAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "NetGate VPN is currently active. DPI Bypass cannot run simultaneously with VPN and will automatically resume after VPN disconnects.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WarningAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -245,7 +275,7 @@ fun DpiBypassShieldCard(
                 )
             }
 
-            if (isEnabled && !isFirewallActive) {
+            if (isEnabled && !isFirewallActive && !isVpnActive) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = onRequestEnableFirewall,

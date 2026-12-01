@@ -163,11 +163,13 @@ class NetGateWidgetProvider : AppWidgetProvider() {
 
             val prefs = FirewallPreferences(context).preferencesFlow.first()
             val vpnRunning = NetGateVpnService.runtimeState.value.isServiceRunning
+            val killSwitchActive = NetGateVpnService.runtimeState.value.isKillSwitchActive
             val hotspotRunning = HotspotProxyManager.runtimeState.value.isProxyRunning
             val views = buildRemoteViews(
                 context = context,
                 prefs = prefs,
                 vpnRunning = vpnRunning,
+                killSwitchActive = killSwitchActive,
                 hotspotRunning = hotspotRunning
             )
             for (widgetId in appWidgetIds) {
@@ -191,6 +193,7 @@ class NetGateWidgetProvider : AppWidgetProvider() {
             context: Context,
             prefs: FirewallPreferencesState,
             vpnRunning: Boolean,
+            killSwitchActive: Boolean = false,
             hotspotRunning: Boolean
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_netgate_controls)
@@ -214,13 +217,16 @@ class NetGateWidgetProvider : AppWidgetProvider() {
             val titleTextColor = ContextCompat.getColor(context, R.color.widget_title_text)
             val subtitleTextColor = ContextCompat.getColor(context, R.color.widget_subtitle_text)
 
-            val vpnActive = prefs.isFirewallEnabled || vpnRunning
+            // A kill switch drops all traffic; it is not normal VPN protection, so do not report
+            // "Protected" merely because the firewall TUN is up.
+            val vpnActive = (prefs.isFirewallEnabled || vpnRunning) && !killSwitchActive
             val dpiActive = prefs.dpiBypassMode != DpiBypassMode.OFF
             val adBlockActive = prefs.isAdBlockerEnabled
             val hotspotActive = prefs.hotspotProxyEnabled || hotspotRunning
 
             val activeCount = listOf(vpnActive, dpiActive, adBlockActive, hotspotActive).count { it }
             val statusText = when {
+                killSwitchActive -> "Kill Switch • $activeCount ON"
                 vpnActive -> "Protected • $activeCount ON"
                 hotspotActive -> "Hotspot • $activeCount ON"
                 activeCount > 0 -> "$activeCount Ready"

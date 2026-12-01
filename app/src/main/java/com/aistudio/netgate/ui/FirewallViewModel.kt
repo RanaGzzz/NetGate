@@ -103,6 +103,7 @@ import com.aistudio.netgate.service.NetworkMonitorService
 import com.aistudio.netgate.service.OpenVpnConfigHelper
 import com.aistudio.netgate.service.SystemNetworkMonitor
 import com.aistudio.netgate.service.VpnGateClient
+import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.service.WarpConfigGenerator
@@ -2320,9 +2321,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun setDpiBypassMode(mode: DpiBypassMode) {
         viewModelScope.launch {
+            val vpnActive = VpnGuardManager.runtimeState.value.connectionState ==
+                VpnGuardConnectionState.CONNECTED
             preferences.setDpiBypassMode(mode)
-            val firewallOn = uiState.value.preferences.isFirewallEnabled
+            val firewallOn = uiState.value.preferences.isFirewallEnabled && !vpnActive
             val msg = when {
+                vpnActive && mode != DpiBypassMode.OFF ->
+                    "DPI Bypass saved (${mode.title}); it will apply after the VPN disconnects"
                 mode == DpiBypassMode.OFF -> "DPI Bypass Shield turned off"
                 firewallOn -> "DPI Bypass Shield active (${mode.title})"
                 else -> "DPI ${mode.title} enabled — activate Firewall to apply"

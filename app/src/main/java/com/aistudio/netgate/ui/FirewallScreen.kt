@@ -126,6 +126,7 @@ import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
+import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.WebsiteTabSection
 import com.aistudio.netgate.ui.components.AdvancedProtectionSheet
@@ -280,7 +281,8 @@ fun FirewallScreen(
     }
 
     val isFirewallActive = uiState.preferences.isFirewallEnabled &&
-        uiState.vpnRuntimeState.isServiceRunning
+        uiState.vpnRuntimeState.isServiceRunning &&
+        !uiState.vpnRuntimeState.isKillSwitchActive
     val isDark = LocalIsDarkTheme.current
 
     FrostedBackdrop(
@@ -635,6 +637,7 @@ fun FirewallScreen(
                                 SniDpiContent(
                                     state = uiState.websiteBlockerState,
                                     isFirewallActive = isFirewallActive,
+                                    isVpnActive = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTED,
                                     onToggleHttpsProxy = viewModel::setHttpsProxyEnabled,
                                     onSelectProxyPort = viewModel::setHttpsProxyPort,
                                     onToggleProxyStripTracking = viewModel::setProxyStripTrackingParams,
@@ -864,6 +867,7 @@ fun FirewallScreen(
                                         state = uiState.vpnGuardState,
                                         allManagedApps = uiState.allManagedApps,
                                         isLocalFirewallActive = isFirewallActive,
+                                        dpiBypassMode = uiState.vpnRuntimeState.dpiBypassMode,
                                         nowMillis = uiState.nowMillis,
                                         loadIcon = viewModel::getAppIconBitmap,
                                         onSelectSubTab = viewModel::selectVpnGuardSubTab,
@@ -1649,7 +1653,8 @@ private fun AppsCollectionContent(
     headerContent: (@Composable () -> Unit)? = null
 ) {
     val isFirewallActive = uiState.preferences.isFirewallEnabled &&
-        uiState.vpnRuntimeState.isServiceRunning
+        uiState.vpnRuntimeState.isServiceRunning &&
+        !uiState.vpnRuntimeState.isKillSwitchActive
 
     if (uiState.isLoading) {
         Column(modifier = Modifier.fillMaxSize()) {

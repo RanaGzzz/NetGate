@@ -756,4 +756,40 @@ class DpiBypassTest {
         System.arraycopy(payload, 0, out, 28, payload.size)
         return out
     }
+    @Test
+    fun `dpi bypass card renders while vpn active without crashing`() {
+        var selectedDpiMode by mutableStateOf(DpiBypassMode.AUTOPILOT)
+
+        composeRule.setContent {
+            NetGateTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    DpiBypassShieldCard(
+                        dpiBypassMode = selectedDpiMode,
+                        dpiFragmentChunkSize = 4,
+                        dpiIdleKeepAliveEnabled = true,
+                        blockQuicForDpiBypass = true,
+                        antiDnsPoisonEnabled = true,
+                        dnsTransportMode = DnsTransportMode.DOH_WITH_FALLBACK,
+                        dpiBypassedConnectionsCount = 0L,
+                        dpiAutopilotLearnedCount = 0,
+                        antiDnsPoisonBlockedCount = 0L,
+                        quicStrippedCount = 0L,
+                        isFirewallActive = false,
+                        isVpnActive = true,
+                        onSelectDpiMode = { selectedDpiMode = it },
+                        onSelectChunkSize = {},
+                        onToggleIdleKeepAlive = {},
+                        onToggleBlockQuic = {},
+                        onToggleAntiDnsPoison = {},
+                        onSelectDnsTransportMode = {},
+                        onFlushCache = {},
+                        onRequestEnableFirewall = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("dpi_bypass_card").assertIsDisplayed()
+    }
+
 }

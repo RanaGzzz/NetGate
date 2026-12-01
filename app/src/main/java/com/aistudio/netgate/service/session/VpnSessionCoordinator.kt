@@ -76,7 +76,19 @@ class VpnSessionCoordinator(
         if (!transitionMutex.tryLock()) return false
         return try {
             when (_state.value.owner) {
-                VpnSlotOwner.LOCAL_FIREWALL -> true
+                VpnSlotOwner.LOCAL_FIREWALL -> {
+                    // A firewall that is actually running has nothing left to restore: clear any
+                    // stale pending flag (e.g. left behind by a tunnel that dropped and was then
+                    // recovered by the watchdog) so a later VPN operation cannot skip a needed
+                    // restoration nor stop a firewall that is not paused.
+                    update {
+                        it.copy(
+                            firewallRestorePending = false,
+                            firewallWasRunningBeforeTunnel = false
+                        )
+                    }
+                    true
+                }
                 VpnSlotOwner.TUNNEL -> false
                 VpnSlotOwner.NONE -> {
                     update {
@@ -84,7 +96,9 @@ class VpnSessionCoordinator(
                             owner = VpnSlotOwner.LOCAL_FIREWALL,
                             phase = VpnTransitionPhase.IDLE,
                             transitionInFlight = false,
-                            unexpectedDisconnect = false
+                            unexpectedDisconnect = false,
+                            firewallRestorePending = false,
+                            firewallWasRunningBeforeTunnel = false
                         )
                     }
                     true

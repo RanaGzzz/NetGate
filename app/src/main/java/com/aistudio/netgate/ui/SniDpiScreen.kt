@@ -87,6 +87,7 @@ enum class SniDpiTab(val label: String) {
 fun SniDpiContent(
     state: WebsiteBlockerUiState,
     isFirewallActive: Boolean,
+    isVpnActive: Boolean = false,
     onToggleHttpsProxy: (Boolean) -> Unit,
     onSelectProxyPort: (Int) -> Unit,
     onToggleProxyStripTracking: (Boolean) -> Unit,
@@ -238,6 +239,7 @@ fun SniDpiContent(
                                             antiDnsPoisonBlockedCount = state.antiDnsPoisonBlockedCount,
                                             quicStrippedCount = state.quicStrippedCount,
                                             isFirewallActive = isFirewallActive,
+                                            isVpnActive = isVpnActive,
                                             onSelectDpiMode = onSelectDpiMode,
                                             onSelectChunkSize = onSelectDpiChunkSize,
                                             onToggleIdleKeepAlive = onToggleDpiIdleKeepAlive,
@@ -317,6 +319,7 @@ fun SniDpiContent(
                                         antiDnsPoisonBlockedCount = state.antiDnsPoisonBlockedCount,
                                         quicStrippedCount = state.quicStrippedCount,
                                         isFirewallActive = isFirewallActive,
+                                        isVpnActive = isVpnActive,
                                         onSelectDpiMode = onSelectDpiMode,
                                         onSelectChunkSize = onSelectDpiChunkSize,
                                         onToggleIdleKeepAlive = onToggleDpiIdleKeepAlive,

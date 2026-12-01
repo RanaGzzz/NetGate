@@ -93,6 +93,7 @@ import java.util.concurrent.atomic.AtomicLong
 data class VpnRuntimeState(
     val isServiceRunning: Boolean = false,
     val isTunnelActive: Boolean = false,
+    val isKillSwitchActive: Boolean = false,
     val activeNetworkType: ActiveNetworkType = ActiveNetworkType.NONE,
     val blockedActivePackagesCount: Int = 0,
     val websiteFilterMode: WebsiteFilterMode = WebsiteFilterMode.OFF,
@@ -2277,6 +2278,7 @@ class NetGateVpnService : VpnService() {
         _runtimeState.value = VpnRuntimeState(
             isServiceRunning = true,
             isTunnelActive = isTunnelActive,
+            isKillSwitchActive = killSwitchLockdown,
             activeNetworkType = netType,
             blockedActivePackagesCount = blockedCount,
             websiteFilterMode = websiteMode,
@@ -2464,8 +2466,15 @@ class NetGateVpnService : VpnService() {
             "localhost",
             "127.0.0.1",
             "10.*",
+            "172.16.*", "172.17.*", "172.18.*", "172.19.*",
+            "172.20.*", "172.21.*", "172.22.*", "172.23.*",
+            "172.24.*", "172.25.*", "172.26.*", "172.27.*",
+            "172.28.*", "172.29.*", "172.30.*", "172.31.*",
+            "169.254.*",
+            "100.64.*",
             "192.168.*",
-            "*.local"
+            "*.local",
+            "fc*", "fd*", "fe80*"
         )
 
         private data class CachedHostAddresses(

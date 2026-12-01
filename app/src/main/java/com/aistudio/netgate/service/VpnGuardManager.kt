@@ -5,7 +5,9 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import com.aistudio.netgate.AppLog
+import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
+import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.data.model.VpnGuardProfile
 import com.aistudio.netgate.data.model.VpnGuardProtocol
@@ -27,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -69,6 +72,15 @@ object VpnGuardManager {
 
     @Volatile
     private var lastAppContext: Context? = null
+
+    /** DPI Bypass mode captured before a VPN session so it can be restored afterwards. */
+        @Volatile
+    private var dpiBypassModeBeforeVpn: DpiBypassMode? = null
+
+    /** Clears the captured DPI Bypass mode once a VPN session is fully established/restored. */
+    fun clearDpiBypassSnapshot() {
+        dpiBypassModeBeforeVpn = null
+    }
 
     /** Last profile the user (or the automation) connected, used by auto-reconnect. */
     @Volatile
@@ -188,8 +200,15 @@ object VpnGuardManager {
             lastProfile = profile
             TunnelWatchdog.ensureStarted(appContext)
 
-            val wasFirewallActive = NetGateVpnService.runtimeState.value.isServiceRunning ||
+                        val wasFirewallActive = NetGateVpnService.runtimeState.value.isServiceRunning ||
                 coordinator.state.value.firewallRestorePending
+
+            // Capture the DPI Bypass preference before the VPN takes the slot so it can be restored
+            // after shutdown. DPI runs inside the local firewall proxy, which stops for the VPN.
+            dpiBypassModeBeforeVpn = runCatching {
+                FirewallPreferences(appContext).preferencesFlow.first().dpiBypassMode
+            }.getOrNull()
+
 
             val effectivePackages = when (profile.routingMode) {
                 VpnGuardRoutingMode.WHOLE_SYSTEM -> emptySet()
@@ -462,20 +481,25 @@ object VpnGuardManager {
             stopStatsPolling()
             TunnelWatchdog.onIntentionalDisconnect(appContext)
 
-            intentionalDisconnect = true
+                        intentionalDisconnect = true
+            // Restore the firewall (and with it DPI Bypass) automatically when DPI was enabled before
+            // the VPN session, even if the caller did not explicitly request restoration.
+            val restoreFirewall = restoreFirewallIfPaused ||
+                (dpiBypassModeBeforeVpn != null && dpiBypassModeBeforeVpn != DpiBypassMode.OFF)
             val transition = try {
                 withTimeoutOrNull(DISCONNECT_TIMEOUT_MS) {
                     coordinator.disconnectTunnel(
                         ports = sessionPorts(appContext),
-                        restoreFirewallRequested = restoreFirewallIfPaused
+                        restoreFirewallRequested = restoreFirewall
                     )
                 } ?: VpnTransitionResult.Failed(
                     stage = VpnTransitionResult.Stage.TUNNEL_STOP,
                     message = "The VPN tunnel did not stop within $DISCONNECT_TIMEOUT_MS ms",
                     timedOut = true
                 )
-            } finally {
+                        } finally {
                 intentionalDisconnect = false
+                dpiBypassModeBeforeVpn = null
             }
             VpnGuardService.stop(appContext)
 
