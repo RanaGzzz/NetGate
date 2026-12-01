@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -24,6 +25,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -1142,21 +1144,36 @@ object AdBlockFilterEngine {
     ): ByteArray? {
         if (dnsPayload.size < 12 || dnsPayload.size > MAX_DOH_PAYLOAD_BYTES) return null
         val targetUrl = dohEndpointUrl.trim().ifEmpty { DEFAULT_DOH_ENDPOINT }
-        return try {
-            val request = Request.Builder()
+        val request = runCatching {
+            Request.Builder()
                 .url(targetUrl)
                 .header("Accept", "application/dns-message")
                 .post(dnsPayload.toRequestBody(DOH_MEDIA_TYPE))
                 .build()
-            dohClient.newCall(request).execute().use { response ->
+        }.getOrNull() ?: return null
+        val resp = runCatching { executeDohCall(request) }.getOrNull() ?: return null
+        return if (resp.size >= 12) resp else null
+    }
+
+    /**
+     * Runs one pooled DoH call and returns at most [MAX_DOH_RESPONSE_BYTES] of a successful body.
+     *
+     * The call is registered while it runs because [OkHttpClient.dispatcher] only knows about
+     * asynchronous calls: without this bookkeeping a network change could not abort a synchronous
+     * lookup, and it would keep running on a dead interface until its own timeout.
+     */
+    private fun executeDohCall(request: Request): ByteArray? {
+        val call = dohClient.newCall(request)
+        inFlightDohCalls.add(call)
+        try {
+            call.execute().use { response ->
                 if (!response.isSuccessful) return null
                 val body = response.body ?: return null
                 if (body.contentLength() > MAX_DOH_RESPONSE_BYTES) return null
-                val resp = readCapped(body.byteStream(), MAX_DOH_RESPONSE_BYTES) ?: return null
-                if (resp.size >= 12) resp else null
+                return readCapped(body.byteStream(), MAX_DOH_RESPONSE_BYTES)
             }
-        } catch (_: Exception) {
-            null
+        } finally {
+            inFlightDohCalls.remove(call)
         }
     }
 
@@ -1192,6 +1209,10 @@ object AdBlockFilterEngine {
     @Volatile
     private var dohClientCreated = false
 
+    /** Synchronous DoH calls currently on the wire, so a network change can abort them. */
+    private val inFlightDohCalls: MutableSet<Call> =
+        Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
+
     /**
      * Drops pooled keep-alive connections and aborts in-flight DoH calls.
      *
@@ -1200,6 +1221,11 @@ object AdBlockFilterEngine {
      */
     fun closeDohConnections() {
         if (!dohClientCreated) return
+        // Synchronous calls are not tracked by the dispatcher, so they are cancelled explicitly.
+        for (call in inFlightDohCalls.toList()) {
+            runCatching { call.cancel() }
+        }
+        inFlightDohCalls.clear()
         runCatching { dohClient.dispatcher.cancelAll() }
         runCatching { dohClient.connectionPool.evictAll() }
     }
@@ -1231,36 +1257,32 @@ object AdBlockFilterEngine {
         val encoded = URLEncoder.encode(cleanDomain, "UTF-8")
         val endpoint = dohUrl.trim().ifEmpty { "https://1.1.1.1/dns-query" }
         val separator = if ('?' in endpoint) '&' else '?'
-        var connection: HttpsURLConnection? = null
-        return try {
-            val url = URL("$endpoint${separator}name=$encoded&type=A")
-            connection = (url.openConnection() as HttpsURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 2500
-                readTimeout = 2500
-                useCaches = false
-                setRequestProperty("Accept", "application/dns-json")
-                setRequestProperty("Connection", "close")
-            }
-            if (connection.responseCode !in 200..299) return emptyList()
-            val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
-            val answers = JSONObject(jsonText).optJSONArray("Answer") ?: return emptyList()
-            val ips = mutableListOf<String>()
-            for (i in 0 until answers.length()) {
-                val obj = answers.optJSONObject(i) ?: continue
-                if (obj.optInt("type", -1) == 1) {
-                    val data = obj.optString("data", "").trim()
-                    if (IPV4_LITERAL_REGEX.matches(data)) {
-                        ips.add(data)
-                    }
-                }
-            }
-            ips.distinct()
-        } catch (_: Exception) {
-            emptyList()
-        } finally {
-            runCatching { connection?.disconnect() }
+        // The JSON lookup now shares the pooled client instead of opening a fresh
+        // HttpsURLConnection with `Connection: close` for every call.
+        val request = runCatching {
+            Request.Builder()
+                .url("$endpoint${separator}name=$encoded&type=A")
+                .header("Accept", "application/dns-json")
+                .get()
+                .build()
+        }.getOrNull() ?: return emptyList()
+        val body = runCatching { executeDohCall(request) }.getOrNull() ?: return emptyList()
+        return parseDohJsonAnswers(body)
+    }
+
+    /** Extracts the IPv4 A answers from a Cloudflare-style `application/dns-json` body. */
+    private fun parseDohJsonAnswers(body: ByteArray): List<String> {
+        val answers = runCatching {
+            JSONObject(String(body, Charsets.UTF_8)).optJSONArray("Answer")
+        }.getOrNull() ?: return emptyList()
+        val ips = mutableListOf<String>()
+        for (i in 0 until answers.length()) {
+            val obj = answers.optJSONObject(i) ?: continue
+            if (obj.optInt("type", -1) != 1) continue
+            val data = obj.optString("data", "").trim()
+            if (IPV4_LITERAL_REGEX.matches(data)) ips.add(data)
         }
+        return ips.distinct()
     }
 
     private const val DEFAULT_DOH_ENDPOINT = "https://1.1.1.1/dns-query"

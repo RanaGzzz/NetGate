@@ -381,7 +381,12 @@ class NetGateVpnService : VpnService() {
      * often than the network actually changes.
      */
     private fun onNetworkChanged() {
+        // A new underlying network invalidates every remembered answer and pooled connection, on
+        // both the DNS and the proxy/DoH paths: keeping any of them would serve stale addresses or
+        // a dead-interface connection. Autopilot DPI strategy is likewise network-dependent.
         DnsResponseCache.clear()
+        proxyAddressCache.clear()
+        DpiBypassEngine.clearAutopilotCache()
         AdBlockFilterEngine.closeDohConnections()
     }
 

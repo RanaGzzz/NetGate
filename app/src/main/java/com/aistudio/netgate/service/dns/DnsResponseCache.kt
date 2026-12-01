@@ -68,6 +68,9 @@ object DnsResponseCache {
     @Synchronized
     fun put(qname: String, qtype: Int, responsePayload: ByteArray, nowMs: Long): Boolean {
         val ttlSeconds = minAnswerTtlSeconds(responsePayload) ?: return false
+        // A zero (or negative) TTL means the upstream explicitly forbids caching: honour it instead of
+        // pinning the answer for the clamped minimum window, which would serve a stale address.
+        if (ttlSeconds <= 0L) return false
         val clamped = ttlSeconds.coerceIn(MIN_TTL_SECONDS, MAX_TTL_SECONDS)
         entries[key(qname, qtype)] = Entry(
             payload = responsePayload.copyOf(),

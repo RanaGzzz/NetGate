@@ -8,10 +8,12 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -81,7 +83,12 @@ class LocalFilteringProxyServer(
         bytesReceived: Long,
         decision: ProxyFilterDecision
     ) -> Unit = { _, _, _, _, _, _, _ -> },
-    private val resolveClientApp: ((Socket) -> Pair<String, String>?)? = null
+    private val resolveClientApp: ((Socket) -> Pair<String, String>?)? = null,
+    /**
+     * How long a CONNECT client may take to send its first tunnel payload. Without a bound a client
+     * could hold one of the [MAX_CONCURRENT_TUNNEL_THREADS] relay slots forever by never writing.
+     */
+    private val connectPrefaceTimeoutMs: Int = 10_000
 ) {
     private val running = AtomicBoolean(false)
     private val threadCounter = AtomicInteger(0)
@@ -203,8 +210,10 @@ class LocalFilteringProxyServer(
             val headerText = String(headerBytes, Charsets.ISO_8859_1)
             val lines = headerText.split("\r\n")
             val requestLine = lines.firstOrNull().orEmpty().trim()
-            val parts = requestLine.split(' ')
-            if (parts.size < 3) {
+            // Exactly method, target and version: extra tokens or a missing HTTP/1.x version are
+            // malformed and are never forwarded to an upstream server.
+            val parts = requestLine.split(' ').filter { it.isNotEmpty() }
+            if (parts.size != 3 || !parts[2].startsWith("HTTP/1.")) {
                 runCatching { client.close() }
                 return
             }
@@ -289,12 +298,33 @@ class LocalFilteringProxyServer(
         val upstreamProxy = upstreamProxyProvider()
         val dpiConfig = dpiBypassConfigProvider()
 
+        // Destination policy: a proxy client on the hotspot must not be able to reach this phone's
+        // loopback services (including this proxy, which would recurse), link-local peers or LAN
+        // hosts through the tunnel. Loopback clients are already able to connect to those
+        // addresses themselves, so the guard applies to remote clients only.
+        if (upstreamProxy == null && !isLoopbackClient(clientIp)) {
+            val refusal = connectDestinationRefusal(clientIp, resolveCandidateAddresses(connectHost))
+            if (refusal != null) {
+                val blockedDecision = ProxyFilterDecision(allow = false, reason = refusal)
+                val logged = enrichDecisionForLog(client, blockedDecision, connectFullUrl)
+                onRequestLogged(host, logged)
+                onTrafficRelayed(host, targetPort, "HTTPS", null, authority.length.toLong(), 0L, logged)
+                if (clientIp.isNotEmpty()) {
+                    onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
+                }
+                writeForbiddenResponse(clientOut, refusal)
+                runCatching { client.close() }
+                return
+            }
+        }
+
         var upstream: Socket = openUpstreamConnectSocket(
             connectHost = connectHost,
             targetPort = targetPort,
             upstreamProxy = upstreamProxy,
             dpiConfig = dpiConfig,
-            clientOut = clientOut
+            clientOut = clientOut,
+            clientIp = clientIp
         ) ?: run {
             runCatching { client.close() }
             return
@@ -313,8 +343,14 @@ class LocalFilteringProxyServer(
             var initialBytesSent = 0L
             var initialBytesReceived = 0L
 
-            // Read complete initial payload (including full multi-KB post-quantum TLS ClientHello)
-            val initialPayload = readInitialConnectPayload(clientIn)
+            // Read complete initial payload (including full multi-KB post-quantum TLS ClientHello).
+            // Bounded: a client that never sends it would otherwise pin the tunnel indefinitely.
+            client.soTimeout = connectPrefaceTimeoutMs
+            val initialPayload = try {
+                readInitialConnectPayload(clientIn)
+            } finally {
+                runCatching { client.soTimeout = 0 }
+            }
             val peekLen = initialPayload.size
             if (peekLen > 0) {
                 // Parsed once: the same walk feeds the SNI block decision and the segmentation below.
@@ -383,7 +419,8 @@ class LocalFilteringProxyServer(
                                     targetPort = targetPort,
                                     upstreamProxy = upstreamProxy,
                                     dpiConfig = dpiConfig,
-                                    clientOut = null
+                                    clientOut = null,
+                                    clientIp = clientIp
                                 )
                                 if (retrySocket != null) {
                                     upstream = retrySocket
@@ -418,7 +455,8 @@ class LocalFilteringProxyServer(
                                     targetPort = targetPort,
                                     upstreamProxy = upstreamProxy,
                                     dpiConfig = dpiConfig,
-                                    clientOut = null
+                                    clientOut = null,
+                                    clientIp = clientIp
                                 ) ?: run {
                                     runCatching { client.close() }
                                     return
@@ -484,7 +522,13 @@ class LocalFilteringProxyServer(
      */
     private fun readInitialConnectPayload(clientIn: BufferedInputStream): ByteArray {
         val firstChunk = ByteArray(4096)
-        val firstLen = runCatching { clientIn.read(firstChunk) }.getOrDefault(-1)
+        // Deliberately not swallowed: a SocketTimeoutException here is the preface timeout firing,
+        // and the caller must tear the half-open tunnel down instead of relaying it.
+        val firstLen = try {
+            clientIn.read(firstChunk)
+        } catch (_: SocketTimeoutException) {
+            throw SocketTimeoutException("CONNECT preface timed out")
+        }
         if (firstLen <= 0) return ByteArray(0)
 
         // If this is not a TLS Handshake record (0x16 0x03 ...), hand the raw bytes over untouched.
@@ -546,7 +590,8 @@ class LocalFilteringProxyServer(
         targetPort: Int,
         upstreamProxy: Pair<String, Int>?,
         dpiConfig: DpiBypassConfig,
-        clientOut: OutputStream?
+        clientOut: OutputStream?,
+        clientIp: String
     ): Socket? {
         if (upstreamProxy != null) {
             val (proxyHost, proxyPort) = upstreamProxy
@@ -631,6 +676,7 @@ class LocalFilteringProxyServer(
 
         val candidates = resolveCandidateAddresses(connectHost)
         for (addr in candidates) {
+            if (connectDestinationRefusal(clientIp, listOf(addr)) != null) continue
             val socket = Socket()
             if (!protectSocket(socket)) {
                 runCatching { socket.close() }
@@ -647,21 +693,27 @@ class LocalFilteringProxyServer(
             runCatching { socket.close() }
         }
 
-        // Last-resort direct hostname connect if custom resolution returned nothing
-        val fallback = Socket()
-        return try {
+        // Last-resort connect if custom resolution returned nothing. The address is resolved here
+        // (never handed to the socket as a name) so the destination guard covers this path too.
+        val fallbackCandidates = runCatching {
+            sortIpv4First(InetAddress.getAllByName(connectHost).toList())
+        }.getOrDefault(emptyList())
+        for (addr in fallbackCandidates) {
+            if (connectDestinationRefusal(clientIp, listOf(addr)) != null) continue
+            val fallback = Socket()
             if (!protectSocket(fallback)) {
                 runCatching { fallback.close() }
-                return null
+                continue
             }
             fallback.tcpNoDelay = dpiConfig.mode != DpiBypassMode.OFF
             fallback.keepAlive = dpiConfig.idleKeepAliveEnabled
-            fallback.connect(InetSocketAddress(connectHost, targetPort), 5_500)
-            fallback
-        } catch (_: Exception) {
+            val connected = runCatching {
+                fallback.connect(InetSocketAddress(addr, targetPort), 5_500)
+            }.isSuccess
+            if (connected) return fallback
             runCatching { fallback.close() }
-            null
         }
+        return null
     }
 
     private fun decisionFor(
@@ -785,7 +837,8 @@ class LocalFilteringProxyServer(
             targetPort = targetPort,
             upstreamProxy = null,
             dpiConfig = dpiConfig,
-            clientOut = clientOut
+            clientOut = clientOut,
+            clientIp = clientIp
         ) ?: run {
             runCatching { client.close() }
             return
@@ -1092,25 +1145,111 @@ class LocalFilteringProxyServer(
             }.getOrDefault(emptyList())
         }
 
+        /**
+         * Splits an authority into host and port, returning an empty host when it is malformed.
+         *
+         * A bad authority must never fall back to the default port: `CONNECT host:99x` previously
+         * became a tunnel to port 443, and a bare IPv6 address was split at its last colon so
+         * `2001:db8::1` turned into host `2001:db8:` on port 1. Both are rejected now.
+         */
         fun parseAuthority(authority: String, defaultPort: Int): Pair<String, Int> {
             val trimmed = authority.trim()
             if (trimmed.isEmpty()) return "" to defaultPort
+
+            val host: String
+            val portText: String?
             if (trimmed.startsWith("[")) {
                 val endBracket = trimmed.indexOf(']')
-                if (endBracket > 0) {
-                    val host = trimmed.substring(1, endBracket)
-                    val portPart = trimmed.substring(endBracket + 1).removePrefix(":")
-                    val port = portPart.toIntOrNull() ?: defaultPort
-                    return host to port
+                if (endBracket <= 1) return "" to defaultPort
+                host = trimmed.substring(1, endBracket)
+                val rest = trimmed.substring(endBracket + 1)
+                portText = when {
+                    rest.isEmpty() -> null
+                    rest.startsWith(":") -> rest.substring(1)
+                    else -> return "" to defaultPort
+                }
+            } else if (trimmed.count { it == ':' } >= 2) {
+                // Unbracketed IPv6: RFC 3986 requires brackets before a port, so the whole string
+                // is the host and nothing here may be mistaken for a port.
+                host = trimmed
+                portText = null
+            } else {
+                val colonIdx = trimmed.lastIndexOf(':')
+                if (colonIdx == 0) return "" to defaultPort
+                if (colonIdx > 0) {
+                    host = trimmed.substring(0, colonIdx).trim()
+                    portText = trimmed.substring(colonIdx + 1).trim()
+                } else {
+                    host = trimmed
+                    portText = null
                 }
             }
-            val colonIdx = trimmed.lastIndexOf(':')
-            return if (colonIdx > 0) {
-                val host = trimmed.substring(0, colonIdx).trim()
-                val port = trimmed.substring(colonIdx + 1).toIntOrNull() ?: defaultPort
-                host to port
+
+            if (!isValidAuthorityHost(host)) return "" to defaultPort
+            val port = if (portText.isNullOrEmpty()) {
+                defaultPort
             } else {
-                trimmed to defaultPort
+                portText.toIntOrNull() ?: return "" to defaultPort
+            }
+            if (port !in 1..65535) return "" to defaultPort
+            return host to port
+        }
+
+        private fun isValidAuthorityHost(host: String): Boolean {
+            if (host.isEmpty() || host.length > 253) return false
+            if (host.any { it.isWhitespace() || it.isISOControl() }) return false
+            if (host.any { it == '/' || it == '@' || it == '?' || it == '#' || it == '\\' || it == '[' || it == ']' }) {
+                return false
+            }
+            if (host.count { it == ':' } >= 2) {
+                return host.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+            }
+            return host.all { it.isLetterOrDigit() || it == '.' || it == '-' || it == '_' }
+        }
+
+        /** True for clients that already have host-local access, i.e. the device's own apps. */
+        internal fun isLoopbackClient(clientIp: String): Boolean {
+            val ip = clientIp.trim().removeSurrounding("[", "]").substringBefore('%')
+            if (ip.isEmpty()) return false
+            return runCatching { InetAddress.getByName(ip).isLoopbackAddress }.getOrDefault(false)
+        }
+
+        /** Loopback, private, link-local, unspecified and multicast destinations. */
+        internal fun isForbiddenProxyDestination(address: InetAddress): Boolean {
+            if (address.isAnyLocalAddress || address.isLoopbackAddress ||
+                address.isLinkLocalAddress || address.isMulticastAddress
+            ) {
+                return true
+            }
+            val bytes = address.address
+            if (address is Inet4Address) {
+                val first = bytes[0].toInt() and 0xFF
+                val second = bytes[1].toInt() and 0xFF
+                return first == 0 || first == 10 ||
+                    (first == 172 && second in 16..31) ||
+                    (first == 192 && second == 168) ||
+                    first >= 224
+            }
+            if (address is Inet6Address) {
+                // fc00::/7 unique-local addresses.
+                return (bytes[0].toInt() and 0xFE) == 0xFC
+            }
+            return true
+        }
+
+        /**
+         * Refusal reason for a resolved destination, or null when it may be proxied.
+         *
+         * Any forbidden candidate refuses the whole host: a name that resolves to both a public and
+         * a private address must not be usable to reach the private one.
+         */
+        internal fun connectDestinationRefusal(clientIp: String, addresses: List<InetAddress>): String? {
+            if (addresses.isEmpty()) return null
+            if (isLoopbackClient(clientIp)) return null
+            return if (addresses.any { isForbiddenProxyDestination(it) }) {
+                "Destination not allowed"
+            } else {
+                null
             }
         }
 

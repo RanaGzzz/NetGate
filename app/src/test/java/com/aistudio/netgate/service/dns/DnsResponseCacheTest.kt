@@ -126,6 +126,14 @@ class DnsResponseCacheTest {
     }
 
     @Test
+    fun `a zero ttl answer is never cached`() {
+        val response = buildResponse("zero.test", ttlSeconds = 0L)
+        assertEquals(0L, DnsResponseCache.minAnswerTtlSeconds(response))
+        assertEquals(false, DnsResponseCache.put("zero.test", DnsRecordType.A, response, nowMs = 0L))
+        assertNull(DnsResponseCache.get("zero.test", DnsRecordType.A, nowMs = 0L))
+    }
+
+    @Test
     fun `clear empties the cache`() {
         DnsResponseCache.put("example.com", DnsRecordType.A, buildResponse("example.com"), nowMs = 0L)
         DnsResponseCache.clear()
