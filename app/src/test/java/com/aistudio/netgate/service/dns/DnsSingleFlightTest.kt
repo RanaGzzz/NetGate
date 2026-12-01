@@ -282,4 +282,71 @@ class DnsSingleFlightTest {
         assertEquals("Leader", result.label)
         assertEquals(1, result.antiPoisonTrips)
     }
+
+    @Test
+    fun `follower waits are counted with their duration`() {
+        val flight = DnsSingleFlight()
+        val start = CountDownLatch(1)
+        val ready = CountDownLatch(3)
+        val results = arrayOfNulls<DnsUpstreamResponse>(4)
+        val leader = thread(start = true) {
+            start.await()
+            results[0] = flight.resolve(query(txId = 0xa000)) {
+                Thread.sleep(200)
+                DnsUpstreamResponse(payload = answer(), label = "Leader")
+            }
+        }
+        val followers = (0 until 3).map { index ->
+            thread(start = true) {
+                start.await()
+                ready.countDown()
+                val ownQuery = query(txId = 0xa100 + index)
+                results[index + 1] = flight.resolve(ownQuery) {
+                    DnsUpstreamResponse(payload = answered(ownQuery), label = "Own attempt")
+                }
+            }
+        }
+        start.countDown()
+        assertTrue("followers reached the flight", ready.await(2, TimeUnit.SECONDS))
+        leader.join(5_000)
+        followers.forEach { it.join(5_000) }
+
+        val stats = flight.stats()
+        assertEquals("three duplicates waited", 3, stats.followerWaits)
+        assertEquals("none gave up", 0, stats.followerTimeouts)
+        assertTrue("a slow leader makes slow waits", stats.followerSlowWaits >= 1)
+        assertTrue("the wait duration is recorded", stats.followerWaitMaxMs >= 50)
+        assertTrue("the mean is derived from the total", stats.followerWaitTotalMs >= stats.followerWaitMaxMs)
+        assertEquals("no entries left behind", 0, stats.inFlight)
+    }
+
+    @Test
+    fun `a follower that gives up is counted as a timeout`() {
+        val flight = DnsSingleFlight(awaitMs = 80)
+        val start = CountDownLatch(1)
+        val results = arrayOfNulls<DnsUpstreamResponse>(2)
+        val leader = thread(start = true) {
+            start.await()
+            results[0] = flight.resolve(query(txId = 0xb000)) {
+                Thread.sleep(500)
+                DnsUpstreamResponse(payload = answer(), label = "Slow")
+            }
+        }
+        val follower = thread(start = true) {
+            Thread.sleep(20)
+            val ownQuery = query(txId = 0xb100)
+            results[1] = flight.resolve(ownQuery) {
+                DnsUpstreamResponse(payload = answered(ownQuery), label = "Own attempt")
+            }
+        }
+        start.countDown()
+        leader.join(5_000)
+        follower.join(5_000)
+
+        val stats = flight.stats()
+        assertEquals(1, stats.followerWaits)
+        assertEquals("budget exhaustion is visible", 1, stats.followerTimeouts)
+        assertEquals("the follower still answered itself", "Own attempt", results[1]?.label)
+        assertTrue("the timed wait lasted about the budget", stats.followerWaitMaxMs >= 60)
+    }
 }

@@ -1,5 +1,28 @@
 package com.aistudio.netgate.service.dns
 
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Follower-wait instrumentation for [DnsSingleFlight]: how often a duplicate query has to wait on an
+ * in-flight leader, and how long that wait lasts.
+ *
+ * It exists to decide whether the synchronous follower wait needs a suspend migration. A wait is
+ * "slow" when it lasts at least [DnsSingleFlight.SLOW_WAIT_MS]; a "timeout" is a wait that ran out
+ * of the await budget and forced the follower to resolve on its own.
+ */
+data class DnsSingleFlightStats(
+    val followerWaits: Long,
+    val followerSlowWaits: Long,
+    val followerTimeouts: Long,
+    val followerWaitTotalMs: Long,
+    val followerWaitMaxMs: Long,
+    val inFlight: Int
+) {
+    /** Mean wait over [followerWaits]; zero when nobody has waited yet. */
+    val followerWaitAverageMs: Long
+        get() = if (followerWaits == 0L) 0L else followerWaitTotalMs / followerWaits
+}
+
 /**
  * Coalesces identical concurrent upstream resolutions into one.
  *
@@ -63,8 +86,32 @@ class DnsSingleFlight(
     private val inFlight = HashMap<QueryKey, Flight>()
     private val mapLock = Object()
 
+    private val followerWaits = AtomicLong(0L)
+    private val followerSlowWaits = AtomicLong(0L)
+    private val followerTimeouts = AtomicLong(0L)
+    private val followerWaitTotalNanos = AtomicLong(0L)
+    private val followerWaitMaxNanos = AtomicLong(0L)
+
     /** Number of questions currently being resolved; for tests and diagnostics. */
     fun inFlightCount(): Int = synchronized(mapLock) { inFlight.size }
+
+    /** Cumulative follower-wait counters; diagnostics only, never consulted by [resolve]. */
+    fun stats(): DnsSingleFlightStats = DnsSingleFlightStats(
+        followerWaits = followerWaits.get(),
+        followerSlowWaits = followerSlowWaits.get(),
+        followerTimeouts = followerTimeouts.get(),
+        followerWaitTotalMs = followerWaitTotalNanos.get() / 1_000_000L,
+        followerWaitMaxMs = followerWaitMaxNanos.get() / 1_000_000L,
+        inFlight = inFlightCount()
+    )
+
+    private fun recordFollowerWait(elapsedNanos: Long, timedOut: Boolean) {
+        followerWaits.incrementAndGet()
+        followerWaitTotalNanos.addAndGet(elapsedNanos)
+        followerWaitMaxNanos.updateAndGet { previous -> maxOf(previous, elapsedNanos) }
+        if (elapsedNanos >= SLOW_WAIT_NANOS) followerSlowWaits.incrementAndGet()
+        if (timedOut) followerTimeouts.incrementAndGet()
+    }
 
     /**
      * Returns the answer for [queryPayload], running [resolve] at most once for concurrent callers
@@ -90,7 +137,10 @@ class DnsSingleFlight(
         }
 
         if (!ticket.isLeader) {
-            val shared = await(ticket.flight) ?: return resolve()
+            val waitStartedAtNanos = System.nanoTime()
+            val shared = await(ticket.flight)
+            recordFollowerWait(System.nanoTime() - waitStartedAtNanos, timedOut = shared == null)
+            if (shared == null) return resolve()
             return shared.withTransactionIdOf(queryPayload)
         }
 
@@ -141,5 +191,10 @@ class DnsSingleFlight(
     companion object {
         const val DEFAULT_MAX_IN_FLIGHT = 128
         const val DEFAULT_AWAIT_MS = 3_000L
+
+        /** A follower wait at or above this is long enough to matter for a dispatcher thread. */
+        const val SLOW_WAIT_MS = 100L
+
+        private const val SLOW_WAIT_NANOS = SLOW_WAIT_MS * 1_000_000L
     }
 }

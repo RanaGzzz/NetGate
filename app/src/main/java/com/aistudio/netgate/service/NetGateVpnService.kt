@@ -42,7 +42,9 @@ import com.aistudio.netgate.data.network.NetworkSnapshotProvider
 import com.aistudio.netgate.service.dns.DnsEngine
 import com.aistudio.netgate.service.dns.DnsOutcome
 import com.aistudio.netgate.service.dns.DnsResolutionContext
+import com.aistudio.netgate.service.dns.DnsResolutionContextCache
 import com.aistudio.netgate.service.dns.DnsResponseCache
+import com.aistudio.netgate.service.dns.DnsSingleFlightStats
 import com.aistudio.netgate.service.dns.DnsSocketPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
@@ -1531,6 +1533,10 @@ class NetGateVpnService : VpnService() {
     private val dnsInFlight = AtomicInteger(0)
     private val droppedDnsQueries = AtomicLong(0L)
 
+    /** Last single-flight snapshot written to the log; see [logDnsSingleFlightStats]. */
+    @Volatile
+    private var lastLoggedSingleFlightStats: DnsSingleFlightStats? = null
+
     private fun recordInterceptedAppPacket(
         parsed: ParsedIpPacket,
         domainOrHost: String,
@@ -1972,7 +1978,7 @@ class NetGateVpnService : VpnService() {
      * and the tunnel's self-exclusion setup). Every DNS query and proxy lookup used to rebuild it.
      */
     private val dnsResolutionContextCache =
-        com.aistudio.netgate.service.dns.DnsResolutionContextCache { buildDnsResolutionContext() }
+        DnsResolutionContextCache { buildDnsResolutionContext() }
 
     private fun dnsResolutionContext(): DnsResolutionContext = dnsResolutionContextCache.current()
 
@@ -2148,12 +2154,42 @@ class NetGateVpnService : VpnService() {
      * events within [DNS_STATS_MIN_PUBLISH_INTERVAL_MS] fold into one trailing publish, and the counters
      * themselves are read at publish time so nothing is lost.
      */
+    /**
+     * Diagnostic only. Records how often a duplicate DNS query had to wait on an in-flight leader and
+     * how long it waited, so the synchronous follower wait can be judged on evidence. Writes one line
+     * per change on the existing stats-publish cadence; the text is fixed and carries no hostnames.
+     *
+     * The change test deliberately ignores [DnsSingleFlightStats.inFlight]: it moves on almost every
+     * publish, so comparing whole snapshots would log continuously instead of only on new evidence.
+     */
+    private fun logDnsSingleFlightStats() {
+        val stats = dnsEngine.singleFlightStats()
+        val previous = lastLoggedSingleFlightStats
+        if (previous != null &&
+            previous.followerWaits == stats.followerWaits &&
+            previous.followerSlowWaits == stats.followerSlowWaits &&
+            previous.followerTimeouts == stats.followerTimeouts &&
+            previous.followerWaitTotalMs == stats.followerWaitTotalMs &&
+            previous.followerWaitMaxMs == stats.followerWaitMaxMs
+        ) {
+            return
+        }
+        lastLoggedSingleFlightStats = stats
+        AppLog.info(
+            "Dns",
+            "single-flight followers=${stats.followerWaits} slow=${stats.followerSlowWaits} " +
+                "timeouts=${stats.followerTimeouts} avgMs=${stats.followerWaitAverageMs} " +
+                "maxMs=${stats.followerWaitMaxMs} inFlight=${stats.inFlight}"
+        )
+    }
+
     private fun publishDnsStatsOnly() {
         dnsStatsPublisher.request()
     }
 
     private fun publishDnsStatsNow() {
         if (stopping) return
+        logDnsSingleFlightStats()
         val current = _runtimeState.value
         val recentSnapshot = synchronized(recentBlockedLock) { recentBlockedQueue.toList() }
         val logSnapshot = synchronized(dnsLogLock) { dnsLogQueue.toList() }

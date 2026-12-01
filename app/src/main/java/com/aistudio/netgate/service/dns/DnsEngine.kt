@@ -25,6 +25,9 @@ class DnsEngine(
     private val singleFlight: DnsSingleFlight = DnsSingleFlight()
 ) {
 
+    /** Follower-wait evidence for [singleFlight]; diagnostics only. */
+    fun singleFlightStats(): DnsSingleFlightStats = singleFlight.stats()
+
     /** Parses an intercepted UDP/53 packet; returns null for non-DNS or malformed traffic. */
     fun parseUdpQuery(packet: ByteArray, length: Int): ParsedDnsQuery? {
         return DnsPacketParser.parseUdpDnsQuery(packet, length)
