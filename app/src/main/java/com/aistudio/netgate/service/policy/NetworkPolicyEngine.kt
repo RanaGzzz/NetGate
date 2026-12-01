@@ -68,16 +68,12 @@ object NetworkPolicyEngine {
         }
 
         // 3. Local Firewall UID / Package Blocking
-        if (context.isFirewall) {
-            val isUidBlocked = context.appUid != null && context.appUid in policy.blockedUids
-            val isPkgBlocked = context.appPackage != null && context.appPackage in policy.blockedPackages
-            if (isUidBlocked || isPkgBlocked) {
-                return PolicyDecision.Block(
-                    reason = "App Firewall",
-                    isAdBlock = false,
-                    category = PolicyDecision.BlockCategory.APP_FIREWALL
-                )
-            }
+        if (context.isFirewall && isAppBlocked(policy, context.appUid, context.appPackage)) {
+            return PolicyDecision.Block(
+                reason = "App Firewall",
+                isAdBlock = false,
+                category = PolicyDecision.BlockCategory.APP_FIREWALL
+            )
         }
 
         // 4. Anti-DoH Canary Checks (Enforced before explicit whitelist - Whitelist Security Precedence)
@@ -206,6 +202,23 @@ object NetworkPolicyEngine {
             lookupLatencyMicros = adLookupLatencyMicros
         )
     }
+
+    /**
+     * Per-app firewall decision: true when [appUid] or any package in [appPackages] is on the
+     * snapshot's blocked sets.
+     *
+     * This is the one place the per-app rule is evaluated; the DNS/TUN path reaches it through
+     * [evaluate] and the local proxy asks it directly for an accepted socket's owner, so the two
+     * paths can never disagree about which apps the firewall blocks.
+     */
+    fun isAppBlocked(policy: NetworkPolicy, appUid: Int?, appPackages: Collection<String>): Boolean {
+        if (appUid != null && appUid in policy.blockedUids) return true
+        return appPackages.any { it in policy.blockedPackages }
+    }
+
+    /** [isAppBlocked] for callers that hold a single package name. */
+    fun isAppBlocked(policy: NetworkPolicy, appUid: Int?, appPackage: String?): Boolean =
+        isAppBlocked(policy, appUid, listOfNotNull(appPackage))
 
     /**
      * Resolves SafeSearch or YouTube restricted mode alias for [rawHost] if configured.

@@ -317,6 +317,66 @@ class NetworkPolicyEngineTest {
         assertEquals(PolicyDecision.BlockCategory.APP_FIREWALL, (pkgDecision as PolicyDecision.Block).category)
     }
 
+    @Test
+    fun `shared per-app decision matches evaluate and stays firewall-scoped`() {
+        val policy = NetworkPolicy(
+            blockedUids = setOf(10150),
+            blockedPackages = setOf("com.blocked.app")
+        )
+
+        // Direct helper used by the local proxy for an accepted socket's owner.
+        assertTrue(NetworkPolicyEngine.isAppBlocked(policy, 10150, listOf("com.allowed.app")))
+        assertTrue(NetworkPolicyEngine.isAppBlocked(policy, 10151, listOf("com.blocked.app")))
+        assertFalse(NetworkPolicyEngine.isAppBlocked(policy, 10151, listOf("com.allowed.app")))
+        assertFalse(NetworkPolicyEngine.isAppBlocked(policy, null, emptyList()))
+
+        // The same decision the DNS/TUN path reaches through evaluate().
+        val firewallContext = PolicyContext.forFirewall(appUid = 10150, appPackage = "com.allowed.app")
+        val firewallDecision = NetworkPolicyEngine.evaluate("example.com", firewallContext, policy)
+        assertTrue((firewallDecision as PolicyDecision.Block).category == PolicyDecision.BlockCategory.APP_FIREWALL)
+
+        // Hotspot traffic has no local app identity, so the per-app rule never applies there.
+        val hotspotContext = PolicyContext(
+            source = PolicyContext.PolicySource.HOTSPOT_CLIENT,
+            clientIp = "192.168.43.99",
+            appUid = 10150
+        )
+        assertTrue(NetworkPolicyEngine.evaluate("example.com", hotspotContext, policy).isAllowed)
+    }
+
+    @Test
+    fun `shared explicit-allowlist decision preserves strict profile outcomes`() {
+        val policy = NetworkPolicy.fromPreferencesAndRules(
+            prefs = FirewallPreferencesState(websiteFilterMode = WebsiteFilterMode.WHITELIST_ONLY),
+            websiteRules = listOf(
+                WebsiteRuleEntity(domain = "https://www.school.edu/index.html", ruleType = WebsiteRuleType.ALLOW),
+                WebsiteRuleEntity(domain = "kids.school.edu", ruleType = WebsiteRuleType.BLOCK),
+                WebsiteRuleEntity(domain = "disabled.org", ruleType = WebsiteRuleType.ALLOW, isEnabled = false),
+                WebsiteRuleEntity(
+                    domain = "expired.org",
+                    ruleType = WebsiteRuleType.ALLOW,
+                    expiresAtMillis = 1_000L
+                )
+            ),
+            adMatcher = AdBlockMatcherSnapshot.EMPTY,
+            nowMillis = 2_000L
+        )
+
+        // Strict-profile walk: exact host or subdomain of an ALLOW rule.
+        assertTrue(policy.isExplicitlyWhitelisted("school.edu"))
+        assertTrue(policy.isExplicitlyWhitelisted("portal.school.edu"))
+        // Normalization parity: mixed case, port, trailing dot and URL input.
+        assertTrue(policy.isExplicitlyWhitelisted("PORTAL.School.EDU.:443"))
+        assertTrue(policy.isExplicitlyWhitelisted("https://sub.school.edu/path"))
+
+        // A more specific BLOCK still wins, exactly as the rule walk did before.
+        assertFalse(policy.isExplicitlyWhitelisted("kids.school.edu"))
+        // No rule at all, a disabled rule and an expired rule are all not allowlisted.
+        assertFalse(policy.isExplicitlyWhitelisted("github.com"))
+        assertFalse(policy.isExplicitlyWhitelisted("disabled.org"))
+        assertFalse(policy.isExplicitlyWhitelisted("expired.org"))
+    }
+
     // =========================================================================
     // 8. Hotspot Client & Quota Parity Tests
     // =========================================================================

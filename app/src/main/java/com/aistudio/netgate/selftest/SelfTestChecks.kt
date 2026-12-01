@@ -33,6 +33,8 @@ import com.aistudio.netgate.service.PerAppFirewallEngine
 import com.aistudio.netgate.service.WireGuardConfigHelper
 import com.aistudio.netgate.service.OpenVpnConfigHelper
 import com.aistudio.netgate.service.dns.DnsEngine
+import com.aistudio.netgate.service.dns.DnsRecordType
+import com.aistudio.netgate.service.dns.DnsResponseBuilder
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.security.KeystoreSecretBox
 import com.aistudio.netgate.service.backup.EncryptedBackupManager
@@ -903,20 +905,11 @@ object SelfTestChecks {
      * response construction run without touching the network or any real host.
      */
     private fun buildDnsQueryPacket(ipv6: Boolean): ByteArray {
-        val dns = ByteArrayOutputStream()
-        dns.write(0x12); dns.write(0x34)
-        dns.write(0x01); dns.write(0x00)
-        dns.write(0x00); dns.write(0x01)
-        dns.write(ByteArray(6))
-        for (label in SELF_TEST_DOMAIN.split('.').filter { it.isNotEmpty() }) {
-            val bytes = label.toByteArray(Charsets.US_ASCII)
-            dns.write(bytes.size)
-            dns.write(bytes)
-        }
-        dns.write(0x00)
-        dns.write(0x00); dns.write(0x01) // A
-        dns.write(0x00); dns.write(0x01) // IN
-        val payload = dns.toByteArray()
+        val payload = DnsResponseBuilder.buildQueryPayload(
+            domain = SELF_TEST_DOMAIN,
+            qType = DnsRecordType.A,
+            transactionId = 0x1234
+        )
 
         val srcPort = 53_535
         val dstPort = 53

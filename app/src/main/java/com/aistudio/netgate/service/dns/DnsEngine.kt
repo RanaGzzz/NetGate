@@ -4,6 +4,7 @@ import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
+import java.net.InetAddress
 
 /**
  * The single DNS processing pipeline.
@@ -39,16 +40,57 @@ class DnsEngine(
         return responder.buildBlockedDnsResponsePacket(query)
     }
 
-    /**
-     * Resolves a raw DNS payload (no policy evaluation) through the standard transport chain.
-     * Used by the HTTPS proxy for its internal A/AAAA lookups so there is exactly one resolver.
-     */
-    fun resolveRaw(
-        dnsPayload: ByteArray,
+    /** Builds a single-question A/AAAA query payload with a fresh transaction ID. */
+    fun buildQueryPayload(
         domain: String,
-        resolutionContext: DnsResolutionContext
-    ): DnsUpstreamResponse {
-        return transportManager.resolve(dnsPayload, domain, resolutionContext)
+        qType: Int,
+        transactionId: Int = (System.nanoTime() and 0xFFFFL).toInt()
+    ): ByteArray = DnsResponseBuilder.buildQueryPayload(domain, qType, transactionId)
+
+    /**
+     * Resolves [domain] to addresses through the standard transport chain, IPv4 first.
+     *
+     * A numeric literal is returned directly. Otherwise an A query is tried, then AAAA when A
+     * yields nothing usable. [isPoisoned] lets the owner reject a forged answer set (the VPN's
+     * anti-poison guard) before its records are converted; rejecting it falls through to the next
+     * family, and an empty result means the caller's system-resolver fallback should run.
+     */
+    fun resolveAddresses(
+        domain: String,
+        resolutionContext: DnsResolutionContext,
+        isPoisoned: (List<String>) -> Boolean = { false }
+    ): List<InetAddress> {
+        val clean = domain.trim().trimEnd('.').removeSurrounding("[", "]")
+        if (clean.isEmpty()) return emptyList()
+        if (isIpLiteral(clean)) {
+            return runCatching { listOf(InetAddress.getByName(clean)) }.getOrDefault(emptyList())
+        }
+        val ipv4 = resolveRecordAddresses(clean, DnsRecordType.A, resolutionContext, isPoisoned)
+        if (ipv4.isNotEmpty()) return ipv4
+        return resolveRecordAddresses(clean, DnsRecordType.AAAA, resolutionContext, isPoisoned)
+    }
+
+    private fun resolveRecordAddresses(
+        domain: String,
+        qType: Int,
+        resolutionContext: DnsResolutionContext,
+        isPoisoned: (List<String>) -> Boolean
+    ): List<InetAddress> {
+        val payload = buildQueryPayload(domain, qType)
+        val response = transportManager.resolve(payload, domain, resolutionContext).payload
+            ?: return emptyList()
+        val ips = DnsPacketParser.extractResolvedIpsFromDnsResponse(response)
+        if (ips.isEmpty() || isPoisoned(ips)) return emptyList()
+        return ips.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
+    }
+
+    private fun isIpLiteral(host: String): Boolean {
+        if (':' in host) return true
+        val parts = host.split('.')
+        return parts.size == 4 && parts.all { part ->
+            val n = part.toIntOrNull()
+            n != null && n in 0..255
+        }
     }
 
     /**

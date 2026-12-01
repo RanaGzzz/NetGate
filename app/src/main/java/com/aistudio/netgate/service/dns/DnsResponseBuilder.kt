@@ -10,6 +10,30 @@ import java.io.ByteArrayOutputStream
  */
 object DnsResponseBuilder {
 
+    /**
+     * Builds a single-question recursive query payload for [domain], preserving the byte layout
+     * the proxy's A/AAAA lookups have always sent (RD=1, QDCOUNT=1, empty additional section).
+     */
+    fun buildQueryPayload(domain: String, qType: Int, transactionId: Int): ByteArray {
+        val out = ByteArrayOutputStream(64)
+        out.write((transactionId ushr 8) and 0xFF)
+        out.write(transactionId and 0xFF)
+        out.write(0x01); out.write(0x00)
+        out.write(0x00); out.write(0x01)
+        out.write(ByteArray(6))
+        for (label in domain.split('.')) {
+            if (label.isEmpty() || label.length > 63) continue
+            val bytes = label.toByteArray(Charsets.US_ASCII)
+            out.write(bytes.size)
+            out.write(bytes)
+        }
+        out.write(0x00)
+        out.write((qType ushr 8) and 0xFF)
+        out.write(qType and 0xFF)
+        out.write(0x00); out.write(0x01) // QCLASS = IN
+        return out.toByteArray()
+    }
+
     /** Builds the alias query while preserving the original QTYPE/QCLASS. */
     fun buildRewrittenQueryPayload(originalQuery: ParsedDnsQuery, aliasDomain: String): ByteArray? {
         if (originalQuery.questionEndOffset > originalQuery.dnsPayload.size ||

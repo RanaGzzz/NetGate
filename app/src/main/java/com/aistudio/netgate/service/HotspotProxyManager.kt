@@ -10,7 +10,6 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
-import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotClientInfo
@@ -362,7 +361,7 @@ object HotspotProxyManager {
                     base
                 }
             HotspotFilterProfile.STRICT ->
-                if (base.allow && !isAllowlisted(host, bundle.websiteRules)) {
+                if (base.allow && !bundle.policy.isExplicitlyWhitelisted(host)) {
                     ProxyFilterDecision(
                         allow = false,
                         reason = "Strict profile: domain is not on the allowlist"
@@ -370,16 +369,6 @@ object HotspotProxyManager {
                 } else {
                     base
                 }
-        }
-    }
-
-    private fun isAllowlisted(host: String, rules: List<WebsiteRuleEntity>): Boolean {
-        val clean = host.trim().trimEnd('.').lowercase()
-        if (clean.isEmpty()) return false
-        return rules.any { rule ->
-            rule.isEnabled &&
-                rule.ruleType == WebsiteRuleType.ALLOW &&
-                (clean == rule.domain || clean.endsWith(".${rule.domain}"))
         }
     }
 

@@ -78,7 +78,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -1344,11 +1343,6 @@ class NetGateVpnService : VpnService() {
         val cleanHost = host.trim().trimEnd('.').removeSurrounding("[", "]")
         if (cleanHost.isEmpty()) return emptyList()
 
-        // Numeric IP literals don't need DNS resolution
-        if (isIpLiteral(cleanHost)) {
-            return runCatching { listOf(InetAddress.getByName(cleanHost)) }.getOrDefault(emptyList())
-        }
-
         val now = System.currentTimeMillis()
         proxyAddressCache[cleanHost.lowercase()]?.let { cached ->
             if (now < cached.expiresAtMs && cached.addresses.isNotEmpty()) {
@@ -1356,40 +1350,17 @@ class NetGateVpnService : VpnService() {
             }
         }
 
-        val resolved = mutableListOf<InetAddress>()
         val antiPoison = latestAntiDnsPoisonEnabled
 
-        // Query A (IPv4) first via NetGate's DoH / DoTCP / Anti-Poisoned DNS so blocked/poisoned
-        // domains still resolve cleanly and never stall on unreachable IPv6 routes.
-        val ipv4Query = buildRawDnsQuery(cleanHost, qType = 1)
-        val aResp = dnsEngine.resolveRaw(ipv4Query, cleanHost, buildDnsResolutionContext()).payload
-        if (aResp != null) {
-            val ips = DnsPacketFilter.extractResolvedIpsFromDnsResponse(aResp)
-            val safeIps = if (antiPoison && DpiBypassEngine.isLikelyForgedDnsResponse(cleanHost, ips)) {
-                emptyList()
-            } else {
-                ips
+        // Query A (IPv4) first through NetGate's DoH / DoTCP / Anti-Poisoned DNS so blocked or
+        // poisoned domains still resolve cleanly and never stall on unreachable IPv6 routes.
+        val resolved = dnsEngine.resolveAddresses(
+            domain = cleanHost,
+            resolutionContext = buildDnsResolutionContext(),
+            isPoisoned = { ips ->
+                antiPoison && DpiBypassEngine.isLikelyForgedDnsResponse(cleanHost, ips)
             }
-            for (ipStr in safeIps) {
-                runCatching { InetAddress.getByName(ipStr) }.getOrNull()?.let(resolved::add)
-            }
-        }
-
-        if (resolved.isEmpty()) {
-            val ipv6Query = buildRawDnsQuery(cleanHost, qType = 28)
-            val aaaaResp = dnsEngine.resolveRaw(ipv6Query, cleanHost, buildDnsResolutionContext()).payload
-            if (aaaaResp != null) {
-                val ips = DnsPacketFilter.extractResolvedIpsFromDnsResponse(aaaaResp)
-                val safeIps = if (antiPoison && DpiBypassEngine.isLikelyForgedDnsResponse(cleanHost, ips)) {
-                    emptyList()
-                } else {
-                    ips
-                }
-                for (ipStr in safeIps) {
-                    runCatching { InetAddress.getByName(ipStr) }.getOrNull()?.let(resolved::add)
-                }
-            }
-        }
+        ).toMutableList()
 
         if (resolved.isEmpty()) {
             val osAddrs = LocalFilteringProxyServer.defaultResolveAddressesIpv4First(cleanHost)
@@ -1407,37 +1378,6 @@ class NetGateVpnService : VpnService() {
             )
         }
         return ordered
-    }
-
-    private fun isIpLiteral(host: String): Boolean {
-        if (':' in host) return true
-        val parts = host.split('.')
-        return parts.size == 4 && parts.all { part ->
-            val n = part.toIntOrNull()
-            n != null && n in 0..255
-        }
-    }
-
-    private fun buildRawDnsQuery(domain: String, qType: Int): ByteArray {
-        val out = ByteArrayOutputStream(64)
-        // Random-ish TxID + standard recursive query flags (RD=1, QDCOUNT=1)
-        val txId = (System.nanoTime() and 0xFFFFL).toInt()
-        out.write((txId ushr 8) and 0xFF)
-        out.write(txId and 0xFF)
-        out.write(0x01); out.write(0x00)
-        out.write(0x00); out.write(0x01)
-        out.write(ByteArray(6))
-        for (label in domain.split('.')) {
-            if (label.isEmpty() || label.length > 63) continue
-            val bytes = label.toByteArray(Charsets.US_ASCII)
-            out.write(bytes.size)
-            out.write(bytes)
-        }
-        out.write(0x00)
-        out.write((qType ushr 8) and 0xFF)
-        out.write(qType and 0xFF)
-        out.write(0x00); out.write(0x01) // QCLASS = IN
-        return out.toByteArray()
     }
 
     private fun provideUpstreamSniProxy(): Pair<String, Int>? {
@@ -1700,14 +1640,13 @@ class NetGateVpnService : VpnService() {
 
     private fun isProxyClientSocketBlocked(client: java.net.Socket): Boolean {
         val policy = policyRef.get()
-        val blockedUids = policy.blockedUids
-        val blockedPkgs = policy.blockedPackages
-        if ((blockedUids.isEmpty() && blockedPkgs.isEmpty()) || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        if ((policy.blockedUids.isEmpty() && policy.blockedPackages.isEmpty()) ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+        ) {
             return false
         }
         val owner = resolveClientSocketOwner(client) ?: return false
-        if (owner.uid in blockedUids) return true
-        return owner.packages.any { it in blockedPkgs }
+        return NetworkPolicyEngine.isAppBlocked(policy, owner.uid, owner.packages.asList())
     }
 
     /** Owner of a proxied client socket, resolved once and reused by the block check and logging. */

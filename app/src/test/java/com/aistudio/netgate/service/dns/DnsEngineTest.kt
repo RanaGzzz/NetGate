@@ -151,6 +151,24 @@ class DnsEngineTest {
         }
     }
 
+    /** UDP fake that answers from the actual query payload (used by address resolution). */
+    private class AnsweringUdpClient(
+        private val answer: (ByteArray) -> ByteArray?
+    ) : DnsUdpQueryClient {
+        val requestTypes = mutableListOf<Int>()
+
+        override fun query(
+            payload: ByteArray,
+            serverIp: String,
+            policy: DnsSocketPolicy,
+            config: DnsTransportConfig
+        ): ByteArray? {
+            requestTypes += ((payload[payload.size - 4].toInt() and 0xFF) shl 8) or
+                (payload[payload.size - 3].toInt() and 0xFF)
+            return answer(payload)
+        }
+    }
+
     private fun context(
         mode: DnsTransportMode = DnsTransportMode.DOH_WITH_FALLBACK,
         useDoh: Boolean = true
@@ -220,6 +238,57 @@ class DnsEngineTest {
         assertNull(DnsPacketParser.parseUdpDnsQuery(cut, cut.size))
         // Extraction helpers must not throw on garbage
         assertTrue(DnsPacketParser.extractResolvedIpsFromDnsResponse(ByteArray(3)).isEmpty())
+    }
+
+    // ---- Shared query construction & address resolution ------------------------------------
+
+    @Test
+    fun `buildQueryPayload emits the standard single-question query layout`() {
+        val payload = DnsResponseBuilder.buildQueryPayload("example.com", DnsRecordType.A, 0x1234)
+
+        assertArrayEquals(
+            byteArrayOf(0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0),
+            payload.copyOfRange(0, 12)
+        )
+        assertEquals(7, payload[12].toInt() and 0xFF)
+        assertEquals("example", String(payload, 13, 7, Charsets.US_ASCII))
+        assertEquals(3, payload[20].toInt() and 0xFF)
+        assertEquals(0, payload[24].toInt() and 0xFF)
+        assertEquals(DnsRecordType.A, ((payload[25].toInt() and 0xFF) shl 8) or (payload[26].toInt() and 0xFF))
+        assertEquals(1, ((payload[27].toInt() and 0xFF) shl 8) or (payload[28].toInt() and 0xFF))
+    }
+
+    @Test
+    fun `resolveAddresses prefers A records and falls back to AAAA when A is forged`() {
+        val publicIpv6 = ByteArray(16).also {
+            it[0] = 0x20; it[1] = 0x01; it[2] = 0x0D; it[3] = 0xB8.toByte(); it[15] = 0x01
+        }
+        val udp = AnsweringUdpClient { payload ->
+            val qType = ((payload[payload.size - 4].toInt() and 0xFF) shl 8) or
+                (payload[payload.size - 3].toInt() and 0xFF)
+            when (qType) {
+                DnsRecordType.A -> answerFor(payload, aRecord)
+                DnsRecordType.AAAA -> answerFor(payload, publicIpv6)
+                else -> null
+            }
+        }
+        fun newEngine() = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(FakeDohClient(), FakeTcpClient(), udp))
+        )
+        val resolutionContext = context(mode = DnsTransportMode.UDP_THEN_TCP, useDoh = false)
+
+        val addresses = newEngine().resolveAddresses("example.com", resolutionContext)
+        assertEquals(listOf("93.184.216.34"), addresses.map { it.hostAddress })
+        assertEquals(listOf(DnsRecordType.A), udp.requestTypes)
+
+        // A rejected (forged) A answer must not be used; the AAAA query answers instead.
+        val fallback = newEngine().resolveAddresses(
+            domain = "example.com",
+            resolutionContext = resolutionContext,
+            isPoisoned = { ips -> ips.contains("93.184.216.34") }
+        )
+        assertEquals(1, fallback.size)
+        assertEquals(16, fallback.single().address.size)
     }
 
     // ---- Response construction ------------------------------------------------------------
