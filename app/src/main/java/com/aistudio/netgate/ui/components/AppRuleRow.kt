@@ -59,6 +59,7 @@ import com.aistudio.netgate.data.model.formatCountdownTimer
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberIconAccent
 import com.aistudio.netgate.ui.theme.WarningAmber
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -89,7 +90,8 @@ fun AppRuleRow(
     val isBlockedRightNow = isFirewallActive && app.isBlockedOn(activeNetworkType)
     val activeTimer = app.activeTimer
     val redAccent = BlockedRed
-    val greenAccent = EmeraldPrimary
+    // The app's own accent: dominant colour of its icon (falls back to the theme accent).
+    val greenAccent = rememberIconAccent(iconBitmap) ?: MaterialTheme.colorScheme.primary
 
     val borderBrushOverride: Brush? = remember(
         isSelected,
@@ -230,7 +232,7 @@ fun AppRuleRow(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f, fill = false).autoMarquee()
                     )
                     if (app.isSystemApp) {
                         Surface(

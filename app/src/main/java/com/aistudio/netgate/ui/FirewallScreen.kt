@@ -140,6 +140,7 @@ import com.aistudio.netgate.ui.components.ExportRulesDialog
 import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.components.FloatingFrostedNavBar
+import com.aistudio.netgate.ui.components.autoMarquee
 import com.aistudio.netgate.ui.components.FrostedBackdrop
 import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.components.GlassTabItem
@@ -158,7 +159,9 @@ import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import io.github.fletchmckee.liquid.liquefiable
 import kotlinx.coroutines.launch
@@ -326,7 +329,10 @@ fun FirewallScreen(
                                 },
                                 label = "topbar_title_transition"
                             ) { key ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Text(
                                         text = when (key) {
                                             "SNI_DPI" -> stringResource(R.string.sni_dpi_title)
@@ -341,8 +347,10 @@ fun FirewallScreen(
                                             else -> stringResource(R.string.firewall_top_title)
                                         },
                                         style = MaterialTheme.typography.headlineSmall,
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth().autoMarquee()
                                     )
                                     Text(
                                         text = when (key) {
@@ -359,12 +367,17 @@ fun FirewallScreen(
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        // Long descriptions scroll sideways instead of being cropped.
+                                        modifier = Modifier.fillMaxWidth().autoMarquee()
                                     )
                                 }
                             }
                         },
+                        // Same width as the actions on the right, so the title is truly centred.
+                        navigationIcon = { Spacer(modifier = Modifier.size(52.dp)) },
                         actions = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -580,7 +593,10 @@ fun FirewallScreen(
                                         )
                                         (enter togetherWith exit).using(SizeTransform(clip = false))
                                     }
-                                    NetGateThemeStyle.NETGATE_DEFAULT -> {
+                                    NetGateThemeStyle.NETGATE_DEFAULT,
+                                    NetGateThemeStyle.NEON_AURORA,
+                                    NetGateThemeStyle.SOLAR_FLARE,
+                                    NetGateThemeStyle.QUANTUM_ICE -> {
                                         val enter = slideInHorizontally(
                                             animationSpec = tween(250, easing = FastOutSlowInEasing),
                                             initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
@@ -607,7 +623,7 @@ fun FirewallScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(
-                                    if (activeStyle == NetGateThemeStyle.LIQUID_GLASS && overlayLiquidState != null) {
+                                    if (liquidGlassActive(activeStyle, LocalBlurEngineConfig.current.style) && overlayLiquidState != null) {
                                         Modifier.liquefiable(overlayLiquidState)
                                     } else {
                                         Modifier

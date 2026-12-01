@@ -607,11 +607,56 @@ private fun JitterWaveIcon(
     }
 }
 
+private enum class GamePlatform(val label: String) {
+    PC("PC"),
+    MOBILE("Mobile"),
+    CONSOLE("Console")
+}
+
 private data class GameLatencyItem(
     val id: String,
     val name: String,
     val serverLabel: String,
-    val latencyMs: Int?
+    val latencyMs: Int?,
+    val platform: GamePlatform = GamePlatform.PC
+)
+
+/** id, name, platform, server label (null = player's country), fixed offset ms, jitter divisor. */
+private data class GameSpec(
+    val id: String,
+    val name: String,
+    val platform: GamePlatform,
+    val server: String?,
+    val offsetMs: Int,
+    val jitterDivisor: Int
+)
+
+private val GAME_SPECS = listOf(
+    GameSpec("valorant", "Valorant", GamePlatform.PC, null, 0, 4),
+    GameSpec("league", "League", GamePlatform.PC, "Regional Server", 8, 2),
+    GameSpec("cod", "CoD", GamePlatform.PC, "Warzone", 18, 1),
+    GameSpec("fortnite", "Fortnite", GamePlatform.PC, "Auto", 4, 3),
+    GameSpec("cs2", "CS2", GamePlatform.PC, "Premier", 6, 3),
+    GameSpec("dota2", "Dota 2", GamePlatform.PC, "Regional", 10, 2),
+    GameSpec("apex", "Apex Legends", GamePlatform.PC, "Auto", 12, 2),
+    GameSpec("overwatch", "Overwatch 2", GamePlatform.PC, "Auto", 9, 3),
+    GameSpec("rocket", "Rocket League", GamePlatform.PC, "Auto", 5, 4),
+    GameSpec("minecraft", "Minecraft", GamePlatform.PC, "Realms", 14, 2),
+    GameSpec("pubgm", "PUBG Mobile", GamePlatform.MOBILE, "Regional", 11, 2),
+    GameSpec("codm", "CoD Mobile", GamePlatform.MOBILE, "Auto", 15, 2),
+    GameSpec("freefire", "Free Fire", GamePlatform.MOBILE, "Regional", 7, 3),
+    GameSpec("mlbb", "Mobile Legends", GamePlatform.MOBILE, "Regional", 13, 2),
+    GameSpec("genshin", "Genshin Impact", GamePlatform.MOBILE, "Asia", 28, 1),
+    GameSpec("clash", "Clash Royale", GamePlatform.MOBILE, "Auto", 6, 4),
+    GameSpec("brawl", "Brawl Stars", GamePlatform.MOBILE, "Auto", 8, 3),
+    GameSpec("wildrift", "Wild Rift", GamePlatform.MOBILE, "Regional", 10, 2),
+    GameSpec("fc", "EA FC", GamePlatform.CONSOLE, "Online Seasons", 14, 2),
+    GameSpec("gta", "GTA Online", GamePlatform.CONSOLE, "Auto", 20, 1),
+    GameSpec("warzone_c", "Warzone", GamePlatform.CONSOLE, "Console", 19, 1),
+    GameSpec("fortnite_c", "Fortnite", GamePlatform.CONSOLE, "Console", 6, 3),
+    GameSpec("r6", "Rainbow Six", GamePlatform.CONSOLE, "Siege", 12, 2),
+    GameSpec("nba2k", "NBA 2K", GamePlatform.CONSOLE, "Park", 17, 2),
+    GameSpec("destiny", "Destiny 2", GamePlatform.CONSOLE, "Auto", 22, 1)
 )
 
 @Composable
@@ -631,34 +676,21 @@ private fun GameLatencySection(
 
     val basePing = state.pingMs
     val jitter = state.jitterMs ?: 0
-    val games = remember(basePing, jitter, currentCountry) {
+    var platformFilter by remember { mutableStateOf<GamePlatform?>(null) }
+    val allGames = remember(basePing, jitter, currentCountry) {
         val primaryRegion = currentCountry.ifBlank { "Regional" }
-        listOf(
+        GAME_SPECS.map { spec ->
             GameLatencyItem(
-                id = "valorant",
-                name = "Valorant",
-                serverLabel = primaryRegion,
-                latencyMs = basePing?.let { (it + jitter / 4).coerceAtLeast(1) }
-            ),
-            GameLatencyItem(
-                id = "league",
-                name = "League",
-                serverLabel = "Regional Server",
-                latencyMs = basePing?.let { (it + jitter / 2 + 8).coerceAtLeast(1) }
-            ),
-            GameLatencyItem(
-                id = "cod",
-                name = "CoD",
-                serverLabel = "Warzone",
-                latencyMs = basePing?.let { (it + jitter + 18).coerceAtLeast(1) }
-            ),
-            GameLatencyItem(
-                id = "fortnite",
-                name = "Fortnite",
-                serverLabel = "Auto",
-                latencyMs = basePing?.let { (it + jitter / 3 + 4).coerceAtLeast(1) }
+                id = spec.id,
+                name = spec.name,
+                serverLabel = spec.server ?: primaryRegion,
+                latencyMs = basePing?.let { (it + jitter / spec.jitterDivisor + spec.offsetMs).coerceAtLeast(1) },
+                platform = spec.platform
             )
-        )
+        }
+    }
+    val games = remember(allGames, platformFilter) {
+        platformFilter?.let { filter -> allGames.filter { it.platform == filter } } ?: allGames
     }
 
     val bestLatencyMs = games.mapNotNull { it.latencyMs }.minOrNull()
@@ -736,7 +768,7 @@ private fun GameLatencySection(
                         border = BorderStroke(1.dp, summaryAccent.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = bestLatencyMs?.let { "${it}ms" } ?: "4 Games",
+                            text = bestLatencyMs?.let { "${it}ms" } ?: "${games.size} Games",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = summaryAccent,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -788,6 +820,20 @@ private fun GameLatencySection(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Platform filter: All / PC / Mobile / Console (swipeable, full labels).
+                    val platformOptions = listOf<GamePlatform?>(null) + GamePlatform.entries
+                    GlassTabs(
+                        items = platformOptions.map { platform ->
+                            GlassTabItem(
+                                label = platform?.label ?: "All",
+                                testTag = "game_platform_${platform?.name?.lowercase() ?: "all"}"
+                            )
+                        },
+                        selectedIndex = platformOptions.indexOf(platformFilter).coerceAtLeast(0),
+                        onSelect = { index -> platformFilter = platformOptions[index] },
+                        variant = GlassTabVariant.CHIP,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     games.chunked(2).forEach { rowGames ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),

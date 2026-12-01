@@ -57,6 +57,7 @@ import com.aistudio.netgate.ui.theme.LiquidGlassPrismStops
 import com.aistudio.netgate.ui.theme.LiquidGlassPrismViolet
 import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.theme.LocalDynamicColorEnabled
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
@@ -139,6 +140,7 @@ fun FrostedBackdrop(
         active = shouldAnimateDrift,
         durationMillis = when {
             blurConfig.style == BlurEngineStyle.MORPH -> 13_000
+            blurConfig.style == BlurEngineStyle.LIQUID_GLASS -> 11_000
             themeStyle == NetGateThemeStyle.LIQUID_GLASS -> 14_000
             else -> 18_000
         },
@@ -155,6 +157,7 @@ fun FrostedBackdrop(
             BlurEngineStyle.ACRYLIC_PRO -> 0.36f
             BlurEngineStyle.ULTRA_FROST -> 0.44f
             BlurEngineStyle.MORPH -> 0.50f
+            BlurEngineStyle.LIQUID_GLASS -> 0.50f
         }
         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0.14f
@@ -162,23 +165,29 @@ fun FrostedBackdrop(
             BlurEngineStyle.ACRYLIC_PRO -> 0.34f
             BlurEngineStyle.ULTRA_FROST -> 0.40f
             BlurEngineStyle.MORPH -> 0.48f
+            BlurEngineStyle.LIQUID_GLASS -> 0.48f
         }
-        NetGateThemeStyle.NETGATE_DEFAULT -> when (blurConfig.style) {
+        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0.12f
             BlurEngineStyle.SOFT_GLASS -> 0.22f
             BlurEngineStyle.ACRYLIC_PRO -> 0.30f
             BlurEngineStyle.ULTRA_FROST -> 0.38f
             BlurEngineStyle.MORPH -> 0.46f
+            BlurEngineStyle.LIQUID_GLASS -> 0.46f
         }
     }
     val intensityAlpha = (baseIntensityAlpha * (0.70f + 0.30f * intensityScale)).coerceIn(0.08f, 0.65f)
 
-    val backdropLiquidState = if (themeStyle == NetGateThemeStyle.LIQUID_GLASS) {
+    val liquidActive = liquidGlassActive(themeStyle, blurConfig.style)
+    val backdropLiquidState = if (liquidActive) {
         rememberLiquidState()
     } else {
         null
     }
-    val overlayLiquidState = if (themeStyle == NetGateThemeStyle.LIQUID_GLASS) {
+    val overlayLiquidState = if (liquidActive) {
         rememberLiquidState()
     } else {
         null
@@ -229,7 +238,7 @@ fun FrostedBackdrop(
                         blurStyle = blurConfig.style,
                         isDark = isDark,
                         showCyberRings = isFirewallActive && blurConfig.style != BlurEngineStyle.OFF,
-                        isLiquidGlass = themeStyle == NetGateThemeStyle.LIQUID_GLASS,
+                        isLiquidGlass = liquidActive,
                         useDynamicColor = useDynamicColor,
                         motionActive = shouldAnimateDrift
                     )
@@ -288,7 +297,7 @@ private fun AuroraBackdropCanvas(
     useDynamicColor: Boolean,
     motionActive: Boolean
 ) {
-    val isMorph = blurStyle == BlurEngineStyle.MORPH
+    val isMorph = blurStyle == BlurEngineStyle.MORPH || blurStyle == BlurEngineStyle.LIQUID_GLASS
     val ditherBrush = remember { buildDitherNoiseShaderBrush() }
 
     val baseBlurDp = when (blurStyle) {
@@ -297,6 +306,7 @@ private fun AuroraBackdropCanvas(
         BlurEngineStyle.ACRYLIC_PRO -> 12f
         BlurEngineStyle.ULTRA_FROST -> 18f
         BlurEngineStyle.MORPH -> 24f
+        BlurEngineStyle.LIQUID_GLASS -> 24f
     } * intensityScale
 
     // Morph uses a deeper teal/blue + accent wash layered smoothly under an offscreen blurred canvas
@@ -477,8 +487,8 @@ fun FrostedSurface(
     val motionSpec = LocalExpressiveMotion.current
     val useDynamicColor = LocalDynamicColorEnabled.current
     val activeLiquidState = liquidStateOverride ?: LocalBackdropLiquidState.current
-    val useFletchLiquid = themeStyle == NetGateThemeStyle.LIQUID_GLASS && activeLiquidState != null
-    val isMorph = blurConfig.style == BlurEngineStyle.MORPH
+    val useFletchLiquid = liquidGlassActive(themeStyle, blurConfig.style) && activeLiquidState != null
+    val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
     val intensityScale = blurConfig.intensity.coerceIn(0.4f, 1.5f)
 
     val targetAlpha = when (themeStyle) {
@@ -497,7 +507,10 @@ fun FrostedSurface(
                 (blurConfig.style.tintAlphaLight + 0.04f).coerceIn(0.58f, 0.92f)
             }
         }
-        NetGateThemeStyle.NETGATE_DEFAULT -> if (isDark) {
+        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> if (isDark) {
             blurConfig.style.tintAlphaDark
         } else {
             blurConfig.style.tintAlphaLight
@@ -557,12 +570,16 @@ fun FrostedSurface(
         NetGateThemeStyle.MATERIAL_YOU_LITE -> 0.15f
         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> if (isMorph) 0.85f else 0.55f
         NetGateThemeStyle.LIQUID_GLASS -> 1.35f
-        NetGateThemeStyle.NETGATE_DEFAULT -> when (blurConfig.style) {
+        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0.25f
             BlurEngineStyle.SOFT_GLASS -> 0.75f
             BlurEngineStyle.ACRYLIC_PRO -> 1.0f
             BlurEngineStyle.ULTRA_FROST -> 1.25f
             BlurEngineStyle.MORPH -> 1.32f
+            BlurEngineStyle.LIQUID_GLASS -> 1.32f
         }
     }
 
@@ -755,6 +772,7 @@ fun FrostedSurface(
                         BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.11f else 0.08f
                         BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.16f else 0.11f
                         BlurEngineStyle.MORPH -> if (isDark) 0.22f else 0.14f
+                        BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.22f else 0.14f
                     } * intensityScale
                     val blurRadius = (blurConfig.style.modalBlurDp * 1.15f * intensityScale).dp
                     Box(
@@ -823,9 +841,9 @@ fun FrostedSheetContainer(
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val intensityScale = blurConfig.intensity.coerceIn(0.4f, 1.5f)
-    val isMorph = blurConfig.style == BlurEngineStyle.MORPH
+    val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
 
-    val sheetLiquidState = if (themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+    val sheetLiquidState = if (liquidGlassActive(themeStyle, blurConfig.style) &&
         blurConfig.style != BlurEngineStyle.OFF
     ) {
         rememberLiquidState()
@@ -854,6 +872,7 @@ fun FrostedSheetContainer(
         BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.94f else 0.96f
         BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.93f else 0.95f
         BlurEngineStyle.MORPH -> if (isDark) 0.92f else 0.95f
+        BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.92f else 0.95f
     }
 
     val sheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -871,6 +890,7 @@ fun FrostedSheetContainer(
                 BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.24f else 0.18f
                 BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.30f else 0.24f
                 BlurEngineStyle.MORPH -> if (isDark) 0.36f else 0.28f
+                BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.36f else 0.28f
             } * intensityScale.coerceAtMost(1.35f)
             val c1 = when {
                 isMorph && !useDynamicColor -> LiquidGlassAqua

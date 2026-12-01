@@ -101,8 +101,48 @@ enum class NetGateThemeStyle(
         cornerRadiusBoostDp = 2f,
         springDampingRatio = 0.96f,
         springStiffness = 620f
+    ),
+    NEON_AURORA(
+        title = "Neon Aurora",
+        subtitle = "Electric violet & magenta glass over a deep-space aurora",
+        badgeLabel = "Futuristic",
+        cornerRadiusBoostDp = 0f,
+        springDampingRatio = 0.85f,
+        springStiffness = 420f
+    ),
+    SOLAR_FLARE(
+        title = "Solar Flare",
+        subtitle = "Molten amber & coral glass with warm ember glow",
+        badgeLabel = "Futuristic",
+        cornerRadiusBoostDp = 0f,
+        springDampingRatio = 0.85f,
+        springStiffness = 420f
+    ),
+    QUANTUM_ICE(
+        title = "Quantum Ice",
+        subtitle = "Ice-cyan & cobalt holographic glass, cold and razor sharp",
+        badgeLabel = "Futuristic",
+        cornerRadiusBoostDp = 0f,
+        springDampingRatio = 0.85f,
+        springStiffness = 420f
     )
 }
+
+/**
+ * The futuristic palettes reuse the Cyber Slate behaviour (glass, accent hue rule, motion) and only
+ * change colours, so every screen treats them exactly like Cyber Slate. Everything that switches
+ * on the theme style reads this behaviour style, never the raw selection.
+ */
+val NetGateThemeStyle.behavior: NetGateThemeStyle
+    get() = when (this) {
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> NetGateThemeStyle.NETGATE_DEFAULT
+        else -> this
+    }
+
+val NetGateThemeStyle.isFuturisticPalette: Boolean
+    get() = behavior != this
 
 enum class BlurEngineStyle(
     val title: String,
@@ -150,13 +190,22 @@ enum class BlurEngineStyle(
         saturationBoost = 1.28f
     ),
     MORPH(
-        title = "Frosted-glass",
+        title = "Frosted Glass",
         subtitle = "Heavy gaussian blur, soft glowing gradient & subtle dither grain",
         backdropRadiusDp = 96f,
         modalBlurDp = 22f,
         tintAlphaDark = 0.46f,
         tintAlphaLight = 0.60f,
         saturationBoost = 1.24f
+    ),
+    LIQUID_GLASS(
+        title = "Liquid Glass",
+        subtitle = "Refractive lens glass, drifting highlights & springy blur animations",
+        backdropRadiusDp = 84f,
+        modalBlurDp = 20f,
+        tintAlphaDark = 0.38f,
+        tintAlphaLight = 0.54f,
+        saturationBoost = 1.34f
     )
 }
 

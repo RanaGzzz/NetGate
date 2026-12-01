@@ -314,7 +314,7 @@ fun FirewallHeaderCard(
                     modifier = Modifier.weight(1f)
                 )
                 StatMetricTile(
-                    label = if (isAdBlockerEnabled) "ADS BLK" else "AD GUARD",
+                    label = "ADBLOCK",
                     count = blockedAdsCount.toInt(),
                     accent = if (isAdBlockerEnabled) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

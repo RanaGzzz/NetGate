@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.behavior
+import com.aistudio.netgate.data.model.isFuturisticPalette
 import com.aistudio.netgate.data.model.ThemeMode
 
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
@@ -293,7 +295,10 @@ val AppShapes = Shapes(
 
 private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
     return when (style) {
-        NetGateThemeStyle.NETGATE_DEFAULT -> AppShapes
+        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> AppShapes
         NetGateThemeStyle.LIQUID_GLASS -> Shapes(
             extraSmall = RoundedCornerShape(12.dp),
             small = RoundedCornerShape(16.dp),
@@ -481,14 +486,26 @@ fun NetGateTheme(
         NetGateThemeStyle.NETGATE_DEFAULT -> {
             dynamicPalette ?: if (darkTheme) DarkColorScheme else LightColorScheme
         }
+        // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> futuristicColorScheme(themeStyle, darkTheme)
     }
 
-    val animatedColorScheme = animateColorSchemeCrossFade(targetColorScheme, themeStyle)
-    val motionSpec = ExpressiveMotionSpec(themeStyle = themeStyle)
+    // Futuristic palettes behave exactly like Cyber Slate; only the colours differ.
+    val behaviorStyle = themeStyle.behavior
+    val animatedColorScheme = animateColorSchemeCrossFade(targetColorScheme, behaviorStyle)
+    val liquidActive = liquidGlassActive(behaviorStyle, blurEngineStyle)
+    val motionSpec = ExpressiveMotionSpec(
+        themeStyle = behaviorStyle,
+        enableRefractionShader = liquidActive,
+        enablePrismEdges = liquidActive,
+        enableCornerGlints = liquidActive
+    )
 
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
-        LocalThemeStyle provides themeStyle,
+        LocalThemeStyle provides behaviorStyle,
         LocalDynamicColorEnabled provides (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
         LocalExpressiveMotion provides motionSpec,
         LocalPerformanceMode provides lowPowerMode,
@@ -496,14 +513,15 @@ fun NetGateTheme(
             style = blurEngineStyle,
             intensity = blurIntensity.coerceIn(0.4f, 1.5f),
             animateMotion = blurAnimationEnabled,
-            themeStyle = themeStyle,
-            useDynamicColor = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            themeStyle = behaviorStyle,
+            useDynamicColor = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !themeStyle.isFuturisticPalette
         )
     ) {
         MaterialTheme(
             colorScheme = animatedColorScheme,
             typography = AppTypography,
-            shapes = shapesForStyle(themeStyle),
+            shapes = shapesForStyle(behaviorStyle),
             content = content
         )
     }

@@ -509,7 +509,7 @@ class NetGateUiFixesTest {
         assertEquals(24f * 1.4f, BlurEngineStyle.MORPH.liquidFrostDp(1.4f).value, 0.1f)
         assertEquals(0f, BlurEngineStyle.OFF.liquidFrostDp(1.5f).value, 0.01f)
         assertEquals(BlurEngineStyle.MORPH, BlurEngineStyle.entries.last())
-        assertEquals("Frosted-glass", BlurEngineStyle.MORPH.title)
+        assertEquals("Frosted Glass", BlurEngineStyle.MORPH.title)
     }
 
     @Test
@@ -605,7 +605,7 @@ class NetGateUiFixesTest {
         composeRule.onNodeWithText("Data OFF").assertIsDisplayed()
         composeRule.onNodeWithText("WI-FI OFF").assertIsDisplayed()
         composeRule.onNodeWithText("DATA OFF").assertIsDisplayed()
-        composeRule.onNodeWithText("ADS BLK").assertIsDisplayed()
+        composeRule.onNodeWithText("ADBLOCK").assertIsDisplayed()
         composeRule.onNodeWithText("1 Blocked").assertIsDisplayed()
 
         composeRule.onNodeWithTag("header_websites_blocked_pill").performClick()

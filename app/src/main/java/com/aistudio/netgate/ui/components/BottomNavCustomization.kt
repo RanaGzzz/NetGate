@@ -108,7 +108,7 @@ fun GlassPillBottomNav(
     val useDynamicColor = LocalDynamicColorEnabled.current
     val layoutDirection = LocalLayoutDirection.current
     val intensityScale = blurConfig.intensity.coerceIn(0.4f, 1.5f)
-    val isMorph = blurConfig.style == BlurEngineStyle.MORPH
+    val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
     val isLiquidOrMorph = themeStyle == NetGateThemeStyle.LIQUID_GLASS || isMorph
 
     val pillShape = RoundedCornerShape(
@@ -139,6 +139,7 @@ fun GlassPillBottomNav(
                 BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.42f else 0.50f
                 BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.34f else 0.42f
                 BlurEngineStyle.MORPH -> if (isDark) 0.30f else 0.38f
+                BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.30f else 0.38f
             }
         } else {
             when (blurConfig.style) {
@@ -147,14 +148,19 @@ fun GlassPillBottomNav(
                 BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.60f else 0.68f
                 BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.50f else 0.60f
                 BlurEngineStyle.MORPH -> if (isDark) 0.44f else 0.54f
+                BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.44f else 0.54f
             }
         }
-        NetGateThemeStyle.NETGATE_DEFAULT -> when (blurConfig.style) {
+        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NEON_AURORA,
+        NetGateThemeStyle.SOLAR_FLARE,
+        NetGateThemeStyle.QUANTUM_ICE -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> if (isDark) 0.94f else 0.96f
             BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.78f else 0.84f
             BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.68f else 0.76f
             BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.56f else 0.66f
             BlurEngineStyle.MORPH -> if (isDark) 0.50f else 0.60f
+            BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.50f else 0.60f
         }
     }
 
@@ -229,6 +235,7 @@ fun GlassPillBottomNav(
         BlurEngineStyle.ACRYLIC_PRO -> 14f
         BlurEngineStyle.ULTRA_FROST -> 20f
         BlurEngineStyle.MORPH -> 24f
+        BlurEngineStyle.LIQUID_GLASS -> 24f
     } * intensityScale
     val scrollState = rememberScrollState()
 
@@ -302,6 +309,7 @@ fun GlassPillBottomNav(
                                     BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.22f else 0.16f
                                     BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.28f else 0.20f
                                     BlurEngineStyle.MORPH -> if (isDark) 0.36f else 0.24f
+                                    BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.36f else 0.24f
                                 } * intensityScale.coerceAtMost(1.3f)
 
                                 drawRect(
@@ -384,13 +392,19 @@ fun GlassPillBottomNav(
                         NetGateThemeStyle.LIQUID_GLASS -> 0.62f
                         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> 0.68f
                         NetGateThemeStyle.MATERIAL_YOU_LITE -> 0.92f
-                        NetGateThemeStyle.NETGATE_DEFAULT -> 0.72f
+                        NetGateThemeStyle.NETGATE_DEFAULT,
+                        NetGateThemeStyle.NEON_AURORA,
+                        NetGateThemeStyle.SOLAR_FLARE,
+                        NetGateThemeStyle.QUANTUM_ICE -> 0.72f
                     }
                     val indicatorStiffness = when (themeStyle) {
                         NetGateThemeStyle.LIQUID_GLASS -> 420f
                         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> 380f
                         NetGateThemeStyle.MATERIAL_YOU_LITE -> 560f
-                        NetGateThemeStyle.NETGATE_DEFAULT -> 400f
+                        NetGateThemeStyle.NETGATE_DEFAULT,
+                        NetGateThemeStyle.NEON_AURORA,
+                        NetGateThemeStyle.SOLAR_FLARE,
+                        NetGateThemeStyle.QUANTUM_ICE -> 400f
                     }
                     val indicatorOffsetPx by animateFloatAsState(
                         targetValue = with(density) { targetIndicatorOffset.toPx() },

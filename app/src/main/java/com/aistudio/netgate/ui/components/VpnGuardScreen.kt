@@ -1215,15 +1215,18 @@ private fun VpnGuardProfileCard(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    // Name on its own line; the provider badge never wraps (it used to squeeze into
+                    // "VP / NG / ate" next to long names).
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().autoMarquee()
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = profile.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = providerAccent.copy(alpha = 0.20f)
@@ -1232,18 +1235,21 @@ private fun VpnGuardProfileCard(
                                 text = profile.providerType.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = providerAccent,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${profile.endpointHost.ifBlank { "No endpoint" }} • DNS ${profile.dnsServers} • MTU ${profile.mtu}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).autoMarquee()
+                        )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${profile.endpointHost.ifBlank { "No endpoint" }} • DNS ${profile.dnsServers} • MTU ${profile.mtu}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     if (KeystoreSecretBox.isUnreadable(profile.rawConfig)) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -1300,13 +1306,14 @@ private fun VpnGuardProfileCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 val presets = SplitTunnelPreset.entries
-                GlassChipFlowGroup(
+                // One swipeable line with full labels.
+                GlassTabs(
                     items = presets.map { preset ->
                         GlassTabItem(label = preset.title)
                     },
-                    selectedIndex = null,
+                    selectedIndex = -1,
                     onSelect = { index -> applyPreset(profile.id, presets[index]) },
-                    showContainerTrack = true,
+                    variant = GlassTabVariant.CHIP,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1486,7 +1493,8 @@ private fun VpnGateServerCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().autoMarquee()
             )
 
             Spacer(modifier = Modifier.height(10.dp))

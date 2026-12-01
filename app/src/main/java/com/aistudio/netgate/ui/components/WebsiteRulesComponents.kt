@@ -88,14 +88,26 @@ import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 
-private val QUICK_SUGGESTED_DOMAINS = listOf(
-    "tiktok.com",
-    "instagram.com",
-    "facebook.com",
-    "youtube.com",
-    "x.com",
-    "reddit.com"
+/** Quick-add sites with their brand colour (used for the chip icon). */
+private val QUICK_SUGGESTED_SITES = listOf(
+    "tiktok.com" to Color(0xFFFE2C55),
+    "instagram.com" to Color(0xFFE1306C),
+    "facebook.com" to Color(0xFF1877F2),
+    "youtube.com" to Color(0xFFFF0000),
+    "x.com" to Color(0xFFE7E9EA),
+    "reddit.com" to Color(0xFFFF4500),
+    "snapchat.com" to Color(0xFFFFFC00),
+    "netflix.com" to Color(0xFFE50914),
+    "twitch.tv" to Color(0xFF9146FF),
+    "pinterest.com" to Color(0xFFE60023),
+    "discord.com" to Color(0xFF5865F2),
+    "telegram.org" to Color(0xFF26A5E4),
+    "whatsapp.com" to Color(0xFF25D366),
+    "spotify.com" to Color(0xFF1DB954),
+    "linkedin.com" to Color(0xFF0A66C2),
+    "tumblr.com" to Color(0xFF3B5998)
 )
+private val QUICK_SUGGESTED_DOMAINS = QUICK_SUGGESTED_SITES.map { it.first }
 
 fun LazyListScope.websiteManagementItems(
     state: WebsiteBlockerUiState,
@@ -417,7 +429,8 @@ fun WebsiteModeControlCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = if (state.filterMode != WebsiteFilterMode.OFF) accent.copy(alpha = 0.55f) else null,
+        // Accent (and its hue) is shown in every mode, including Off.
+        borderAccent = accent.copy(alpha = if (state.filterMode != WebsiteFilterMode.OFF) 0.55f else 0.45f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("website_mode_control_card")
@@ -895,17 +908,19 @@ fun ManualDomainEntryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
-            GlassChipFlowGroup(
-                items = QUICK_SUGGESTED_DOMAINS.map { domain ->
+            // One swipeable row; each site keeps its full domain and a brand-coloured "+".
+            GlassTabs(
+                items = QUICK_SUGGESTED_SITES.map { (domain, brand) ->
                     GlassTabItem(
                         label = domain,
                         activeIcon = Icons.Rounded.Add,
+                        accentColor = brand,
                         testTag = "quick_domain_$domain"
                     )
                 },
-                selectedIndex = null,
+                selectedIndex = -1,
                 onSelect = { index -> onQuickAddDomain(QUICK_SUGGESTED_DOMAINS[index], defaultTargetIsWhitelist) },
-                showContainerTrack = true,
+                variant = GlassTabVariant.CHIP,
                 modifier = Modifier.fillMaxWidth()
             )
         }

@@ -78,7 +78,7 @@ import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 
-private val PRESET_MINUTES = listOf(1, 5, 15, 30, 60, 120)
+private val PRESET_MINUTES = listOf(5, 15, 30, 60, 120)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -186,7 +186,7 @@ fun AppDetailBottomSheet(
                 subtitle = "Block all Wi-Fi traffic for this app",
                 checked = app.blockWifi,
                 icon = if (app.blockWifi) Icons.Rounded.WifiOff else Icons.Rounded.Wifi,
-                iconTint = if (app.blockWifi) MaterialTheme.colorScheme.error else WifiAccent,
+                iconTint = if (app.blockWifi) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 onCheckedChange = { blocked -> onUpdateRule(blocked, app.blockMobileData) },
                 testTag = "detail_block_wifi_switch"
             )
@@ -198,7 +198,7 @@ fun AppDetailBottomSheet(
                 subtitle = "Block cellular 4G/5G traffic for this app",
                 checked = app.blockMobileData,
                 icon = if (app.blockMobileData) Icons.Rounded.SignalCellularOff else Icons.Rounded.SignalCellularAlt,
-                iconTint = if (app.blockMobileData) MaterialTheme.colorScheme.error else DataAccent,
+                iconTint = if (app.blockMobileData) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 onCheckedChange = { blocked -> onUpdateRule(app.blockWifi, blocked) },
                 testTag = "detail_block_data_switch"
             )
@@ -263,14 +263,14 @@ private fun AutoDisableTimerCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = WarningAmber.copy(alpha = 0.16f),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Timer,
                             contentDescription = null,
-                            tint = WarningAmber,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
                     }

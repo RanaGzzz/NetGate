@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -262,7 +263,25 @@ private fun GlassPillSegmentTabs(
         } else {
             minScrollableTabWidth * items.size + gap * (items.size - 1)
         }
-        val useScrollable = !forceEqualWidth && maxWidth < minRequiredForEqual
+        // Never crop a label: if any label would not fit its equal-width slot, the strip becomes
+        // swipeable and every chip keeps its full text.
+        val measurer = rememberTextMeasurer()
+        val labelStyle = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+            .copy(fontWeight = FontWeight.Bold)
+        val badgeStyle = MaterialTheme.typography.labelSmall
+        val density = LocalDensity.current
+        val widestLabelDp = remember(items, labelStyle, badgeStyle) {
+            items.maxOfOrNull { item ->
+                val textPx = measurer.measure(item.label, labelStyle).size.width
+                val badgePx = item.badgeText?.let { measurer.measure(it, badgeStyle).size.width } ?: 0
+                with(density) { (textPx + badgePx).toDp() }
+            } ?: 0.dp
+        }
+        // horizontal padding (28dp) + icon / check slot (24dp)
+        val neededChipWidth = widestLabelDp + 52.dp
+        val slotWidth = (maxWidth - gap * (items.size - 1)) / items.size
+        val labelsTruncate = neededChipWidth > slotWidth
+        val useScrollable = labelsTruncate || (!forceEqualWidth && maxWidth < minRequiredForEqual)
 
         if (!useScrollable) {
             Row(
@@ -404,7 +423,7 @@ private fun GlassOptionChip(
                 Icon(
                     imageVector = displayIcon,
                     contentDescription = item.contentDescription,
-                    tint = if (selected) accent else fg,
+                    tint = if (selected || hasAccentOverride) accent else fg,
                     modifier = Modifier.size(if (compact) 16.dp else 18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))

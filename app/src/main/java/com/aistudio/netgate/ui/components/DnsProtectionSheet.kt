@@ -987,11 +987,11 @@ private fun DnsStatusAndSetupCards(
 ) {
     val isCfActive = connectionDetails.isCloudflarePrivateDns
     val isAnyPrivateActive = connectionDetails.isPrivateDnsActive
-    // Keep an inactive system DNS state neutral rather than showing it as protected.
+    // Cloudflare = orange, another active private DNS = green, off / default = blue.
     val statusAccent = when {
         isCfActive -> CloudflareOrange
         isAnyPrivateActive -> EmeraldPrimary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> WifiAccent
     }
 
     FrostedSurface(
@@ -1017,7 +1017,7 @@ private fun DnsStatusAndSetupCards(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (isCfActive) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
+                                imageVector = if (isCfActive) Icons.Rounded.CheckCircle else Icons.Rounded.Dns,
                                 contentDescription = null,
                                 tint = statusAccent,
                                 modifier = Modifier.size(24.dp)
@@ -1047,21 +1047,6 @@ private fun DnsStatusAndSetupCards(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = statusAccent.copy(alpha = 0.12f),
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Dns,
-                            contentDescription = null,
-                            tint = statusAccent,
-                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }

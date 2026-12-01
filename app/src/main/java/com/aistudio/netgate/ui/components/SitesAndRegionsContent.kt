@@ -613,7 +613,8 @@ private fun SiteConnectionCard(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).autoMarquee()
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))

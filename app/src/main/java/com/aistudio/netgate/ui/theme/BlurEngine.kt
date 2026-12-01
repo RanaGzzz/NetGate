@@ -86,6 +86,14 @@ data class ExpressiveMotionSpec(
             themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
 )
 
+/**
+ * Refractive "liquid" rendering is on for the Liquid Glass theme, and also when the Liquid Glass blur
+ * engine style is chosen under any glass theme (Material You Lite never uses blur).
+ */
+fun liquidGlassActive(themeStyle: NetGateThemeStyle, blurStyle: BlurEngineStyle): Boolean =
+    themeStyle == NetGateThemeStyle.LIQUID_GLASS ||
+        (blurStyle == BlurEngineStyle.LIQUID_GLASS && themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)
+
 val LocalBlurEngineConfig = staticCompositionLocalOf { BlurEngineConfig() }
 val LocalExpressiveMotion = staticCompositionLocalOf { ExpressiveMotionSpec() }
 val LocalBackdropLiquidState = staticCompositionLocalOf<LiquidState?> { null }
@@ -134,6 +142,7 @@ fun BlurEngineStyle.liquidFrostDp(intensity: Float = 1f): Dp = when (this) {
     BlurEngineStyle.ACRYLIC_PRO -> (14f * intensity).dp
     BlurEngineStyle.ULTRA_FROST -> (20f * intensity).dp
     BlurEngineStyle.MORPH -> (24f * intensity).dp
+    BlurEngineStyle.LIQUID_GLASS -> (24f * intensity).dp
 }
 
 fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
@@ -142,6 +151,7 @@ fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
     BlurEngineStyle.ACRYLIC_PRO -> (10f * intensity).dp
     BlurEngineStyle.ULTRA_FROST -> (15f * intensity).dp
     BlurEngineStyle.MORPH -> (18f * intensity).dp
+    BlurEngineStyle.LIQUID_GLASS -> (18f * intensity).dp
 }
 
 /**
@@ -274,7 +284,7 @@ fun useBlurStyle(
         themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
 
     val useFletchLiquid = isBlurActive &&
-        themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        liquidGlassActive(themeStyle, config.style) &&
         resolvedLiquidState != null
 
     val intensityScale = config.intensity.coerceIn(0.4f, 1.5f)
@@ -532,11 +542,13 @@ object BlurEngine {
         } else {
             0.dp
         }
+        // Liquid Glass blur: the blur "breathes" in and out with a bouncy spring.
+        val springyBlur = config.style == BlurEngineStyle.LIQUID_GLASS && config.animateMotion
         val animatedBlur by animateDpAsState(
             targetValue = targetBlur,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = if (springyBlur) 0.62f else Spring.DampingRatioNoBouncy,
+                stiffness = if (springyBlur) Spring.StiffnessMedium else Spring.StiffnessMediumLow
             ),
             label = "blurEngineModalDepth"
         )
@@ -645,13 +657,14 @@ object BlurEngine {
             return@composed this
         }
         val isDark = LocalIsDarkTheme.current
-        val isLiquid = blurConfig.themeStyle == NetGateThemeStyle.LIQUID_GLASS
+        val isLiquid = liquidGlassActive(blurConfig.themeStyle, blurConfig.style)
         val frostScale = when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0f
             BlurEngineStyle.SOFT_GLASS -> 0.55f
             BlurEngineStyle.ACRYLIC_PRO -> 0.82f
             BlurEngineStyle.ULTRA_FROST -> 1.0f
             BlurEngineStyle.MORPH -> 1.12f
+            BlurEngineStyle.LIQUID_GLASS -> 1.12f
         }
         val primaryEdge = borderAccent ?: if (isLiquid) LiquidGlassCyan else MaterialTheme.colorScheme.primary
         val secondaryEdge = if (isLiquid) LiquidGlassPrismViolet else MaterialTheme.colorScheme.secondary
