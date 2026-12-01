@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -445,7 +446,10 @@ class NetGateVpnService : VpnService() {
                     return START_NOT_STICKY
                 }
                 AppLogCollector.info("Service", "Reloading firewall rules", "Rebuilding NetGate VPN tunnel")
-                serviceScope.launch { rebuildTunnel(forceRebuild = true) }
+                serviceScope.launch {
+                    refreshKillSwitchLockdown()
+                    rebuildTunnel(forceRebuild = true)
+                }
                 return START_STICKY
             }
             else -> {
@@ -470,6 +474,9 @@ class NetGateVpnService : VpnService() {
                 AppLogCollector.info("Service", "Firewall VPN service started", "Initializing tunnel and rule engine")
                 serviceScope.launch {
                     preferences.setFirewallEnabled(true)
+                    // The kill switch has to be known before the TUN is planned: a per-app or hybrid
+                    // plan would leave most apps outside the tunnel and leak while it is engaged.
+                    refreshKillSwitchLockdown()
                     recomputeNetworkAndRebuild()
                 }
                 return START_STICKY
@@ -568,6 +575,19 @@ class NetGateVpnService : VpnService() {
         _runtimeState.value = VpnRuntimeState()
         VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onDestroy()
+    }
+
+    /**
+     * Reads the persisted kill-switch state before a tunnel is planned.
+     *
+     * The preference collector updates the same flag continuously, but it is asynchronous; on the
+     * path that matters most (VPN Guard dropped, watchdog restarts the firewall) the first emission
+     * can arrive after the TUN is already carrying traffic.
+     */
+    private suspend fun refreshKillSwitchLockdown() {
+        killSwitchLockdown = runCatching {
+            AdvancedPreferences(applicationContext).flow.first().killSwitchEngaged
+        }.getOrDefault(killSwitchLockdown)
     }
 
     private fun observeTimers() {
@@ -982,7 +1002,8 @@ class NetGateVpnService : VpnService() {
             preferences = prefs,
             selfPackageName = packageName,
             isPackageInstalled = ::isPackageInstalled,
-            resolvePackageUid = ::resolvePackageUid
+            resolvePackageUid = ::resolvePackageUid,
+            killSwitch = killSwitchLockdown
         )
 
         synchronized(policyLock) {
@@ -1041,12 +1062,24 @@ class NetGateVpnService : VpnService() {
                 updateNotification(0, netType, websiteMode, adBlockEnabled)
             }
 
+            FirewallTunnelMode.KILL_SWITCH,
             FirewallTunnelMode.GLOBAL_WIFI_LOCK -> {
+                // Both modes route every app except NetGate into one catch-all TUN:
+                // the Wi-Fi lock pauses traffic, the kill switch drops it while VPN Guard is down.
+                val killSwitch = plan.mode == FirewallTunnelMode.KILL_SWITCH
+                val reportedBlocked = if (killSwitch) 0 else plan.blockedPackages.size
                 stopProxyServerLocked()
-                val established = buildGlobalWifiLockInterface()
+                val established = buildCatchAllInterface()
                 if (established == null) {
-                    AppLog.warn("Tunnel", "global Wi-Fi lock interface establish failed")
-                    scheduleTunnelRetry("Global Wi-Fi lock tunnel could not start")
+                    AppLog.warn(
+                        "Tunnel",
+                        if (killSwitch) "kill switch interface establish failed"
+                        else "global Wi-Fi lock interface establish failed"
+                    )
+                    scheduleTunnelRetry(
+                        if (killSwitch) "Kill switch tunnel could not start"
+                        else "Global Wi-Fi lock tunnel could not start"
+                    )
                     publishRuntimeState(
                         isTunnelActive = false,
                         netType = netType,
@@ -1066,11 +1099,11 @@ class NetGateVpnService : VpnService() {
                 publishRuntimeState(
                     isTunnelActive = true,
                     netType = netType,
-                    blockedCount = plan.blockedPackages.size,
+                    blockedCount = reportedBlocked,
                     websiteMode = websiteMode,
                     adBlockEnabled = adBlockEnabled
                 )
-                updateNotification(plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)
+                updateNotification(reportedBlocked, netType, websiteMode, adBlockEnabled)
             }
 
             FirewallTunnelMode.PER_APP_SINKHOLE -> {
@@ -1156,7 +1189,8 @@ class NetGateVpnService : VpnService() {
         }
     }
 
-    private fun buildGlobalWifiLockInterface(): ParcelFileDescriptor? {
+    /** Catch-all interface: routes every app except NetGate into the TUN (Wi-Fi lock, kill switch). */
+    private fun buildCatchAllInterface(): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(1500)

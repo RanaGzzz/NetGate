@@ -25,6 +25,13 @@ enum class FirewallTunnelMode {
     PER_APP_SINKHOLE,
 
     /**
+     * Fail-closed kill switch: every app except NetGate is routed into a catch-all TUN so nothing
+     * can reach the network while the VPN Guard tunnel is down. Unlike [PER_APP_SINKHOLE] and
+     * [HYBRID_DNS_AND_APP_FILTER], no app or bypass list is excluded, because a bypass would leak.
+     */
+    KILL_SWITCH,
+
+    /**
      * Hybrid DNS/SNI interception + UID-attributed app blocking: intercepts DNS (UDP/53)
      * and DoH/DoT fallback probes while enforcing per-app UID/package blocks across DNS
      * and the local filtering HTTP/CONNECT proxy.
@@ -124,7 +131,9 @@ object PerAppFirewallEngine {
         preferences: FirewallPreferencesState,
         selfPackageName: String,
         isPackageInstalled: (String) -> Boolean,
-        resolvePackageUid: (String) -> Int?
+        resolvePackageUid: (String) -> Int?,
+        /** When true the plan captures every app for a fail-closed lockdown. */
+        killSwitch: Boolean = false
     ): TunnelPlan {
         val targetBlockedPackages = evaluateBlockedPackages(
             networkType = networkType,
@@ -154,6 +163,9 @@ object PerAppFirewallEngine {
         // its own DoH or QUIC simply ignored.
         val mode = when {
             networkType == ActiveNetworkType.NONE -> FirewallTunnelMode.DISABLED
+            // The kill switch outranks every other mode: per-app and hybrid tunnels leave apps
+            // outside the TUN, which is exactly the traffic that leaks while the tunnel is down.
+            killSwitch -> FirewallTunnelMode.KILL_SWITCH
             globalWifiLockNow -> FirewallTunnelMode.GLOBAL_WIFI_LOCK
             installedBlocked.isNotEmpty() && preferences.firewallPriority ->
                 FirewallTunnelMode.PER_APP_SINKHOLE

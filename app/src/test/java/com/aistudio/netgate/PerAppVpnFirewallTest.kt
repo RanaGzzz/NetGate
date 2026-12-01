@@ -349,6 +349,91 @@ class PerAppVpnFirewallTest {
         )
     }
 
+    @Test
+    fun `kill switch outranks the per-app sinkhole and keeps every app in the tunnel`() {
+        val prefs = FirewallPreferencesState(
+            isAdBlockerEnabled = false,
+            firewallPriority = true,
+            websiteBypassPackages = setOf("com.trusted.bank")
+        )
+        val rules = listOf(
+            AppNetworkRuleEntity("com.social.app", blockWifi = true, blockMobileData = false)
+        )
+
+        val plan = PerAppFirewallEngine.buildTunnelPlan(
+            networkType = ActiveNetworkType.WIFI,
+            rules = rules,
+            preferences = prefs,
+            selfPackageName = "com.aistudio.netgate",
+            isPackageInstalled = { true },
+            resolvePackageUid = { 10123 },
+            killSwitch = true
+        )
+
+        // Regression: a per-app plan only routes blocked apps into the TUN, so every other app kept
+        // leaking outside the dead VPN Guard tunnel even though the kill switch was engaged.
+        assertEquals(FirewallTunnelMode.KILL_SWITCH, plan.mode)
+        assertTrue(plan.shouldRunTunnel)
+        assertTrue(plan.signature.sinkholePackages.isEmpty())
+        assertTrue(plan.bypassPackages.isEmpty())
+        assertTrue(plan.signature.bypassPackages.isEmpty())
+    }
+
+    @Test
+    fun `kill switch drops website bypass apps instead of exempting them`() {
+        val prefs = FirewallPreferencesState(
+            isAdBlockerEnabled = true,
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            websiteBypassPackages = setOf("com.trusted.bank")
+        )
+
+        val plan = PerAppFirewallEngine.buildTunnelPlan(
+            networkType = ActiveNetworkType.WIFI,
+            rules = emptyList(),
+            preferences = prefs,
+            selfPackageName = "com.aistudio.netgate",
+            isPackageInstalled = { true },
+            resolvePackageUid = { 10124 },
+            killSwitch = true
+        )
+
+        assertEquals(FirewallTunnelMode.KILL_SWITCH, plan.mode)
+        assertTrue(plan.bypassPackages.isEmpty())
+    }
+
+    @Test
+    fun `kill switch outranks the global Wi-Fi lock`() {
+        val prefs = FirewallPreferencesState(globalWifiBlocked = true)
+
+        val plan = PerAppFirewallEngine.buildTunnelPlan(
+            networkType = ActiveNetworkType.WIFI,
+            rules = emptyList(),
+            preferences = prefs,
+            selfPackageName = "com.aistudio.netgate",
+            isPackageInstalled = { true },
+            resolvePackageUid = { null },
+            killSwitch = true
+        )
+
+        assertEquals(FirewallTunnelMode.KILL_SWITCH, plan.mode)
+    }
+
+    @Test
+    fun `kill switch stays disabled while there is no network`() {
+        val plan = PerAppFirewallEngine.buildTunnelPlan(
+            networkType = ActiveNetworkType.NONE,
+            rules = emptyList(),
+            preferences = FirewallPreferencesState(),
+            selfPackageName = "com.aistudio.netgate",
+            isPackageInstalled = { true },
+            resolvePackageUid = { null },
+            killSwitch = true
+        )
+
+        // With no network there is nothing to leak and no reason to hold a TUN open.
+        assertEquals(FirewallTunnelMode.DISABLED, plan.mode)
+    }
+
     private fun buildIpv4UdpPacket(
         srcIp: ByteArray,
         dstIp: ByteArray,
