@@ -36,7 +36,7 @@ jobs:
           ls -l /dev/kvm
 
       - name: Generate profile on an emulator
-        uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           # The generator targets the non-minified release variant, which inherits
           # the release signing config. Point it at the throwaway debug keystore:
