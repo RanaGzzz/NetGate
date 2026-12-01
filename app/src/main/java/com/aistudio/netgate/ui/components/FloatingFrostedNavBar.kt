@@ -34,10 +34,10 @@ private fun BottomNavTabId.resolveDestinationAction(
 
 private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
     BottomNavTabId.FIREWALL -> "Firewall"
-    BottomNavTabId.AD_BLOCKER -> "Adblocker Hub"
-    BottomNavTabId.SNI_DPI -> "SNI & DPI Hub"
-    BottomNavTabId.VPN -> "VPN Hub (WireGuard, OpenVPN & WARP)"
-    BottomNavTabId.DNS -> "DNS Hub"
+    BottomNavTabId.AD_BLOCKER -> "Ad Block"
+    BottomNavTabId.SNI_DPI -> "DPI Bypass"
+    BottomNavTabId.VPN -> "VPN (WireGuard, OpenVPN & WARP)"
+    BottomNavTabId.DNS -> "DNS"
     BottomNavTabId.HOTSPOT -> "Hotspot Share"
     BottomNavTabId.USAGE -> "Network Monitor"
     BottomNavTabId.WIFI -> "Wi-Fi"

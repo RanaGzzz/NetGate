@@ -665,7 +665,7 @@ private fun GameLatencySection(
     currentCountry: String,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember { mutableStateOf(false) }
     val isDarkMode = LocalIsDarkTheme.current
     val primaryAccent = MaterialTheme.colorScheme.primary
     val chevronRotation by animateFloatAsState(

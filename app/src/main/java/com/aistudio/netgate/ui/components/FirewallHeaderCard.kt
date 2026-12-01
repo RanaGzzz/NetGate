@@ -508,16 +508,16 @@ fun FirewallHeaderCard(
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                    contentDescription = "Open VPN Hub",
+                    contentDescription = "Open VPN",
                     tint = vpnAccent,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isVpnGuardActive) {
-                        "VPN Hub • ${vpnGuardProfileLabel.ifBlank { "WireGuard & WARP" }} Active"
+                        "VPN • ${vpnGuardProfileLabel.ifBlank { "WireGuard & WARP" }} Active"
                     } else {
-                        "VPN Hub • WireGuard & WARP"
+                        "VPN • WireGuard & WARP"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isVpnGuardActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -505,7 +505,7 @@ fun VpnGuardContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "About VPN Hub",
+                                    text = "About VPN",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -513,7 +513,7 @@ fun VpnGuardContent(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "VPN Hub is your central command for secure networking. It combines the speed of Cloudflare WARP for instant privacy, the flexibility of custom WireGuard & OpenVPN configs, and the power of VPNGate relays for accessing geo-restricted content. Use split-tunneling to choose exactly which apps route through the VPN without slowing down your whole device.",
+                                text = "VPN is your central command for secure networking. It combines the speed of Cloudflare WARP for instant privacy, the flexibility of custom WireGuard & OpenVPN configs, and the power of VPNGate relays for accessing geo-restricted content. Use split-tunneling to choose exactly which apps route through the VPN without slowing down your whole device.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -996,11 +996,11 @@ private fun VpnGuardHeroCard(
                     Column {
                         Text(
                             text = when (runtime.connectionState) {
-                                VpnGuardConnectionState.CONNECTED -> "VPN Hub Connected (${runtime.protocol.label})"
+                                VpnGuardConnectionState.CONNECTED -> "VPN Connected (${runtime.protocol.label})"
                                 VpnGuardConnectionState.CONNECTING -> "Establishing ${runtime.protocol.label}…"
                                 VpnGuardConnectionState.DISCONNECTING -> "Disconnecting…"
                                 VpnGuardConnectionState.ERROR -> "Tunnel Error"
-                                VpnGuardConnectionState.DISCONNECTED -> "VPN Hub Ready"
+                                VpnGuardConnectionState.DISCONNECTED -> "VPN Ready"
                             },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -1069,7 +1069,7 @@ private fun VpnGuardHeroCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Android permits one active VPN service at a time — connecting a VPN Hub tunnel will pause NetGate's local firewall TUN until you disconnect.",
+                        text = "Android permits one active VPN service at a time — connecting a VPN tunnel will pause NetGate's local firewall TUN until you disconnect.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1635,7 +1635,7 @@ private fun OpenSourceProvidersSection(
         ProviderGuideCard(
             title = "RiseupVPN / Windscribe / Self-Hosted wg-easy",
             badge = "Open-Source",
-            description = "Any standard WireGuard (.conf) or OpenVPN (.ovpn) config from Riseup/LEAP, Mullvad, IVPN, Windscribe, or your own VPS loads directly into NetGate VPN Hub.",
+            description = "Any standard WireGuard (.conf) or OpenVPN (.ovpn) config from Riseup/LEAP, Mullvad, IVPN, Windscribe, or your own VPS loads directly into NetGate VPN.",
             primaryLabel = "Paste Config Text",
             secondaryLabel = "Browse RiseupVPN",
             onPrimaryClick = onPasteConf,

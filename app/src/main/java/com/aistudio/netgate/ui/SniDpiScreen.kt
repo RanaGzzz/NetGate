@@ -35,11 +35,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -79,7 +79,7 @@ import com.aistudio.netgate.ui.components.HttpsFilteringProxyCard
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 
 enum class SniDpiTab(val label: String) {
-    SETTINGS("Settings"),
+    SETTINGS("DPI Bypass"),
     LIVE_LOGS("Live Logs")
 }
 
@@ -482,7 +482,7 @@ private fun SniDpiSegmentedTabToggle(
     val tabs = SniDpiTab.entries
     val tabItems = tabs.map { tab ->
         val (activeIcon, inactiveIcon) = when (tab) {
-            SniDpiTab.SETTINGS -> Icons.Rounded.Tune to Icons.Outlined.Tune
+            SniDpiTab.SETTINGS -> Icons.Rounded.Bolt to Icons.Outlined.Bolt
             SniDpiTab.LIVE_LOGS -> Icons.Rounded.Terminal to Icons.Outlined.Terminal
         }
         GlassTabItem(

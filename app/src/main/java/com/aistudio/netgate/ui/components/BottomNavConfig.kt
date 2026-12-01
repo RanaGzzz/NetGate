@@ -3,10 +3,10 @@ package com.aistudio.netgate.ui.components
 import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
@@ -29,9 +29,9 @@ enum class BottomNavTabId(
     val testTag: String
 ) {
     FIREWALL("Firewall", "nav_tab_firewall"),
-    AD_BLOCKER("Ad Blocker", "nav_tab_websites"),
-    SNI_DPI("SNI & DPI", "nav_tab_sni_dpi"),
-    VPN("VPN Hub", "floating_nav_vpn_guard"),
+    AD_BLOCKER("Ad Block", "nav_tab_websites"),
+    SNI_DPI("DPI Bypass", "nav_tab_sni_dpi"),
+    VPN("VPN", "floating_nav_vpn_guard"),
     DNS("DNS", "floating_nav_dns"),
     HOTSPOT("Hotspot", "floating_nav_hotspot"),
     USAGE("Usage", "nav_tab_data_usage"),
@@ -44,7 +44,7 @@ enum class BottomNavTabId(
         return when (this) {
             FIREWALL -> Icons.Rounded.Shield
             AD_BLOCKER -> Icons.Rounded.Public
-            SNI_DPI -> Icons.Rounded.Settings
+            SNI_DPI -> Icons.Rounded.Bolt
             VPN -> ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
             DNS -> Icons.Rounded.Dns
             HOTSPOT -> Icons.Rounded.WifiTethering

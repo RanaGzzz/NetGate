@@ -364,7 +364,7 @@ class ScreenshotGeneratorTest {
             )
             ScreenshotShell(
                 destination = AppDestination.WEBSITES,
-                title = "Adblocker Hub",
+                title = "Ad Block",
                 subtitle = "System Ad Filter, Tracker Blocker & Safe Browsing"
             ) {
                 WebsiteBlockerContent(
@@ -594,7 +594,7 @@ class ScreenshotGeneratorTest {
             )
             ScreenshotShell(
                 destination = AppDestination.DNS,
-                title = "DNS Hub",
+                title = "DNS",
                 subtitle = "Encrypted DoH, leak testing & private DNS routing"
             ) {
                 DnsProtectionContent(

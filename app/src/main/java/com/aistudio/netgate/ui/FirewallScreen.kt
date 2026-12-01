@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.TouchApp
@@ -443,11 +444,11 @@ fun FirewallScreen(
                                 onClick = selectSniDpi,
                                 icon = {
                                     Icon(
-                                        imageVector = Icons.Rounded.Settings,
-                                        contentDescription = "SNI & DPI"
+                                        imageVector = Icons.Rounded.Bolt,
+                                        contentDescription = "DPI Bypass"
                                     )
                                 },
-                                label = { Text("SNI & DPI") },
+                                label = { Text("DPI Bypass") },
                                 modifier = Modifier.testTag("nav_rail_sni_dpi")
                             )
                             NavigationRailItem(
