@@ -20,6 +20,8 @@ object AdBlockAnalyticsHub {
 
     private const val PUBLISH_INTERVAL_MS = 1_000L
     private const val HIT_MAP_MAX_ENTRIES = 4096
+    private const val TOP_DOMAINS = 10
+    private const val TOP_APPS = 10
     private const val HIT_MAP_EVICT_COUNT = 512
 
     private data class DomainCounter(
@@ -218,7 +220,12 @@ object AdBlockAnalyticsHub {
 
     private fun publishSnapshot(nowMs: Long = System.currentTimeMillis()) {
         lastSnapshotPublishAtMs = nowMs
+        // Select the published ten before building their view objects. Mapping first allocated a
+        // TopDomainStat/TopAppStat for every remembered domain (up to 2048) once per second, only
+        // to discard all but ten of them.
         val topDomains = blockedDomainMap.values
+            .sortedByDescending { it.hits.get() }
+            .take(TOP_DOMAINS)
             .map {
                 TopDomainStat(
                     domain = it.domain,
@@ -227,10 +234,10 @@ object AdBlockAnalyticsHub {
                     filterListName = it.filterListName
                 )
             }
-            .sortedByDescending { it.hits }
-            .take(10)
 
         val topApps = appStatMap.values
+            .sortedByDescending { it.totalRequests.get() }
+            .take(TOP_APPS)
             .map {
                 TopAppStat(
                     appPackage = it.appPackage,
@@ -239,8 +246,6 @@ object AdBlockAnalyticsHub {
                     blockedRequests = it.blockedRequests.get()
                 )
             }
-            .sortedByDescending { it.totalRequests }
-            .take(10)
 
         val summary = AdAnalyticsSummary(
             totalRequests = totalRequests.get(),

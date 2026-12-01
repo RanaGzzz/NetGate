@@ -801,6 +801,8 @@ class NetGateVpnService : VpnService() {
                         DnsResponseCache.clear()
                     }
                     lastDnsCacheSignature = dnsCacheSignature
+                    // Upstream, transport and anti-poison settings all feed the transport context.
+                    dnsResolutionContextCache.invalidate()
 
                     if (adMatcherChanged && rebuiltAdMatcher != null) {
                         lastAdMatcherSignature = desiredAdSig
@@ -1273,6 +1275,8 @@ class NetGateVpnService : VpnService() {
             builder.addDisallowedApplication(packageName)
             true
         }.getOrDefault(false)
+        // The DNS socket policy embeds this flag, so a rebuilt tunnel must not reuse the old one.
+        dnsResolutionContextCache.invalidate()
         for (bypassPkg in bypassPackages) {
             runCatching { builder.addDisallowedApplication(bypassPkg) }
         }
@@ -1356,7 +1360,7 @@ class NetGateVpnService : VpnService() {
         // poisoned domains still resolve cleanly and never stall on unreachable IPv6 routes.
         val resolved = dnsEngine.resolveAddresses(
             domain = cleanHost,
-            resolutionContext = buildDnsResolutionContext(),
+            resolutionContext = dnsResolutionContext(),
             isPoisoned = { ips ->
                 antiPoison && DpiBypassEngine.isLikelyForgedDnsResponse(cleanHost, ips)
             }
@@ -1759,7 +1763,7 @@ class NetGateVpnService : VpnService() {
             query = query,
             policy = policy,
             policyContext = policyContext,
-            resolutionContext = buildDnsResolutionContext(),
+            resolutionContext = dnsResolutionContext(),
             quicDowngradeEnabled = latestDpiBypassMode != DpiBypassMode.OFF &&
                 latestBlockQuicForDpiBypass,
             dnsCacheEnabled = latestDnsCacheEnabled
@@ -1962,6 +1966,15 @@ class NetGateVpnService : VpnService() {
             else -> 0
         }
     }
+
+    /**
+     * Cached per-session transport context; rebuilt only when its inputs change (see [observeRules]
+     * and the tunnel's self-exclusion setup). Every DNS query and proxy lookup used to rebuild it.
+     */
+    private val dnsResolutionContextCache =
+        com.aistudio.netgate.service.dns.DnsResolutionContextCache { buildDnsResolutionContext() }
+
+    private fun dnsResolutionContext(): DnsResolutionContext = dnsResolutionContextCache.current()
 
     private fun buildDnsResolutionContext(): DnsResolutionContext {
         return DnsResolutionContext(
