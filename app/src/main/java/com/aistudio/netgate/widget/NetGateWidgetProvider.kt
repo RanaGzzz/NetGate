@@ -10,6 +10,7 @@ import android.net.VpnService
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import com.aistudio.netgate.AppLog
 import com.aistudio.netgate.MainActivity
 import com.aistudio.netgate.R
 import com.aistudio.netgate.data.local.FirewallPreferences
@@ -37,6 +38,11 @@ class NetGateWidgetProvider : AppWidgetProvider() {
         widgetScope.launch {
             try {
                 updateWidgets(context.applicationContext, appWidgetManager, appWidgetIds)
+            } catch (error: Throwable) {
+                // This provider is exported so the system can deliver APPWIDGET_UPDATE, which means
+                // any app can deliver that broadcast with arbitrary ids. An update failure must not
+                // escape a `launch` (it would reach the uncaught handler and kill the process).
+                AppLog.warn("Widget", "widget update failed: ${error.javaClass.simpleName}")
             } finally {
                 runCatching { pendingResult?.finish() }
             }
@@ -144,8 +150,17 @@ class NetGateWidgetProvider : AppWidgetProvider() {
         private suspend fun updateWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray
+            requestedIds: IntArray
         ) {
+            // The broadcast is public (the provider must be exported for APPWIDGET_UPDATE), so its
+            // ids are untrusted. Updating a widget this app does not own throws SecurityException,
+            // and a forged list would also be an unbounded amount of binder work.
+            val ownedIds = runCatching {
+                appWidgetManager.getAppWidgetIds(ComponentName(context, NetGateWidgetProvider::class.java))
+            }.getOrDefault(IntArray(0))
+            val appWidgetIds = filterOwnedWidgetIds(requestedIds, ownedIds)
+            if (appWidgetIds.isEmpty()) return
+
             val prefs = FirewallPreferences(context).preferencesFlow.first()
             val vpnRunning = NetGateVpnService.runtimeState.value.isServiceRunning
             val hotspotRunning = HotspotProxyManager.runtimeState.value.isProxyRunning
@@ -156,8 +171,20 @@ class NetGateWidgetProvider : AppWidgetProvider() {
                 hotspotRunning = hotspotRunning
             )
             for (widgetId in appWidgetIds) {
-                appWidgetManager.updateAppWidget(widgetId, views)
+                runCatching { appWidgetManager.updateAppWidget(widgetId, views) }
             }
+        }
+
+        /**
+         * Keeps only ids this provider actually owns, de-duplicated and in request order.
+         *
+         * An APPWIDGET_UPDATE broadcast can be sent by any app to this exported provider, so the
+         * ids it carries are attacker-controlled input rather than a trusted widget list.
+         */
+        internal fun filterOwnedWidgetIds(requested: IntArray, owned: IntArray): IntArray {
+            if (requested.isEmpty() || owned.isEmpty()) return IntArray(0)
+            val ownedSet = owned.toHashSet()
+            return requested.distinct().filter { it in ownedSet }.toIntArray()
         }
 
         internal fun buildRemoteViews(
