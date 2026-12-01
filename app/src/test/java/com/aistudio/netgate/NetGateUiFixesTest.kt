@@ -508,7 +508,7 @@ class NetGateUiFixesTest {
     fun `BlurEngine blurRadius and Morph edge contrast respect intensity bounds`() {
         assertEquals(24f * 1.4f, BlurEngineStyle.MORPH.liquidFrostDp(1.4f).value, 0.1f)
         assertEquals(0f, BlurEngineStyle.OFF.liquidFrostDp(1.5f).value, 0.01f)
-        assertEquals(BlurEngineStyle.MORPH, BlurEngineStyle.entries.last())
+        assertEquals(BlurEngineStyle.LIQUID_GLASS, BlurEngineStyle.entries.last())
         assertEquals("Frosted Glass", BlurEngineStyle.MORPH.title)
     }
 
