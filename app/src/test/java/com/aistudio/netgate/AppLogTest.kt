@@ -10,6 +10,7 @@ import com.aistudio.netgate.service.ProcessTerminator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -125,6 +126,32 @@ class AppLogTest {
         // must ask for the platform's fatal exit code instead of leaving the process half-dead.
         assertEquals(listOf(10), terminationCodes)
         assertTrue(logFile().readText().contains("F/Crash: uncaught exception"))
+    }
+
+    @Test
+    fun `installing twice does not add another handler layer`() {
+        AppLog.install(context)
+        val afterFirst = Thread.getDefaultUncaughtExceptionHandler()
+
+        AppLog.install(context)
+        val afterSecond = Thread.getDefaultUncaughtExceptionHandler()
+
+        // Regression: every install used to wrap the current handler, so one crash was recorded
+        // once per layer and the chain only grew.
+        assertSame(afterFirst, afterSecond)
+    }
+
+    @Test
+    fun `installing twice with no previous handler records the crash once`() {
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        AppLog.install(context)
+        AppLog.install(context)
+
+        val handler = requireNotNull(Thread.getDefaultUncaughtExceptionHandler())
+        handler.uncaughtException(Thread.currentThread(), IllegalStateException("duplicate"))
+
+        val recorded = Regex("F/Crash: uncaught exception").findAll(logFile().readText()).count()
+        assertEquals(1, recorded)
     }
 
     @Test

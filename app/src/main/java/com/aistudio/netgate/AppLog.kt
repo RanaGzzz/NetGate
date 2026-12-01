@@ -29,20 +29,36 @@ object AppLog {
     @Volatile
     private var logDir: File? = null
 
-    /** Installs the crash handler and points the log at [context]'s private files directory. */
+    /** The handler installed by the last [install]; used to avoid nesting handlers. */
+    @Volatile
+    private var installedHandler: Thread.UncaughtExceptionHandler? = null
+
+    /**
+     * Installs the crash handler and points the log at [context]'s private files directory.
+     *
+     * Installing again in the same process only repoints the log: wrapping an already-installed
+     * handler would record one crash once per layer (and grow the chain without bound wherever the
+     * application is recreated in a single JVM, which is what a Robolectric suite does per class).
+     */
     fun install(context: Context) {
         logDir = File(context.applicationContext.filesDir, DIR_NAME)
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { recordCrash(thread, throwable) }
-            // Chain to the previous handler so crash behaviour is unchanged.
-            if (previous != null) {
-                previous.uncaughtException(thread, throwable)
-            } else {
-                // Last handler in the chain: end the process exactly as the platform would.
-                // The seam keeps a Robolectric run (tests) from ending the Gradle test executor.
-                ProcessTerminator.terminate()
+        synchronized(lock) {
+            val current = Thread.getDefaultUncaughtExceptionHandler()
+            if (current != null && current === installedHandler) return
+            val previous = current
+            val handler = Thread.UncaughtExceptionHandler { thread, throwable ->
+                runCatching { recordCrash(thread, throwable) }
+                // Chain to the previous handler so crash behaviour is unchanged.
+                if (previous != null) {
+                    previous.uncaughtException(thread, throwable)
+                } else {
+                    // Last handler in the chain: end the process exactly as the platform would.
+                    // The seam keeps a Robolectric run (tests) from ending the Gradle test executor.
+                    ProcessTerminator.terminate()
+                }
             }
+            installedHandler = handler
+            Thread.setDefaultUncaughtExceptionHandler(handler)
         }
     }
 

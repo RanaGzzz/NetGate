@@ -14,12 +14,33 @@ class NetGateApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Local-only diagnostics: uncaught exceptions land in filesDir/logs/netgate.log and are
-        // then handed to the platform handler, so crash behaviour and reporting are unchanged.
-        AppLog.install(this)
-        CrashLogRecorder.install(this)
+        installCrashHandlingOnce()
         AppLogCollector.init(this)
         // If a self-test was killed mid-run, restore the firewall to its original state.
         runBlocking { SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication) }
+    }
+
+    /**
+     * Installs the local-only crash handlers exactly once per process.
+     *
+     * Local diagnostics: uncaught exceptions land in filesDir/logs/netgate.log and are then handed
+     * to the platform handler, so crash behaviour and reporting are unchanged. Installing again on
+     * every `onCreate` would wrap the previous chain, recording one crash once per layer; a JVM that
+     * recreates the application (which is what a Robolectric suite does) grew that chain per class.
+     */
+    private fun installCrashHandlingOnce() {
+        synchronized(installLock) {
+            if (crashHandlingInstalled) return
+            crashHandlingInstalled = true
+            AppLog.install(this)
+            CrashLogRecorder.install(this)
+        }
+    }
+
+    private companion object {
+        private val installLock = Any()
+
+        @Volatile
+        private var crashHandlingInstalled = false
     }
 }
