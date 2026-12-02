@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.DnsCheckState
 import com.aistudio.netgate.data.model.DnsLeakCheckItem
@@ -76,6 +77,7 @@ import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.ui.DnsLookupViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -112,6 +114,7 @@ fun DnsProtectionContent(
 ) {
     val context = LocalContext.current
     var selectedPreset by remember { mutableStateOf(DnsProviderPreset.CLOUDFLARE_FAST) }
+    val dnsLookupViewModel: DnsLookupViewModel = viewModel()
 
     BoxWithConstraints(
         modifier = modifier
@@ -139,6 +142,11 @@ fun DnsProtectionContent(
                         dnsCheckState = dnsCheckState,
                         isFirewallActive = isFirewallActive,
                         onRunDnsCheck = onRunDnsCheck
+                    )
+
+                    DnsLookupCard(
+                        preferences = preferences,
+                        viewModel = dnsLookupViewModel
                     )
 
                     DnsLeakTestCard(
@@ -209,6 +217,11 @@ fun DnsProtectionContent(
                         dnsCheckState = dnsCheckState,
                         isFirewallActive = isFirewallActive,
                         onRunDnsCheck = onRunDnsCheck
+                    )
+
+                    DnsLookupCard(
+                        preferences = preferences,
+                        viewModel = dnsLookupViewModel
                     )
 
                     DnsLeakTestCard(
