@@ -89,28 +89,29 @@ internal fun SysPerfCardHeader(
                 Surface(
                     shape = CircleShape,
                     color = accent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(34.dp)
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
             }
-            Column {
+            Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (icon != null) accent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().autoMarquee()
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
@@ -343,6 +344,7 @@ internal fun BatteryAndMultiMetricHistoryCard(
 ) {
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
+        borderAccent = EmeraldPrimary.copy(alpha = 0.50f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("${testTagPrefix}_card")
@@ -376,28 +378,20 @@ internal fun BatteryAndMultiMetricHistoryCard(
                 )
             } else {
                 val last30 = samples.takeLast(30)
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(82.dp)
-                        .padding(vertical = 2.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val n = last30.size.coerceAtLeast(1)
-                    val slotWidth = w / n
-                    val barW = (slotWidth - 3f).coerceAtLeast(2f)
-                    last30.forEachIndexed { i, s ->
-                        val pct = (s.batteryPercent ?: 0).coerceIn(0, 100) / 100f
-                        val barH = (h * pct).coerceAtLeast(3f)
-                        drawRoundRect(
+                PerfAreaChart(
+                    series = listOf(
+                        PerfSeries(
+                            label = "",
                             color = EmeraldPrimary,
-                            topLeft = Offset(i * slotWidth + 1.5f, h - barH),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(4f, 4f)
+                            values = last30.map { it.batteryPercent?.toFloat() },
+                            min = 0f,
+                            max = 100f,
+                            filled = true
                         )
-                    }
-                }
+                    ),
+                    height = 96.dp,
+                    showLegend = false
+                )
                 Text(
                     text = "Battery % over last ${last30.size} samples (green).",
                     style = MaterialTheme.typography.bodySmall,
@@ -461,87 +455,42 @@ internal fun MultiMetricTrendChart(
     modifier: Modifier = Modifier
 ) {
     if (samples.size < 2) return
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
     val battColor = EmeraldPrimary
     val tempColor = WarningAmber
     val memColor = WifiAccent
+    val temps = samples.map { it.cpuTempC ?: it.batteryTempC }
+    val knownTemps = temps.filterNotNull()
+    val mems = samples.map { it.processMemoryBytes.toFloat() }
+    val minM = mems.minOrNull() ?: 0f
+    val maxM = mems.maxOrNull() ?: 1f
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(78.dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-            listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, h * frac),
-                    end = Offset(w, h * frac),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = dash
-                )
-            }
-
-            val stepX = w / (samples.size - 1).coerceAtLeast(1)
-
-            fun drawSeries(values: List<Float?>, minVal: Float, maxVal: Float, color: Color) {
-                val range = (maxVal - minVal).coerceAtLeast(1f)
-                val path = Path()
-                var started = false
-                values.forEachIndexed { idx, v ->
-                    if (v != null) {
-                        val x = idx * stepX
-                        val norm = ((v - minVal) / range).coerceIn(0f, 1f)
-                        val y = h - norm * (h - 8f) - 4f
-                        if (!started) {
-                            path.moveTo(x, y)
-                            started = true
-                        } else {
-                            path.lineTo(x, y)
-                        }
-                    }
-                }
-                if (started) {
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                }
-            }
-
-            drawSeries(samples.map { it.batteryPercent?.toFloat() }, 0f, 100f, battColor)
-            val temps = samples.mapNotNull { it.cpuTempC ?: it.batteryTempC }
-            if (temps.isNotEmpty()) {
-                drawSeries(
-                    samples.map { it.cpuTempC ?: it.batteryTempC },
-                    (temps.min() - 5f).coerceAtLeast(0f),
-                    (temps.max() + 5f).coerceAtLeast(60f),
-                    tempColor
-                )
-            }
-            val mems = samples.map { it.processMemoryBytes.toFloat() }
-            val minM = mems.minOrNull() ?: 0f
-            val maxM = mems.maxOrNull() ?: 1f
-            drawSeries(mems, minM * 0.9f, (maxM * 1.1f).coerceAtLeast(minM + 1024f), memColor)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ChartLegendItem(label = "Battery %", color = battColor)
-            ChartLegendItem(label = "Temp °C", color = tempColor)
-            ChartLegendItem(label = "Memory", color = memColor)
-        }
-    }
+    PerfAreaChart(
+        modifier = modifier,
+        height = 110.dp,
+        series = listOf(
+            PerfSeries(
+                label = "Battery %",
+                color = battColor,
+                values = samples.map { it.batteryPercent?.toFloat() },
+                min = 0f,
+                max = 100f
+            ),
+            PerfSeries(
+                label = "Temp °C",
+                color = tempColor,
+                values = temps,
+                min = if (knownTemps.isNotEmpty()) (knownTemps.min() - 5f).coerceAtLeast(0f) else null,
+                max = if (knownTemps.isNotEmpty()) (knownTemps.max() + 5f).coerceAtLeast(60f) else null
+            ),
+            PerfSeries(
+                label = "Memory",
+                color = memColor,
+                values = mems,
+                min = minM * 0.9f,
+                max = (maxM * 1.1f).coerceAtLeast(minM + 1024f)
+            )
+        )
+    )
 }
 
 @Composable

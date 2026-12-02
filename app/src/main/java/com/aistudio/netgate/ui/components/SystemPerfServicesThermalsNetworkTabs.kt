@@ -49,15 +49,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
 import com.aistudio.netgate.system.ThermalMetrics
 import com.aistudio.netgate.ui.FirewallUiState
-import com.aistudio.netgate.ui.ConnectivityDiagnosticsViewModel
-import com.aistudio.netgate.ui.PingViewModel
-import com.aistudio.netgate.ui.PortCheckerViewModel
-import com.aistudio.netgate.ui.TracerouteViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -81,6 +76,12 @@ internal fun ServicesTabContent(
 ) {
     val context = LocalContext.current
     val runtimeRows = buildRuntimeStatusEntries(uiState)
+    val healthyCount = runtimeRows.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
+    val matrixAccent = when {
+        healthyCount == runtimeRows.size -> EmeraldPrimary
+        healthyCount >= runtimeRows.size - 2 -> WarningAmber
+        else -> BlockedRed
+    }
 
     Column(
         modifier = modifier
@@ -91,6 +92,7 @@ internal fun ServicesTabContent(
         // 1. NetGate Runtime Status Matrix (All 8 Rows)
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = matrixAccent.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_runtime_matrix_card")
@@ -103,7 +105,14 @@ internal fun ServicesTabContent(
                     title = "NetGate Runtime Status Matrix",
                     subtitle = "Background engines, tunnel & active protection tasks",
                     icon = Icons.Rounded.MiscellaneousServices,
-                    accent = EmeraldPrimary
+                    accent = matrixAccent
+                )
+
+                PerfMeterBar(
+                    label = "Services healthy",
+                    valueText = "$healthyCount of ${runtimeRows.size}",
+                    fraction = healthyCount / runtimeRows.size.coerceAtLeast(1).toFloat(),
+                    accent = matrixAccent
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -210,6 +219,7 @@ internal fun ServicesTabContent(
         // 2. Optimization & Efficiency Card
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = WarningAmber.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_optimization_card")
@@ -362,7 +372,7 @@ internal fun ThermalsTabContent(
         // 1. Device Thermal Monitor Card
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
-            borderAccent = if (thermal.status >= 2) thermalAccent.copy(alpha = 0.45f) else null,
+            borderAccent = thermalAccent.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_thermal_monitor_card")
@@ -450,12 +460,10 @@ private fun ThermalHistoryMultiLineChart(
 
     val minT = (allTemps.min() - 4f).coerceAtLeast(15f)
     val maxT = (allTemps.max() + 4f).coerceAtLeast(minT + 10f)
-    val rangeT = (maxT - minT).coerceAtLeast(1f)
     val cpuColor = BlockedRed
     val gpuColor = WarningAmber
     val skinColor = WifiAccent
     val battColor = EmeraldPrimary
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -473,110 +481,48 @@ private fun ThermalHistoryMultiLineChart(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(100.dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-            listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, h * frac),
-                    end = Offset(w, h * frac),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = dash
-                )
-            }
-            val stepX = w / (last30.size - 1).coerceAtLeast(1)
-
-            fun plotTempSeries(extractor: (SystemHistorySample) -> Float?, color: Color) {
-                val path = Path()
-                var started = false
-                last30.forEachIndexed { idx, s ->
-                    val v = extractor(s)
-                    if (v != null) {
-                        val x = idx * stepX
-                        val norm = ((v - minT) / rangeT).coerceIn(0f, 1f)
-                        val y = h - norm * (h - 10f) - 5f
-                        if (!started) {
-                            path.moveTo(x, y)
-                            started = true
-                        } else {
-                            path.lineTo(x, y)
-                        }
-                    }
-                }
-                if (started) {
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                }
-            }
-
-            plotTempSeries({ it.cpuTempC }, cpuColor)
-            plotTempSeries({ it.gpuTempC }, gpuColor)
-            plotTempSeries({ it.skinTempC }, skinColor)
-            plotTempSeries({ it.batteryTempC }, battColor)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ChartLegendItem("CPU", cpuColor)
-            ChartLegendItem("GPU", gpuColor)
-            ChartLegendItem("Skin", skinColor)
-            ChartLegendItem("Battery", battColor)
-        }
+        PerfAreaChart(
+            height = 124.dp,
+            series = listOf(
+                PerfSeries("CPU", cpuColor, last30.map { it.cpuTempC }, minT, maxT),
+                PerfSeries("GPU", gpuColor, last30.map { it.gpuTempC }, minT, maxT),
+                PerfSeries("Skin", skinColor, last30.map { it.skinTempC }, minT, maxT),
+                PerfSeries("Battery", battColor, last30.map { it.batteryTempC }, minT, maxT)
+            )
+        )
     }
 }
 
 @Composable
 private fun ThermalZoneMeters(thermal: ThermalMetrics) {
-    val meters = listOf(
-        Triple("CPU", thermal.cpuTemperatureCelsius, BlockedRed),
-        Triple("GPU", thermal.gpuTemperatureCelsius, WarningAmber),
-        Triple("Skin", thermal.skinTemperatureCelsius, WifiAccent)
-    )
-    val track = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        meters.forEach { (label, temp, accent) ->
-            val frac = if (temp != null) (temp / 95f).coerceIn(0.05f, 1f) else 0f
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(36.dp)
-                )
-                Canvas(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                ) {
-                    drawRoundRect(color = track, size = size, cornerRadius = CornerRadius(4f, 4f))
-                    if (frac > 0f) {
-                        drawRoundRect(
-                            color = accent,
-                            size = Size(size.width * frac, size.height),
-                            cornerRadius = CornerRadius(4f, 4f)
-                        )
-                    }
-                }
-                Text(
-                    text = temp?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.width(48.dp)
+    val headroom = thermal.headroom?.coerceIn(0f, 1f)
+    val ringAccent = if (headroom != null) perfLoadColor(headroom) else thermalAccentColor(thermal)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PerfRingGauge(
+            fraction = headroom,
+            accent = ringAccent,
+            centerText = headroom?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
+            caption = thermal.statusLabel.takeIf { it.isNotBlank() && it != "Unavailable" },
+            size = 100.dp
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            listOf(
+                Triple("CPU", thermal.cpuTemperatureCelsius, BlockedRed),
+                Triple("GPU", thermal.gpuTemperatureCelsius, WarningAmber),
+                Triple("Skin", thermal.skinTemperatureCelsius, WifiAccent)
+            ).forEach { (label, temp, accent) ->
+                PerfMeterBar(
+                    label = label,
+                    valueText = temp?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—",
+                    fraction = temp?.let { (it / 95f).coerceIn(0.03f, 1f) },
+                    accent = accent
                 )
             }
         }
@@ -593,10 +539,6 @@ internal fun NetworkStatsTabContent(
     val t = uiState.liveTelemetry
     val v = uiState.vpnRuntimeState
     val hs = uiState.hotspotProxyState
-    val tracerouteViewModel: TracerouteViewModel = viewModel()
-    val portCheckerViewModel: PortCheckerViewModel = viewModel()
-    val pingViewModel: PingViewModel = viewModel()
-    val connectivityDiagnosticsViewModel: ConnectivityDiagnosticsViewModel = viewModel()
 
     Column(
         modifier = modifier
@@ -606,6 +548,7 @@ internal fun NetworkStatsTabContent(
     ) {
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = WifiAccent.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_network_stats_card")
@@ -620,6 +563,49 @@ internal fun NetworkStatsTabContent(
                     icon = Icons.Rounded.Router,
                     accent = WifiAccent
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Live overview: speed tiles + usage / DNS split bars (details stay in the list below).
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PerfMetricTile(
+                        label = "Live down",
+                        value = formatSpeed(t.downloadBytesPerSec),
+                        accent = WifiAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PerfMetricTile(
+                        label = "Live up",
+                        value = formatSpeed(t.uploadBytesPerSec),
+                        accent = DataAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                val todayWifi = t.todayWifiBytes.coerceAtLeast(0L).toFloat()
+                val todayMobile = t.todayMobileBytes.coerceAtLeast(0L).toFloat()
+                val todayTotal = (todayWifi + todayMobile).coerceAtLeast(1f)
+                PerfStackedBar(
+                    segments = listOf(
+                        PerfSegment("Wi-Fi", todayWifi / todayTotal, WifiAccent),
+                        PerfSegment("Mobile", todayMobile / todayTotal, DataAccent)
+                    )
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ChartLegendItem("Wi-Fi ${formatBytes(t.todayWifiBytes)}", WifiAccent)
+                    ChartLegendItem("Mobile ${formatBytes(t.todayMobileBytes)}", DataAccent)
+                }
+                val dnsAllowed = v.allowedDnsQueriesCount.toFloat()
+                val dnsBlocked = v.blockedDnsQueriesCount.toFloat()
+                val dnsTotal = (dnsAllowed + dnsBlocked).coerceAtLeast(1f)
+                PerfStackedBar(
+                    segments = listOf(
+                        PerfSegment("Allowed", dnsAllowed / dnsTotal, EmeraldPrimary),
+                        PerfSegment("Blocked", dnsBlocked / dnsTotal, BlockedRed)
+                    )
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ChartLegendItem("DNS allowed ${v.allowedDnsQueriesCount}", EmeraldPrimary)
+                    ChartLegendItem("DNS blocked ${v.blockedDnsQueriesCount}", BlockedRed)
+                }
                 Spacer(modifier = Modifier.height(6.dp))
 
                 SysPerfInfoRow("Download", formatSpeed(t.downloadBytesPerSec), valueColor = WifiAccent, showDivider = true)
@@ -648,14 +634,6 @@ internal fun NetworkStatsTabContent(
             modifier = Modifier.fillMaxWidth(),
             testTag = "sysperf_network_self_test_button"
         )
-
-        TracerouteCard(viewModel = tracerouteViewModel)
-
-        PingCard(viewModel = pingViewModel)
-
-        ConnectivityDiagnosticsCard(viewModel = connectivityDiagnosticsViewModel)
-
-        PortCheckerCard(viewModel = portCheckerViewModel)
 
         OutlinedButton(
             onClick = onResetNetworkStats,

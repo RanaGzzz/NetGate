@@ -47,6 +47,10 @@ internal fun AppAndRamTabContent(
     modifier: Modifier = Modifier
 ) {
     val d = perfState.deviceInfo
+    val deviceRamFraction = d?.let {
+        ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
+            it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -56,6 +60,7 @@ internal fun AppAndRamTabContent(
         // 1. CPU & App Runtime Summary Card (matching reference design)
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = DataAccent.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_cpu_app_runtime_card")
@@ -95,6 +100,7 @@ internal fun AppAndRamTabContent(
         // 2. NetGate Memory Detail Card
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = perfLoadColor(deviceRamFraction).copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_memory_detail_card")
@@ -116,7 +122,7 @@ internal fun AppAndRamTabContent(
                         text = formatBytes(d.processMemoryBytes),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = WarningAmber
+                        color = perfLoadColor(deviceRamFraction)
                     )
                     MemorySegmentedBars(deviceInfo = d)
                     SysPerfInfoRow("NetGate process memory", formatBytes(d.processMemoryBytes), showDivider = true)
@@ -131,6 +137,7 @@ internal fun AppAndRamTabContent(
         // 2. CPU & Thread Detail Card
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = WifiAccent.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_cpu_thread_detail_card")
@@ -161,6 +168,7 @@ internal fun AppAndRamTabContent(
         // 3. Hardware & Runtime Spec Card
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
+            borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sysperf_device_spec_card")
@@ -202,47 +210,23 @@ private fun MemorySegmentedBars(deviceInfo: DeviceInfo) {
     val javaColor = MaterialTheme.colorScheme.primary
     val nativeColor = WarningAmber
     val otherColor = WifiAccent
-    val freeColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
 
-    val pss = deviceInfo.processMemoryBytes.coerceAtLeast(1L).toFloat()
-    val javaFrac = (deviceInfo.javaHeapUsedBytes / pss).coerceIn(0.05f, 0.9f)
-    val nativeFrac = (deviceInfo.nativeHeapUsedBytes / pss).coerceIn(0.05f, (0.95f - javaFrac).coerceAtLeast(0.05f))
-    val otherFrac = (1f - javaFrac - nativeFrac).coerceAtLeast(0.05f)
+    val process = deviceInfo.processMemoryBytes.coerceAtLeast(1L).toFloat()
+    val javaFrac = (deviceInfo.javaHeapUsedBytes / process).coerceIn(0f, 1f)
+    val nativeFrac = (deviceInfo.nativeHeapUsedBytes / process).coerceIn(0f, (1f - javaFrac).coerceAtLeast(0f))
+    val otherFrac = (1f - javaFrac - nativeFrac).coerceAtLeast(0f)
+    val sysTotal = deviceInfo.totalRamBytes.coerceAtLeast(1L).toFloat()
+    val sysUsedFrac = ((deviceInfo.totalRamBytes - deviceInfo.availableRamBytes).coerceAtLeast(0L) / sysTotal).coerceIn(0f, 1f)
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-        ) {
-            val gap = 4.dp.toPx()
-            val availW = (size.width - gap * 2f).coerceAtLeast(10f)
-            val w1 = availW * javaFrac
-            val w2 = availW * nativeFrac
-            val w3 = availW * otherFrac
-
-            drawRoundRect(color = javaColor, topLeft = Offset.Zero, size = Size(w1, size.height), cornerRadius = CornerRadius(8f, 8f))
-            drawRoundRect(color = nativeColor, topLeft = Offset(w1 + gap, 0f), size = Size(w2, size.height), cornerRadius = CornerRadius(8f, 8f))
-            drawRoundRect(color = otherColor, topLeft = Offset(w1 + gap + w2 + gap, 0f), size = Size(w3, size.height), cornerRadius = CornerRadius(8f, 8f))
-        }
-
-        // System RAM occupancy bar
-        val sysUsedColor = MaterialTheme.colorScheme.tertiary
-        val sysTotal = deviceInfo.totalRamBytes.coerceAtLeast(1L).toFloat()
-        val sysUsedFrac = ((deviceInfo.totalRamBytes - deviceInfo.availableRamBytes).coerceAtLeast(0L) / sysTotal).coerceIn(0.02f, 1f)
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp)
-        ) {
-            drawRoundRect(color = freeColor, size = size, cornerRadius = CornerRadius(6f, 6f))
-            drawRoundRect(
-                color = sysUsedColor,
-                size = Size(size.width * sysUsedFrac, size.height),
-                cornerRadius = CornerRadius(6f, 6f)
-            )
-        }
-
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PerfStackedBar(
+            segments = listOf(
+                PerfSegment("Java", javaFrac, javaColor),
+                PerfSegment("Native", nativeFrac, nativeColor),
+                PerfSegment("Other", otherFrac, otherColor)
+            ),
+            barHeight = 18.dp
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -252,6 +236,12 @@ private fun MemorySegmentedBars(deviceInfo: DeviceInfo) {
             ChartLegendItem("Native ${formatBytes(deviceInfo.nativeHeapUsedBytes)}", nativeColor)
             ChartLegendItem("Other", otherColor)
         }
+        PerfMeterBar(
+            label = "System RAM in use",
+            valueText = "${(sysUsedFrac * 100).toInt()}%",
+            fraction = sysUsedFrac,
+            accent = perfLoadColor(sysUsedFrac)
+        )
     }
 }
 
@@ -266,10 +256,9 @@ private fun CpuAndMemoryTrendChart(history: List<SystemHistorySample>) {
     val maxCpu = (cpuDeltas.maxOrNull() ?: 1f).coerceAtLeast(10f)
     val minCpu = cpuDeltas.minOrNull() ?: 0f
     val avgCpu = if (cpuDeltas.isNotEmpty()) cpuDeltas.average().toFloat() else 0f
-
-    val cpuColor = EmeraldPrimary
-    val memColor = WifiAccent
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val mems = samples.map { it.processMemoryBytes.toFloat() }
+    val minM = mems.minOrNull() ?: 0f
+    val maxM = mems.maxOrNull() ?: 1f
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -287,58 +276,26 @@ private fun CpuAndMemoryTrendChart(history: List<SystemHistorySample>) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-            listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, h * frac),
-                    end = Offset(w, h * frac),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = dash
+        PerfAreaChart(
+            height = 118.dp,
+            series = listOf(
+                PerfSeries(
+                    label = "CPU delta",
+                    color = EmeraldPrimary,
+                    values = cpuDeltas,
+                    min = 0f,
+                    max = maxCpu,
+                    filled = true
+                ),
+                PerfSeries(
+                    label = "Process RAM",
+                    color = WifiAccent,
+                    values = mems,
+                    min = minM,
+                    max = (maxM).coerceAtLeast(minM + 1024f)
                 )
-            }
-            if (cpuDeltas.size >= 2) {
-                val stepX = w / (cpuDeltas.size - 1).coerceAtLeast(1)
-                val cpuPath = Path()
-                cpuDeltas.forEachIndexed { idx, v ->
-                    val x = idx * stepX
-                    val y = h - ((v / maxCpu).coerceIn(0f, 1f)) * (h - 10f) - 5f
-                    if (idx == 0) cpuPath.moveTo(x, y) else cpuPath.lineTo(x, y)
-                }
-                drawPath(
-                    path = cpuPath,
-                    color = cpuColor,
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
-            val mems = samples.map { it.processMemoryBytes.toFloat() }
-            val minM = mems.minOrNull() ?: 0f
-            val maxM = mems.maxOrNull() ?: 1f
-            val rangeM = (maxM - minM).coerceAtLeast(1024f)
-            val memStepX = w / (mems.size - 1).coerceAtLeast(1)
-            val memPath = Path()
-            mems.forEachIndexed { idx, v ->
-                val x = idx * memStepX
-                val y = h - (((v - minM) / rangeM).coerceIn(0f, 1f)) * (h - 10f) - 5f
-                if (idx == 0) memPath.moveTo(x, y) else memPath.lineTo(x, y)
-            }
-            drawPath(
-                path = memPath,
-                color = memColor,
-                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            ChartLegendItem("CPU delta", cpuColor)
-            ChartLegendItem("Process RAM", memColor)
-        }
+        )
     }
 }
 
