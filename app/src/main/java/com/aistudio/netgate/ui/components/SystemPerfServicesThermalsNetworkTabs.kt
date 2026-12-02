@@ -54,6 +54,7 @@ import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
 import com.aistudio.netgate.system.ThermalMetrics
 import com.aistudio.netgate.ui.FirewallUiState
+import com.aistudio.netgate.ui.ConnectivityDiagnosticsViewModel
 import com.aistudio.netgate.ui.PingViewModel
 import com.aistudio.netgate.ui.PortCheckerViewModel
 import com.aistudio.netgate.ui.TracerouteViewModel
@@ -595,6 +596,7 @@ internal fun NetworkStatsTabContent(
     val tracerouteViewModel: TracerouteViewModel = viewModel()
     val portCheckerViewModel: PortCheckerViewModel = viewModel()
     val pingViewModel: PingViewModel = viewModel()
+    val connectivityDiagnosticsViewModel: ConnectivityDiagnosticsViewModel = viewModel()
 
     Column(
         modifier = modifier
@@ -650,6 +652,8 @@ internal fun NetworkStatsTabContent(
         TracerouteCard(viewModel = tracerouteViewModel)
 
         PingCard(viewModel = pingViewModel)
+
+        ConnectivityDiagnosticsCard(viewModel = connectivityDiagnosticsViewModel)
 
         PortCheckerCard(viewModel = portCheckerViewModel)
 
