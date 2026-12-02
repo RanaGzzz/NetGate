@@ -59,6 +59,24 @@ enum class BottomNavTabId(
     }
 }
 
+/**
+ * Default bar order. Tools sits inside the first [DEFAULT_NAV_VISIBLE_COUNT] tabs so it is reachable
+ * without swiping the bar, rather than being appended after every existing tab.
+ */
+val DEFAULT_TAB_ORDER: List<BottomNavTabId> = listOf(
+    BottomNavTabId.FIREWALL,
+    BottomNavTabId.AD_BLOCKER,
+    BottomNavTabId.SNI_DPI,
+    BottomNavTabId.VPN,
+    BottomNavTabId.TOOLS,
+    BottomNavTabId.DNS,
+    BottomNavTabId.HOTSPOT,
+    BottomNavTabId.USAGE,
+    BottomNavTabId.WIFI,
+    BottomNavTabId.SPEED_TEST,
+    BottomNavTabId.SYSTEM_PERF
+)
+
 enum class BottomNavHeightOption(val label: String, val heightDp: Dp) {
     COMPACT("Compact (48dp)", 48.dp),
     STANDARD("Standard (54dp)", 54.dp),
@@ -92,7 +110,7 @@ data class BottomNavConfig(
     val heightOption: BottomNavHeightOption = BottomNavHeightOption.STANDARD,
     val widthOption: BottomNavWidthOption = BottomNavWidthOption.STANDARD,
     val iconScale: BottomNavIconScale = BottomNavIconScale.STANDARD,
-    val orderedTabIds: List<BottomNavTabId> = BottomNavTabId.entries,
+    val orderedTabIds: List<BottomNavTabId> = DEFAULT_TAB_ORDER,
     val visibleTabIds: Set<BottomNavTabId> = BottomNavTabId.entries.toSet(),
     val visibleCount: Int = DEFAULT_NAV_VISIBLE_COUNT
 ) {
@@ -146,11 +164,18 @@ object BottomNavConfigManager {
         } else {
             emptyList()
         }
+        val visibleCount = prefs.getInt(KEY_VISIBLE_COUNT, DEFAULT_NAV_VISIBLE_COUNT)
+            .coerceIn(1, BottomNavTabId.entries.size)
+
         val orderedList = if (loadedOrder.isNotEmpty()) {
-            val missing = BottomNavTabId.entries.filter { it !in loadedOrder }
-            loadedOrder + missing
+            val missing = BottomNavTabId.entries.filter { it !in loadedOrder }.toSet()
+            pinNewTabsToVisibleWindow(
+                order = mergeTabsIntoSavedOrder(loadedOrder),
+                newTabs = missing,
+                visibleCount = visibleCount
+            )
         } else {
-            BottomNavTabId.entries
+            DEFAULT_TAB_ORDER
         }
 
         val visibleRaw = prefs.getString(KEY_VISIBLE, null)
@@ -179,9 +204,6 @@ object BottomNavConfigManager {
             BottomNavTabId.entries.toSet()
         }
 
-        val visibleCount = prefs.getInt(KEY_VISIBLE_COUNT, DEFAULT_NAV_VISIBLE_COUNT)
-            .coerceIn(1, BottomNavTabId.entries.size)
-
         val config = BottomNavConfig(
             heightOption = height,
             widthOption = width,
@@ -195,6 +217,56 @@ object BottomNavConfigManager {
         if (newlyAddedTabs.isNotEmpty() || (knownRaw.isNullOrBlank() && (!orderRaw.isNullOrBlank() || !visibleRaw.isNullOrBlank()))) {
             persist(context, config)
         }
+    }
+
+    /**
+     * Merges tabs missing from a saved order at their default position instead of appending them,
+     * so an upgrade does not push a new destination to the far end of the bar.
+     */
+    private fun mergeTabsIntoSavedOrder(saved: List<BottomNavTabId>): List<BottomNavTabId> {
+        val merged = saved.toMutableList()
+        DEFAULT_TAB_ORDER.forEachIndexed { preferredIndex, tab ->
+            if (tab in merged) return@forEachIndexed
+            var insertAt = 0
+            for (i in preferredIndex - 1 downTo 0) {
+                val anchor = merged.indexOf(DEFAULT_TAB_ORDER[i])
+                if (anchor >= 0) {
+                    insertAt = anchor + 1
+                    break
+                }
+            }
+            if (insertAt == 0) {
+                // No earlier neighbour survived the user's custom order: sit before the next one.
+                val later = DEFAULT_TAB_ORDER.drop(preferredIndex + 1)
+                    .map { merged.indexOf(it) }
+                    .filter { it >= 0 }
+                    .minOrNull()
+                if (later != null) insertAt = later
+            }
+            merged.add(insertAt.coerceIn(0, merged.size), tab)
+        }
+        return merged
+    }
+
+    /**
+     * Keeps tabs introduced by an upgrade inside the visible window, even when the saved order put
+     * their default neighbours past the swipe boundary.
+     */
+    private fun pinNewTabsToVisibleWindow(
+        order: List<BottomNavTabId>,
+        newTabs: Set<BottomNavTabId>,
+        visibleCount: Int
+    ): List<BottomNavTabId> {
+        if (newTabs.isEmpty() || order.size <= visibleCount) return order
+        val result = order.toMutableList()
+        newTabs.forEach { tab ->
+            val index = result.indexOf(tab)
+            if (index >= visibleCount) {
+                result.removeAt(index)
+                result.add((visibleCount - 1).coerceIn(0, result.size), tab)
+            }
+        }
+        return result
     }
 
     /** Sets how many tabs are fully visible at once (1..all). The rest are reached by swiping. */

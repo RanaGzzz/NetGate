@@ -1000,4 +1000,46 @@ class NetGateUiFixesTest {
 
         BottomNavConfigManager.resetToDefaults(context)
     }
+
+    @Test
+    fun `Tools tab sits inside the visible window by default and after an upgrade`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("netgate_bottom_nav_customization", Context.MODE_PRIVATE)
+        val visibleCount = BottomNavConfigManager.configFlow.value.visibleCount
+
+        // Fresh install: Tools is one of the first visible tabs, no swipe needed.
+        prefs.edit().clear().commit()
+        BottomNavConfigManager.reinitForTesting(context)
+        assertTrue(
+            BottomNavTabId.TOOLS in
+                BottomNavConfigManager.configFlow.value.activeOrderedTabs.take(visibleCount)
+        )
+
+        // Upgrading from a saved order that predates Tools keeps it in the visible window.
+        val legacyTabs = BottomNavTabId.entries.filter { it != BottomNavTabId.TOOLS }
+        prefs.edit().clear()
+            .putString("key_nav_order", legacyTabs.joinToString(",") { it.name })
+            .putString("key_nav_visible_v2", legacyTabs.joinToString(",") { it.name })
+            .putString("key_nav_known_tabs", legacyTabs.joinToString(",") { it.name })
+            .putInt("key_nav_visible_count", visibleCount)
+            .commit()
+        BottomNavConfigManager.reinitForTesting(context)
+        val upgraded = BottomNavConfigManager.configFlow.value
+        assertTrue(BottomNavTabId.TOOLS in upgraded.visibleTabIds)
+        assertTrue(BottomNavTabId.TOOLS in upgraded.activeOrderedTabs.take(visibleCount))
+
+        // A saved order that pushed Tools' default neighbour past the window still shows Tools.
+        val movedTail = legacyTabs.filter { it != BottomNavTabId.VPN } + BottomNavTabId.VPN
+        prefs.edit()
+            .putString("key_nav_order", movedTail.joinToString(",") { it.name })
+            .putString("key_nav_known_tabs", legacyTabs.joinToString(",") { it.name })
+            .commit()
+        BottomNavConfigManager.reinitForTesting(context)
+        assertTrue(
+            BottomNavTabId.TOOLS in
+                BottomNavConfigManager.configFlow.value.activeOrderedTabs.take(visibleCount)
+        )
+
+        BottomNavConfigManager.resetToDefaults(context)
+    }
 }
