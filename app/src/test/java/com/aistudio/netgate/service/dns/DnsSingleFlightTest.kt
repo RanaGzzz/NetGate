@@ -287,18 +287,21 @@ class DnsSingleFlightTest {
     fun `follower waits are counted with their duration`() {
         val flight = DnsSingleFlight()
         val start = CountDownLatch(1)
+        val leaderStarted = CountDownLatch(1)
         val ready = CountDownLatch(3)
         val results = arrayOfNulls<DnsUpstreamResponse>(4)
         val leader = thread(start = true) {
             start.await()
             results[0] = flight.resolve(query(txId = 0xa000)) {
-                Thread.sleep(200)
+                leaderStarted.countDown()
+                Thread.sleep(500)
                 DnsUpstreamResponse(payload = answer(), label = "Leader")
             }
         }
         val followers = (0 until 3).map { index ->
             thread(start = true) {
                 start.await()
+                assertTrue("leader registered the flight", leaderStarted.await(5, TimeUnit.SECONDS))
                 ready.countDown()
                 val ownQuery = query(txId = 0xa100 + index)
                 results[index + 1] = flight.resolve(ownQuery) {
@@ -307,9 +310,9 @@ class DnsSingleFlightTest {
             }
         }
         start.countDown()
-        assertTrue("followers reached the flight", ready.await(2, TimeUnit.SECONDS))
-        leader.join(5_000)
-        followers.forEach { it.join(5_000) }
+        assertTrue("followers reached the flight", ready.await(5, TimeUnit.SECONDS))
+        leader.join(10_000)
+        followers.forEach { it.join(10_000) }
 
         val stats = flight.stats()
         assertEquals("three duplicates waited", 3, stats.followerWaits)
