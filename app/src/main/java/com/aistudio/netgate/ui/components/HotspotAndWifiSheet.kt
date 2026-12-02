@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiLock
 import androidx.compose.material.icons.rounded.WifiTethering
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -1258,7 +1257,7 @@ private fun HotspotClientConfigDialog(
         5L * 1024L * 1024L * 1024L to "5 GB"
     )
 
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Manage ${client.clientIp}") },
         text = {
@@ -1325,7 +1324,7 @@ private fun CustomNumberDialog(
     onDismiss: () -> Unit
 ) {
     var text by remember { mutableStateOf(initialValue) }
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

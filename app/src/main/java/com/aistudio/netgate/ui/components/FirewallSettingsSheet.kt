@@ -73,6 +73,7 @@ import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.ui.theme.BlockedRed
@@ -93,6 +94,7 @@ fun FirewallSettingsSheet(
     onBlurStyleChange: (BlurEngineStyle) -> Unit,
     onBlurIntensityChange: (Float) -> Unit = {},
     onToggleBlurAnimation: (Boolean) -> Unit,
+    onVisualPerformancePriorityChange: (VisualPerformancePriority) -> Unit = {},
     onOpenBackgroundAnimation: () -> Unit = {},
     onAppIconChange: (AppIconStyle) -> Unit = {},
     onReplayStartupAnimation: () -> Unit = {},
@@ -160,6 +162,7 @@ fun FirewallSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = frostedSheetScrimColor(),
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         dragHandle = null
@@ -231,6 +234,7 @@ fun FirewallSettingsSheet(
                         onBlurStyleChange = onBlurStyleChange,
                         onBlurIntensityChange = onBlurIntensityChange,
                         onToggleBlurAnimation = onToggleBlurAnimation,
+                        onVisualPerformancePriorityChange = onVisualPerformancePriorityChange,
                         onOpenBackgroundAnimation = onOpenBackgroundAnimation,
                         onAppIconChange = onAppIconChange
                     )

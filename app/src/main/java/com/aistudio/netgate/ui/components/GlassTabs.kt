@@ -88,8 +88,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquid
@@ -195,10 +199,12 @@ internal fun GlassContainerSurface(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val effectivePriority = LocalEffectivePerformancePriority.current
     val bgColor = if (isMenu) blur.menuColor else blur.containerColor
     val borderColor = if (isMenu) blur.menuBorderColor else blur.containerBorderColor
     val blurDp = when {
         !blur.isBlurActive -> 0.dp
+        effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY -> 0.dp
         isMenu -> blur.containerBlurDp
         else -> blur.navBlurDp
     }
@@ -216,6 +222,26 @@ internal fun GlassContainerSurface(
         }
     } else {
         Modifier
+    }
+
+    val topSheenBrush = remember(blur.isDark, blur.blurStyle, blur.isBlurActive, isMenu) {
+        val alpha = if (!blur.isBlurActive) {
+            0.03f
+        } else {
+            (blur.blurStyle.highlightStrength * (if (blur.isDark) 0.14f else 0.34f)).coerceIn(0.03f, 0.42f)
+        }
+        val veilAlpha = if (blur.isBlurActive && !isMenu) {
+            (blur.blurStyle.frostVeilStrength * (if (blur.isDark) 0.08f else 0.18f)).coerceIn(0f, 0.14f)
+        } else {
+            0f
+        }
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (alpha + veilAlpha).coerceAtMost(0.48f)),
+                Color.White.copy(alpha = veilAlpha * 0.4f),
+                Color.Transparent
+            )
+        )
     }
 
     Box(
@@ -237,6 +263,11 @@ internal fun GlassContainerSurface(
                     .background(bgColor)
             )
         }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(topSheenBrush)
+        )
         content()
     }
 }
@@ -373,6 +404,7 @@ private fun GlassOptionChip(
     fillWidth: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
+    val effectivePriority = LocalEffectivePerformancePriority.current
     val hasAccentOverride = item.accentColor != null
     val accent = item.accentColor ?: scheme.primary
     val chipShape = RoundedCornerShape(20.dp)
@@ -382,11 +414,11 @@ private fun GlassOptionChip(
     val unselectedBg = scheme.surfaceVariant.copy(alpha = if (blur.isBlurActive) 0.35f else 0.50f)
     val unselectedBorder = scheme.outlineVariant.copy(alpha = 0.45f)
 
-    val colorSpec = if (blur.isReducedMotion) {
-        snap<Color>()
-    } else {
-        tween<Color>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
+    val colorSpec = MotionTokens.cleanTween<Color>(
+        durationMillis = blur.indicatorTransitionMillis,
+        priority = effectivePriority,
+        isReducedMotion = blur.isReducedMotion
+    )
     val bg by animateColorAsState(if (selected) selectedBg else unselectedBg, colorSpec, label = "glassChipBg")
     val fg by animateColorAsState(if (selected) selectedFg else scheme.onSurface, colorSpec, label = "glassChipFg")
     val border by animateColorAsState(
@@ -401,6 +433,13 @@ private fun GlassOptionChip(
         color = bg,
         border = BorderStroke(1.dp, border),
         modifier = modifier
+            .glassGlow(
+                color = accent,
+                enabled = selected && blur.isBlurActive,
+                shape = chipShape,
+                intensity = 0.55f,
+                blurRadius = 10.dp
+            )
             .alpha(if (item.enabled) 1f else 0.5f)
             .clip(chipShape)
             .semantics { this.selected = selected }
@@ -544,16 +583,17 @@ private fun GlassBottomNavTabs(
         }
     }
 
-    val offsetSpec = if (blur.isReducedMotion) {
-        snap<Dp>()
-    } else {
-        tween<Dp>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
-    val alphaSpec = if (blur.isReducedMotion) {
-        snap<Float>()
-    } else {
-        tween<Float>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val offsetSpec = MotionTokens.emphasisSpring<Dp>(
+        themeStyle = blur.themeStyle,
+        priority = effectivePriority,
+        isReducedMotion = blur.isReducedMotion
+    )
+    val alphaSpec = MotionTokens.cleanTween<Float>(
+        durationMillis = blur.indicatorTransitionMillis,
+        priority = effectivePriority,
+        isReducedMotion = blur.isReducedMotion
+    )
 
     Column(
         modifier = modifier
@@ -702,6 +742,13 @@ private fun GlassBottomNavTabs(
                                     .size(orbDiameter)
                                     .align(Alignment.CenterStart)
                                     .graphicsLayer { alpha = indicatorAlpha }
+                                    .glassGlow(
+                                        color = blur.accentColor,
+                                        enabled = !isDimmed && hasSelection && blur.isBlurActive,
+                                        shape = CircleShape,
+                                        intensity = 0.85f,
+                                        blurRadius = 12.dp
+                                    )
                                     .clip(CircleShape)
                                     .background(
                                         brush = Brush.verticalGradient(
@@ -726,11 +773,11 @@ private fun GlassBottomNavTabs(
                         ) {
                             items.forEachIndexed { index, item ->
                                 val isSelected = !isDimmed && hasSelection && index == clampedSelected
-                                val colorSpec = if (blur.isReducedMotion) {
-                                    snap<Color>()
-                                } else {
-                                    tween<Color>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-                                }
+                                val colorSpec = MotionTokens.cleanTween<Color>(
+                                    durationMillis = blur.indicatorTransitionMillis,
+                                    priority = effectivePriority,
+                                    isReducedMotion = blur.isReducedMotion
+                                )
                                 val contentTint by animateColorAsState(
                                     targetValue = if (isSelected) activeOrbContentColor else blur.inactiveContentColor,
                                     animationSpec = colorSpec,
@@ -966,12 +1013,13 @@ fun GlassDropdownMenuItem(
     enabled: Boolean = true
 ) {
     val blur = useBlurStyle(useOverlayLiquid = true)
+    val effectivePriority = LocalEffectivePerformancePriority.current
     val itemShape = RoundedCornerShape(14.dp)
-    val colorSpec = if (blur.isReducedMotion) {
-        snap<Color>()
-    } else {
-        tween<Color>(durationMillis = blur.indicatorTransitionMillis, easing = FastOutSlowInEasing)
-    }
+    val colorSpec = MotionTokens.cleanTween<Color>(
+        durationMillis = blur.indicatorTransitionMillis,
+        priority = effectivePriority,
+        isReducedMotion = blur.isReducedMotion
+    )
     val itemBg by animateColorAsState(
         targetValue = if (selected) blur.indicatorColor else Color.Transparent,
         animationSpec = colorSpec,

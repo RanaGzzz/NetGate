@@ -60,9 +60,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -74,55 +78,69 @@ fun StartupSplashOverlay(
 ) {
     val isDark = LocalIsDarkTheme.current
     val blurConfig = LocalBlurEngineConfig.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val backgroundColor = MaterialTheme.colorScheme.background
 
-    val emblemScale = remember { Animatable(0.38f) }
-    val emblemAlpha = remember { Animatable(0f) }
-    val pulseProgress = remember { Animatable(0f) }
+    val emblemScale = remember { Animatable(if (reducedMotion) 1f else 0.38f) }
+    val emblemAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val pulseProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val sweepAngle = remember { Animatable(0f) }
-    val textProgress = remember { Animatable(0f) }
-    val barProgress = remember { Animatable(0f) }
+    val textProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val barProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val overlayAlpha = remember { Animatable(1f) }
     val overlayScale = remember { Animatable(1f) }
 
-    var statusStep by remember { mutableIntStateOf(0) }
+    var statusStep by remember { mutableIntStateOf(if (reducedMotion) 2 else 0) }
     var isExiting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val triggerExit: () -> Unit = remember {
+    val triggerExit: () -> Unit = remember(reducedMotion, effectivePriority) {
         {
             if (!isExiting) {
                 isExiting = true
-                scope.launch {
-                    launch {
-                        overlayScale.animateTo(
-                            targetValue = 1.04f,
-                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                        )
-                    }
-                    overlayAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                    )
+                if (reducedMotion) {
                     onDismissed()
+                } else {
+                    val exitMs = MotionTokens.screenDurationMillis(effectivePriority, false)
+                    scope.launch {
+                        launch {
+                            overlayScale.animateTo(
+                                targetValue = 1.04f,
+                                animationSpec = tween(durationMillis = exitMs, easing = FastOutSlowInEasing)
+                            )
+                        }
+                        overlayAlpha.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = exitMs, easing = FastOutSlowInEasing)
+                        )
+                        onDismissed()
+                    }
                 }
             }
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            delay(220L)
+            triggerExit()
+            return@LaunchedEffect
+        }
         launch {
             emblemAlpha.animateTo(1f, tween(durationMillis = 260))
         }
         launch {
             emblemScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
+                animationSpec = MotionTokens.emphasisSpring(
+                    priority = effectivePriority,
+                    damping = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow,
+                    isReducedMotion = false
                 )
             )
         }
@@ -183,13 +201,18 @@ fun StartupSplashOverlay(
             )
             .testTag("startup_splash_overlay")
     ) {
-        // Blurred radial aura synced with active BlurEngine style
+        // Blurred radial aura synced with active BlurEngine style & priority
+        val splashBlurDp = if (effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) {
+            0.dp
+        } else {
+            (blurConfig.style.backdropRadiusDp.coerceAtLeast(36f) * effectivePriority.blurRadiusScale).dp
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .blurEngineBackdrop(
-                    radius = blurConfig.style.backdropRadiusDp.coerceAtLeast(36f).dp,
-                    saturation = blurConfig.style.saturationBoost
+                    radius = splashBlurDp,
+                    saturation = blurConfig.style.saturationBoost * effectivePriority.saturationBoostScale
                 )
         ) {
             val auraScale = 0.72f + 0.28f * emblemAlpha.value
@@ -318,6 +341,7 @@ fun StartupSplashOverlay(
                         alpha = if (isDark) 0.72f else 0.85f
                     ),
                     borderAccent = primary,
+                    glowAccent = primary,
                     elevation = 10.dp,
                     modifier = Modifier
                         .size(92.dp)
@@ -436,7 +460,10 @@ fun StartupSplashOverlay(
                         AnimatedContent(
                             targetState = statusText,
                             transitionSpec = {
-                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                val enterMs = MotionTokens.stateDurationMillis(effectivePriority, reducedMotion)
+                                val exitMs = (enterMs * 0.75f).toInt()
+                                fadeIn(MotionTokens.cleanTween(enterMs, effectivePriority, reducedMotion)) togetherWith
+                                    fadeOut(MotionTokens.cleanTween(exitMs, effectivePriority, reducedMotion))
                             },
                             label = "startupStatusLabel"
                         ) { label ->

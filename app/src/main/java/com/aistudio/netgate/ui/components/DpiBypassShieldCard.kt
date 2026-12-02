@@ -64,8 +64,12 @@ import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.glassGlow
 
 private val CHUNK_SIZE_OPTIONS = listOf(2, 3, 4, 8, 16)
 
@@ -100,6 +104,8 @@ fun DpiBypassShieldCard(
     val isEnabled = dpiBypassMode != DpiBypassMode.OFF
     val isPausedByVpn = isEnabled && isVpnActive
     val primaryAccent = MaterialTheme.colorScheme.primary
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     // Green while the DPI engine runs, amber while it waits for the firewall or VPN, red while off.
     val targetAccent = when {
         !isEnabled -> BlockedRed
@@ -109,13 +115,13 @@ fun DpiBypassShieldCard(
     }
     val accent by animateColorAsState(
         targetValue = targetAccent,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = MotionTokens.cleanTween(240, effectivePriority, reducedMotion),
         label = "dpi_bypass_accent"
     )
     var tuningExpanded by rememberSaveable { mutableStateOf(initiallyTuningExpanded) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (tuningExpanded) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = MotionTokens.emphasisSpring(effectivePriority, 0.85f, Spring.StiffnessMedium, reducedMotion),
         label = "dpi_tuning_chevron"
     )
 
@@ -123,6 +129,7 @@ fun DpiBypassShieldCard(
         shape = RoundedCornerShape(22.dp),
         tintColor = accent.copy(alpha = 0.08f),
         borderAccent = accent.copy(alpha = if (isEnabled) 0.56f else 0.46f),
+        glowAccent = if (isEnabled) accent else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("dpi_bypass_card")
@@ -141,7 +148,15 @@ fun DpiBypassShieldCard(
                         shape = CircleShape,
                         color = accent.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier
+                            .size(42.dp)
+                            .glassGlow(
+                                color = accent,
+                                enabled = isEnabled,
+                                shape = CircleShape,
+                                intensity = 0.75f,
+                                blurRadius = 10.dp
+                            )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -372,8 +387,10 @@ fun DpiBypassShieldCard(
             val showTuningBody = !collapsibleTuning || tuningExpanded
             AnimatedVisibility(
                 visible = showTuningBody,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(MotionTokens.cleanTween(180, effectivePriority, reducedMotion)) +
+                    expandVertically(MotionTokens.cleanTween(220, effectivePriority, reducedMotion)),
+                exit = fadeOut(MotionTokens.cleanTween(140, effectivePriority, reducedMotion)) +
+                    shrinkVertically(MotionTokens.cleanTween(180, effectivePriority, reducedMotion))
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -422,8 +439,10 @@ fun DpiBypassShieldCard(
 
                     AnimatedVisibility(
                         visible = isEnabled,
-                        enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-                        exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+                        enter = fadeIn(MotionTokens.cleanTween(200, effectivePriority, reducedMotion)) +
+                            expandVertically(MotionTokens.cleanTween(220, effectivePriority, reducedMotion)),
+                        exit = fadeOut(MotionTokens.cleanTween(150, effectivePriority, reducedMotion)) +
+                            shrinkVertically(MotionTokens.cleanTween(180, effectivePriority, reducedMotion))
                     ) {
                         Column {
                             Spacer(modifier = Modifier.height(10.dp))

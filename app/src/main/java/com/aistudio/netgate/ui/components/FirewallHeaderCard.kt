@@ -74,10 +74,16 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
+import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.glassGlow
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 
 @Composable
 fun FirewallHeaderCard(
@@ -115,13 +121,21 @@ fun FirewallHeaderCard(
     val themeStyle = LocalThemeStyle.current
     val blurConfig = LocalBlurEngineConfig.current
     val motionSpec = LocalExpressiveMotion.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
+    val motionActive by rememberMotionActive(blurConfig.animateMotion)
     val primaryColor = MaterialTheme.colorScheme.primary
     // The card follows the same theme rule as every other card: Cyber Slate / Liquid Glass show a hue
     // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
     // border. Status colour: green while the firewall is on, red while it is paused.
     val firewallStatusColor by animateColorAsState(
         targetValue = if (isFirewallActive) EmeraldPrimary else BlockedRed,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.85f,
+            stiffness = Spring.StiffnessMediumLow,
+            isReducedMotion = reducedMotion
+        ),
         label = "firewallStatusAccent"
     )
 
@@ -141,15 +155,18 @@ fun FirewallHeaderCard(
         tintColor = firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f),
         borderAccent = firewallStatusColor,
         borderBrushOverride = panelBorderBrush,
+        glowAccent = firewallStatusColor,
         enableLiquidTouch = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = motionSpec.spatialDampingRatio,
-                        stiffness = motionSpec.spatialStiffness
+                    animationSpec = MotionTokens.emphasisSpring(
+                        priority = effectivePriority,
+                        damping = motionSpec.spatialDampingRatio,
+                        stiffness = motionSpec.spatialStiffness,
+                        isReducedMotion = reducedMotion
                     )
                 )
                 .padding(16.dp)
@@ -164,15 +181,11 @@ fun FirewallHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val infiniteOrbit = rememberInfiniteTransition(label = "shieldReactorOrbit")
-                    val orbitSweepState = infiniteOrbit.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 3600, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "shieldOrbitSweep"
+                    val orbitProgress = rememberLifecycleMotionProgress(
+                        active = motionActive && !reducedMotion && effectivePriority.allowAnimatedGlows,
+                        durationMillis = 3600,
+                        initialPhase = 0.25f,
+                        label = "shieldReactorOrbit"
                     )
                     val statusColor = if (isFirewallActive) EmeraldPrimary else BlockedRed
 
@@ -182,8 +195,15 @@ fun FirewallHeaderCard(
                         border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
                         modifier = Modifier
                             .size(44.dp)
+                            .glassGlow(
+                                color = statusColor,
+                                enabled = blurConfig.style != BlurEngineStyle.OFF,
+                                shape = CircleShape,
+                                intensity = if (isFirewallActive) 0.85f else 0.50f,
+                                blurRadius = 10.dp
+                            )
                             .drawBehind {
-                                val angle = orbitSweepState.value
+                                val angle = orbitProgress.value * 360f
                                 val pad = 3.dp.toPx()
                                 val arcSize = Size(size.width + pad * 2f, size.height + pad * 2f)
                                 val topLeft = Offset(-pad, -pad)

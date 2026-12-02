@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.frostedChromaticEdge
 import com.aistudio.netgate.ui.theme.BlurEngine.liquidGlassRefractionEdge
@@ -73,11 +74,17 @@ import com.aistudio.netgate.ui.theme.LiquidGlassPrismStops
 import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalDynamicColorEnabled
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.LocalPerformanceMode
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
+import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.navLiquidFrostDp
+import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import io.github.fletchmckee.liquid.liquid
 import kotlin.math.roundToInt
 
@@ -106,10 +113,15 @@ fun GlassPillBottomNav(
     val themeStyle = LocalThemeStyle.current
     val motionSpec = LocalExpressiveMotion.current
     val useDynamicColor = LocalDynamicColorEnabled.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
+    val isPerformanceMode = LocalPerformanceMode.current
+    val reduceTransparency by rememberReduceTransparencyState()
     val layoutDirection = LocalLayoutDirection.current
-    val intensityScale = blurConfig.intensity.coerceIn(0.4f, 1.5f)
+    val intensityScale = (blurConfig.intensity * effectivePriority.blurRadiusScale).coerceIn(0.32f, 1.55f)
     val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
     val isLiquidOrMorph = themeStyle == NetGateThemeStyle.LIQUID_GLASS || isMorph
+    val isBatteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
 
     val pillShape = RoundedCornerShape(
         when {
@@ -127,9 +139,14 @@ fun GlassPillBottomNav(
     )
 
     val overlayLiquidState = LocalOverlayLiquidState.current ?: LocalBackdropLiquidState.current
-    val useFletchLiquid = themeStyle == NetGateThemeStyle.LIQUID_GLASS && overlayLiquidState != null
+    val useFletchLiquid = !reduceTransparency &&
+        !isPerformanceMode &&
+        effectivePriority.allowRefraction &&
+        (themeStyle == NetGateThemeStyle.LIQUID_GLASS || isMorph) &&
+        blurConfig.style != BlurEngineStyle.OFF &&
+        overlayLiquidState != null
 
-    val navAlpha = when (themeStyle) {
+    val baseNavAlpha = when (themeStyle) {
         NetGateThemeStyle.MATERIAL_YOU_LITE -> if (isDark) 0.92f else 0.96f
         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> if (isDark) 0.84f else 0.90f
         NetGateThemeStyle.LIQUID_GLASS -> if (useFletchLiquid) {
@@ -163,6 +180,11 @@ fun GlassPillBottomNav(
             BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.50f else 0.60f
         }
     }
+    val navAlpha = when {
+        reduceTransparency -> 0.96f
+        isBatteryEfficiency -> (baseNavAlpha + 0.16f).coerceIn(0.84f, 0.95f)
+        else -> baseNavAlpha
+    }
 
     val containerColor by animateColorAsState(
         targetValue = if (isDark) {
@@ -170,7 +192,12 @@ fun GlassPillBottomNav(
         } else {
             MaterialTheme.colorScheme.surface.copy(alpha = navAlpha)
         },
-        animationSpec = spring(stiffness = motionSpec.spatialStiffness),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.86f,
+            stiffness = motionSpec.spatialStiffness,
+            isReducedMotion = reducedMotion
+        ),
         label = "glassPillNavContainerColor"
     )
 
@@ -270,11 +297,12 @@ fun GlassPillBottomNav(
                         Modifier.liquid(overlayLiquidState!!) {
                             this.shape = pillShape
                             this.frost = navFrostDp
-                            this.refraction = 0.30f
+                            this.refraction = 0.30f * blurConfig.style.refractionFactor
                             this.curve = 0.34f
                             this.edge = 0.09f
-                            this.dispersion = 0.04f
-                            this.saturation = blurConfig.style.saturationBoost
+                            this.dispersion = 0.04f * blurConfig.style.dispersionFactor
+                            this.saturation = (blurConfig.style.saturationBoost * effectivePriority.saturationBoostScale)
+                                .coerceIn(0.95f, 1.48f)
                             this.tint = containerColor
                         }
                     } else {
@@ -291,6 +319,8 @@ fun GlassPillBottomNav(
                 // Soft blurred teal/blue/dynamic glow layer behind nav tabs
                 if (!useFletchLiquid &&
                     !isDimmed &&
+                    !isBatteryEfficiency &&
+                    !reduceTransparency &&
                     blurConfig.style != BlurEngineStyle.OFF &&
                     themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
                 ) {
@@ -300,7 +330,7 @@ fun GlassPillBottomNav(
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .blurEngineBackdrop(
                                 radius = backdropBlurDp.dp,
-                                saturation = blurConfig.style.saturationBoost
+                                saturation = blurConfig.style.saturationBoost * effectivePriority.saturationBoostScale
                             )
                             .drawBehind {
                                 val baseGlowAlpha = when (blurConfig.style) {
@@ -408,9 +438,11 @@ fun GlassPillBottomNav(
                     }
                     val indicatorOffsetPx by animateFloatAsState(
                         targetValue = with(density) { targetIndicatorOffset.toPx() },
-                        animationSpec = spring(
-                            dampingRatio = indicatorDamping,
-                            stiffness = indicatorStiffness
+                        animationSpec = MotionTokens.emphasisSpring(
+                            priority = effectivePriority,
+                            damping = indicatorDamping,
+                            stiffness = indicatorStiffness,
+                            isReducedMotion = reducedMotion
                         ),
                         label = "glassPillMorphOffsetPx"
                     )
@@ -420,7 +452,11 @@ fun GlassPillBottomNav(
                             isDimmed -> 0.28f
                             else -> 1f
                         },
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = MotionTokens.cleanTween(
+                            durationMillis = 180,
+                            priority = effectivePriority,
+                            isReducedMotion = reducedMotion
+                        ),
                         label = "glassPillIndicatorAlpha"
                     )
 
@@ -451,8 +487,15 @@ fun GlassPillBottomNav(
                                     .width(tabWidth)
                                     .height(barHeight)
                                     .graphicsLayer { alpha = indicatorAlpha }
+                                    .glassGlow(
+                                        color = if (isLiquidOrMorph) glowTeal else accentColor,
+                                        enabled = !isDimmed && hasSelection && blurConfig.style != BlurEngineStyle.OFF,
+                                        shape = indicatorShape,
+                                        intensity = if (isLiquidOrMorph) 0.90f else 0.70f,
+                                        blurRadius = 12.dp
+                                    )
                                     .then(
-                                        if (isLiquidOrMorph && !isDimmed && hasSelection) {
+                                        if (isLiquidOrMorph && !isDimmed && hasSelection && !reduceTransparency) {
                                             Modifier.shadow(
                                                 elevation = 10.dp,
                                                 shape = indicatorShape,
@@ -622,6 +665,8 @@ private fun GlassPillTab(
     fontSize: TextUnit = 9.5.sp,
     modifier: Modifier = Modifier
 ) {
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -638,7 +683,12 @@ private fun GlassPillTab(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = spring(stiffness = themeStyle.springStiffness),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.88f,
+            stiffness = themeStyle.springStiffness,
+            isReducedMotion = reducedMotion
+        ),
         label = "glassPillTabTint"
     )
 
@@ -654,9 +704,10 @@ private fun GlassPillTab(
         selected -> 1.05f
         else -> 1.0f
     }
-    val scaleSpring = spring<Float>(
-        dampingRatio = themeStyle.springDampingRatio,
-        stiffness = themeStyle.springStiffness
+    val scaleSpring = MotionTokens.emphasisSpring<Float>(
+        themeStyle = themeStyle,
+        priority = effectivePriority,
+        isReducedMotion = reducedMotion
     )
     val scaleX by animateFloatAsState(
         targetValue = targetScaleX,

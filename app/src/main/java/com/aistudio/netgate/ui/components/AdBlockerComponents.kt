@@ -101,6 +101,7 @@ import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.text.SimpleDateFormat
@@ -136,6 +137,7 @@ fun AdBlockerHeroCard(
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
         borderAccent = activeAccent.copy(alpha = 0.50f),
+        glowAccent = if (state.isAdBlockerEnabled) activeAccent else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("ad_blocker_hero_card")
@@ -153,7 +155,15 @@ fun AdBlockerHeroCard(
                     Surface(
                         shape = CircleShape,
                         color = activeAccent.copy(alpha = 0.16f),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .glassGlow(
+                                color = activeAccent,
+                                enabled = state.isAdBlockerEnabled,
+                                shape = CircleShape,
+                                intensity = 0.70f,
+                                blurRadius = 9.dp
+                            )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

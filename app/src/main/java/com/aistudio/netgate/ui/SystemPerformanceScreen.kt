@@ -2,6 +2,9 @@ package com.aistudio.netgate.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +41,9 @@ import com.aistudio.netgate.ui.components.NetworkStatsTabContent
 import com.aistudio.netgate.ui.components.ServicesTabContent
 import com.aistudio.netgate.ui.components.ThermalsTabContent
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 
 enum class SystemPerfTab(
     val label: String,
@@ -128,10 +134,19 @@ fun SystemPerformanceContent(
                             .fillMaxWidth()
                             .widthIn(max = 820.dp)
                     ) {
+                        val effectivePriority = LocalEffectivePerformancePriority.current
+                        val reducedMotion = LocalReducedMotion.current
                         AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
-                                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                if (reducedMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    val enterDuration = MotionTokens.stateDurationMillis(effectivePriority, reducedMotion)
+                                    val exitDuration = (enterDuration * 0.67f).toInt().coerceAtLeast(60)
+                                    fadeIn(tween(enterDuration, easing = FastOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(exitDuration, easing = FastOutSlowInEasing))
+                                }
                             },
                             label = "sysperf_tab_transition"
                         ) { tab ->

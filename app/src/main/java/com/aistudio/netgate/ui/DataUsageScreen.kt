@@ -5,6 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,6 +63,9 @@ import androidx.compose.material.icons.rounded.Wifi
 import com.aistudio.netgate.data.network.SpeedTestState
 import com.aistudio.netgate.ui.components.SpeedTestContent
 import com.aistudio.netgate.ui.components.WifiAnalysisContent
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -83,6 +94,7 @@ import com.aistudio.netgate.data.model.StatusBarSpeedStyle
 import com.aistudio.netgate.data.model.UsageChartMode
 import com.aistudio.netgate.data.model.UsageFilterCategory
 import com.aistudio.netgate.data.model.UsageTimeRange
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.ui.components.BlockedVsAllowedBarChart
 import com.aistudio.netgate.ui.components.GlassTabItem
@@ -175,24 +187,54 @@ fun DataUsageContent(
                 )
             }
 
-            when (state.selectedSubTab) {
+            val effectivePriority = LocalEffectivePerformancePriority.current
+            val reducedMotion = LocalReducedMotion.current
+            AnimatedContent(
+                targetState = state.selectedSubTab,
+                transitionSpec = {
+                    val subMs = MotionTokens.screenDurationMillis(effectivePriority, reducedMotion)
+                    if (reducedMotion || subMs == 0) {
+                        (fadeIn(tween(1)) togetherWith fadeOut(tween(1)))
+                            .using(SizeTransform(clip = false))
+                    } else if (effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) {
+                        (fadeIn(MotionTokens.cleanTween(subMs, effectivePriority, reducedMotion)) togetherWith
+                            fadeOut(MotionTokens.cleanTween((subMs * 0.7f).toInt(), effectivePriority, reducedMotion)))
+                            .using(SizeTransform(clip = false))
+                    } else {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        val enter = slideInHorizontally(
+                            animationSpec = MotionTokens.cleanTween(subMs, effectivePriority, reducedMotion),
+                            initialOffsetX = { w -> if (forward) w / 8 else -w / 8 }
+                        ) + fadeIn(animationSpec = MotionTokens.cleanTween((subMs * 0.85f).toInt(), effectivePriority, reducedMotion))
+                        val exit = slideOutHorizontally(
+                            animationSpec = MotionTokens.cleanTween((subMs * 0.75f).toInt(), effectivePriority, reducedMotion),
+                            targetOffsetX = { w -> if (forward) -w / 10 else w / 10 }
+                        ) + fadeOut(animationSpec = MotionTokens.cleanTween((subMs * 0.6f).toInt(), effectivePriority, reducedMotion))
+                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                    }
+                },
+                label = "data_usage_subtab",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { currentSubTab ->
+            when (currentSubTab) {
                 DataUsageSubTab.WIFI -> {
-                    WifiAnalysisContent(
-                        state = state.wifiDiagnostics,
-                        onRefreshWifi = onRefreshWifi,
-                        onClearObservedHistory = onClearObservedWifi,
-                        bottomPadding = if (isWide) 24.dp else portraitBottomPadding,
-                        modifier = Modifier
-                            .weight(1f)
-                            .align(Alignment.CenterHorizontally)
-                    )
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        WifiAnalysisContent(
+                            state = state.wifiDiagnostics,
+                            onRefreshWifi = onRefreshWifi,
+                            onClearObservedHistory = onClearObservedWifi,
+                            bottomPadding = if (isWide) 24.dp else portraitBottomPadding,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
 
                 DataUsageSubTab.SPEED_TEST -> {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .padding(horizontal = if (isWide) 20.dp else 16.dp, vertical = 8.dp)
                     ) {
                         SpeedTestContent(
@@ -225,7 +267,7 @@ fun DataUsageContent(
                         onQuickBlockApp = onQuickBlockApp,
                         onQuickAllowApp = onQuickAllowApp,
                         bottomPadding = if (isWide) 24.dp else portraitBottomPadding,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
 
@@ -249,7 +291,7 @@ fun DataUsageContent(
                             }
                         },
                         bottomPadding = if (isWide) 24.dp else portraitBottomPadding,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
 
@@ -490,6 +532,7 @@ fun DataUsageContent(
             }
         }
                 }
+            }
             }
         }
     }

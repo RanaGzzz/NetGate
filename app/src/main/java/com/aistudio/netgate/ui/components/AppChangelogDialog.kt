@@ -81,6 +81,7 @@ fun AppChangelogSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        scrimColor = frostedSheetScrimColor(),
         tonalElevation = 0.dp,
         dragHandle = null,
         modifier = Modifier.testTag("changelog_sheet")

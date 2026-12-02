@@ -73,11 +73,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.aistudio.netgate.R
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.runtime.LaunchedEffect
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
+import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
+import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
 import kotlin.math.roundToInt
 
 /**
@@ -93,6 +99,7 @@ fun AppearanceSettingsAccordionBody(
     onBlurStyleChange: (BlurEngineStyle) -> Unit,
     onBlurIntensityChange: (Float) -> Unit = {},
     onToggleBlurAnimation: (Boolean) -> Unit,
+    onVisualPerformancePriorityChange: (VisualPerformancePriority) -> Unit = {},
     onOpenBackgroundAnimation: () -> Unit,
     onAppIconChange: (AppIconStyle) -> Unit,
     modifier: Modifier = Modifier
@@ -100,6 +107,7 @@ fun AppearanceSettingsAccordionBody(
     var themeModeExpanded by rememberSaveable { mutableStateOf(false) }
     var themeStyleExpanded by rememberSaveable { mutableStateOf(false) }
     var blurSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var perfPriorityExpanded by rememberSaveable { mutableStateOf(false) }
     var backgroundAnimExpanded by rememberSaveable { mutableStateOf(false) }
     var appIconExpanded by rememberSaveable { mutableStateOf(false) }
     var bottomNavExpanded by rememberSaveable { mutableStateOf(false) }
@@ -264,6 +272,12 @@ fun AppearanceSettingsAccordionBody(
 
                     if (preferences.blurEngineStyle != BlurEngineStyle.OFF) {
                         Spacer(modifier = Modifier.height(4.dp))
+                        var sliderIntensityDraft by remember {
+                            mutableFloatStateOf(preferences.blurIntensity.coerceIn(0.4f, 1.5f))
+                        }
+                        LaunchedEffect(preferences.blurIntensity) {
+                            sliderIntensityDraft = preferences.blurIntensity.coerceIn(0.4f, 1.5f)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -275,14 +289,18 @@ fun AppearanceSettingsAccordionBody(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${(preferences.blurIntensity * 100f).roundToInt()}%",
+                                text = "${(sliderIntensityDraft * 100f).roundToInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = preferences.blurIntensity.coerceIn(0.4f, 1.5f),
-                            onValueChange = onBlurIntensityChange,
+                            value = sliderIntensityDraft,
+                            onValueChange = { next ->
+                                val clamped = next.coerceIn(0.4f, 1.5f)
+                                sliderIntensityDraft = clamped
+                                onBlurIntensityChange(clamped)
+                            },
                             valueRange = 0.4f..1.5f,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -301,6 +319,137 @@ fun AppearanceSettingsAccordionBody(
                     onCheckedChange = onToggleBlurAnimation,
                     testTag = "settings_blur_animation_switch"
                 )
+            }
+        }
+
+        val reduceTransparency by rememberReduceTransparencyState()
+        val effectivePriority = LocalEffectivePerformancePriority.current
+        val savedPriority = preferences.visualPerformancePriority
+        val computedRuntimePriority = resolveEffectivePerformancePriority(
+            savedPriority = savedPriority,
+            lowPowerMode = preferences.lowPowerMode,
+            reduceTransparency = reduceTransparency
+        )
+        val runtimeOverrideReason = when {
+            preferences.lowPowerMode && savedPriority != VisualPerformancePriority.BATTERY_EFFICIENCY ->
+                "Low Power Mode is temporarily stepping graphics down to ${computedRuntimePriority.title}. Your saved preference is preserved."
+            reduceTransparency && savedPriority != VisualPerformancePriority.BATTERY_EFFICIENCY ->
+                "System Reduce Transparency / High Contrast is stepping transparency down to ${computedRuntimePriority.title}."
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S && savedPriority == VisualPerformancePriority.VISUAL_QUALITY ->
+                "Android 11 and earlier steps RenderEffect blur to ${computedRuntimePriority.title} fallback."
+            effectivePriority != savedPriority ->
+                "Active runtime priority: ${effectivePriority.title} (saved preference: ${savedPriority.title})."
+            else -> null
+        }
+
+        SettingsAccordionCard(
+            title = "Visual Performance Priority",
+            summary = savedPriority.subtitle,
+            icon = Icons.Rounded.Speed,
+            statusLabel = savedPriority.badgeLabel,
+            statusModifier = Modifier.testTag("performance_priority_preview_pill"),
+            expanded = perfPriorityExpanded,
+            onToggleExpand = { perfPriorityExpanded = !perfPriorityExpanded },
+            modifier = Modifier.testTag("performance_priority_settings_card"),
+            headerModifier = Modifier.testTag("performance_priority_accordion_toggle")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VisualPerformancePriority.entries.forEach { priority ->
+                    val selected = savedPriority == priority
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onVisualPerformancePriorityChange(priority) }
+                            .testTag("performance_priority_${priority.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = priority.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = priority.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
+                            ) {
+                                Text(
+                                    text = priority.badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (runtimeOverrideReason != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("performance_priority_runtime_override_note")
+                    ) {
+                        Text(
+                            text = runtimeOverrideReason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         }
 

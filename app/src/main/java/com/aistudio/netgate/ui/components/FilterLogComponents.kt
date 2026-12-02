@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -475,7 +474,7 @@ fun FilterLogEntryCard(
     }
 
     if (showFalsePositiveDialog) {
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { showFalsePositiveDialog = false },
             title = { Text("Report False Positive?") },
             text = {

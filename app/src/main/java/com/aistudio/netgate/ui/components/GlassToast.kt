@@ -1,8 +1,6 @@
 package com.aistudio.netgate.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,6 +35,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.glassGlow
 import kotlinx.coroutines.delay
 
 /**
@@ -63,6 +65,9 @@ object GlassToast {
 fun GlassToastHost(modifier: Modifier = Modifier) {
     var visible by remember { mutableStateOf(false) }
     val serial = GlassToast.serial
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     LaunchedEffect(serial) {
         if (serial == 0) return@LaunchedEffect
@@ -80,15 +85,16 @@ fun GlassToastHost(modifier: Modifier = Modifier) {
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(170)) +
-                slideInVertically(spring(dampingRatio = 0.72f, stiffness = 480f)) { -it / 2 } +
-                scaleIn(spring(dampingRatio = 0.72f, stiffness = 480f), initialScale = 0.92f),
-            exit = fadeOut(tween(150)) +
-                slideOutVertically(tween(180)) { -it / 3 }
+            enter = fadeIn(MotionTokens.cleanTween(170, effectivePriority, reducedMotion)) +
+                slideInVertically(MotionTokens.emphasisSpring(effectivePriority, 0.74f, 480f, reducedMotion)) { -it / 2 } +
+                scaleIn(MotionTokens.emphasisSpring(effectivePriority, 0.74f, 480f, reducedMotion), initialScale = 0.92f),
+            exit = fadeOut(MotionTokens.cleanTween(150, effectivePriority, reducedMotion)) +
+                slideOutVertically(MotionTokens.cleanTween(180, effectivePriority, reducedMotion)) { -it / 3 }
         ) {
             FrostedSurface(
                 shape = RoundedCornerShape(24.dp),
-                borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                borderAccent = primaryColor.copy(alpha = 0.55f),
+                glowAccent = primaryColor,
                 elevation = 10.dp,
                 modifier = Modifier
                     .widthIn(max = 430.dp)
@@ -103,8 +109,9 @@ fun GlassToastHost(modifier: Modifier = Modifier) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
+                            .glassGlow(color = primaryColor, shape = CircleShape, intensity = 0.85f, blurRadius = 6.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(primaryColor)
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
                     Text(

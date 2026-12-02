@@ -58,7 +58,10 @@ import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.formatCountdownTimer
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.rememberIconAccent
 import com.aistudio.netgate.ui.theme.WarningAmber
 
@@ -157,13 +160,17 @@ fun AppRuleRow(
         else -> greenAccent.copy(alpha = if (isDark) 0.05f else 0.03f)
     }
 
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val rowInteraction = remember { MutableInteractionSource() }
     val isRowPressed by rowInteraction.collectIsPressedAsState()
     val rowScale by animateFloatAsState(
         targetValue = if (isRowPressed) 0.982f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+            isReducedMotion = reducedMotion
         ),
         label = "appRowPressScale"
     )
@@ -186,7 +193,8 @@ fun AppRuleRow(
         shape = RoundedCornerShape(20.dp),
         tintColor = glassTint,
         borderAccent = borderAccent,
-        borderBrushOverride = borderBrushOverride
+        borderBrushOverride = borderBrushOverride,
+        glowAccent = if (isSelected) MaterialTheme.colorScheme.primary else null
     ) {
         Row(
             modifier = Modifier
@@ -356,10 +364,17 @@ private fun NetworkRuleToggleButton(
     // High-contrast states: label always uses the normal text colour (never green-on-green);
     // the state is carried by a status dot, a tinted fill/border and a strike-through when blocked.
     val isDark = LocalIsDarkTheme.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val stateColor = if (!isBlocked) EmeraldPrimary else BlockedRed
     val containerColor by animateColorAsState(
         targetValue = stateColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.88f,
+            stiffness = Spring.StiffnessMedium,
+            isReducedMotion = reducedMotion
+        ),
         label = "toggleBg"
     )
     val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.78f)
@@ -369,7 +384,12 @@ private fun NetworkRuleToggleButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val buttonScale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 550f),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.68f,
+            stiffness = 550f,
+            isReducedMotion = reducedMotion
+        ),
         label = "togglePressScale"
     )
 

@@ -92,6 +92,7 @@ fun SelfTestSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color.Transparent,
+        scrimColor = frostedSheetScrimColor(),
         tonalElevation = 0.dp,
         dragHandle = null
     ) {

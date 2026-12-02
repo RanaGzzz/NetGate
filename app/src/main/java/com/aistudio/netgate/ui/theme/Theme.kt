@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.behavior
 import com.aistudio.netgate.data.model.isFuturisticPalette
 import com.aistudio.netgate.data.model.ThemeMode
@@ -326,12 +327,17 @@ private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
 @Composable
 private fun animateColorSchemeCrossFade(
     target: ColorScheme,
-    style: NetGateThemeStyle
+    style: NetGateThemeStyle,
+    reducedMotion: Boolean = false
 ): ColorScheme {
-    val colorSpring = spring<Color>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = if (style == NetGateThemeStyle.MATERIAL_YOU_LITE) Spring.StiffnessMedium else Spring.StiffnessMediumLow
-    )
+    val colorSpring: androidx.compose.animation.core.FiniteAnimationSpec<Color> = if (reducedMotion) {
+        androidx.compose.animation.core.snap()
+    } else {
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = if (style == NetGateThemeStyle.MATERIAL_YOU_LITE) Spring.StiffnessMedium else Spring.StiffnessMediumLow
+        )
+    }
     val primary by animateColorAsState(target.primary, colorSpring, label = "themePrimary")
     val onPrimary by animateColorAsState(target.onPrimary, colorSpring, label = "themeOnPrimary")
     val primaryContainer by animateColorAsState(target.primaryContainer, colorSpring, label = "themePrimaryContainer")
@@ -403,6 +409,7 @@ fun NetGateTheme(
     blurEngineStyle: BlurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
     blurIntensity: Float = 1.0f,
     blurAnimationEnabled: Boolean = true,
+    visualPerformancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
     lowPowerMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -492,15 +499,29 @@ fun NetGateTheme(
         NetGateThemeStyle.QUANTUM_ICE -> futuristicColorScheme(themeStyle, darkTheme)
     }
 
+    val reduceTransparency by rememberReduceTransparencyState()
+    val effectivePriority = resolveEffectivePerformancePriority(
+        savedPriority = visualPerformancePriority,
+        lowPowerMode = lowPowerMode,
+        reduceTransparency = reduceTransparency,
+        blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    )
+    val isReducedMotion = !blurAnimationEnabled || isSystemRemoveAnimationsEnabled(context)
+
     // Futuristic palettes behave exactly like Cyber Slate; only the colours differ.
     val behaviorStyle = themeStyle.behavior
-    val animatedColorScheme = animateColorSchemeCrossFade(targetColorScheme, behaviorStyle)
-    val liquidActive = liquidGlassActive(behaviorStyle, blurEngineStyle)
+    val animatedColorScheme = animateColorSchemeCrossFade(targetColorScheme, behaviorStyle, isReducedMotion)
+    val liquidActive = liquidGlassActive(behaviorStyle, blurEngineStyle) &&
+        effectivePriority.allowRefraction &&
+        !reduceTransparency
     val motionSpec = ExpressiveMotionSpec(
         themeStyle = behaviorStyle,
         enableRefractionShader = liquidActive,
-        enablePrismEdges = liquidActive,
-        enableCornerGlints = liquidActive
+        enablePrismEdges = liquidActive && effectivePriority.allowChromaticBorder,
+        enableCornerGlints = liquidActive && effectivePriority.allowChromaticBorder,
+        enableLiquidTouchPhysics = !isReducedMotion &&
+            (behaviorStyle == NetGateThemeStyle.LIQUID_GLASS ||
+                behaviorStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE)
     )
 
     CompositionLocalProvider(
@@ -509,13 +530,17 @@ fun NetGateTheme(
         LocalDynamicColorEnabled provides (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
         LocalExpressiveMotion provides motionSpec,
         LocalPerformanceMode provides lowPowerMode,
+        LocalVisualPerformancePriority provides visualPerformancePriority,
+        LocalEffectivePerformancePriority provides effectivePriority,
+        LocalReducedMotion provides isReducedMotion,
         LocalBlurEngineConfig provides BlurEngineConfig(
             style = blurEngineStyle,
             intensity = blurIntensity.coerceIn(0.4f, 1.5f),
             animateMotion = blurAnimationEnabled,
             themeStyle = behaviorStyle,
             useDynamicColor = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                !themeStyle.isFuturisticPalette
+                !themeStyle.isFuturisticPalette,
+            performancePriority = effectivePriority
         )
     ) {
         MaterialTheme(

@@ -60,7 +60,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -892,7 +891,7 @@ fun VpnGuardContent(
                 profile.targetPackages
             )
         }
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { viewedConfigProfile = null },
             title = { Text("${profile.name} (.${profile.protocol.fileExtension})") },
             text = {
@@ -1833,7 +1832,7 @@ private fun PasteVpnConfigDialog(
         isOpenVpn && OpenVpnConfigHelper.requiresAuthUserPass(rawText)
     }
 
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -1978,6 +1977,7 @@ private fun SplitTunnelAppPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color.Transparent,
+        scrimColor = frostedSheetScrimColor(),
         tonalElevation = 0.dp,
         dragHandle = null
     ) {

@@ -53,6 +53,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntSize
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import java.util.Locale
 
 private val SettingsCardCorner = 18.dp
@@ -239,9 +243,16 @@ internal fun SettingsAccordionCard(
     expandContentDescription: String = if (expanded) "Collapse $title" else "Expand $title",
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.85f,
+            stiffness = Spring.StiffnessMedium,
+            isReducedMotion = reducedMotion
+        ),
         label = "accordionChevron_$title"
     )
 
@@ -249,6 +260,7 @@ internal fun SettingsAccordionCard(
         shape = RoundedCornerShape(SettingsCardCorner),
         tintColor = tintColor,
         borderAccent = borderAccent,
+        glowAccent = borderAccent,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -319,8 +331,16 @@ internal fun SettingsAccordionCard(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(
+                    animationSpec = MotionTokens.cleanTween(200, effectivePriority, reducedMotion)
+                ) + fadeIn(
+                    animationSpec = MotionTokens.cleanTween(180, effectivePriority, reducedMotion)
+                ),
+                exit = shrinkVertically(
+                    animationSpec = MotionTokens.cleanTween(180, effectivePriority, reducedMotion)
+                ) + fadeOut(
+                    animationSpec = MotionTokens.cleanTween(140, effectivePriority, reducedMotion)
+                )
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsCardDivider()
@@ -410,11 +430,15 @@ internal fun CompactSwitchRow(
             )
         }
 
+        val effectivePriority = LocalEffectivePerformancePriority.current
+        val reducedMotion = LocalReducedMotion.current
         if (expandedDescription != null) {
             AnimatedVisibility(
                 visible = infoExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(MotionTokens.cleanTween<IntSize>(180, effectivePriority, reducedMotion)) +
+                    fadeIn(MotionTokens.cleanTween(160, effectivePriority, reducedMotion)),
+                exit = shrinkVertically(MotionTokens.cleanTween<IntSize>(150, effectivePriority, reducedMotion)) +
+                    fadeOut(MotionTokens.cleanTween(130, effectivePriority, reducedMotion))
             ) {
                 Text(
                     text = expandedDescription,

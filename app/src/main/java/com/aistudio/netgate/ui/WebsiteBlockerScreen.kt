@@ -2,6 +2,8 @@ package com.aistudio.netgate.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -41,7 +43,6 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -79,12 +80,16 @@ import com.aistudio.netgate.ui.components.AdBlockerHeroCard
 import com.aistudio.netgate.ui.components.AdFilterListRow
 import com.aistudio.netgate.ui.components.AdUpstreamAndPassthroughCard
 import com.aistudio.netgate.ui.components.EmptyWebsiteRulesCard
+import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.SafeSearchAndYoutubeCard
 import com.aistudio.netgate.ui.components.SmartProtectionProfileCard
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 
 enum class AdBlockerTab(val label: String) {
     DASHBOARD("Dashboard"),
@@ -170,20 +175,30 @@ fun WebsiteBlockerContent(
                     .padding(horizontal = sidePadding, vertical = 6.dp)
             )
 
+            val effectivePriority = LocalEffectivePerformancePriority.current
+            val reducedMotion = LocalReducedMotion.current
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
-                    val forward = AdBlockerTab.entries.indexOf(targetState) >=
-                        AdBlockerTab.entries.indexOf(initialState)
-                    val enter = slideInHorizontally(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
-                    ) + fadeIn(tween(180))
-                    val exit = slideOutHorizontally(
-                        animationSpec = tween(180, easing = FastOutSlowInEasing),
-                        targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
-                    ) + fadeOut(tween(140))
-                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                    if (reducedMotion) {
+                        (EnterTransition.None togetherWith ExitTransition.None)
+                            .using(SizeTransform(clip = false))
+                    } else {
+                        val forward = AdBlockerTab.entries.indexOf(targetState) >=
+                            AdBlockerTab.entries.indexOf(initialState)
+                        val enterDuration = MotionTokens.screenDurationMillis(effectivePriority, reducedMotion)
+                        val fadeEnter = (enterDuration * 0.82f).toInt().coerceAtLeast(80)
+                        val exitDuration = (enterDuration * 0.78f).toInt().coerceAtLeast(70)
+                        val enter = slideInHorizontally(
+                            animationSpec = tween(enterDuration, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
+                        ) + fadeIn(tween(fadeEnter, easing = FastOutSlowInEasing))
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(exitDuration, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
+                        ) + fadeOut(tween((exitDuration * 0.78f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing))
+                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                    }
                 },
                 label = "ad_blocker_tab_transition",
                 modifier = Modifier
@@ -499,7 +514,7 @@ private fun AddCustomFilterListDialog(
     var urlInput by rememberSaveable { mutableStateOf("") }
     var categoryInput by rememberSaveable { mutableStateOf("Custom") }
 
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Custom Filter List") },
         text = {

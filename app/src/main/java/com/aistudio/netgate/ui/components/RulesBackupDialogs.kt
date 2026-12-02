@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SettingsBackupRestore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,7 +63,7 @@ fun ImportRulesDialog(
     var rawText by rememberSaveable { mutableStateOf("") }
     var defaultIsWhitelist by rememberSaveable { mutableStateOf(false) }
 
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +156,7 @@ fun ExportRulesDialog(
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
 
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -242,7 +241,7 @@ fun BackupAndRestoreRulesDialog(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var restoreJsonInput by rememberSaveable { mutableStateOf("") }
 
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

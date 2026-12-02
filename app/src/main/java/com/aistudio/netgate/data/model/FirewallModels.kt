@@ -144,6 +144,64 @@ val NetGateThemeStyle.behavior: NetGateThemeStyle
 val NetGateThemeStyle.isFuturisticPalette: Boolean
     get() = behavior != this
 
+enum class VisualPerformancePriority(
+    val title: String,
+    val subtitle: String,
+    val badgeLabel: String,
+    val blurRadiusScale: Float,
+    val saturationBoostScale: Float,
+    val glowMultiplier: Float,
+    val motionDurationScale: Float,
+    val allowRefraction: Boolean,
+    val allowChromaticBorder: Boolean,
+    val allowNoiseGrain: Boolean,
+    val allowAnimatedGlows: Boolean,
+    val allowContinuousBackgroundMotion: Boolean
+) {
+    VISUAL_QUALITY(
+        title = "Visual Quality",
+        subtitle = "Highest glass fidelity, crisp refraction & expressive motion",
+        badgeLabel = "High",
+        blurRadiusScale = 1.18f,
+        saturationBoostScale = 1.06f,
+        glowMultiplier = 1.15f,
+        motionDurationScale = 1.08f,
+        allowRefraction = true,
+        allowChromaticBorder = true,
+        allowNoiseGrain = true,
+        allowAnimatedGlows = true,
+        allowContinuousBackgroundMotion = true
+    ),
+    BALANCED(
+        title = "Balanced",
+        subtitle = "Rich translucent glass & smooth animations with smart battery balance",
+        badgeLabel = "Default",
+        blurRadiusScale = 1.0f,
+        saturationBoostScale = 1.0f,
+        glowMultiplier = 0.85f,
+        motionDurationScale = 1.0f,
+        allowRefraction = true,
+        allowChromaticBorder = true,
+        allowNoiseGrain = true,
+        allowAnimatedGlows = true,
+        allowContinuousBackgroundMotion = true
+    ),
+    BATTERY_EFFICIENCY(
+        title = "Battery Efficiency",
+        subtitle = "Lightweight static glass, minimal redraws & reduced GPU workload",
+        badgeLabel = "Eco",
+        blurRadiusScale = 0.35f,
+        saturationBoostScale = 0.96f,
+        glowMultiplier = 0.45f,
+        motionDurationScale = 0.65f,
+        allowRefraction = false,
+        allowChromaticBorder = false,
+        allowNoiseGrain = false,
+        allowAnimatedGlows = false,
+        allowContinuousBackgroundMotion = false
+    )
+}
+
 enum class BlurEngineStyle(
     val title: String,
     val subtitle: String,
@@ -151,7 +209,13 @@ enum class BlurEngineStyle(
     val modalBlurDp: Float,
     val tintAlphaDark: Float,
     val tintAlphaLight: Float,
-    val saturationBoost: Float
+    val saturationBoost: Float,
+    val frostVeilStrength: Float,
+    val grainStrength: Float,
+    val refractionFactor: Float,
+    val dispersionFactor: Float,
+    val highlightStrength: Float,
+    val borderWidthDp: Float
 ) {
     OFF(
         title = "Off",
@@ -160,52 +224,88 @@ enum class BlurEngineStyle(
         modalBlurDp = 0f,
         tintAlphaDark = 0.88f,
         tintAlphaLight = 0.92f,
-        saturationBoost = 1.0f
+        saturationBoost = 1.0f,
+        frostVeilStrength = 0.04f,
+        grainStrength = 0f,
+        refractionFactor = 0f,
+        dispersionFactor = 0f,
+        highlightStrength = 0.18f,
+        borderWidthDp = 1.0f
     ),
     SOFT_GLASS(
         title = "Soft Glass",
-        subtitle = "Subtle frosted depth with smooth spring transitions",
-        backdropRadiusDp = 42f,
-        modalBlurDp = 6f,
-        tintAlphaDark = 0.68f,
-        tintAlphaLight = 0.78f,
-        saturationBoost = 1.08f
+        subtitle = "Airy light-veil translucency with whisper-thin glass edge",
+        backdropRadiusDp = 40f,
+        modalBlurDp = 7f,
+        tintAlphaDark = 0.72f,
+        tintAlphaLight = 0.82f,
+        saturationBoost = 1.06f,
+        frostVeilStrength = 0.18f,
+        grainStrength = 0.06f,
+        refractionFactor = 0.45f,
+        dispersionFactor = 0.25f,
+        highlightStrength = 0.52f,
+        borderWidthDp = 0.85f
     ),
     ACRYLIC_PRO(
         title = "Acrylic",
-        subtitle = "RenderEffect blur, chromatic tint & crystalline rim",
+        subtitle = "Crisp RenderEffect blur, vibrant color boost & crystalline rim",
         backdropRadiusDp = 68f,
-        modalBlurDp = 12f,
-        tintAlphaDark = 0.56f,
-        tintAlphaLight = 0.68f,
-        saturationBoost = 1.18f
+        modalBlurDp = 13f,
+        tintAlphaDark = 0.58f,
+        tintAlphaLight = 0.70f,
+        saturationBoost = 1.22f,
+        frostVeilStrength = 0.30f,
+        grainStrength = 0.16f,
+        refractionFactor = 0.72f,
+        dispersionFactor = 0.55f,
+        highlightStrength = 0.85f,
+        borderWidthDp = 1.05f
     ),
     ULTRA_FROST(
         title = "Ultra Frost",
-        subtitle = "Deep multi-layer diffusion & vivid ambient mesh",
-        backdropRadiusDp = 92f,
-        modalBlurDp = 18f,
-        tintAlphaDark = 0.44f,
-        tintAlphaLight = 0.58f,
-        saturationBoost = 1.28f
+        subtitle = "Dense milky frost diffusion, tactile grain & pearlescent rim",
+        backdropRadiusDp = 94f,
+        modalBlurDp = 20f,
+        tintAlphaDark = 0.48f,
+        tintAlphaLight = 0.64f,
+        saturationBoost = 1.26f,
+        frostVeilStrength = 0.54f,
+        grainStrength = 0.38f,
+        refractionFactor = 0.65f,
+        dispersionFactor = 0.48f,
+        highlightStrength = 1.08f,
+        borderWidthDp = 1.2f
     ),
     MORPH(
         title = "Frosted Glass",
-        subtitle = "Heavy gaussian blur, soft glowing gradient & subtle dither grain",
-        backdropRadiusDp = 96f,
-        modalBlurDp = 22f,
-        tintAlphaDark = 0.46f,
-        tintAlphaLight = 0.60f,
-        saturationBoost = 1.24f
+        subtitle = "Deep gaussian frost, ambient aurora wash & fine dither texture",
+        backdropRadiusDp = 102f,
+        modalBlurDp = 24f,
+        tintAlphaDark = 0.42f,
+        tintAlphaLight = 0.56f,
+        saturationBoost = 1.30f,
+        frostVeilStrength = 0.44f,
+        grainStrength = 0.46f,
+        refractionFactor = 0.85f,
+        dispersionFactor = 0.78f,
+        highlightStrength = 1.18f,
+        borderWidthDp = 1.25f
     ),
     LIQUID_GLASS(
         title = "Liquid Glass",
-        subtitle = "Refractive lens glass, drifting highlights & springy blur animations",
-        backdropRadiusDp = 84f,
-        modalBlurDp = 20f,
-        tintAlphaDark = 0.38f,
-        tintAlphaLight = 0.54f,
-        saturationBoost = 1.34f
+        subtitle = "Refractive lens glass, specular meniscus & iridescent dispersion",
+        backdropRadiusDp = 82f,
+        modalBlurDp = 18f,
+        tintAlphaDark = 0.32f,
+        tintAlphaLight = 0.48f,
+        saturationBoost = 1.38f,
+        frostVeilStrength = 0.20f,
+        grainStrength = 0.10f,
+        refractionFactor = 1.22f,
+        dispersionFactor = 1.25f,
+        highlightStrength = 1.35f,
+        borderWidthDp = 1.35f
     )
 }
 
@@ -680,6 +780,7 @@ data class FirewallPreferencesState(
     val blurEngineStyle: BlurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
     val blurIntensity: Float = 1.0f,
     val isBlurAnimationEnabled: Boolean = true,
+    val visualPerformancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
     val backgroundAnimation: BackgroundAnimationStyle = BackgroundAnimationStyle.NONE,
     val backgroundParallaxEnabled: Boolean = false,
     val backgroundSeasonalEnabled: Boolean = false,

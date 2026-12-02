@@ -213,6 +213,7 @@ fun VpnDpiLogsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color.Transparent,
+        scrimColor = frostedSheetScrimColor(),
         tonalElevation = 0.dp,
         dragHandle = null,
         modifier = Modifier.testTag("vpn_dpi_logs_sheet")

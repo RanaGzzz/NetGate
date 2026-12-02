@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
                 blurEngineStyle = uiState.preferences.blurEngineStyle,
                 blurIntensity = uiState.preferences.blurIntensity,
                 blurAnimationEnabled = uiState.preferences.isBlurAnimationEnabled,
+                visualPerformancePriority = uiState.preferences.visualPerformancePriority,
                 lowPowerMode = uiState.preferences.lowPowerMode
             ) {
                 CompositionLocalProvider(
@@ -243,17 +244,26 @@ class MainActivity : ComponentActivity() {
                 var showStartupAnimation by rememberSaveable { mutableStateOf(true) }
                 var startupReplayNonce by remember { mutableIntStateOf(0) }
                 val activeThemeStyle = uiState.preferences.themeStyle
+                val effectivePriority = com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority.current
+                val reducedMotion = com.aistudio.netgate.ui.theme.LocalReducedMotion.current
                 val contentScale by animateFloatAsState(
-                    targetValue = if (showStartupAnimation) 0.965f else 1f,
-                    animationSpec = if (activeThemeStyle == NetGateThemeStyle.LIQUID_GLASS ||
+                    targetValue = if (showStartupAnimation && !reducedMotion) 0.965f else 1f,
+                    animationSpec = if (reducedMotion) {
+                        androidx.compose.animation.core.snap()
+                    } else if (activeThemeStyle == NetGateThemeStyle.LIQUID_GLASS ||
                         activeThemeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
                     ) {
-                        spring(
-                            dampingRatio = activeThemeStyle.springDampingRatio,
-                            stiffness = activeThemeStyle.springStiffness
+                        com.aistudio.netgate.ui.theme.MotionTokens.emphasisSpring(
+                            themeStyle = activeThemeStyle,
+                            priority = effectivePriority,
+                            isReducedMotion = reducedMotion
                         )
                     } else {
-                        tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                        com.aistudio.netgate.ui.theme.MotionTokens.cleanTween(
+                            durationMillis = 360,
+                            priority = effectivePriority,
+                            isReducedMotion = reducedMotion
+                        )
                     },
                     label = "startupContentRevealScale"
                 )

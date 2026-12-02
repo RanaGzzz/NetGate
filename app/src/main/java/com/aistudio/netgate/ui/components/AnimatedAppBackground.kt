@@ -30,7 +30,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import java.util.Calendar
@@ -55,7 +57,12 @@ fun AnimatedAppBackground(
     if (style == BackgroundAnimationStyle.NONE) return
 
     val blurConfig = LocalBlurEngineConfig.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val motionActive by rememberMotionActive(blurConfig.animateMotion)
+    val animateAllowed = motionActive &&
+        !reducedMotion &&
+        effectivePriority.allowContinuousBackgroundMotion
 
     // "Random" is resolved once per screen lifetime, not per frame.
     val resolved = remember(style) {
@@ -68,12 +75,12 @@ fun AnimatedAppBackground(
         }
     }
     val phase = rememberLifecycleMotionProgress(
-        active = motionActive,
+        active = animateAllowed,
         durationMillis = 20_000,
         initialPhase = 0.12f,
         label = "appBackground"
     )
-    val parallax = rememberParallaxOffset(enabled = parallaxEnabled && motionActive)
+    val parallax = rememberParallaxOffset(enabled = parallaxEnabled && animateAllowed)
     val isDark = LocalIsDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = seasonalAccent(seasonalEnabled, MaterialTheme.colorScheme.secondary)

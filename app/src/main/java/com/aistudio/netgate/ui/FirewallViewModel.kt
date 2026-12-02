@@ -75,6 +75,7 @@ import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.UsageChartMode
 import com.aistudio.netgate.data.model.UsageFilterCategory
 import com.aistudio.netgate.data.model.UsageTimeRange
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.VpnGateServer
 import com.aistudio.netgate.data.model.VpnGateSortMode
 import com.aistudio.netgate.data.model.VpnGuardProfile
@@ -2084,6 +2085,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setBlurAnimationEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setBlurAnimationEnabled(enabled)
+        }
+    }
+
+    fun setVisualPerformancePriority(priority: VisualPerformancePriority) {
+        viewModelScope.launch {
+            preferences.setVisualPerformancePriority(priority)
+            _snackbarMessages.tryEmit("Performance priority: ${priority.title}")
         }
     }
 

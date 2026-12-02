@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.aistudio.netgate.data.network.LocalNetworkPermission
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -77,7 +79,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,6 +104,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -113,6 +116,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -143,6 +147,7 @@ import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.components.FloatingFrostedNavBar
 import com.aistudio.netgate.ui.components.autoMarquee
+import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedBackdrop
 import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.components.GlassTabItem
@@ -162,9 +167,13 @@ import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
+import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquefiable
 import kotlinx.coroutines.launch
 
@@ -284,6 +293,8 @@ fun FirewallScreen(
         uiState.vpnRuntimeState.isServiceRunning &&
         !uiState.vpnRuntimeState.isKillSwitchActive
     val isDark = LocalIsDarkTheme.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
 
     FrostedBackdrop(
         isFirewallActive = isFirewallActive,
@@ -299,6 +310,10 @@ fun FirewallScreen(
             val hasOpenSheet = uiState.isSettingsOpen ||
                 uiState.isConnectionInfoOpen ||
                 showBackgroundSheet ||
+                showAdvancedProtection ||
+                showSelfTest ||
+                uiState.isChangelogOpen ||
+                uiState.isVpnDpiLogsOpen ||
                 uiState.inspectedApp != null
 
             Scaffold(
@@ -327,8 +342,16 @@ fun FirewallScreen(
                             AnimatedContent(
                                 targetState = headerKey,
                                 transitionSpec = {
-                                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 4 }) togetherWith
-                                        (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 4 })
+                                    if (reducedMotion) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        val enterMs = MotionTokens.stateDurationMillis(effectivePriority, reducedMotion)
+                                        val exitMs = (enterMs * 0.67f).toInt().coerceAtLeast(60)
+                                        (fadeIn(tween(enterMs, easing = FastOutSlowInEasing)) +
+                                            slideInVertically(tween(enterMs, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
+                                            (fadeOut(tween(exitMs, easing = FastOutSlowInEasing)) +
+                                                slideOutVertically(tween(exitMs, easing = FastOutSlowInEasing)) { -it / 4 })
+                                    }
                                 },
                                 label = "topbar_title_transition"
                             ) { key ->
@@ -409,12 +432,20 @@ fun FirewallScreen(
                         .padding(innerPadding)
                 ) {
                     if (isWideLayout) {
+                        val railGlass = useBlurStyle(useOverlayLiquid = true)
                         NavigationRail(
-                            containerColor = if (isDark) {
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
-                            } else {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)
-                            }
+                            containerColor = railGlass.containerColor,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .drawBehind {
+                                    val strokePx = railGlass.containerBorderWidth.toPx().coerceAtLeast(1f)
+                                    drawLine(
+                                        color = railGlass.containerBorderColor,
+                                        start = Offset(size.width - strokePx * 0.5f, 0f),
+                                        end = Offset(size.width - strokePx * 0.5f, size.height),
+                                        strokeWidth = strokePx
+                                    )
+                                }
                         ) {
                             Spacer(modifier = Modifier.height(12.dp))
                             NavigationRailItem(
@@ -560,65 +591,78 @@ fun FirewallScreen(
                         AnimatedContent(
                             targetState = activeScreenKey,
                             transitionSpec = {
-                                val forward = navOrderIndex(targetState) >= navOrderIndex(initialState)
-                                when (activeStyle) {
-                                    NetGateThemeStyle.MATERIAL_YOU_LITE -> {
-                                        (fadeIn(tween(150)) togetherWith fadeOut(tween(110)))
-                                            .using(SizeTransform(clip = false))
-                                    }
-                                    NetGateThemeStyle.LIQUID_GLASS,
-                                    NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
-                                        val motionSlide = spring<androidx.compose.ui.unit.IntOffset>(
-                                            dampingRatio = activeStyle.springDampingRatio,
-                                            stiffness = activeStyle.springStiffness
-                                        )
-                                        val motionScale = spring<Float>(
-                                            dampingRatio = activeStyle.springDampingRatio,
-                                            stiffness = activeStyle.springStiffness
-                                        )
-                                        val enter = slideInHorizontally(
-                                            animationSpec = motionSlide,
-                                            initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 }
-                                        ) + fadeIn(
-                                            animationSpec = tween(190, easing = FastOutSlowInEasing)
-                                        ) + scaleIn(
-                                            initialScale = 0.955f,
-                                            animationSpec = motionScale
-                                        )
-                                        val exit = slideOutHorizontally(
-                                            animationSpec = tween(180, easing = FastOutSlowInEasing),
-                                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
-                                        ) + fadeOut(
-                                            animationSpec = tween(140, easing = FastOutSlowInEasing)
-                                        ) + scaleOut(
-                                            targetScale = 0.98f,
-                                            animationSpec = tween(180, easing = FastOutSlowInEasing)
-                                        )
-                                        (enter togetherWith exit).using(SizeTransform(clip = false))
-                                    }
-                                    NetGateThemeStyle.NETGATE_DEFAULT,
-                                    NetGateThemeStyle.NEON_AURORA,
-                                    NetGateThemeStyle.SOLAR_FLARE,
-                                    NetGateThemeStyle.QUANTUM_ICE -> {
-                                        val enter = slideInHorizontally(
-                                            animationSpec = tween(250, easing = FastOutSlowInEasing),
-                                            initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
-                                        ) + fadeIn(
-                                            animationSpec = tween(210, easing = FastOutSlowInEasing)
-                                        ) + scaleIn(
-                                            initialScale = 0.975f,
-                                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                                        )
-                                        val exit = slideOutHorizontally(
-                                            animationSpec = tween(200, easing = FastOutSlowInEasing),
-                                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
-                                        ) + fadeOut(
-                                            animationSpec = tween(160, easing = FastOutSlowInEasing)
-                                        ) + scaleOut(
-                                            targetScale = 0.985f,
-                                            animationSpec = tween(200, easing = FastOutSlowInEasing)
-                                        )
-                                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                                if (reducedMotion) {
+                                    (EnterTransition.None togetherWith ExitTransition.None)
+                                        .using(SizeTransform(clip = false))
+                                } else {
+                                    val forward = navOrderIndex(targetState) >= navOrderIndex(initialState)
+                                    val screenDuration = MotionTokens.screenDurationMillis(effectivePriority, reducedMotion)
+                                    val fadeEnterMs = (screenDuration * 0.82f).toInt().coerceAtLeast(80)
+                                    val exitMs = (screenDuration * 0.76f).toInt().coerceAtLeast(70)
+                                    when (activeStyle) {
+                                        NetGateThemeStyle.MATERIAL_YOU_LITE -> {
+                                            (fadeIn(
+                                                MotionTokens.cleanTween(150, effectivePriority, reducedMotion)
+                                            ) togetherWith fadeOut(
+                                                MotionTokens.cleanTween(110, effectivePriority, reducedMotion)
+                                            )).using(SizeTransform(clip = false))
+                                        }
+                                        NetGateThemeStyle.LIQUID_GLASS,
+                                        NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
+                                            val motionSlide = MotionTokens.emphasisSpring<IntOffset>(
+                                                themeStyle = activeStyle,
+                                                priority = effectivePriority,
+                                                isReducedMotion = reducedMotion
+                                            )
+                                            val motionScale = MotionTokens.emphasisSpring<Float>(
+                                                themeStyle = activeStyle,
+                                                priority = effectivePriority,
+                                                isReducedMotion = reducedMotion
+                                            )
+                                            val enter = slideInHorizontally(
+                                                animationSpec = motionSlide,
+                                                initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 }
+                                            ) + fadeIn(
+                                                animationSpec = tween(fadeEnterMs, easing = FastOutSlowInEasing)
+                                            ) + scaleIn(
+                                                initialScale = 0.96f,
+                                                animationSpec = motionScale
+                                            )
+                                            val exit = slideOutHorizontally(
+                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing),
+                                                targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
+                                            ) + fadeOut(
+                                                animationSpec = tween((exitMs * 0.75f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing)
+                                            ) + scaleOut(
+                                                targetScale = 0.98f,
+                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing)
+                                            )
+                                            (enter togetherWith exit).using(SizeTransform(clip = false))
+                                        }
+                                        NetGateThemeStyle.NETGATE_DEFAULT,
+                                        NetGateThemeStyle.NEON_AURORA,
+                                        NetGateThemeStyle.SOLAR_FLARE,
+                                        NetGateThemeStyle.QUANTUM_ICE -> {
+                                            val enter = slideInHorizontally(
+                                                animationSpec = tween(screenDuration, easing = FastOutSlowInEasing),
+                                                initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
+                                            ) + fadeIn(
+                                                animationSpec = tween(fadeEnterMs, easing = FastOutSlowInEasing)
+                                            ) + scaleIn(
+                                                initialScale = 0.975f,
+                                                animationSpec = tween(screenDuration, easing = FastOutSlowInEasing)
+                                            )
+                                            val exit = slideOutHorizontally(
+                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing),
+                                                targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
+                                            ) + fadeOut(
+                                                animationSpec = tween((exitMs * 0.78f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing)
+                                            ) + scaleOut(
+                                                targetScale = 0.985f,
+                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing)
+                                            )
+                                            (enter togetherWith exit).using(SizeTransform(clip = false))
+                                        }
                                     }
                                 }
                             },
@@ -1309,6 +1353,7 @@ fun FirewallScreen(
             onBlurStyleChange = viewModel::setBlurEngineStyle,
             onBlurIntensityChange = viewModel::setBlurIntensity,
             onToggleBlurAnimation = viewModel::setBlurAnimationEnabled,
+            onVisualPerformancePriorityChange = viewModel::setVisualPerformancePriority,
             onOpenBackgroundAnimation = {
                 viewModel.closeSettings()
                 showBackgroundSheet = true
@@ -1347,7 +1392,7 @@ fun FirewallScreen(
     }
 
     if (settingsImportPending) {
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = viewModel::dismissSettingsImport,
             title = { Text("Apply imported settings?") },
             text = {

@@ -25,6 +25,7 @@ import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.StatusBarSpeedStyle
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.data.model.UpstreamDnsServer
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.WifiSignalQuality
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
@@ -80,6 +81,7 @@ class FirewallPreferences(private val context: Context) {
         val BLUR_ENGINE_STYLE = stringPreferencesKey("blur_engine_style")
         val BLUR_INTENSITY = floatPreferencesKey("blur_intensity")
         val IS_BLUR_ANIMATION_ENABLED = booleanPreferencesKey("is_blur_animation_enabled")
+        val VISUAL_PERFORMANCE_PRIORITY = stringPreferencesKey("visual_performance_priority")
         val BACKGROUND_ANIMATION = stringPreferencesKey("background_animation")
         val BACKGROUND_PARALLAX_ENABLED = booleanPreferencesKey("background_parallax_enabled")
         val BACKGROUND_SEASONAL_ENABLED = booleanPreferencesKey("background_seasonal_enabled")
@@ -135,6 +137,9 @@ class FirewallPreferences(private val context: Context) {
         val blurStyleName = prefs[Keys.BLUR_ENGINE_STYLE] ?: BlurEngineStyle.ACRYLIC_PRO.name
         val blurStyle = BlurEngineStyle.entries.firstOrNull { it.name == blurStyleName }
             ?: BlurEngineStyle.ACRYLIC_PRO
+        val perfPriorityName = prefs[Keys.VISUAL_PERFORMANCE_PRIORITY] ?: VisualPerformancePriority.BALANCED.name
+        val visualPerformancePriority = VisualPerformancePriority.entries.firstOrNull { it.name == perfPriorityName }
+            ?: VisualPerformancePriority.BALANCED
         val backgroundAnimationName = prefs[Keys.BACKGROUND_ANIMATION] ?: BackgroundAnimationStyle.NONE.name
         val backgroundAnimation = BackgroundAnimationStyle.entries.firstOrNull { it.name == backgroundAnimationName }
             ?: BackgroundAnimationStyle.NONE
@@ -189,6 +194,7 @@ class FirewallPreferences(private val context: Context) {
             blurEngineStyle = blurStyle,
             blurIntensity = (prefs[Keys.BLUR_INTENSITY] ?: 1.0f).coerceIn(0.4f, 1.5f),
             isBlurAnimationEnabled = prefs[Keys.IS_BLUR_ANIMATION_ENABLED] ?: true,
+            visualPerformancePriority = visualPerformancePriority,
             backgroundAnimation = backgroundAnimation,
             backgroundParallaxEnabled = prefs[Keys.BACKGROUND_PARALLAX_ENABLED] ?: false,
             backgroundSeasonalEnabled = prefs[Keys.BACKGROUND_SEASONAL_ENABLED] ?: false,
@@ -437,6 +443,10 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun setBlurAnimationEnabled(enabled: Boolean) {
         context.firewallDataStore.edit { it[Keys.IS_BLUR_ANIMATION_ENABLED] = enabled }
+    }
+
+    suspend fun setVisualPerformancePriority(priority: VisualPerformancePriority) {
+        context.firewallDataStore.edit { it[Keys.VISUAL_PERFORMANCE_PRIORITY] = priority.name }
     }
 
     suspend fun setBackgroundAnimation(style: BackgroundAnimationStyle) {

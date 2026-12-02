@@ -66,12 +66,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import com.aistudio.netgate.data.model.VisualPerformancePriority
+
 data class BlurEngineConfig(
     val style: BlurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
     val intensity: Float = 1.0f,
     val animateMotion: Boolean = true,
     val themeStyle: NetGateThemeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
-    val useDynamicColor: Boolean = false
+    val useDynamicColor: Boolean = false,
+    val performancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED
 )
 
 data class ExpressiveMotionSpec(
@@ -99,6 +103,83 @@ val LocalExpressiveMotion = staticCompositionLocalOf { ExpressiveMotionSpec() }
 val LocalBackdropLiquidState = staticCompositionLocalOf<LiquidState?> { null }
 val LocalOverlayLiquidState = staticCompositionLocalOf<LiquidState?> { null }
 val LocalPerformanceMode = staticCompositionLocalOf { false }
+val LocalVisualPerformancePriority = staticCompositionLocalOf { VisualPerformancePriority.BALANCED }
+val LocalEffectivePerformancePriority = staticCompositionLocalOf { VisualPerformancePriority.BALANCED }
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
+fun resolveEffectivePerformancePriority(
+    savedPriority: VisualPerformancePriority,
+    lowPowerMode: Boolean,
+    reduceTransparency: Boolean,
+    blurSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+): VisualPerformancePriority = when {
+    lowPowerMode || reduceTransparency -> VisualPerformancePriority.BATTERY_EFFICIENCY
+    !blurSupported && savedPriority == VisualPerformancePriority.VISUAL_QUALITY ->
+        VisualPerformancePriority.BALANCED
+    else -> savedPriority
+}
+
+object MotionTokens {
+    fun screenDurationMillis(
+        priority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
+        isReducedMotion: Boolean = false
+    ): Int {
+        if (isReducedMotion) return 0
+        return (260f * priority.motionDurationScale).roundToInt().coerceIn(140, 320)
+    }
+
+    fun stateDurationMillis(
+        priority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
+        isReducedMotion: Boolean = false
+    ): Int {
+        if (isReducedMotion) return 0
+        return (180f * priority.motionDurationScale).roundToInt().coerceIn(90, 220)
+    }
+
+    fun <T> emphasisSpring(
+        priority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
+        damping: Float = 0.72f,
+        stiffness: Float = 420f,
+        isReducedMotion: Boolean = false
+    ): FiniteAnimationSpec<T> {
+        if (isReducedMotion) return snap()
+        return when (priority) {
+            VisualPerformancePriority.BATTERY_EFFICIENCY -> tween(
+                durationMillis = 120,
+                easing = FastOutSlowInEasing
+            )
+            VisualPerformancePriority.BALANCED -> spring(
+                dampingRatio = damping.coerceAtLeast(0.76f),
+                stiffness = (stiffness * 1.05f).coerceIn(320f, 650f)
+            )
+            VisualPerformancePriority.VISUAL_QUALITY -> spring(
+                dampingRatio = damping,
+                stiffness = stiffness
+            )
+        }
+    }
+
+    fun <T> emphasisSpring(
+        themeStyle: NetGateThemeStyle,
+        priority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
+        isReducedMotion: Boolean = false
+    ): FiniteAnimationSpec<T> = emphasisSpring(
+        priority = priority,
+        damping = themeStyle.springDampingRatio,
+        stiffness = themeStyle.springStiffness,
+        isReducedMotion = isReducedMotion
+    )
+
+    fun <T> cleanTween(
+        durationMillis: Int,
+        priority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
+        isReducedMotion: Boolean = false
+    ): FiniteAnimationSpec<T> {
+        if (isReducedMotion || durationMillis <= 0) return snap()
+        val scaled = (durationMillis * priority.motionDurationScale).roundToInt().coerceAtLeast(60)
+        return tween(durationMillis = scaled, easing = FastOutSlowInEasing)
+    }
+}
 
 @Immutable
 data class GlassBlurStyle(
@@ -226,6 +307,88 @@ fun isSystemReduceTransparencyEnabled(context: android.content.Context): Boolean
     }.getOrDefault(false)
 }
 
+@Composable
+fun rememberReduceTransparencyState(): State<Boolean> {
+    val context = LocalContext.current
+    val state = remember(context) { mutableStateOf(isSystemReduceTransparencyEnabled(context)) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                state.value = isSystemReduceTransparencyEnabled(context)
+            }
+        }
+        runCatching {
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor("reduce_transparency"),
+                false,
+                observer
+            )
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor("high_text_contrast_enabled"),
+                false,
+                observer
+            )
+        }
+        onDispose {
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+    return state
+}
+
+/**
+ * Coherent, restrained outer/ambient luminous accent halo for key interactive anchors
+ * (hero shields, active nav pill, selected pills). Adapts cleanly to Light/Dark,
+ * VisualPerformancePriority, and OS Reduce Transparency.
+ */
+fun Modifier.glassGlow(
+    color: Color,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(20.dp),
+    intensity: Float = 0.75f,
+    blurRadius: Dp = 14.dp
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val isDark = LocalIsDarkTheme.current
+    val reduceTransparency by rememberReduceTransparencyState()
+    if (reduceTransparency) return@composed this
+
+    val priorityMult = effectivePriority.glowMultiplier
+    val resolvedAlpha = ((if (isDark) 0.24f else 0.16f) * intensity * priorityMult)
+        .coerceIn(0f, if (isDark) 0.36f else 0.24f)
+    if (resolvedAlpha <= 0.02f) return@composed this
+
+    val shadowDp = if (effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) {
+        (blurRadius * 0.4f).coerceAtMost(6.dp)
+    } else {
+        (blurRadius * priorityMult).coerceIn(4.dp, 22.dp)
+    }
+
+    this.drawWithContent {
+        val outline = shape.createOutline(
+            size = Size(size.width, size.height),
+            layoutDirection = layoutDirection,
+            density = this
+        )
+        drawOutline(
+            outline = outline,
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    color.copy(alpha = resolvedAlpha),
+                    color.copy(alpha = resolvedAlpha * 0.32f),
+                    Color.Transparent
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f),
+                radius = (size.maxDimension * 0.65f + shadowDp.toPx()).coerceAtLeast(16f)
+            ),
+            style = Stroke(width = shadowDp.toPx() * 0.75f)
+        )
+        drawContent()
+    }
+}
+
 fun wcagContrastRatio(foreground: Color, background: Color): Float {
     val fg = if (foreground.alpha < 1f) foreground.compositeOver(background) else foreground
     val l1 = fg.luminance()
@@ -264,18 +427,19 @@ fun useBlurStyle(
     val config = LocalBlurEngineConfig.current
     val themeStyle = LocalThemeStyle.current
     val isPerformanceMode = LocalPerformanceMode.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotionLocal = LocalReducedMotion.current
     val backdropLiquid = LocalBackdropLiquidState.current
     val overlayLiquid = LocalOverlayLiquidState.current
     val resolvedLiquidState = if (useOverlayLiquid) overlayLiquid ?: backdropLiquid else backdropLiquid
 
-    val isReducedMotion = remember(context, config.animateMotion) {
-        !config.animateMotion || isSystemRemoveAnimationsEnabled(context)
+    val isReducedMotion = reducedMotionLocal || !config.animateMotion || remember(context) {
+        isSystemRemoveAnimationsEnabled(context)
     }
-    val reduceTransparency = remember(context) {
-        isSystemReduceTransparencyEnabled(context)
-    }
+    val reduceTransparency by rememberReduceTransparencyState()
 
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isBatteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
     val isPerformanceFallback = !blurSupported ||
         isPerformanceMode ||
         reduceTransparency ||
@@ -284,25 +448,26 @@ fun useBlurStyle(
         themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
 
     val useFletchLiquid = isBlurActive &&
+        effectivePriority.allowRefraction &&
         liquidGlassActive(themeStyle, config.style) &&
         resolvedLiquidState != null
 
-    val intensityScale = config.intensity.coerceIn(0.4f, 1.5f)
-    val styleTransitionMillis = if (isReducedMotion) 0 else 180
-    val indicatorTransitionMillis = if (isReducedMotion) 0 else 200
+    val intensityScale = (config.intensity * effectivePriority.blurRadiusScale).coerceIn(0.25f, 1.75f)
+    val styleTransitionMillis = MotionTokens.stateDurationMillis(effectivePriority, isReducedMotion)
+    val indicatorTransitionMillis = MotionTokens.screenDurationMillis(effectivePriority, isReducedMotion)
 
     val basePresetAlpha = if (isDark) config.style.tintAlphaDark else config.style.tintAlphaLight
-    val fallbackPresetAlpha = if (reduceTransparency) {
-        0.96f
-    } else if (isDark) {
-        BlurEngineStyle.OFF.tintAlphaDark
-    } else {
-        BlurEngineStyle.OFF.tintAlphaLight
+    val fallbackPresetAlpha = when {
+        reduceTransparency -> 0.96f
+        isBatteryEfficiency -> (basePresetAlpha + 0.22f).coerceIn(0.84f, 0.94f)
+        isDark -> BlurEngineStyle.OFF.tintAlphaDark
+        else -> BlurEngineStyle.OFF.tintAlphaLight
     }
 
     val targetContainerAlpha = when {
         !isBlurActive -> fallbackPresetAlpha
-        useFletchLiquid -> (basePresetAlpha * 0.78f).coerceIn(0.30f, 0.78f)
+        isBatteryEfficiency -> (basePresetAlpha + 0.20f).coerceIn(0.76f, 0.92f)
+        useFletchLiquid -> (basePresetAlpha * 0.78f).coerceIn(0.28f, 0.78f)
         else -> basePresetAlpha
     }
 
@@ -312,26 +477,32 @@ fun useBlurStyle(
         0.dp
     }
     val targetNavBlur = if (isBlurActive) {
-        (config.style.navLiquidFrostDp(intensityScale).value * 1.15f).dp
+        (config.style.navLiquidFrostDp(config.intensity).value * effectivePriority.blurRadiusScale * 1.15f).dp
     } else {
         0.dp
     }
     val targetLiquidFrost = if (useFletchLiquid) {
-        if (useOverlayLiquid) config.style.navLiquidFrostDp(intensityScale) else config.style.liquidFrostDp(intensityScale)
+        val scaledIntensity = (config.intensity * effectivePriority.blurRadiusScale).coerceIn(0.4f, 1.65f)
+        if (useOverlayLiquid) {
+            config.style.navLiquidFrostDp(scaledIntensity)
+        } else {
+            config.style.liquidFrostDp(scaledIntensity)
+        }
     } else {
         0.dp
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val tintWeight = ((config.style.saturationBoost - 1.0f) * 0.45f).coerceIn(0.04f, 0.16f)
+    val tintWeight = (((config.style.saturationBoost - 1.0f) * 0.45f) +
+        config.style.frostVeilStrength * 0.08f).coerceIn(0.03f, 0.20f)
     val baseContainerSurface = if (isDark) colorScheme.surfaceContainerHigh else colorScheme.surfaceContainerLow
     val targetContainerBase = lerp(baseContainerSurface, colorScheme.primaryContainer, tintWeight)
     val targetContainerColor = targetContainerBase.copy(alpha = targetContainerAlpha)
 
-    val menuAlpha = if (isBlurActive) {
+    val menuAlpha = if (isBlurActive && !isBatteryEfficiency) {
         (basePresetAlpha + 0.24f).coerceIn(0.78f, 0.96f)
     } else {
-        fallbackPresetAlpha.coerceAtLeast(0.94f)
+        fallbackPresetAlpha.coerceAtLeast(0.92f)
     }
     val targetMenuColor = lerp(
         if (isDark) colorScheme.surfaceContainer else colorScheme.surface,
@@ -340,19 +511,19 @@ fun useBlurStyle(
     ).copy(alpha = menuAlpha)
 
     val borderStrength = when {
-        reduceTransparency -> 0.50f
+        reduceTransparency -> 0.52f
         !isBlurActive -> 0.34f
-        else -> (0.20f + (1f - basePresetAlpha) * 0.35f).coerceIn(0.18f, 0.42f)
+        else -> (0.18f + (1f - basePresetAlpha) * 0.30f + config.style.highlightStrength * 0.08f)
+            .coerceIn(0.18f, 0.52f)
     }
     val targetBorderBase = if (isDark) {
-        lerp(colorScheme.outlineVariant, Color.White, 0.18f)
+        lerp(colorScheme.outlineVariant, Color.White, 0.16f + config.style.highlightStrength * 0.08f)
     } else {
-        lerp(colorScheme.outline, Color.White, 0.28f)
+        lerp(colorScheme.outline, Color.White, 0.24f + config.style.highlightStrength * 0.10f)
     }
     val targetContainerBorderColor = targetBorderBase.copy(alpha = borderStrength)
-    val targetMenuBorderColor = targetBorderBase.copy(alpha = (borderStrength * 1.15f).coerceAtMost(0.55f))
+    val targetMenuBorderColor = targetBorderBase.copy(alpha = (borderStrength * 1.15f).coerceAtMost(0.58f))
 
-    // Active indicator derives directly from the user's Material You / theme primary accent + preset alpha
     val indicatorTint = if (accentColor.luminance() > 0.56f && !isDark) {
         lerp(accentColor, colorScheme.primaryContainer, 0.18f)
     } else {
@@ -365,7 +536,6 @@ fun useBlurStyle(
     }
     val targetIndicatorColor = indicatorTint.copy(alpha = indicatorAlpha)
 
-    // Composite colors against the screen background to compute true WCAG >= 4.5:1 contrast
     val effectiveContainerBg = targetContainerColor.compositeOver(colorScheme.background)
     val effectiveIndicatorBg = targetIndicatorColor.compositeOver(effectiveContainerBg)
 
@@ -382,14 +552,22 @@ fun useBlurStyle(
         minRatio = 4.5f
     )
 
-    val crossfadeColorSpec = tween<Color>(
-        durationMillis = styleTransitionMillis,
-        easing = FastOutSlowInEasing
-    )
-    val crossfadeDpSpec = tween<Dp>(
-        durationMillis = styleTransitionMillis,
-        easing = FastOutSlowInEasing
-    )
+    val crossfadeColorSpec: FiniteAnimationSpec<Color> = if (isReducedMotion) {
+        snap<Color>()
+    } else {
+        tween<Color>(
+            durationMillis = styleTransitionMillis,
+            easing = FastOutSlowInEasing
+        )
+    }
+    val crossfadeDpSpec: FiniteAnimationSpec<Dp> = if (isReducedMotion) {
+        snap<Dp>()
+    } else {
+        tween<Dp>(
+            durationMillis = styleTransitionMillis,
+            easing = FastOutSlowInEasing
+        )
+    }
 
     val containerBlurDp by animateDpAsState(targetContainerBlur, crossfadeDpSpec, label = "blurStyleContainerBlur")
     val navBlurDp by animateDpAsState(targetNavBlur, crossfadeDpSpec, label = "blurStyleNavBlur")
@@ -402,8 +580,13 @@ fun useBlurStyle(
     val activeContentColor by animateColorAsState(targetActiveContentColor, crossfadeColorSpec, label = "blurStyleActiveFg")
     val inactiveContentColor by animateColorAsState(targetInactiveContentColor, crossfadeColorSpec, label = "blurStyleInactiveFg")
 
+    val targetSaturation = if (isBlurActive) {
+        (config.style.saturationBoost * effectivePriority.saturationBoostScale).coerceIn(0.95f, 1.48f)
+    } else {
+        1f
+    }
     val saturation by animateFloatAsState(
-        targetValue = if (isBlurActive) config.style.saturationBoost else 1f,
+        targetValue = targetSaturation,
         animationSpec = if (isReducedMotion) snap() else tween(styleTransitionMillis, easing = FastOutSlowInEasing),
         label = "blurStyleSaturation"
     )
@@ -424,7 +607,7 @@ fun useBlurStyle(
         saturation = saturation,
         containerColor = containerColor,
         containerBorderColor = containerBorderColor,
-        containerBorderWidth = 1.dp,
+        containerBorderWidth = config.style.borderWidthDp.dp,
         menuColor = menuColor,
         menuBorderColor = menuBorderColor,
         indicatorColor = indicatorColor,
@@ -442,10 +625,10 @@ fun useBlurStyle(
         accentColor = accentColor,
         styleTransitionMillis = styleTransitionMillis,
         indicatorTransitionMillis = indicatorTransitionMillis,
-        liquidRefraction = if (useOverlayLiquid) 0.26f else 0.20f,
+        liquidRefraction = (if (useOverlayLiquid) 0.24f else 0.18f) * config.style.refractionFactor,
         liquidCurve = if (useOverlayLiquid) 0.30f else 0.24f,
-        liquidEdge = if (useOverlayLiquid) 0.06f else 0.04f,
-        liquidDispersion = if (useOverlayLiquid) 0.03f else 0.02f
+        liquidEdge = if (useOverlayLiquid) 0.065f else 0.045f,
+        liquidDispersion = (if (useOverlayLiquid) 0.032f else 0.022f) * config.style.dispersionFactor
     )
 }
 
@@ -536,20 +719,29 @@ object BlurEngine {
 
     fun Modifier.blurEngineModalDepth(active: Boolean): Modifier = composed {
         val config = LocalBlurEngineConfig.current
+        val effectivePriority = LocalEffectivePerformancePriority.current
+        val reducedMotion = LocalReducedMotion.current
+        val reduceTransparency by rememberReduceTransparencyState()
         val isLite = config.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE
-        val targetBlur = if (active && config.style != BlurEngineStyle.OFF && !isLite) {
-            config.style.modalBlurDp.dp
+        val isBattery = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
+        val targetBlur = if (active && config.style != BlurEngineStyle.OFF && !isLite && !isBattery && !reduceTransparency) {
+            (config.style.modalBlurDp * effectivePriority.blurRadiusScale).dp
         } else {
             0.dp
         }
-        // Liquid Glass blur: the blur "breathes" in and out with a bouncy spring.
-        val springyBlur = config.style == BlurEngineStyle.LIQUID_GLASS && config.animateMotion
+        val springyBlur = (config.style == BlurEngineStyle.LIQUID_GLASS || config.style == BlurEngineStyle.MORPH) &&
+            config.animateMotion &&
+            !reducedMotion
         val animatedBlur by animateDpAsState(
             targetValue = targetBlur,
-            animationSpec = spring(
-                dampingRatio = if (springyBlur) 0.62f else Spring.DampingRatioNoBouncy,
-                stiffness = if (springyBlur) Spring.StiffnessMedium else Spring.StiffnessMediumLow
-            ),
+            animationSpec = if (reducedMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = if (springyBlur) 0.66f else Spring.DampingRatioNoBouncy,
+                    stiffness = if (springyBlur) Spring.StiffnessMedium else Spring.StiffnessMediumLow
+                )
+            },
             label = "blurEngineModalDepth"
         )
 
@@ -587,40 +779,41 @@ object BlurEngine {
         strength: Float = 0.022f
     ): Modifier = composed {
         val motion = LocalExpressiveMotion.current
-        if (!enabled || !motion.enableRefractionShader) {
+        val blurConfig = LocalBlurEngineConfig.current
+        val effectivePriority = LocalEffectivePerformancePriority.current
+        val reduceTransparency by rememberReduceTransparencyState()
+        if (!enabled || !motion.enableRefractionShader || !effectivePriority.allowRefraction || reduceTransparency) {
             return@composed this
         }
         val isDark = LocalIsDarkTheme.current
-        val intensity = (strength * 30f).coerceIn(0.40f, 1.0f)
+        val intensity = (strength * 30f * blurConfig.style.highlightStrength).coerceIn(0.35f, 1.35f)
+        val disp = blurConfig.style.dispersionFactor.coerceIn(0.2f, 1.3f)
 
         this
             .clip(shape)
             .drawWithContent {
                 drawContent()
                 val bandHeight = (size.height * 0.34f).coerceIn(10.dp.toPx(), 42.dp.toPx())
-                // Top curved liquid meniscus reflection
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = (if (isDark) 0.11f else 0.32f) * intensity),
+                            Color.White.copy(alpha = ((if (isDark) 0.11f else 0.32f) * intensity).coerceAtMost(0.42f)),
                             Color.Transparent
                         ),
                         startY = 0f,
                         endY = bandHeight
                     )
                 )
-                // Subtle bottom aqua-violet internal dispersion bounce
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            LiquidGlassCyan.copy(alpha = (if (isDark) 0.07f else 0.12f) * intensity)
+                            LiquidGlassCyan.copy(alpha = ((if (isDark) 0.07f else 0.12f) * intensity * disp).coerceAtMost(0.20f))
                         ),
                         startY = (size.height - bandHeight).coerceAtLeast(0f),
                         endY = size.height
                     )
                 )
-                // Crisp inner chromatic glass bevel aligned strictly to the exact Shape outline
                 val outline = shape.createOutline(
                     size = Size(size.width, size.height),
                     layoutDirection = layoutDirection,
@@ -630,13 +823,13 @@ object BlurEngine {
                     outline = outline,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = (if (isDark) 0.26f else 0.70f) * intensity),
-                            LiquidGlassCyan.copy(alpha = (if (isDark) 0.18f else 0.28f) * intensity),
-                            LiquidGlassPrismViolet.copy(alpha = (if (isDark) 0.14f else 0.22f) * intensity),
-                            LiquidGlassAqua.copy(alpha = (if (isDark) 0.18f else 0.30f) * intensity)
+                            Color.White.copy(alpha = ((if (isDark) 0.26f else 0.70f) * intensity).coerceAtMost(0.85f)),
+                            LiquidGlassCyan.copy(alpha = ((if (isDark) 0.18f else 0.28f) * intensity * disp).coerceAtMost(0.45f)),
+                            LiquidGlassPrismViolet.copy(alpha = ((if (isDark) 0.14f else 0.22f) * intensity * disp).coerceAtMost(0.38f)),
+                            LiquidGlassAqua.copy(alpha = ((if (isDark) 0.18f else 0.30f) * intensity * disp).coerceAtMost(0.45f))
                         )
                     ),
-                    style = Stroke(width = 1.6.dp.toPx())
+                    style = Stroke(width = blurConfig.style.borderWidthDp.dp.toPx().coerceAtLeast(1.3f))
                 )
             }
     }
@@ -651,20 +844,21 @@ object BlurEngine {
         borderAccent: Color? = null
     ): Modifier = composed {
         val blurConfig = LocalBlurEngineConfig.current
+        val effectivePriority = LocalEffectivePerformancePriority.current
+        val reduceTransparency by rememberReduceTransparencyState()
         if (blurConfig.style == BlurEngineStyle.OFF ||
-            blurConfig.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE
+            blurConfig.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE ||
+            reduceTransparency
         ) {
             return@composed this
         }
         val isDark = LocalIsDarkTheme.current
         val isLiquid = liquidGlassActive(blurConfig.themeStyle, blurConfig.style)
-        val frostScale = when (blurConfig.style) {
-            BlurEngineStyle.OFF -> 0f
-            BlurEngineStyle.SOFT_GLASS -> 0.55f
-            BlurEngineStyle.ACRYLIC_PRO -> 0.82f
-            BlurEngineStyle.ULTRA_FROST -> 1.0f
-            BlurEngineStyle.MORPH -> 1.12f
-            BlurEngineStyle.LIQUID_GLASS -> 1.12f
+        val frostScale = blurConfig.style.highlightStrength
+        val chromaticScale = if (effectivePriority.allowChromaticBorder) {
+            blurConfig.style.dispersionFactor.coerceIn(0.25f, 1.25f)
+        } else {
+            0.15f
         }
         val primaryEdge = borderAccent ?: if (isLiquid) LiquidGlassCyan else MaterialTheme.colorScheme.primary
         val secondaryEdge = if (isLiquid) LiquidGlassPrismViolet else MaterialTheme.colorScheme.secondary
@@ -677,7 +871,7 @@ object BlurEngine {
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = (if (isDark) 0.08f else 0.26f) * frostScale),
+                            Color.White.copy(alpha = ((if (isDark) 0.08f else 0.24f) * frostScale).coerceAtMost(0.36f)),
                             Color.Transparent
                         ),
                         startY = 0f,
@@ -693,29 +887,28 @@ object BlurEngine {
                     outline = outline,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = (if (isDark) 0.22f else 0.60f) * frostScale),
-                            primaryEdge.copy(alpha = (if (isDark) 0.16f else 0.22f) * frostScale),
-                            secondaryEdge.copy(alpha = (if (isDark) 0.12f else 0.16f) * frostScale),
-                            Color.White.copy(alpha = (if (isDark) 0.08f else 0.24f) * frostScale)
+                            Color.White.copy(alpha = ((if (isDark) 0.20f else 0.56f) * frostScale).coerceAtMost(0.76f)),
+                            primaryEdge.copy(alpha = ((if (isDark) 0.16f else 0.22f) * frostScale * chromaticScale).coerceAtMost(0.38f)),
+                            secondaryEdge.copy(alpha = ((if (isDark) 0.12f else 0.16f) * frostScale * chromaticScale).coerceAtMost(0.30f)),
+                            Color.White.copy(alpha = ((if (isDark) 0.08f else 0.24f) * frostScale).coerceAtMost(0.36f))
                         )
                     ),
-                    style = Stroke(width = 1.15.dp.toPx())
+                    style = Stroke(width = blurConfig.style.borderWidthDp.dp.toPx())
                 )
             }
     }
 
     /**
-     * Physics-driven spring touch feedback inspired by Expressive-launcher:
-     * - Liquid Glass stretches fluidly horizontally and squishes vertically on press.
-     * - Material 3 Expressive uses a joyful bouncy spring squash-and-rebound.
-     * - Other modes stay crisp without intercepting clicks or scrolls.
+     * Physics-driven spring touch feedback adapted to VisualPerformancePriority and Reduced Motion.
      */
     fun Modifier.expressiveLiquidTouch(
         enabled: Boolean = true
     ): Modifier = composed {
         val motion = LocalExpressiveMotion.current
         val blurConfig = LocalBlurEngineConfig.current
-        if (!enabled || !blurConfig.animateMotion) {
+        val effectivePriority = LocalEffectivePerformancePriority.current
+        val reducedMotion = LocalReducedMotion.current
+        if (!enabled || !blurConfig.animateMotion || reducedMotion) {
             return@composed this
         }
 
@@ -723,6 +916,7 @@ object BlurEngine {
 
         val targetScaleX = when {
             !isPressed -> 1f
+            effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY -> 0.992f
             motion.themeStyle == NetGateThemeStyle.LIQUID_GLASS -> 1.024f
             motion.themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> 0.968f
             motion.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> 0.992f
@@ -730,24 +924,27 @@ object BlurEngine {
         }
         val targetScaleY = when {
             !isPressed -> 1f
+            effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY -> 0.992f
             motion.themeStyle == NetGateThemeStyle.LIQUID_GLASS -> 0.962f
             motion.themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> 0.968f
             motion.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> 0.992f
             else -> 0.985f
         }
 
-        val springSpec = spring<Float>(
-            dampingRatio = motion.spatialDampingRatio,
-            stiffness = motion.spatialStiffness
+        val scaleSpec: FiniteAnimationSpec<Float> = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = motion.spatialDampingRatio,
+            stiffness = motion.spatialStiffness,
+            isReducedMotion = reducedMotion
         )
         val scaleX by animateFloatAsState(
             targetValue = targetScaleX,
-            animationSpec = springSpec,
+            animationSpec = scaleSpec,
             label = "expressiveTouchScaleX"
         )
         val scaleY by animateFloatAsState(
             targetValue = targetScaleY,
-            animationSpec = springSpec,
+            animationSpec = scaleSpec,
             label = "expressiveTouchScaleY"
         )
 

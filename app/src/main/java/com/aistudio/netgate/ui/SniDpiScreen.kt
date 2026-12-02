@@ -2,6 +2,8 @@ package com.aistudio.netgate.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -76,7 +78,10 @@ import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.HttpsFilteringProxyCard
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 
 enum class SniDpiTab(val label: String) {
     SETTINGS("DPI Bypass"),
@@ -174,20 +179,30 @@ fun SniDpiContent(
                     .padding(horizontal = sidePadding, vertical = 6.dp)
             )
 
+            val effectivePriority = LocalEffectivePerformancePriority.current
+            val reducedMotion = LocalReducedMotion.current
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
-                    val forward = SniDpiTab.entries.indexOf(targetState) >=
-                        SniDpiTab.entries.indexOf(initialState)
-                    val enter = slideInHorizontally(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
-                    ) + fadeIn(tween(180))
-                    val exit = slideOutHorizontally(
-                        animationSpec = tween(180, easing = FastOutSlowInEasing),
-                        targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
-                    ) + fadeOut(tween(140))
-                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                    if (reducedMotion) {
+                        (EnterTransition.None togetherWith ExitTransition.None)
+                            .using(SizeTransform(clip = false))
+                    } else {
+                        val forward = SniDpiTab.entries.indexOf(targetState) >=
+                            SniDpiTab.entries.indexOf(initialState)
+                        val enterDuration = MotionTokens.screenDurationMillis(effectivePriority, reducedMotion)
+                        val fadeEnter = (enterDuration * 0.82f).toInt().coerceAtLeast(80)
+                        val exitDuration = (enterDuration * 0.78f).toInt().coerceAtLeast(70)
+                        val enter = slideInHorizontally(
+                            animationSpec = tween(enterDuration, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
+                        ) + fadeIn(tween(fadeEnter, easing = FastOutSlowInEasing))
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(exitDuration, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
+                        ) + fadeOut(tween((exitDuration * 0.78f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing))
+                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                    }
                 },
                 label = "sni_dpi_tab_transition",
                 modifier = Modifier
