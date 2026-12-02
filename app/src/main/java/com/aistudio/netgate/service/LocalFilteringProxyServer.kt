@@ -14,8 +14,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.SynchronousQueue
@@ -97,16 +96,14 @@ class LocalFilteringProxyServer(
     private var workerExecutor: ExecutorService? = null
 
     /** Client sockets of in-flight connections, closed on stop so worker threads cannot linger. */
-    private val activeClients: MutableSet<Socket> =
-        Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
+    private val activeClients: MutableSet<Socket> = CopyOnWriteArraySet<Socket>()
 
     /**
      * Upstream sockets of in-flight relays. They are closed on stop for the same reason as
      * [activeClients]: a relay pump blocked in a read on the far side would otherwise survive the
      * executor shutdown and hold its worker thread.
      */
-    private val activeUpstreams: MutableSet<Socket> =
-        Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
+    private val activeUpstreams: MutableSet<Socket> = CopyOnWriteArraySet<Socket>()
 
     @Volatile
     var boundPort: Int = port
