@@ -78,6 +78,10 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.ui.DnsLookupViewModel
+import com.aistudio.netgate.ui.TracerouteViewModel
+import com.aistudio.netgate.ui.PingViewModel
+import com.aistudio.netgate.ui.PortCheckerViewModel
+import com.aistudio.netgate.ui.ConnectivityDiagnosticsViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -115,6 +119,10 @@ fun DnsProtectionContent(
     val context = LocalContext.current
     var selectedPreset by remember { mutableStateOf(DnsProviderPreset.CLOUDFLARE_FAST) }
     val dnsLookupViewModel: DnsLookupViewModel = viewModel()
+    val tracerouteViewModel: TracerouteViewModel = viewModel()
+    val pingViewModel: PingViewModel = viewModel()
+    val portCheckerViewModel: PortCheckerViewModel = viewModel()
+    val connectivityDiagnosticsViewModel: ConnectivityDiagnosticsViewModel = viewModel()
 
     BoxWithConstraints(
         modifier = modifier
@@ -148,6 +156,11 @@ fun DnsProtectionContent(
                         preferences = preferences,
                         viewModel = dnsLookupViewModel
                     )
+
+                    TracerouteCard(viewModel = tracerouteViewModel)
+                    PingCard(viewModel = pingViewModel)
+                    PortCheckerCard(viewModel = portCheckerViewModel)
+                    ConnectivityDiagnosticsCard(viewModel = connectivityDiagnosticsViewModel)
 
                     DnsLeakTestCard(
                         leakTestState = leakTestState,
@@ -223,6 +236,11 @@ fun DnsProtectionContent(
                         preferences = preferences,
                         viewModel = dnsLookupViewModel
                     )
+
+                    TracerouteCard(viewModel = tracerouteViewModel)
+                    PingCard(viewModel = pingViewModel)
+                    PortCheckerCard(viewModel = portCheckerViewModel)
+                    ConnectivityDiagnosticsCard(viewModel = connectivityDiagnosticsViewModel)
 
                     DnsLeakTestCard(
                         leakTestState = leakTestState,
