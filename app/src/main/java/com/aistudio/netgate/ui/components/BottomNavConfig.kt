@@ -6,6 +6,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
@@ -37,7 +38,8 @@ enum class BottomNavTabId(
     USAGE("Usage", "nav_tab_data_usage"),
     WIFI("Wi-Fi", "nav_tab_wifi"),
     SPEED_TEST("Speed Test", "nav_tab_speed_test"),
-    SYSTEM_PERF("System & Performance", "nav_tab_system_performance");
+    SYSTEM_PERF("System & Performance", "nav_tab_system_performance"),
+    TOOLS("Tools", "nav_tab_tools");
 
     @Composable
     fun resolveIcon(): ImageVector {
@@ -52,6 +54,7 @@ enum class BottomNavTabId(
             WIFI -> Icons.Rounded.Wifi
             SPEED_TEST -> Icons.Rounded.Speed
             SYSTEM_PERF -> Icons.Rounded.Dashboard
+            TOOLS -> Icons.Rounded.Handyman
         }
     }
 }

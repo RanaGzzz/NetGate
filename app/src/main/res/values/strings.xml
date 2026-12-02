@@ -44,6 +44,9 @@
     <string name="nav_system_performance">System &amp; Performance</string>
     <string name="system_performance_title">System &amp; Performance</string>
     <string name="system_performance_subtitle">Device, battery, thermal &amp; runtime health</string>
+    <string name="nav_tools">Tools</string>
+    <string name="tools_title">Tools</string>
+    <string name="tools_subtitle">Traceroute, ping, port checks &amp; connectivity diagnostics</string>
     <string name="vpn_guard_channel_name">NetGate VPN Guard</string>
     <string name="vpn_guard_channel_description">Keeps built-in OpenVPN, WireGuard, WARP, or VPNGate tunnels active with per-app or system routing</string>
     <string name="widget_name">NetGate Quick Shield</string>
