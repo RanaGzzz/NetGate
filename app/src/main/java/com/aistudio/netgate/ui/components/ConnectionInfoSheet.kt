@@ -188,6 +188,7 @@ fun ConnectionInfoSheet(
                     InfoRow("Interface", details.interfaceName ?: "Unavailable")
                     InfoRow("IPv4 Address", details.ipv4Address ?: "Unavailable")
                     details.ipv6Address?.let { InfoRow("IPv6 Address", it) }
+                    InfoRow("Public IP", details.publicIp ?: "Checking…")
                     InfoRow("Gateway / Router", details.gatewayAddress ?: "Unavailable")
                     InfoRow(
                         "DNS Servers",
@@ -215,6 +216,27 @@ fun ConnectionInfoSheet(
                         "Internet Validated",
                         if (details.isValidated) "Reachable" else "Pending / Offline"
                     )
+                }
+            }
+
+            // All network interfaces
+            if (details.allInterfaces.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                SectionTitle(icon = Icons.Rounded.Router, title = "All Network Interfaces")
+                Spacer(modifier = Modifier.height(8.dp))
+                FrostedSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        details.allInterfaces.forEach { iface ->
+                            Text(
+                                text = iface,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
             }
         }

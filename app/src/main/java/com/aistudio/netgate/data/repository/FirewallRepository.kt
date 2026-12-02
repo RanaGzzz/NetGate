@@ -85,6 +85,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.Inet6Address
+import java.net.NetworkInterface
 import java.net.URL
 import java.util.Calendar
 
@@ -740,8 +741,19 @@ class FirewallRepository(
         val previous = lastStableConnectionDetails ?: return details
         return previous.copy(
             isWifiRadioEnabled = isWifiRadioOn || previous.isWifiRadioEnabled,
-            isMobileDataEnabled = isMobileDataSettingOn || previous.isMobileDataEnabled
+            isMobileDataEnabled = isMobileDataSettingOn || previous.isMobileDataEnabled,
+            allInterfaces = previous.allInterfaces,
+            publicIp = previous.publicIp
         )
+    }
+
+    private fun enumerateNetworkInterfaces(): List<String> {
+        return runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList()?.mapNotNull { iface ->
+                val addrs = iface.inetAddresses?.toList()?.mapNotNull { it.hostAddress }?.distinct().orEmpty()
+                if (addrs.isEmpty()) null else "${iface.name}: ${addrs.joinToString(", ")}"
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
     }
 
     fun detectConnectionDetails(): ConnectionDetails {
@@ -756,7 +768,8 @@ class FirewallRepository(
         if (cm == null) {
             return ConnectionDetails(
                 isWifiRadioEnabled = isWifiRadioOn,
-                isMobileDataEnabled = isMobileDataSettingOn
+                isMobileDataEnabled = isMobileDataSettingOn,
+                allInterfaces = enumerateNetworkInterfaces()
             )
         }
 
@@ -944,11 +957,23 @@ class FirewallRepository(
                 wifiChannel = channel,
                 wifiBandLabel = bandLabel,
                 wifiStandardLabel = wifiStandardLabel,
-                wifiSecurityLabel = securityLabel
+                wifiSecurityLabel = securityLabel,
+                allInterfaces = enumerateNetworkInterfaces()
             ),
             isWifiRadioOn = isWifiRadioOn,
             isMobileDataSettingOn = isMobileDataSettingOn
         )
+    }
+
+    suspend fun fetchPublicIp(): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = java.net.URL("https://api.ipify.org?format=text")
+            val conn = url.openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.requestMethod = "GET"
+            conn.inputStream.bufferedReader().use { it.readText().trim() }.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     suspend fun inspectWifiDiagnostics(

@@ -1847,6 +1847,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun openConnectionInfo() {
         refreshConnectionDetails()
         isConnectionInfoOpenFlow.value = true
+        refreshPublicIp()
+    }
+
+    fun refreshPublicIp() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ip = repository.fetchPublicIp()
+            val current = connectionDetailsFlow.value
+            connectionDetailsFlow.value = current.copy(publicIp = ip)
+        }
     }
 
     fun closeConnectionInfo() {

@@ -433,6 +433,8 @@ data class ConnectionDetails(
     val interfaceName: String? = null,
     val ipv4Address: String? = null,
     val ipv6Address: String? = null,
+    val publicIp: String? = null,
+    val allInterfaces: List<String> = emptyList(),
     val gatewayAddress: String? = null,
     val dnsServers: List<String> = emptyList(),
     val isMetered: Boolean = false,
