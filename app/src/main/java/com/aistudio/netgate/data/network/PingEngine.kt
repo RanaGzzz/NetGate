@@ -5,6 +5,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -58,9 +59,7 @@ class PingUnsupportedException(message: String) : Exception(message)
 
 class PingEngine(
     private val sessionFactory: PingSessionFactory = AndroidIcmpPingSessionFactory(),
-    private val resolve: (String) -> List<InetAddress> = { host ->
-        runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
-    },
+    private val resolve: (String) -> List<InetAddress> = { host -> HostResolver().resolve(host) },
     private val nanoTime: () -> Long = System::nanoTime
 ) {
 
@@ -72,7 +71,9 @@ class PingEngine(
         probeTimeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS,
         totalBudgetMs: Long = DEFAULT_TOTAL_BUDGET_MS
     ): PingResult {
-        val candidates = resolve(host)
+        val candidates = withContext(Dispatchers.IO) {
+            runCatching { resolve(host) }.getOrDefault(emptyList())
+        }
         val address = when (family) {
             TracerouteFamily.IPV4 -> candidates.firstOrNull { it is Inet4Address }
             TracerouteFamily.IPV6 -> candidates.firstOrNull { it is Inet6Address }
@@ -82,7 +83,8 @@ class PingEngine(
             return failure(host, family, when (family) {
                 TracerouteFamily.IPV6 -> "No IPv6 address found for $host."
                 TracerouteFamily.IPV4 -> "No IPv4 address found for $host."
-                TracerouteFamily.AUTO -> "Could not resolve $host."
+                TracerouteFamily.AUTO -> "Could not resolve $host. DNS may be unreachable from this app " +
+                    "while the firewall is on — try the IP address instead."
             })
         }
 

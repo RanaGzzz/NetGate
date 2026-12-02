@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -49,9 +50,7 @@ fun interface PortCheckerConnector {
  */
 class PortCheckerEngine(
     private val connector: PortCheckerConnector = AndroidTcpPortCheckerConnector(),
-    private val resolve: (String) -> List<InetAddress> = { host ->
-        runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
-    },
+    private val resolve: (String) -> List<InetAddress> = { host -> HostResolver().resolve(host) },
     private val nanoTime: () -> Long = System::nanoTime
 ) {
 
@@ -60,7 +59,9 @@ class PortCheckerEngine(
         port: Int,
         timeoutMs: Int = DEFAULT_TIMEOUT_MS
     ): PortCheckResult {
-        val candidates = resolve(host)
+        val candidates = withContext(Dispatchers.IO) {
+            runCatching { resolve(host) }.getOrDefault(emptyList())
+        }
         val address = candidates.firstOrNull { it is Inet4Address } ?: candidates.firstOrNull()
             ?: return failure(host, port, "Could not resolve $host.")
 

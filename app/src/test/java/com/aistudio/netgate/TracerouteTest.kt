@@ -189,7 +189,8 @@ class TracerouteTest {
             sessionFactory = TracerouteSessionFactory { _, _ ->
                 opened = true
                 ScriptedSession(emptyList())
-            }
+            },
+            resolve = { emptyList() }
         )
 
         val result = engine.trace("no-such-host.invalid")
