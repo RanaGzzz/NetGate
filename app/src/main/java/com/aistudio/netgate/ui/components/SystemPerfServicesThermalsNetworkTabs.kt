@@ -49,10 +49,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
 import com.aistudio.netgate.system.ThermalMetrics
 import com.aistudio.netgate.ui.FirewallUiState
+import com.aistudio.netgate.ui.TracerouteViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -588,6 +590,7 @@ internal fun NetworkStatsTabContent(
     val t = uiState.liveTelemetry
     val v = uiState.vpnRuntimeState
     val hs = uiState.hotspotProxyState
+    val tracerouteViewModel: TracerouteViewModel = viewModel()
 
     Column(
         modifier = modifier
@@ -639,6 +642,8 @@ internal fun NetworkStatsTabContent(
             modifier = Modifier.fillMaxWidth(),
             testTag = "sysperf_network_self_test_button"
         )
+
+        TracerouteCard(viewModel = tracerouteViewModel)
 
         OutlinedButton(
             onClick = onResetNetworkStats,
