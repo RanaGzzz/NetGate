@@ -4,7 +4,10 @@ import android.app.Application
 import com.aistudio.netgate.selftest.SelfTestChecks
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.service.CrashLogRecorder
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Process entry point. Registers the crash recorder and live app log collector as early as
@@ -17,7 +20,10 @@ class NetGateApplication : Application() {
         installCrashHandlingOnce()
         AppLogCollector.init(this)
         // If a self-test was killed mid-run, restore the firewall to its original state.
-        runBlocking { SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication) }
+        // Run off the main thread to avoid blocking Application.onCreate / first frame.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication)
+        }
     }
 
     /**

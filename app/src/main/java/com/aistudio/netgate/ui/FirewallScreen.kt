@@ -190,7 +190,7 @@ fun FirewallScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val advancedPreferences by viewModel.advancedPreferences.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
-    val appLogs by AppLogCollector.entries.collectAsStateWithLifecycle()
+    val appLogsCount by AppLogCollector.count.collectAsStateWithLifecycle()
     val settingsImportPending by viewModel.settingsImportPending.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
@@ -1396,7 +1396,7 @@ fun FirewallScreen(
             onToggleLowPowerMode = viewModel::setLowPowerMode,
             onToggleIncludeBetaUpdates = viewModel::setIncludeBetaUpdates,
             appUpdateState = uiState.appUpdateState,
-            vpnDpiLogsCount = maxOf(uiState.vpnDpiLogs.size, appLogs.size),
+            vpnDpiLogsCount = maxOf(uiState.vpnDpiLogs.size, appLogsCount),
             onCheckForUpdates = viewModel::checkForGitHubUpdates,
             onDownloadUpdate = viewModel::downloadAndInstallUpdate,
             onOpenAdvancedProtection = {
@@ -1490,6 +1490,7 @@ fun FirewallScreen(
     }
 
     if (uiState.isVpnDpiLogsOpen) {
+        val appLogs by AppLogCollector.entries.collectAsStateWithLifecycle()
         VpnDpiLogsSheet(
             logs = uiState.vpnDpiLogs,
             appLogs = appLogs,

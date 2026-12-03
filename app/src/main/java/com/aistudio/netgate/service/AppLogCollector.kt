@@ -74,6 +74,9 @@ object AppLogCollector {
     private val buffer = ArrayDeque<AppLogEntry>(MAX_ENTRIES)
     private val _entries = MutableStateFlow<List<AppLogEntry>>(emptyList())
     val entries: StateFlow<List<AppLogEntry>> = _entries.asStateFlow()
+    // Lightweight count for badge consumers that must not recompose the whole screen on every log append.
+    private val _count = MutableStateFlow(0)
+    val count: StateFlow<Int> = _count.asStateFlow()
 
     fun init(context: Context) {
         val appContext = context.applicationContext
@@ -278,6 +281,7 @@ object AppLogCollector {
             buffer.toList()
         }
         _entries.value = snapshot
+        _count.value = snapshot.size
     }
 
     fun clear(context: Context? = null) {
@@ -285,6 +289,7 @@ object AppLogCollector {
             buffer.clear()
         }
         _entries.value = emptyList()
+        _count.value = 0
         if (context != null) {
             CrashLogRecorder.clear(context)
         }
