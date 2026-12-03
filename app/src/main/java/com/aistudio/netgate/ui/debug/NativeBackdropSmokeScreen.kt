@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,8 +109,8 @@ fun NativeBackdropSmokeScreen() {
                     // Bottom navigation preview.
                     GlassTabs(
                         items = listOf(
-                            GlassTabItem(activeIcon = null, label = "Home", contentDescription = "Home", testTag = "home"),
-                            GlassTabItem(activeIcon = null, label = "Tools", contentDescription = "Tools", testTag = "tools"),
+                            GlassTabItem(activeIcon = Icons.Filled.Home, label = "Home", contentDescription = "Home", testTag = "home"),
+                            GlassTabItem(activeIcon = Icons.Filled.Settings, label = "Tools", contentDescription = "Tools", testTag = "tools"),
                         ),
                         selectedIndex = 0,
                         onSelect = {},
