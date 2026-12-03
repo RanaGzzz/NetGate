@@ -6,6 +6,7 @@ import com.aistudio.netgate.ui.visual.materials.AcrylicGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.FrostedGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.MorphGlassMaterial
+import com.aistudio.netgate.ui.visual.materials.DisabledGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.SoftGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.UltraFrostMaterial
 import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
@@ -18,7 +19,7 @@ class VisualMaterialResolverTest {
     @Test
     fun allSevenSelectableStatesResolveToExpectedMaterial() {
         val cases = listOf(
-            BlurEngineStyle.OFF to SoftGlassMaterial,
+            BlurEngineStyle.OFF to DisabledGlassMaterial,
             BlurEngineStyle.SOFT_GLASS to SoftGlassMaterial,
             BlurEngineStyle.FROSTED_GLASS to FrostedGlassMaterial,
             BlurEngineStyle.ACRYLIC_PRO to AcrylicGlassMaterial,
@@ -40,8 +41,8 @@ class VisualMaterialResolverTest {
         BlurEngineStyle.entries.forEach { style ->
             val profile = GlassMaterialProfiles.of(style)
             val resolved = GlassMaterialResolver.resolve(style)
-            // Profile's style must equal the input (OFF maps to SOFT_GLASS profile).
-            val expectedProfileStyle = if (style == BlurEngineStyle.OFF) BlurEngineStyle.SOFT_GLASS else style
+            // Profile's style must equal the input (OFF maps to its own disabled profile).
+            val expectedProfileStyle = style
             assertEquals(expectedProfileStyle, profile.style)
             // Display names non-empty.
             assertTrue(profile.displayName.isNotBlank())

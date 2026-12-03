@@ -21,7 +21,7 @@ class GlassMaterialArchitectureTest {
         assertEquals(7, resolved.size)
         assertEquals(
             listOf(
-                GlassMaterialKind.SOFT,
+                GlassMaterialKind.NONE,
                 GlassMaterialKind.SOFT,
                 GlassMaterialKind.ACRYLIC,
                 GlassMaterialKind.ULTRA_FROST,

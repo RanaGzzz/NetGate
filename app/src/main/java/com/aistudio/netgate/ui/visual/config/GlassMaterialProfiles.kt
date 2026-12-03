@@ -10,7 +10,7 @@ import com.aistudio.netgate.ui.theme.navLiquidFrostDp
  * opacity: the type decides which optical pipeline (plain diffusion, acrylic color chain,
  * dimensional gradients, Fletch liquid optics) is applied on top of the shared engine.
  */
-enum class GlassMaterialKind { SOFT, FROSTED, ACRYLIC, ULTRA_FROST, MORPH, LIQUID }
+enum class GlassMaterialKind { NONE, SOFT, FROSTED, ACRYLIC, ULTRA_FROST, MORPH, LIQUID }
 
 /**
  * Resolved optical configuration for one material.
@@ -144,6 +144,15 @@ object GlassMaterialProfiles {
         backdropSaturation = 1.38f,
     )
 
+    val DISABLED = profile(
+        kind = GlassMaterialKind.NONE,
+        style = BlurEngineStyle.OFF,
+        displayName = "Disabled",
+        surfaceDepth = 0f,
+        saturationChain = false,
+        backdropSaturation = 1.00f,
+    )
+
     val all: List<GlassMaterialProfile> = listOf(
         SOFT_GLASS,
         FROSTED_GLASS,
@@ -154,6 +163,7 @@ object GlassMaterialProfiles {
     )
 
     fun of(kind: GlassMaterialKind): GlassMaterialProfile = when (kind) {
+        GlassMaterialKind.NONE -> DISABLED
         GlassMaterialKind.SOFT -> SOFT_GLASS
         GlassMaterialKind.FROSTED -> FROSTED_GLASS
         GlassMaterialKind.ACRYLIC -> ACRYLIC_GLASS
@@ -163,7 +173,7 @@ object GlassMaterialProfiles {
     }
 
     fun of(style: BlurEngineStyle): GlassMaterialProfile = when (style) {
-        BlurEngineStyle.OFF,
+        BlurEngineStyle.OFF -> DISABLED
         BlurEngineStyle.SOFT_GLASS -> SOFT_GLASS
         BlurEngineStyle.FROSTED_GLASS -> FROSTED_GLASS
         BlurEngineStyle.ACRYLIC_PRO -> ACRYLIC_GLASS
