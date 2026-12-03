@@ -1,6 +1,6 @@
 package com.aistudio.netgate.ui.components
 
-import androidx.compose.ui.res.stringResource
+import com.aistudio.netgate.R
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -73,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.aistudio.netgate.R
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.runtime.LaunchedEffect
 import com.aistudio.netgate.data.model.AppIconStyle

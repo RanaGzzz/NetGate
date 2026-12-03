@@ -1,6 +1,5 @@
 package com.aistudio.netgate.ui.components
 
-import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -88,7 +87,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
 import com.aistudio.netgate.data.model.AdFilterListItem
 import com.aistudio.netgate.data.model.DnsQueryLogEntry

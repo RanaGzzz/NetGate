@@ -1,7 +1,5 @@
 package com.aistudio.netgate.ui
 
-import com.aistudio.netgate.R
-import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition

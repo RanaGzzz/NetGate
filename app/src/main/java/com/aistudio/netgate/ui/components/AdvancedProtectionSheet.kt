@@ -1,7 +1,5 @@
 package com.aistudio.netgate.ui.components
 
-import com.aistudio.netgate.R
-import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult

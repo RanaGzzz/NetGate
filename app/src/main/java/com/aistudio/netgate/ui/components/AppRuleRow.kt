@@ -1,7 +1,5 @@
 package com.aistudio.netgate.ui.components
 
-import com.aistudio.netgate.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState

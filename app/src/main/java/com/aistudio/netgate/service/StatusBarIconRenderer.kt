@@ -1,5 +1,6 @@
 package com.aistudio.netgate.service
 
+import com.aistudio.netgate.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas

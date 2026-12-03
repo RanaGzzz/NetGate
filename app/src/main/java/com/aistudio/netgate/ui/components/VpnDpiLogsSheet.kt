@@ -1,6 +1,6 @@
 package com.aistudio.netgate.ui.components
 
-import androidx.compose.ui.res.stringResource
+import com.aistudio.netgate.R
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -75,7 +75,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.data.model.VpnDpiLogEntry
