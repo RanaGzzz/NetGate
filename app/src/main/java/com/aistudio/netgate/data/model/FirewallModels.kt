@@ -889,7 +889,9 @@ data class FirewallPreferencesState(
      */
     val firewallPriority: Boolean = true,
     /** Remember successful upstream DNS answers for their TTL; off by default. */
-    val dnsResponseCacheEnabled: Boolean = false
+    val dnsResponseCacheEnabled: Boolean = false,
+    /** User-configured traffic cap with its daily/monthly period and last warned bucket. */
+    val dataUsageLimit: DataUsageLimitState = DataUsageLimitState()
 ) {
     fun resolvedDohUrl(): String {
         return if (selectedUpstreamDns == UpstreamDnsServer.CUSTOM_DNS) {
@@ -1163,6 +1165,25 @@ enum class UsageFilterCategory(val label: String) {
     ALL("All"),
     BLOCKED("Blocked"),
     ALLOWED("Allowed")
+}
+
+enum class DataUsageLimitPeriod(val label: String) {
+    DAILY("Daily"),
+    MONTHLY("Monthly")
+}
+
+/**
+ * A user-configured cap on measured traffic. [lastNotifiedPeriodKey] is the period bucket whose
+ * warning was already delivered, so a limit notifies at most once per day or month and survives a
+ * process restart through DataStore.
+ */
+data class DataUsageLimitState(
+    val isEnabled: Boolean = false,
+    val period: DataUsageLimitPeriod = DataUsageLimitPeriod.DAILY,
+    val limitBytes: Long = 0L,
+    val lastNotifiedPeriodKey: String = ""
+) {
+    val isConfigured: Boolean get() = isEnabled && limitBytes > 0L
 }
 
 data class DataUsageSummary(

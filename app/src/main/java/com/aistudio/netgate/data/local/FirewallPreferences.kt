@@ -16,6 +16,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
+import com.aistudio.netgate.data.model.DataUsageLimitPeriod
+import com.aistudio.netgate.data.model.DataUsageLimitState
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
@@ -114,6 +116,10 @@ class FirewallPreferences(private val context: Context) {
         val ANTI_DNS_POISON_ENABLED = booleanPreferencesKey("anti_dns_poison_enabled")
         val DNS_TRANSPORT_MODE = stringPreferencesKey("dns_transport_mode")
         val DNS_RESPONSE_CACHE_ENABLED = booleanPreferencesKey("dns_response_cache_enabled")
+        val DATA_USAGE_LIMIT_ENABLED = booleanPreferencesKey("data_usage_limit_enabled")
+        val DATA_USAGE_LIMIT_PERIOD = stringPreferencesKey("data_usage_limit_period")
+        val DATA_USAGE_LIMIT_BYTES = longPreferencesKey("data_usage_limit_bytes")
+        val DATA_USAGE_LIMIT_LAST_NOTIFIED = stringPreferencesKey("data_usage_limit_last_notified")
         val EXCLUDE_FROM_RECENTS = booleanPreferencesKey("exclude_from_recents")
         val LOW_POWER_MODE = booleanPreferencesKey("low_power_mode")
         val INCLUDE_BETA_UPDATES = booleanPreferencesKey("include_beta_updates")
@@ -238,7 +244,15 @@ class FirewallPreferences(private val context: Context) {
             antiDnsPoisonEnabled = prefs[Keys.ANTI_DNS_POISON_ENABLED] ?: true,
             dnsTransportMode = dnsTransport,
             dnsResponseCacheEnabled = prefs[Keys.DNS_RESPONSE_CACHE_ENABLED] ?: false,
-            excludeFromRecents = prefs[Keys.EXCLUDE_FROM_RECENTS] ?: false
+            excludeFromRecents = prefs[Keys.EXCLUDE_FROM_RECENTS] ?: false,
+            dataUsageLimit = DataUsageLimitState(
+                isEnabled = prefs[Keys.DATA_USAGE_LIMIT_ENABLED] ?: false,
+                period = DataUsageLimitPeriod.entries
+                    .firstOrNull { it.name == prefs[Keys.DATA_USAGE_LIMIT_PERIOD] }
+                    ?: DataUsageLimitPeriod.DAILY,
+                limitBytes = (prefs[Keys.DATA_USAGE_LIMIT_BYTES] ?: 0L).coerceAtLeast(0L),
+                lastNotifiedPeriodKey = prefs[Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED] ?: ""
+            )
         )
     }
 
@@ -655,6 +669,22 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun setDnsResponseCacheEnabled(enabled: Boolean) {
         context.firewallDataStore.edit { it[Keys.DNS_RESPONSE_CACHE_ENABLED] = enabled }
+    }
+
+    suspend fun setDataUsageLimitEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_ENABLED] = enabled }
+    }
+
+    suspend fun setDataUsageLimitPeriod(period: DataUsageLimitPeriod) {
+        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_PERIOD] = period.name }
+    }
+
+    suspend fun setDataUsageLimitBytes(bytes: Long) {
+        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_BYTES] = bytes.coerceAtLeast(0L) }
+    }
+
+    suspend fun setDataUsageLimitNotifiedPeriod(periodKey: String) {
+        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED] = periodKey }
     }
 
     suspend fun setDnsTransportMode(mode: DnsTransportMode) {
