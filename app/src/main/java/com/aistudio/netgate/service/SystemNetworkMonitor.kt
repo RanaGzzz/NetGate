@@ -42,6 +42,12 @@ class TrafficRateCalculator(
     private var todayMobileRxBytes: Long = 0L
     private var todayMobileTxBytes: Long = 0L
 
+    private var currentMonthKey: Long = -1L
+    private var monthWifiRxBytes: Long = 0L
+    private var monthWifiTxBytes: Long = 0L
+    private var monthMobileRxBytes: Long = 0L
+    private var monthMobileTxBytes: Long = 0L
+
     private val history = ArrayDeque<ThroughputSample>()
 
     fun seedDailyTotals(
@@ -56,6 +62,20 @@ class TrafficRateCalculator(
         todayWifiTxBytes = wifiTx.coerceAtLeast(0L)
         todayMobileRxBytes = mobileRx.coerceAtLeast(0L)
         todayMobileTxBytes = mobileTx.coerceAtLeast(0L)
+    }
+
+    fun seedMonthTotals(
+        monthKey: Long,
+        wifiRx: Long,
+        wifiTx: Long,
+        mobileRx: Long,
+        mobileTx: Long
+    ) {
+        currentMonthKey = monthKey
+        monthWifiRxBytes = wifiRx.coerceAtLeast(0L)
+        monthWifiTxBytes = wifiTx.coerceAtLeast(0L)
+        monthMobileRxBytes = mobileRx.coerceAtLeast(0L)
+        monthMobileTxBytes = mobileTx.coerceAtLeast(0L)
     }
 
     fun resetSession() {
@@ -73,7 +93,8 @@ class TrafficRateCalculator(
         interfaceName: String?,
         timestampMs: Long,
         dayKey: Long,
-        isServiceRunning: Boolean
+        isServiceRunning: Boolean,
+        monthKey: Long = -1L
     ): LiveNetworkTelemetry {
         if (currentDayKey != dayKey) {
             currentDayKey = dayKey
@@ -81,6 +102,13 @@ class TrafficRateCalculator(
             todayWifiTxBytes = 0L
             todayMobileRxBytes = 0L
             todayMobileTxBytes = 0L
+        }
+        if (monthKey >= 0L && currentMonthKey != monthKey) {
+            currentMonthKey = monthKey
+            monthWifiRxBytes = 0L
+            monthWifiTxBytes = 0L
+            monthMobileRxBytes = 0L
+            monthMobileTxBytes = 0L
         }
 
         val supported = rxBytes != TrafficStats.UNSUPPORTED.toLong() &&
@@ -132,14 +160,20 @@ class TrafficRateCalculator(
                 ActiveNetworkType.WIFI -> {
                     todayWifiRxBytes += deltaRx
                     todayWifiTxBytes += deltaTx
+                    monthWifiRxBytes += deltaRx
+                    monthWifiTxBytes += deltaTx
                 }
                 ActiveNetworkType.MOBILE_DATA -> {
                     todayMobileRxBytes += deltaRx
                     todayMobileTxBytes += deltaTx
+                    monthMobileRxBytes += deltaRx
+                    monthMobileTxBytes += deltaTx
                 }
                 ActiveNetworkType.OTHER -> {
                     todayWifiRxBytes += deltaRx
                     todayWifiTxBytes += deltaTx
+                    monthWifiRxBytes += deltaRx
+                    monthWifiTxBytes += deltaTx
                 }
                 ActiveNetworkType.NONE -> Unit
             }
@@ -201,6 +235,10 @@ class TrafficRateCalculator(
             todayWifiTxBytes = todayWifiTxBytes,
             todayMobileRxBytes = todayMobileRxBytes,
             todayMobileTxBytes = todayMobileTxBytes,
+            monthWifiRxBytes = monthWifiRxBytes,
+            monthWifiTxBytes = monthWifiTxBytes,
+            monthMobileRxBytes = monthMobileRxBytes,
+            monthMobileTxBytes = monthMobileTxBytes,
             activeNetworkType = networkType,
             activeInterfaceName = interfaceName,
             historySamples = history.toList(),
@@ -250,6 +288,11 @@ object SystemNetworkMonitor {
     private const val KEY_WIFI_TX = "today_wifi_tx"
     private const val KEY_MOBILE_RX = "today_mobile_rx"
     private const val KEY_MOBILE_TX = "today_mobile_tx"
+    private const val KEY_MONTH = "month_key"
+    private const val KEY_MONTH_WIFI_RX = "month_wifi_rx"
+    private const val KEY_MONTH_WIFI_TX = "month_wifi_tx"
+    private const val KEY_MONTH_MOBILE_RX = "month_mobile_rx"
+    private const val KEY_MONTH_MOBILE_TX = "month_mobile_tx"
 
     /** Matches the previous unconditional persistence cadence, now as a floor rather than a trigger. */
     private const val PERSIST_MIN_INTERVAL_MS = 2_000L
@@ -298,6 +341,7 @@ object SystemNetworkMonitor {
     fun sampleNow(context: Context): LiveNetworkTelemetry {
         val nowMs = System.currentTimeMillis()
         val dayKey = currentLocalDayKey(nowMs)
+        val monthKey = currentLocalMonthKey(nowMs)
         val appContext = context.applicationContext
         val snapshot = readSystemNetworkCounters(appContext)
 
@@ -315,7 +359,8 @@ object SystemNetworkMonitor {
                 interfaceName = snapshot.interfaceName,
                 timestampMs = nowMs,
                 dayKey = dayKey,
-                isServiceRunning = isServiceActive
+                isServiceRunning = isServiceActive,
+                monthKey = monthKey
             )
 
             // Persist at most every 2 s, and then only when a total actually moved: an idle device
@@ -323,7 +368,7 @@ object SystemNetworkMonitor {
             if (nowMs - lastPersistedAtMs >= PERSIST_MIN_INTERVAL_MS) {
                 val nextTotals = DailyTrafficSnapshot.from(dayKey, updated)
                 if (shouldPersistDailyTotals(lastPersistedTotals, nextTotals)) {
-                    persistDailyTotalsLocked(prefs, dayKey, updated)
+                    persistDailyTotalsLocked(prefs, dayKey, monthKey, updated)
                     lastPersistedTotals = nextTotals
                     lastPersistedAtMs = nowMs
                 }
@@ -343,7 +388,7 @@ object SystemNetworkMonitor {
         synchronized(lock) {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val telemetry = _telemetryFlow.value
-            persistDailyTotalsLocked(prefs, dayKey, telemetry)
+            persistDailyTotalsLocked(prefs, dayKey, currentLocalMonthKey(nowMs), telemetry)
             lastPersistedTotals = DailyTrafficSnapshot.from(dayKey, telemetry)
             lastPersistedAtMs = nowMs
         }
@@ -362,11 +407,25 @@ object SystemNetworkMonitor {
         } else {
             calculator.seedDailyTotals(todayKey, 0L, 0L, 0L, 0L)
         }
+
+        val monthKey = currentLocalMonthKey(System.currentTimeMillis())
+        if (prefs.getLong(KEY_MONTH, -1L) == monthKey) {
+            calculator.seedMonthTotals(
+                monthKey = monthKey,
+                wifiRx = prefs.getLong(KEY_MONTH_WIFI_RX, 0L),
+                wifiTx = prefs.getLong(KEY_MONTH_WIFI_TX, 0L),
+                mobileRx = prefs.getLong(KEY_MONTH_MOBILE_RX, 0L),
+                mobileTx = prefs.getLong(KEY_MONTH_MOBILE_TX, 0L)
+            )
+        } else {
+            calculator.seedMonthTotals(monthKey, 0L, 0L, 0L, 0L)
+        }
     }
 
     private fun persistDailyTotalsLocked(
         prefs: SharedPreferences,
         dayKey: Long,
+        monthKey: Long,
         telemetry: LiveNetworkTelemetry
     ) {
         prefs.edit()
@@ -375,7 +434,17 @@ object SystemNetworkMonitor {
             .putLong(KEY_WIFI_TX, telemetry.todayWifiTxBytes)
             .putLong(KEY_MOBILE_RX, telemetry.todayMobileRxBytes)
             .putLong(KEY_MOBILE_TX, telemetry.todayMobileTxBytes)
+            .putLong(KEY_MONTH, monthKey)
+            .putLong(KEY_MONTH_WIFI_RX, telemetry.monthWifiRxBytes)
+            .putLong(KEY_MONTH_WIFI_TX, telemetry.monthWifiTxBytes)
+            .putLong(KEY_MONTH_MOBILE_RX, telemetry.monthMobileRxBytes)
+            .putLong(KEY_MONTH_MOBILE_TX, telemetry.monthMobileTxBytes)
             .apply()
+    }
+
+    fun currentLocalMonthKey(timestampMs: Long): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
+        return cal.get(Calendar.YEAR).toLong() * 100L + (cal.get(Calendar.MONTH) + 1).toLong()
     }
 
     private data class CounterSnapshot(

@@ -70,11 +70,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,9 +88,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AppUsageBreakdownItem
+import com.aistudio.netgate.data.model.DataUsageLimitPeriod
+import com.aistudio.netgate.data.model.DataUsageLimitState
 import com.aistudio.netgate.data.model.DataUsageSubTab
 import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.SecurityAuditAction
@@ -123,6 +132,10 @@ fun DataUsageContent(
     isStatusBarSpeedEnabled: Boolean,
     statusBarSpeedStyle: StatusBarSpeedStyle,
     showStatusBarDailyUsage: Boolean,
+    dataUsageLimit: DataUsageLimitState = DataUsageLimitState(),
+    onToggleDataUsageLimit: (Boolean) -> Unit = {},
+    onSelectDataUsageLimitPeriod: (DataUsageLimitPeriod) -> Unit = {},
+    onSetDataUsageLimitBytes: (Long) -> Unit = {},
     loadIcon: suspend (String) -> ImageBitmap?,
     onSelectSubTab: (DataUsageSubTab) -> Unit,
     onTimeRangeChange: (UsageTimeRange) -> Unit,
@@ -339,6 +352,19 @@ fun DataUsageContent(
                             )
                         }
                     }
+                    item(key = "data_usage_limit") {
+                        DataUsageLimitCard(
+                            limit = dataUsageLimit,
+                            usedBytes = if (dataUsageLimit.period == DataUsageLimitPeriod.DAILY) {
+                                liveTelemetry.todayTotalBytes
+                            } else {
+                                liveTelemetry.monthTotalBytes
+                            },
+                            onToggle = onToggleDataUsageLimit,
+                            onPeriodChange = onSelectDataUsageLimitPeriod,
+                            onSetLimitBytes = onSetDataUsageLimitBytes
+                        )
+                    }
                     item(key = "sent_received_card") {
                         SentReceivedSummaryCard(
                             summary = state.summary,
@@ -466,6 +492,19 @@ fun DataUsageContent(
                         }
                     }
 
+                    item(key = "data_usage_limit") {
+                        DataUsageLimitCard(
+                            limit = dataUsageLimit,
+                            usedBytes = if (dataUsageLimit.period == DataUsageLimitPeriod.DAILY) {
+                                liveTelemetry.todayTotalBytes
+                            } else {
+                                liveTelemetry.monthTotalBytes
+                            },
+                            onToggle = onToggleDataUsageLimit,
+                            onPeriodChange = onSelectDataUsageLimitPeriod,
+                            onSetLimitBytes = onSetDataUsageLimitBytes
+                        )
+                    }
                     item(key = "sent_received_card") {
                         SentReceivedSummaryCard(
                             summary = state.summary,
@@ -1096,6 +1135,127 @@ private fun openUsageAccessSettings(context: Context) {
             runCatching {
                 context.startActivity(intent)
                 return
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataUsageLimitCard(
+    limit: DataUsageLimitState,
+    usedBytes: Long,
+    onToggle: (Boolean) -> Unit,
+    onPeriodChange: (DataUsageLimitPeriod) -> Unit,
+    onSetLimitBytes: (Long) -> Unit
+) {
+    var mbText by remember(limit.limitBytes) {
+        mutableStateOf(
+            if (limit.limitBytes <= 0L) "" else (limit.limitBytes / (1024L * 1024L)).toString()
+        )
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("data_usage_limit_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.DataUsage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Data usage limit",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "One alert per period when the cap is reached",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = limit.isEnabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("data_usage_limit_switch")
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DataUsageLimitPeriod.entries.forEach { period ->
+                    val selected = limit.period == period
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onPeriodChange(period) }
+                            .testTag("data_usage_limit_period_${period.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = period.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = mbText,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(7)
+                    mbText = digits
+                    onSetLimitBytes(digits.toLongOrNull()?.times(1024L * 1024L) ?: 0L)
+                },
+                label = { Text("Limit (MB)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("data_usage_limit_field")
+            )
+
+            if (limit.limitBytes > 0L) {
+                val fraction = (usedBytes.toFloat() / limit.limitBytes.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
+                Text(
+                    text = "${formatDataBytes(usedBytes)} of ${formatDataBytes(limit.limitBytes)} used this ${if (limit.period == DataUsageLimitPeriod.DAILY) "day" else "month"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

@@ -792,6 +792,10 @@ data class LiveNetworkTelemetry(
     val todayWifiTxBytes: Long = 0L,
     val todayMobileRxBytes: Long = 0L,
     val todayMobileTxBytes: Long = 0L,
+    val monthWifiRxBytes: Long = 0L,
+    val monthWifiTxBytes: Long = 0L,
+    val monthMobileRxBytes: Long = 0L,
+    val monthMobileTxBytes: Long = 0L,
     val activeNetworkType: ActiveNetworkType = ActiveNetworkType.NONE,
     val activeInterfaceName: String? = null,
     val historySamples: List<ThroughputSample> = emptyList(),
@@ -805,6 +809,8 @@ data class LiveNetworkTelemetry(
     val todayWifiBytes: Long get() = todayWifiRxBytes + todayWifiTxBytes
     val todayMobileBytes: Long get() = todayMobileRxBytes + todayMobileTxBytes
     val todayTotalBytes: Long get() = todayTotalRxBytes + todayTotalTxBytes
+    val monthTotalBytes: Long get() = monthWifiRxBytes + monthWifiTxBytes +
+        monthMobileRxBytes + monthMobileTxBytes
 }
 
 data class CompactSpeedBadge(

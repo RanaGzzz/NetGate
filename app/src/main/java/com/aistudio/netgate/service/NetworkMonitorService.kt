@@ -17,6 +17,8 @@ import com.aistudio.netgate.R
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AppDestination
+import com.aistudio.netgate.data.model.DataUsageLimitPeriod
+import com.aistudio.netgate.data.model.DataUsageLimitPolicy
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
 import com.aistudio.netgate.service.power.DeviceResourceState
@@ -155,8 +157,82 @@ class NetworkMonitorService : Service() {
                     )
                 }
                 postNotification(telemetry)
+                evaluateUsageLimit(telemetry)
             }
         }
+    }
+
+    private fun evaluateUsageLimit(telemetry: LiveNetworkTelemetry) {
+        val limit = latestPrefs.dataUsageLimit
+        if (!limit.isConfigured) return
+        val usedBytes = when (limit.period) {
+            DataUsageLimitPeriod.DAILY -> telemetry.todayTotalBytes
+            DataUsageLimitPeriod.MONTHLY -> telemetry.monthTotalBytes
+        }
+        val evaluation = DataUsageLimitPolicy.evaluate(
+            state = limit,
+            usedBytes = usedBytes,
+            nowMillis = System.currentTimeMillis()
+        )
+        if (!evaluation.shouldNotify) return
+
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager != null) {
+            ensureUsageAlertChannel(manager)
+            val intent = PendingIntent.getActivity(
+                this,
+                104,
+                Intent(this, MainActivity::class.java).apply {
+                    putExtra(MainActivity.EXTRA_DESTINATION, AppDestination.DATA_USAGE.name)
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val periodLabel = if (limit.period == DataUsageLimitPeriod.DAILY) "daily" else "monthly"
+            val notification = NotificationCompat.Builder(this, USAGE_ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher_gate_img)
+                .setContentTitle(getString(R.string.data_usage_limit_title))
+                .setContentText(
+                    getString(
+                        R.string.data_usage_limit_message,
+                        periodLabel,
+                        formatDataBytes(evaluation.usedBytes),
+                        formatDataBytes(evaluation.limitBytes)
+                    )
+                )
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        getString(
+                            R.string.data_usage_limit_message,
+                            periodLabel,
+                            formatDataBytes(evaluation.usedBytes),
+                            formatDataBytes(evaluation.limitBytes)
+                        )
+                    )
+                )
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setContentIntent(intent)
+                .build()
+            runCatching { manager.notify(USAGE_ALERT_NOTIFICATION_ID, notification) }
+        }
+        serviceScope.launch {
+            preferences.setDataUsageLimitNotifiedPeriod(evaluation.periodKey)
+        }
+    }
+
+    private fun ensureUsageAlertChannel(manager: NotificationManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (manager.getNotificationChannel(USAGE_ALERT_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            USAGE_ALERT_CHANNEL_ID,
+            getString(R.string.data_usage_limit_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = getString(R.string.data_usage_limit_channel_description)
+        }
+        manager.createNotificationChannel(channel)
     }
 
     private fun stopMonitorService() {
@@ -283,7 +359,9 @@ class NetworkMonitorService : Service() {
 
         const val LEGACY_CHANNEL_ID = "netgate_speed_monitor_channel"
         const val CHANNEL_ID = "netgate_speed_monitor_channel_v2"
+        const val USAGE_ALERT_CHANNEL_ID = "netgate_usage_alert_channel"
         private const val NOTIFICATION_ID = 4042
+        private const val USAGE_ALERT_NOTIFICATION_ID = 4043
 
         /**
          * Creates or upgrades the silent-sound IMPORTANCE_DEFAULT channel required on Android 15–17

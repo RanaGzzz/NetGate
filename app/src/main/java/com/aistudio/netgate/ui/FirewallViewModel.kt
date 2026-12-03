@@ -46,6 +46,7 @@ import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.ConnectionRiskLevel
 import com.aistudio.netgate.data.model.CountryTrafficSummary
 import com.aistudio.netgate.data.model.DailyTrafficHistoryPoint
+import com.aistudio.netgate.data.model.DataUsageLimitPeriod
 import com.aistudio.netgate.data.model.DataUsageSubTab
 import com.aistudio.netgate.data.model.DataUsageSummary
 import com.aistudio.netgate.data.model.DeviceSecurityAuditReport
@@ -2400,6 +2401,24 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.setDpiFragmentChunkSize(valid)
             _snackbarMessages.trySend("TLS fragment chunk size set to ${valid}B")
+        }
+    }
+
+    fun setDataUsageLimitEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setDataUsageLimitEnabled(enabled)
+        }
+    }
+
+    fun setDataUsageLimitPeriod(period: DataUsageLimitPeriod) {
+        viewModelScope.launch {
+            preferences.setDataUsageLimitPeriod(period)
+        }
+    }
+
+    fun setDataUsageLimitBytes(bytes: Long) {
+        viewModelScope.launch {
+            preferences.setDataUsageLimitBytes(bytes)
         }
     }
 
