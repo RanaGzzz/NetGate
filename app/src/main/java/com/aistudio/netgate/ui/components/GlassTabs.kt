@@ -54,7 +54,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +75,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -96,7 +100,10 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.useBlurStyle
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
 import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
+import com.aistudio.netgate.ui.visual.engine.nativeBackdropBlur
 import com.aistudio.netgate.ui.visual.materials.GlassSignature
 import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
 import com.aistudio.netgate.ui.visual.materials.liquidGlassSurface
@@ -213,6 +220,13 @@ internal fun GlassContainerSurface(
         else -> blur.navBlurDp
     }
 
+    // Sample the shared backdrop (recorded by FrostedBackdrop) so non-liquid materials blur the
+    // real content behind the bar instead of their own (empty) surface layer.
+    val nativeBackdropLayer = LocalNativeBackdropLayer.current
+    val nativeBackdropOrigin = LocalNativeBackdropOrigin.current
+    var surfaceOffset by remember { mutableStateOf(Offset.Zero) }
+    val nativeBackdropRadiusPx = with(LocalDensity.current) { (if (isMenu) blur.containerBlurDp else blur.navBlurDp).toPx() }
+
     // The navigation bar is material-driven like cards: signatures are composited by the shared
     // engine, and liquid surfaces skip them because Fletch supplies the optics.
     val signatureModifier = if (blur.useFletchLiquid || blur.blurStyle == com.aistudio.netgate.data.model.BlurEngineStyle.OFF) {
@@ -269,6 +283,14 @@ internal fun GlassContainerSurface(
     Box(
         modifier = modifier
             .then(liquidModifier)
+            .then(
+                Modifier.nativeBackdropBlur(
+                    layer = nativeBackdropLayer,
+                    relativeOffset = surfaceOffset - nativeBackdropOrigin,
+                    radiusPx = nativeBackdropRadiusPx
+                )
+            )
+            .onGloballyPositioned { coords -> surfaceOffset = coords.positionInWindow() }
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
             .then(signatureModifier)
