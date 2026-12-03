@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui.visual.engine
 
+import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -90,11 +91,14 @@ fun nativeBackdropSourceModifier(layer: GraphicsLayer?): Modifier {
  *
  * Falls back to a no-op when no layer is available, leaving the existing self-blur path in place.
  */
+@SuppressLint("NewApi")
 fun Modifier.nativeBackdropBlur(
     layer: GraphicsLayer?,
     relativeOffset: Offset,
     radiusPx: Float
-): Modifier = if (layer == null || radiusPx <= 0f) this else this.composed {
+): Modifier = if (layer == null || radiusPx <= 0f ||
+    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
+) this else this.composed {
     // Per-surface owned layer: the shared capture layer is never mutated by consumers.
     val surfaceLayer = rememberGraphicsLayer().apply { clip = true }
     val localDensity = LocalDensity.current
