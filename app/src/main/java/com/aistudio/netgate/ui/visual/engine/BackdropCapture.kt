@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -93,13 +94,27 @@ fun Modifier.nativeBackdropBlur(
     layer: GraphicsLayer?,
     relativeOffset: Offset,
     radiusPx: Float
-): Modifier = if (layer == null || radiusPx <= 0f) this else this.drawBehind {
-    val previousEffect = layer.renderEffect
-    layer.renderEffect = android.graphics.RenderEffect.createBlurEffect(
-        radiusPx, radiusPx, android.graphics.Shader.TileMode.CLAMP
-    ).asComposeRenderEffect()
-    translate(-relativeOffset.x, -relativeOffset.y) {
-        drawLayer(layer)
+): Modifier = if (layer == null || radiusPx <= 0f) this else this.composed {
+    // Per-surface owned layer: the shared capture layer is never mutated by consumers.
+    val surfaceLayer = rememberGraphicsLayer().apply { clip = true }
+    val localDensity = LocalDensity.current
+    val localLayoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    this.drawBehind {
+        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        val w = size.width.toInt().coerceAtLeast(1)
+        val h = size.height.toInt().coerceAtLeast(1)
+        surfaceLayer.record(
+            localDensity,
+            localLayoutDirection,
+            androidx.compose.ui.unit.IntSize(w, h)
+        ) {
+            translate(-relativeOffset.x, -relativeOffset.y) {
+                drawLayer(layer)
+            }
+        }
+        surfaceLayer.renderEffect = android.graphics.RenderEffect.createBlurEffect(
+            radiusPx, radiusPx, android.graphics.Shader.TileMode.CLAMP
+        ).asComposeRenderEffect()
+        drawLayer(surfaceLayer)
     }
-    layer.renderEffect = previousEffect
 }
