@@ -50,7 +50,7 @@ fun NativeBackdropSmokeScreen() {
         val nativeLayer = rememberNativeBackdrop(
             selected != BlurEngineStyle.OFF && selected != BlurEngineStyle.LIQUID_GLASS
         )
-        var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val origin = remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalNativeBackdropLayer provides nativeLayer,
             LocalNativeBackdropOrigin provides origin
@@ -60,7 +60,7 @@ fun NativeBackdropSmokeScreen() {
                     .fillMaxSize()
                     .background(Color(0xFF101827))
                     .then(nativeBackdropSourceModifier(nativeLayer))
-                    .onGloballyPositioned { origin = it.positionInWindow() }
+                    .onGloballyPositioned { origin.value = it.positionInWindow() }
             ) {
                 // High-contrast background regions.
                 Row(Modifier.fillMaxSize()) {

@@ -44,7 +44,7 @@ class NativeBackdropSmokeInstrumentedTest {
         composeRule.setContent {
             NetGateTheme(blurEngineStyle = BlurEngineStyle.FROSTED_GLASS) {
                 val nativeLayer = rememberNativeBackdrop(true)
-                var origin by remember { mutableStateOf(Offset.Zero) }
+                val origin = remember { mutableStateOf(Offset.Zero) }
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalNativeBackdropLayer provides nativeLayer,
                     LocalNativeBackdropOrigin provides origin
@@ -54,7 +54,7 @@ class NativeBackdropSmokeInstrumentedTest {
                             .fillMaxSize()
                             .background(if (darkBackground.value) Color.Black else Color.White)
                             .then(nativeBackdropSourceModifier(nativeLayer))
-                            .onGloballyPositioned { origin = it.positionInWindow() }
+                            .onGloballyPositioned { origin.value = it.positionInWindow() }
                     ) {
                         Box(
                             modifier = Modifier
@@ -97,7 +97,7 @@ class NativeBackdropSmokeInstrumentedTest {
                 val nativeLayer = rememberNativeBackdrop(
                     styleState.value != BlurEngineStyle.OFF && styleState.value != BlurEngineStyle.LIQUID_GLASS
                 )
-                var origin by remember { mutableStateOf(Offset.Zero) }
+                val origin = remember { mutableStateOf(Offset.Zero) }
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalNativeBackdropLayer provides nativeLayer,
                     LocalNativeBackdropOrigin provides origin
@@ -107,7 +107,7 @@ class NativeBackdropSmokeInstrumentedTest {
                             .fillMaxSize()
                             .background(Color.White)
                             .then(nativeBackdropSourceModifier(nativeLayer))
-                            .onGloballyPositioned { origin = it.positionInWindow() }
+                            .onGloballyPositioned { origin.value = it.positionInWindow() }
                     ) {
                         FrostedSurface(
                             modifier = Modifier.size(80.dp, 60.dp)

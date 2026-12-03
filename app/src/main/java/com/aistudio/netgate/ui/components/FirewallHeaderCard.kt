@@ -155,8 +155,7 @@ fun FirewallHeaderCard(
         tintColor = firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f),
         borderAccent = firewallStatusColor,
         borderBrushOverride = panelBorderBrush,
-        glowAccent = firewallStatusColor,
-        enableLiquidTouch = true
+        glowAccent = firewallStatusColor
     ) {
         Column(
             modifier = Modifier

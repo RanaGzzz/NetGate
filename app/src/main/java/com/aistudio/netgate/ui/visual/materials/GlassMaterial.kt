@@ -12,7 +12,7 @@ data class GlassSignature(
     val isDark: Boolean,
     val accent: Color,
     val secondary: Color,
-    val motionProgress: Float,
+    val motionProgress: () -> Float,
     val intensityScale: Float
 )
 

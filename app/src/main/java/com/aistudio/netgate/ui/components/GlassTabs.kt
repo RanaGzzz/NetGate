@@ -100,6 +100,7 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.useBlurStyle
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
 import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
@@ -222,10 +223,13 @@ internal fun GlassContainerSurface(
 
     // Sample the shared backdrop (recorded by FrostedBackdrop) so non-liquid materials blur the
     // real content behind the bar instead of their own (empty) surface layer.
-    val nativeBackdropLayer = LocalNativeBackdropLayer.current
-    val nativeBackdropOrigin = LocalNativeBackdropOrigin.current
-    var surfaceOffset by remember { mutableStateOf(Offset.Zero) }
-    val nativeBackdropRadiusPx = with(LocalDensity.current) { (if (isMenu) blur.containerBlurDp else blur.navBlurDp).toPx() }
+    val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
+    val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
+    val surfaceOffsetState = remember { mutableStateOf(Offset.Zero) }
+    val nativeBackdropRadiusPx = if (!blur.isBlurActive || effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) 0f
+        else with(LocalDensity.current) { (if (isMenu) blur.containerBlurDp else blur.navBlurDp).toPx() }
+    val navBucketLayer = if (nativeBackdropRadiusPx > 0f) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
+    if (navBucketLayer != null) nativeBackdropHolder?.ensureBucket(nativeBackdropRadiusPx, navBucketLayer)
 
     // The navigation bar is material-driven like cards: signatures are composited by the shared
     // engine, and liquid surfaces skip them because Fletch supplies the optics.
@@ -238,7 +242,7 @@ internal fun GlassContainerSurface(
                 isDark = blur.isDark,
                 accent = MaterialTheme.colorScheme.primary,
                 secondary = MaterialTheme.colorScheme.secondary,
-                motionProgress = 0f,
+                motionProgress = { 0f },
                 intensityScale = 1f
             )
         )
@@ -285,29 +289,20 @@ internal fun GlassContainerSurface(
             .then(liquidModifier)
             .then(
                 Modifier.nativeBackdropBlur(
-                    layer = nativeBackdropLayer,
-                    relativeOffset = surfaceOffset - nativeBackdropOrigin,
+                    holder = nativeBackdropHolder,
+                    shape = shape,
+                    surfaceOffsetState = surfaceOffsetState,
+                    backdropOriginState = nativeBackdropOriginState,
                     radiusPx = nativeBackdropRadiusPx
                 )
             )
-            .onGloballyPositioned { coords -> surfaceOffset = coords.positionInWindow() }
+            .onGloballyPositioned { coords -> surfaceOffsetState.value = coords.positionInWindow() }
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
             .then(signatureModifier)
             .border(width = blur.containerBorderWidth, color = borderColor, shape = shape)
     ) {
-        if (!blur.useFletchLiquid && blurDp > 0.5.dp) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .blurEngineBackdrop(
-                        radius = blurDp,
-                        saturation = blur.saturation
-                    )
-                    .background(bgColor)
-            )
-        }
+        // Redundant self-blur removed: surfaces now sample the shared pre-blurred backdrop layer.
         Box(
             modifier = Modifier
                 .matchParentSize()

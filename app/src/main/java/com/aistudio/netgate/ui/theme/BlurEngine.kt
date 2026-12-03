@@ -166,8 +166,8 @@ object MotionTokens {
         isReducedMotion: Boolean = false
     ): FiniteAnimationSpec<T> = emphasisSpring(
         priority = priority,
-        damping = themeStyle.springDampingRatio,
-        stiffness = themeStyle.springStiffness,
+        damping = 0.72f,
+        stiffness = 420f,
         isReducedMotion = isReducedMotion
     )
 
@@ -738,7 +738,7 @@ object BlurEngine {
                 AndroidRenderEffect.createBlurEffect(
                     quantizedRadius,
                     quantizedRadius,
-                    Shader.TileMode.CLAMP
+                    Shader.TileMode.MIRROR
                 ).asComposeRenderEffect()
             }
             this.graphicsLayer {
@@ -898,22 +898,8 @@ object BlurEngine {
 
         var isPressed by remember { mutableStateOf(false) }
 
-        val targetScaleX = when {
-            !isPressed -> 1f
-            effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY -> 0.992f
-            motion.themeStyle == NetGateThemeStyle.LIQUID_GLASS -> 1.024f
-            motion.themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> 0.968f
-            motion.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> 0.992f
-            else -> 0.985f
-        }
-        val targetScaleY = when {
-            !isPressed -> 1f
-            effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY -> 0.992f
-            motion.themeStyle == NetGateThemeStyle.LIQUID_GLASS -> 0.962f
-            motion.themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> 0.968f
-            motion.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> 0.992f
-            else -> 0.985f
-        }
+        val targetScaleX = if (isPressed) 0.97f else 1f
+        val targetScaleY = if (isPressed) 0.97f else 1f
 
         val scaleSpec: FiniteAnimationSpec<Float> = MotionTokens.emphasisSpring(
             priority = effectivePriority,

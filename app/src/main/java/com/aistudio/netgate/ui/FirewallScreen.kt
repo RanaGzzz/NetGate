@@ -105,6 +105,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -118,7 +119,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.ui.visual.engine.LocalNativeContentLayer
+import com.aistudio.netgate.ui.visual.engine.LocalNativeContentOrigin
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -602,6 +609,9 @@ fun FirewallScreen(
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         val activeStyle = LocalThemeStyle.current
                         val overlayLiquidState = LocalOverlayLiquidState.current
+                        val nativeContentLayer = LocalNativeContentLayer.current
+                        val nativeContentOriginState = LocalNativeContentOrigin.current
+                        val nativeContentDensity = LocalDensity.current
                         val activeScreenKey = Pair(uiState.currentDestination, isSniDpiSelected)
                         AnimatedContent(
                             targetState = activeScreenKey,
@@ -614,71 +624,25 @@ fun FirewallScreen(
                                     val screenDuration = MotionTokens.screenDurationMillis(effectivePriority, reducedMotion)
                                     val fadeEnterMs = (screenDuration * 0.82f).toInt().coerceAtLeast(80)
                                     val exitMs = (screenDuration * 0.76f).toInt().coerceAtLeast(70)
-                                    when (activeStyle) {
-                                        NetGateThemeStyle.MATERIAL_YOU_LITE -> {
-                                            (fadeIn(
-                                                MotionTokens.cleanTween(150, effectivePriority, reducedMotion)
-                                            ) togetherWith fadeOut(
-                                                MotionTokens.cleanTween(110, effectivePriority, reducedMotion)
-                                            )).using(SizeTransform(clip = false))
-                                        }
-                                        NetGateThemeStyle.LIQUID_GLASS,
-                                        NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
-                                            val motionSlide = MotionTokens.emphasisSpring<IntOffset>(
-                                                themeStyle = activeStyle,
-                                                priority = effectivePriority,
-                                                isReducedMotion = reducedMotion
-                                            )
-                                            val motionScale = MotionTokens.emphasisSpring<Float>(
-                                                themeStyle = activeStyle,
-                                                priority = effectivePriority,
-                                                isReducedMotion = reducedMotion
-                                            )
-                                            val enter = slideInHorizontally(
-                                                animationSpec = motionSlide,
-                                                initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 }
-                                            ) + fadeIn(
-                                                animationSpec = tween(fadeEnterMs, easing = FastOutSlowInEasing)
-                                            ) + scaleIn(
-                                                initialScale = 0.96f,
-                                                animationSpec = motionScale
-                                            )
-                                            val exit = slideOutHorizontally(
-                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing),
-                                                targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
-                                            ) + fadeOut(
-                                                animationSpec = tween((exitMs * 0.75f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing)
-                                            ) + scaleOut(
-                                                targetScale = 0.98f,
-                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing)
-                                            )
-                                            (enter togetherWith exit).using(SizeTransform(clip = false))
-                                        }
-                                        NetGateThemeStyle.NETGATE_DEFAULT,
-                                        NetGateThemeStyle.NEON_AURORA,
-                                        NetGateThemeStyle.SOLAR_FLARE,
-                                        NetGateThemeStyle.QUANTUM_ICE -> {
-                                            val enter = slideInHorizontally(
-                                                animationSpec = tween(screenDuration, easing = FastOutSlowInEasing),
-                                                initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
-                                            ) + fadeIn(
-                                                animationSpec = tween(fadeEnterMs, easing = FastOutSlowInEasing)
-                                            ) + scaleIn(
-                                                initialScale = 0.975f,
-                                                animationSpec = tween(screenDuration, easing = FastOutSlowInEasing)
-                                            )
-                                            val exit = slideOutHorizontally(
-                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing),
-                                                targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
-                                            ) + fadeOut(
-                                                animationSpec = tween((exitMs * 0.78f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing)
-                                            ) + scaleOut(
-                                                targetScale = 0.985f,
-                                                animationSpec = tween(exitMs, easing = FastOutSlowInEasing)
-                                            )
-                                            (enter togetherWith exit).using(SizeTransform(clip = false))
-                                        }
-                                    }
+                                    val enter = slideInHorizontally(
+                                        animationSpec = tween(screenDuration, easing = FastOutSlowInEasing),
+                                        initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 }
+                                    ) + fadeIn(
+                                        animationSpec = tween(fadeEnterMs, easing = FastOutSlowInEasing)
+                                    ) + scaleIn(
+                                        initialScale = 0.975f,
+                                        animationSpec = tween(screenDuration, easing = FastOutSlowInEasing)
+                                    )
+                                    val exit = slideOutHorizontally(
+                                        animationSpec = tween(exitMs, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
+                                    ) + fadeOut(
+                                        animationSpec = tween((exitMs * 0.78f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing)
+                                    ) + scaleOut(
+                                        targetScale = 0.985f,
+                                        animationSpec = tween(exitMs, easing = FastOutSlowInEasing)
+                                    )
+                                    (enter togetherWith exit).using(SizeTransform(clip = false))
                                 }
                             },
                             label = "destination_shared_axis",
@@ -690,6 +654,20 @@ fun FirewallScreen(
                                     } else {
                                         Modifier
                                     }
+                                )
+                                .then(
+                                    if (nativeContentLayer != null) {
+                                        Modifier
+                                            .onGloballyPositioned { coords -> nativeContentOriginState.value = coords.positionInWindow() }
+                                            .drawWithContent {
+                                                nativeContentLayer.record(
+                                                    nativeContentDensity,
+                                                    layoutDirection,
+                                                    IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+                                                ) { this@drawWithContent.drawContent() }
+                                                this@drawWithContent.drawContent()
+                                            }
+                                    } else Modifier
                                 )
                         ) { (destination, sniDpiActive) ->
                             if (sniDpiActive) {

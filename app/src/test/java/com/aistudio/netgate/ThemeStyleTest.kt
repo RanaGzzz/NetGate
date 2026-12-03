@@ -112,7 +112,7 @@ class ThemeStyleTest {
                     capturedBackdropLiquid = LocalBackdropLiquidState.current
                     capturedOverlayLiquid = LocalOverlayLiquidState.current
                     FrostedSurface(
-                        enableLiquidTouch = true,
+                        pressFeedback = true,
                         modifier = Modifier.testTag("test_frosted_surface")
                     ) {
                         Text(

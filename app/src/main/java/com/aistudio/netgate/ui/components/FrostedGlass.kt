@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.expressiveLiquidTouch
+import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.theme.BlurEngine.frostedChromaticEdge
 import com.aistudio.netgate.ui.theme.BlurEngine.liquidGlassRefractionEdge
 import com.aistudio.netgate.ui.theme.LiquidGlassAqua
@@ -86,8 +88,12 @@ import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.visual.engine.BlurPerformanceController
 import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
 import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
+import com.aistudio.netgate.ui.visual.engine.LocalNativeContentLayer
+import com.aistudio.netgate.ui.visual.engine.LocalNativeContentOrigin
+import com.aistudio.netgate.ui.visual.engine.NativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropBlur
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropSourceModifier
 import com.aistudio.netgate.ui.visual.engine.rememberBackdropCapture
@@ -115,9 +121,8 @@ private fun buildDitherNoiseShaderBrush(): ShaderBrush {
     val pixels = IntArray(size * size)
     val rng = Random(7331)
     for (i in pixels.indices) {
-        val bright = rng.nextBoolean()
-        val c = if (bright) 255 else 12
-        val a = rng.nextInt(8, 22)
+        val c = 128
+        val a = rng.nextInt(4, 11)
         pixels[i] = (a shl 24) or (c shl 16) or (c shl 8) or c
     }
     val bmp = android.graphics.Bitmap.createBitmap(
@@ -264,13 +269,32 @@ fun FrostedBackdrop(
     // background into a GraphicsLayer so glass surfaces can blur the real backdrop instead of
     // their own layer.
     val nativeBackdropActive = !reduceTransparency && !isPerformanceMode &&
+        effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
         blurConfig.style != BlurEngineStyle.OFF && blurConfig.style != BlurEngineStyle.LIQUID_GLASS
     val nativeBackdropLayer = rememberNativeBackdrop(nativeBackdropActive)
+    val nativeContentActive = nativeBackdropActive && !liquidGlassActive(blurConfig.themeStyle, blurConfig.style)
+    val nativeContentLayer = rememberNativeBackdrop(nativeContentActive)
+    val nativeDensity = LocalDensity.current
+    val nativeLayoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val backdropOriginState = remember { mutableStateOf(Offset.Zero) }
+    val nativeBackdropHolder = remember(nativeBackdropLayer) {
+        nativeBackdropLayer?.let { NativeBackdropBlurHolder(it, nativeContentLayer, nativeDensity, nativeLayoutDirection) }
+    }
+    if (nativeBackdropHolder != null) nativeBackdropHolder.backdropOriginState = backdropOriginState
+    DisposableEffect(nativeBackdropHolder) {
+        onDispose { nativeBackdropHolder?.release() }
+    }
+    // Pre-register the modal-radius bucket so cards (which use modalBlurDp) find a shared layer.
+    val modalBlurRadiusPx = if (nativeBackdropActive) with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() } else 0f
+    val modalBucketLayer = if (modalBlurRadiusPx > 0f) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
+    if (modalBucketLayer != null) nativeBackdropHolder?.ensureBucket(modalBlurRadiusPx, modalBucketLayer)
 
-    var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
     CompositionLocalProvider(
         LocalNativeBackdropLayer provides nativeBackdropLayer,
-        LocalNativeBackdropOrigin provides backdropOrigin
+        LocalNativeContentLayer provides nativeContentLayer,
+        LocalNativeBackdropOrigin provides backdropOriginState,
+        LocalNativeContentOrigin provides (nativeBackdropHolder?.contentOriginState ?: remember { mutableStateOf(Offset.Zero) }),
+        LocalNativeBackdropBlurHolder provides nativeBackdropHolder
     ) {
     Box(
         modifier = modifier
@@ -299,9 +323,9 @@ fun FrostedBackdrop(
                             Modifier
                         }
                     )
-                    .then(nativeBackdropSourceModifier(nativeBackdropLayer))
+                    .then(nativeBackdropSourceModifier(nativeBackdropLayer, nativeBackdropHolder))
                     .onGloballyPositioned { coords ->
-                        backdropOrigin = coords.positionInWindow()
+                        backdropOriginState.value = coords.positionInWindow()
                     }
             ) {
                 if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE) {
@@ -333,6 +357,19 @@ fun FrostedBackdrop(
                     seasonalEnabled = backgroundSeasonalEnabled,
                     modifier = Modifier.matchParentSize()
                 )
+            }
+
+            // Grain overlay drawn OUTSIDE the captured backdrop Box so surfaces never capture or
+            // blur it. Static (no jitter), low alpha, mid-grey noise to break banding.
+            if (blurConfig.style != BlurEngineStyle.OFF &&
+                blurConfig.style.grainStrength > 0f &&
+                effectivePriority.allowNoiseGrain &&
+                !reduceTransparency
+            ) {
+                val grainAlpha = (0.04f + blurConfig.style.grainStrength * 0.5f).coerceIn(0.04f, 0.14f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(brush = sharedDitherNoiseBrush, alpha = grainAlpha)
+                }
             }
 
             // Content shares the overlay capture root, so the bottom navigation and cards sample
@@ -542,29 +579,8 @@ private fun AuroraBackdropCanvas(
             }
         }
 
-        // Anti-banding dither grain overlay scaled by preset grainStrength and priority
-        if (blurStyle != BlurEngineStyle.OFF &&
-            blurStyle.grainStrength > 0f &&
-            effectivePriority.allowNoiseGrain &&
-            !reduceTransparency
-        ) {
-            val grainAlpha = (0.14f + blurStyle.grainStrength * 1.15f).coerceIn(0.10f, 0.54f)
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            ) {
-                val p = progressState.value.toDouble() * 2.0 * PI
-                val jitterX = if (motionActive) sin(p * 3.0).toFloat() * 6f else 0f
-                val jitterY = if (motionActive) cos(p * 2.0).toFloat() * 6f else 0f
-                translate(jitterX, jitterY) {
-                    drawRect(
-                        brush = ditherBrush,
-                        alpha = grainAlpha
-                    )
-                }
-            }
-        }
+                // Grain is drawn outside the captured backdrop (see FrostedBackdrop) so surfaces never
+        // capture or blur it. AuroraBackdropCanvas no longer emits grain itself.
     }
 }
 
@@ -576,7 +592,7 @@ fun FrostedSurface(
     borderAccent: Color? = null,
     borderBrushOverride: Brush? = null,
     elevation: Dp = 0.dp,
-    enableLiquidTouch: Boolean = false,
+    pressFeedback: Boolean = true,
     liquidStateOverride: LiquidState? = null,
     glowAccent: Color? = null,
     content: @Composable BoxScope.() -> Unit
@@ -585,10 +601,10 @@ fun FrostedSurface(
     val blurConfig = LocalBlurEngineConfig.current
     val themeStyle = LocalThemeStyle.current
     val motionSpec = LocalExpressiveMotion.current
-    val nativeBackdropLayer = LocalNativeBackdropLayer.current
-    val nativeBackdropOrigin = LocalNativeBackdropOrigin.current
+    val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
+    val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
     val nativeDensity = LocalDensity.current
-    var surfaceOffset by remember { mutableStateOf(Offset.Zero) }
+    val surfaceOffsetState = remember { mutableStateOf(Offset.Zero) }
     val useDynamicColor = LocalDynamicColorEnabled.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val isPerformanceMode = LocalPerformanceMode.current
@@ -621,8 +637,10 @@ fun FrostedSurface(
     val intensityScale = (blurConfig.intensity * effectivePriority.blurRadiusScale).coerceIn(0.32f, 1.55f)
     val material = GlassMaterialResolver.resolve(blurConfig.style, blurConfig.themeStyle)
     val materialProfile = material.profile
-    val nativeBackdropRelative = surfaceOffset - nativeBackdropOrigin
-    val nativeBackdropRadiusPx = with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
+    val nativeBackdropRadiusPx = if (nativeBackdropHolder == null ||
+        effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY ||
+        reduceTransparency || isPerformanceMode
+    ) 0f else with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
     val renderBudget = BlurPerformanceController.resolve(
         intensity = blurConfig.intensity,
         priority = effectivePriority,
@@ -883,9 +901,9 @@ fun FrostedSurface(
                 }
             )
             .then(
-                if (enableLiquidTouch) {
-                    Modifier.expressiveLiquidTouch()
-                } else {
+                                    if (pressFeedback) {
+                        Modifier.expressiveLiquidTouch()
+                    } else {
                     Modifier
                 }
             )
@@ -908,13 +926,15 @@ fun FrostedSurface(
             )
             .then(
                 Modifier.nativeBackdropBlur(
-                    layer = nativeBackdropLayer,
-                    relativeOffset = nativeBackdropRelative,
+                    holder = nativeBackdropHolder,
+                    shape = shape,
+                    surfaceOffsetState = surfaceOffsetState,
+                    backdropOriginState = nativeBackdropOriginState,
                     radiusPx = nativeBackdropRadiusPx
                 )
             )
             .onGloballyPositioned { coords ->
-                surfaceOffset = coords.positionInWindow()
+                surfaceOffsetState.value = coords.positionInWindow()
             },
         shape = shape,
         color = if (useFletchLiquid) Color.Transparent else glassFill,
@@ -955,7 +975,7 @@ fun FrostedSurface(
                                     isDark = isDark,
                                     accent = resolvedAccent ?: MaterialTheme.colorScheme.primary,
                                     secondary = MaterialTheme.colorScheme.secondary,
-                                    motionProgress = if (blurConfig.style == BlurEngineStyle.MORPH) driftProgressState.value else 0f,
+                                    motionProgress = { if (blurConfig.style == BlurEngineStyle.MORPH) driftProgressState.value else 0f },
                                     intensityScale = intensityScale
                                 )
                             )
@@ -973,13 +993,6 @@ fun FrostedSurface(
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .blurEngineBackdrop(
-                                radius = blurRadius,
-                                saturation = materialProfile.backdropSaturation *
-                                    effectivePriority.saturationBoostScale,
-                                saturationChain = materialProfile.saturationChain
-                            )
                             .drawBehind {
                                 if (veilAlpha > 0.01f) {
                                     drawRect(

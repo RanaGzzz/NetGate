@@ -48,7 +48,7 @@ object MorphGlassMaterial : GlassMaterial {
         )
 
         // 2. Adaptive specular sweep that responds to ambient motion.
-        val angle = signature.motionProgress * 2f * Math.PI.toFloat()
+        val angle = signature.motionProgress() * 2f * Math.PI.toFloat()
         val dx = cos(angle)
         val dy = sin(angle)
         val center = Offset(w * 0.5f, h * 0.5f)

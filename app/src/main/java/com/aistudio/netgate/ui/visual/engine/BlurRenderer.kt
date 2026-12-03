@@ -63,7 +63,7 @@ object BlurRenderer {
         AndroidRenderEffect.createBlurEffect(
             radiusPx,
             radiusPx,
-            Shader.TileMode.CLAMP
+            Shader.TileMode.MIRROR
         ).asComposeRenderEffect()
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -71,7 +71,7 @@ object BlurRenderer {
         val blurNode = AndroidRenderEffect.createBlurEffect(
             radiusPx,
             radiusPx,
-            Shader.TileMode.CLAMP
+            Shader.TileMode.MIRROR
         )
         val matrix = ColorMatrix().apply { setSaturation(saturation) }
         val colorNode = AndroidRenderEffect.createColorFilterEffect(
