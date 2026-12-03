@@ -27,14 +27,10 @@ object GlassMaterialResolver {
     ): GlassMaterial = when (style) {
         BlurEngineStyle.OFF,
         BlurEngineStyle.SOFT_GLASS -> SoftGlassMaterial
+        BlurEngineStyle.FROSTED_GLASS -> FrostedGlassMaterial
         BlurEngineStyle.ACRYLIC_PRO -> AcrylicGlassMaterial
         BlurEngineStyle.ULTRA_FROST -> UltraFrostMaterial
-        // The persisted "Frosted Glass" preset is canonical frosted glass. Under the expressive
-        // theme the same preset renders as its dimensional Morph variant, so both materials are
-        // reachable without inventing a new glass style or changing saved preferences.
-        BlurEngineStyle.MORPH ->
-            if (themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE) MorphGlassMaterial
-            else FrostedGlassMaterial
+        BlurEngineStyle.MORPH -> MorphGlassMaterial
         BlurEngineStyle.LIQUID_GLASS -> LiquidGlassMaterial
     }
 

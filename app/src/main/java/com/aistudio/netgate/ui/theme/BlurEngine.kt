@@ -223,6 +223,7 @@ fun BlurEngineStyle.liquidFrostDp(intensity: Float = 1f): Dp = when (this) {
     BlurEngineStyle.SOFT_GLASS -> (8f * intensity).dp
     BlurEngineStyle.ACRYLIC_PRO -> (14f * intensity).dp
     BlurEngineStyle.ULTRA_FROST -> (20f * intensity).dp
+    BlurEngineStyle.FROSTED_GLASS -> (22f * intensity).dp
     BlurEngineStyle.MORPH -> (24f * intensity).dp
     BlurEngineStyle.LIQUID_GLASS -> (24f * intensity).dp
 }
@@ -232,6 +233,7 @@ fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
     BlurEngineStyle.SOFT_GLASS -> (6f * intensity).dp
     BlurEngineStyle.ACRYLIC_PRO -> (10f * intensity).dp
     BlurEngineStyle.ULTRA_FROST -> (15f * intensity).dp
+    BlurEngineStyle.FROSTED_GLASS -> (16f * intensity).dp
     BlurEngineStyle.MORPH -> (18f * intensity).dp
     BlurEngineStyle.LIQUID_GLASS -> (18f * intensity).dp
 }

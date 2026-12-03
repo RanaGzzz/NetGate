@@ -277,9 +277,24 @@ enum class BlurEngineStyle(
         highlightStrength = 0.75f,
         borderWidthDp = 1.4f
     ),
-    MORPH(
+    FROSTED_GLASS(
         title = "Frosted Glass",
-        subtitle = "Deep gaussian frost, ambient aurora wash & fine dither texture",
+        subtitle = "Deep gaussian frost, milky diffusion & fine dither texture",
+        backdropRadiusDp = 88f,
+        modalBlurDp = 30f,
+        tintAlphaDark = 0.60f,
+        tintAlphaLight = 0.68f,
+        saturationBoost = 1.26f,
+        frostVeilStrength = 0.12f,
+        grainStrength = 0.08f,
+        refractionFactor = 0.00f,
+        dispersionFactor = 0.00f,
+        highlightStrength = 0.70f,
+        borderWidthDp = 1.4f
+    ),
+    MORPH(
+        title = "Morph Glass",
+        subtitle = "Dimensional glass, adaptive gradients & specular depth",
         backdropRadiusDp = 102f,
         modalBlurDp = 32f,
         tintAlphaDark = 0.60f,

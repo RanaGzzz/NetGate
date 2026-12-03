@@ -187,7 +187,7 @@ class VisualExperienceUpgradeTest {
     @Test
     fun `all 6 BlurEngineStyle presets have distinct optical parameters`() {
         val styles = BlurEngineStyle.entries
-        assertEquals(6, styles.size)
+        assertEquals(7, styles.size)
 
         // OFF has zero blur
         assertEquals(0f, BlurEngineStyle.OFF.modalBlurDp, 0.001f)
@@ -208,7 +208,7 @@ class VisualExperienceUpgradeTest {
         val distinctSignatures = styles.map {
             "${it.modalBlurDp}_${it.frostVeilStrength}_${it.refractionFactor}_${it.dispersionFactor}_${it.highlightStrength}_${it.tintAlphaDark}"
         }.toSet()
-        assertEquals(6, distinctSignatures.size)
+        assertEquals(7, distinctSignatures.size)
     }
 
     @Test

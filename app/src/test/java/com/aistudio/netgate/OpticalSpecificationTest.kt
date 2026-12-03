@@ -91,7 +91,7 @@ class OpticalSpecificationTest {
                 "${it.grainStrength}_${it.refractionFactor}_${it.dispersionFactor}_" +
                 "${it.highlightStrength}_${it.borderWidthDp}"
         }
-        assertEquals(6, signatures.toSet().size)
+        assertEquals(7, signatures.toSet().size)
     }
 
     @Test

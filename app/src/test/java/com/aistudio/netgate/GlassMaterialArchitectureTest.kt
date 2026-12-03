@@ -18,7 +18,7 @@ class GlassMaterialArchitectureTest {
     @Test
     fun `every persisted style resolves to exactly one material`() {
         val resolved = BlurEngineStyle.entries.map { GlassMaterialResolver.resolve(it).kind }
-        assertEquals(6, resolved.size)
+        assertEquals(7, resolved.size)
         assertEquals(
             listOf(
                 GlassMaterialKind.SOFT,
@@ -26,6 +26,7 @@ class GlassMaterialArchitectureTest {
                 GlassMaterialKind.ACRYLIC,
                 GlassMaterialKind.ULTRA_FROST,
                 GlassMaterialKind.FROSTED,
+                GlassMaterialKind.MORPH,
                 GlassMaterialKind.LIQUID
             ),
             resolved
@@ -43,9 +44,9 @@ class GlassMaterialArchitectureTest {
         assertEquals(12f, GlassMaterialProfiles.SOFT_GLASS.modalBlurDp, 0.001f)
         assertEquals(24f, GlassMaterialProfiles.ACRYLIC_GLASS.modalBlurDp, 0.001f)
         assertEquals(38f, GlassMaterialProfiles.ULTRA_FROST.modalBlurDp, 0.001f)
-        assertEquals(32f, GlassMaterialProfiles.FROSTED_GLASS.modalBlurDp, 0.001f)
+        assertEquals(30f, GlassMaterialProfiles.FROSTED_GLASS.modalBlurDp, 0.001f)
         assertEquals(32f, GlassMaterialProfiles.MORPH_GLASS.modalBlurDp, 0.001f)
-        assertEquals(1.5f, GlassMaterialProfiles.FROSTED_GLASS.borderWidthDp, 0.001f)
+        assertEquals(1.4f, GlassMaterialProfiles.FROSTED_GLASS.borderWidthDp, 0.001f)
         // Ultra Frost diffuses more than Frosted Glass; Soft Glass stays the subtlest.
         assertTrue(GlassMaterialProfiles.ULTRA_FROST.diffusion > GlassMaterialProfiles.MORPH_GLASS.diffusion)
         assertTrue(GlassMaterialProfiles.SOFT_GLASS.diffusion < GlassMaterialProfiles.MORPH_GLASS.diffusion)
@@ -64,8 +65,8 @@ class GlassMaterialArchitectureTest {
         assertNotEquals(tuned.diffusion, GlassMaterialProfiles.ACRYLIC_GLASS.diffusion)
         // Other materials and the stored profile are untouched.
         assertEquals(24f, GlassMaterialProfiles.ACRYLIC_GLASS.modalBlurDp, 0.001f)
-        assertEquals(32f, GlassMaterialProfiles.FROSTED_GLASS.modalBlurDp, 0.001f)
-        assertEquals(GlassMaterialKind.FROSTED, GlassMaterialProfiles.of(BlurEngineStyle.MORPH).kind)
+        assertEquals(30f, GlassMaterialProfiles.FROSTED_GLASS.modalBlurDp, 0.001f)
+        assertEquals(GlassMaterialKind.MORPH, GlassMaterialProfiles.of(BlurEngineStyle.MORPH).kind)
     }
 
     @Test
@@ -114,15 +115,23 @@ class GlassMaterialArchitectureTest {
     }
 
     @Test
-    fun `frosted and morph are independent materials, only one is theme-activated`() {
-        val frosted = GlassMaterialResolver.resolve(BlurEngineStyle.MORPH)
-        val expressive = GlassMaterialResolver.resolve(
-            BlurEngineStyle.MORPH,
-            com.aistudio.netgate.data.model.NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
-        )
-        assertEquals(GlassMaterialKind.FROSTED, frosted.kind)
-        assertEquals(GlassMaterialKind.MORPH, expressive.kind)
-        assertNotEquals(frosted::class, expressive::class)
+    fun `material identity is theme independent`() {
+        // MORPH always resolves to Morph regardless of theme.
+        assertEquals(GlassMaterialKind.MORPH,
+            GlassMaterialResolver.resolve(BlurEngineStyle.MORPH).kind)
+        assertEquals(GlassMaterialKind.MORPH,
+            GlassMaterialResolver.resolve(
+                BlurEngineStyle.MORPH,
+                com.aistudio.netgate.data.model.NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
+            ).kind)
+        // Frosted Glass is its own selectable style, independent of theme.
+        assertEquals(GlassMaterialKind.FROSTED,
+            GlassMaterialResolver.resolve(BlurEngineStyle.FROSTED_GLASS).kind)
+        assertEquals(GlassMaterialKind.FROSTED,
+            GlassMaterialResolver.resolve(
+                BlurEngineStyle.FROSTED_GLASS,
+                com.aistudio.netgate.data.model.NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
+            ).kind)
         // Other styles are unaffected by the theme switch.
         assertEquals(
             GlassMaterialResolver.resolve(BlurEngineStyle.ACRYLIC_PRO).kind,

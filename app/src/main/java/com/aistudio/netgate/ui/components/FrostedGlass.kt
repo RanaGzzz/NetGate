@@ -210,6 +210,7 @@ fun FrostedBackdrop(
             BlurEngineStyle.SOFT_GLASS -> 0.28f
             BlurEngineStyle.ACRYLIC_PRO -> 0.36f
             BlurEngineStyle.ULTRA_FROST -> 0.44f
+            BlurEngineStyle.FROSTED_GLASS -> 0.47f
             BlurEngineStyle.MORPH -> 0.50f
             BlurEngineStyle.LIQUID_GLASS -> 0.50f
         }
@@ -218,6 +219,7 @@ fun FrostedBackdrop(
             BlurEngineStyle.SOFT_GLASS -> 0.26f
             BlurEngineStyle.ACRYLIC_PRO -> 0.34f
             BlurEngineStyle.ULTRA_FROST -> 0.40f
+            BlurEngineStyle.FROSTED_GLASS -> 0.44f
             BlurEngineStyle.MORPH -> 0.48f
             BlurEngineStyle.LIQUID_GLASS -> 0.48f
         }
@@ -229,6 +231,7 @@ fun FrostedBackdrop(
             BlurEngineStyle.SOFT_GLASS -> 0.22f
             BlurEngineStyle.ACRYLIC_PRO -> 0.30f
             BlurEngineStyle.ULTRA_FROST -> 0.38f
+            BlurEngineStyle.FROSTED_GLASS -> 0.42f
             BlurEngineStyle.MORPH -> 0.46f
             BlurEngineStyle.LIQUID_GLASS -> 0.46f
         }
@@ -568,6 +571,23 @@ fun FrostedSurface(
         liquidGlassActive(themeStyle, blurConfig.style) &&
         activeLiquidState != null
     val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
+    val reducedMotion = LocalReducedMotion.current
+    val motionActive by rememberMotionActive(blurConfig.animateMotion)
+    val shouldAnimateDrift = motionActive && !reducedMotion &&
+        effectivePriority.allowContinuousBackgroundMotion &&
+        blurConfig.style != BlurEngineStyle.OFF &&
+        themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
+    val driftProgressState = rememberLifecycleMotionProgress(
+        active = shouldAnimateDrift,
+        durationMillis = when {
+            blurConfig.style == BlurEngineStyle.MORPH -> 13_000
+            blurConfig.style == BlurEngineStyle.LIQUID_GLASS -> 11_000
+            themeStyle == NetGateThemeStyle.LIQUID_GLASS -> 14_000
+            else -> 18_000
+        },
+        initialPhase = 0.14f,
+        label = "frostedSurfaceDrift"
+    )
     val intensityScale = (blurConfig.intensity * effectivePriority.blurRadiusScale).coerceIn(0.32f, 1.55f)
     val material = GlassMaterialResolver.resolve(blurConfig.style, blurConfig.themeStyle)
     val materialProfile = material.profile
@@ -893,7 +913,7 @@ fun FrostedSurface(
                                     isDark = isDark,
                                     accent = resolvedAccent ?: MaterialTheme.colorScheme.primary,
                                     secondary = MaterialTheme.colorScheme.secondary,
-                                    motionProgress = 0f,
+                                    motionProgress = if (blurConfig.style == BlurEngineStyle.MORPH) driftProgressState.value else 0f,
                                     intensityScale = intensityScale
                                 )
                             )

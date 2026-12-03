@@ -101,7 +101,7 @@ object GlassMaterialProfiles {
 
     val FROSTED_GLASS = profile(
         kind = GlassMaterialKind.FROSTED,
-        style = BlurEngineStyle.MORPH,
+        style = BlurEngineStyle.FROSTED_GLASS,
         displayName = "Frosted Glass",
         surfaceDepth = 0.18f,
         saturationChain = true,
@@ -165,9 +165,10 @@ object GlassMaterialProfiles {
     fun of(style: BlurEngineStyle): GlassMaterialProfile = when (style) {
         BlurEngineStyle.OFF,
         BlurEngineStyle.SOFT_GLASS -> SOFT_GLASS
+        BlurEngineStyle.FROSTED_GLASS -> FROSTED_GLASS
         BlurEngineStyle.ACRYLIC_PRO -> ACRYLIC_GLASS
         BlurEngineStyle.ULTRA_FROST -> ULTRA_FROST
-        BlurEngineStyle.MORPH -> FROSTED_GLASS
+        BlurEngineStyle.MORPH -> MORPH_GLASS
         BlurEngineStyle.LIQUID_GLASS -> LIQUID_GLASS
     }
 }

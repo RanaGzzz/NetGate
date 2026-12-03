@@ -44,7 +44,7 @@ class AccentAndThemeRulesTest {
         assertFalse(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.MORPH))
         assertFalse(liquidGlassActive(NetGateThemeStyle.MATERIAL_YOU_LITE, BlurEngineStyle.LIQUID_GLASS))
         assertEquals("Liquid Glass", BlurEngineStyle.LIQUID_GLASS.title)
-        assertEquals("Frosted Glass", BlurEngineStyle.MORPH.title)
+        assertEquals("Morph Glass", BlurEngineStyle.MORPH.title)
     }
 
     @Test
