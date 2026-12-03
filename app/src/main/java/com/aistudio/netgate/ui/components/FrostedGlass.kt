@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +37,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
@@ -81,7 +86,12 @@ import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.visual.engine.BlurPerformanceController
 import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
 import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
+import com.aistudio.netgate.ui.visual.engine.nativeBackdropBlur
+import com.aistudio.netgate.ui.visual.engine.nativeBackdropSourceModifier
 import com.aistudio.netgate.ui.visual.engine.rememberBackdropCapture
+import com.aistudio.netgate.ui.visual.engine.rememberNativeBackdrop
 import com.aistudio.netgate.ui.visual.materials.GlassSignature
 import com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.liquidGlassSurface
@@ -250,7 +260,18 @@ fun FrostedBackdrop(
         liquidGlassActive(themeStyle, blurConfig.style)
     val backdropLiquidState = rememberBackdropCapture(liquidActive)
     val overlayLiquidState = rememberBackdropCapture(liquidActive)
+    // Native (non-liquid) backdrop capture for the five native materials: capture the shared
+    // background into a GraphicsLayer so glass surfaces can blur the real backdrop instead of
+    // their own layer.
+    val nativeBackdropActive = !reduceTransparency && !isPerformanceMode &&
+        blurConfig.style != BlurEngineStyle.OFF && blurConfig.style != BlurEngineStyle.LIQUID_GLASS
+    val nativeBackdropLayer = rememberNativeBackdrop(nativeBackdropActive)
 
+    var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
+    CompositionLocalProvider(
+        LocalNativeBackdropLayer provides nativeBackdropLayer,
+        LocalNativeBackdropOrigin provides backdropOrigin
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -278,6 +299,10 @@ fun FrostedBackdrop(
                             Modifier
                         }
                     )
+                    .then(nativeBackdropSourceModifier(nativeBackdropLayer))
+                    .onGloballyPositioned { coords ->
+                        backdropOrigin = coords.positionInWindow()
+                    }
             ) {
                 if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE) {
                     LiteTonalBackdropCanvas(
@@ -320,6 +345,7 @@ fun FrostedBackdrop(
             }
         }
     }
+}
 }
 
 @Composable
@@ -559,6 +585,10 @@ fun FrostedSurface(
     val blurConfig = LocalBlurEngineConfig.current
     val themeStyle = LocalThemeStyle.current
     val motionSpec = LocalExpressiveMotion.current
+    val nativeBackdropLayer = LocalNativeBackdropLayer.current
+    val nativeBackdropOrigin = LocalNativeBackdropOrigin.current
+    val nativeDensity = LocalDensity.current
+    var surfaceOffset by remember { mutableStateOf(Offset.Zero) }
     val useDynamicColor = LocalDynamicColorEnabled.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val isPerformanceMode = LocalPerformanceMode.current
@@ -591,6 +621,8 @@ fun FrostedSurface(
     val intensityScale = (blurConfig.intensity * effectivePriority.blurRadiusScale).coerceIn(0.32f, 1.55f)
     val material = GlassMaterialResolver.resolve(blurConfig.style, blurConfig.themeStyle)
     val materialProfile = material.profile
+    val nativeBackdropRelative = surfaceOffset - nativeBackdropOrigin
+    val nativeBackdropRadiusPx = with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
     val renderBudget = BlurPerformanceController.resolve(
         intensity = blurConfig.intensity,
         priority = effectivePriority,
@@ -873,7 +905,17 @@ fun FrostedSurface(
                 } else {
                     Modifier
                 }
-            ),
+            )
+            .then(
+                Modifier.nativeBackdropBlur(
+                    layer = nativeBackdropLayer,
+                    relativeOffset = nativeBackdropRelative,
+                    radiusPx = nativeBackdropRadiusPx
+                )
+            )
+            .onGloballyPositioned { coords ->
+                surfaceOffset = coords.positionInWindow()
+            },
         shape = shape,
         color = if (useFletchLiquid) Color.Transparent else glassFill,
         shadowElevation = elevation,

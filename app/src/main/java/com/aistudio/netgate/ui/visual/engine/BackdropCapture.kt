@@ -1,7 +1,28 @@
 package com.aistudio.netgate.ui.visual.engine
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.draw
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.rememberLiquidState
@@ -21,3 +42,64 @@ fun rememberBackdropCapture(enabled: Boolean): LiquidState? =
 /** Marks this node as a capture root for [LiquidState]; no-op when capture is disabled. */
 fun Modifier.glassCaptureRoot(state: LiquidState?): Modifier =
     if (state != null) this.liquefiable(state) else this
+
+// ---------------------------------------------------------------------------
+// Native (non-liquid) backdrop capture.
+//
+// Liquid Glass uses FletchMcKee's own capture. The five native materials previously applied a
+// RenderEffect to their own composed layer, which only blurred the glass surface itself. To blur
+// the actual content behind a native glass surface we capture the shared background into a
+// Compose GraphicsLayer and let each surface draw that layer (cropped to its own bounds) with a
+// blur RenderEffect. This is genuine backdrop sampling rather than self-blur.
+// ---------------------------------------------------------------------------
+
+/** CompositionLocal carrying the shared native backdrop layer, or null when capture is disabled. */
+val LocalNativeBackdropLayer = compositionLocalOf<GraphicsLayer?> { null }
+
+/** CompositionLocal carrying the window-space origin of the backdrop capture root. */
+val LocalNativeBackdropOrigin = compositionLocalOf { Offset.Zero }
+
+/**
+ * Creates a native backdrop layer only when [enabled] (a native material is active and the
+ * performance budget allows capture). Returns null otherwise, so no GPU work is registered.
+ */
+@Composable
+fun rememberNativeBackdrop(enabled: Boolean): GraphicsLayer? =
+    if (enabled) rememberGraphicsLayer() else null
+
+/** Composable modifier that records this node's content into [layer]. No-op when null. */
+@Composable
+fun nativeBackdropSourceModifier(layer: GraphicsLayer?): Modifier {
+    if (layer == null) return Modifier
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    return Modifier.drawWithContent {
+        layer.record(density, layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) {
+            this@drawWithContent.drawContent()
+        }
+        drawContent()
+    }
+}
+
+/**
+ * Draws the shared native backdrop behind this surface, cropped to its own bounds and blurred.
+ *
+ * [relativeOffset] is the surface's position relative to the backdrop root (in px). The backdrop
+ * layer is translated by the negative of that offset so the correct region shows through.
+ *
+ * Falls back to a no-op when no layer is available, leaving the existing self-blur path in place.
+ */
+fun Modifier.nativeBackdropBlur(
+    layer: GraphicsLayer?,
+    relativeOffset: Offset,
+    radiusPx: Float
+): Modifier = if (layer == null || radiusPx <= 0f) this else this.drawBehind {
+    val previousEffect = layer.renderEffect
+    layer.renderEffect = android.graphics.RenderEffect.createBlurEffect(
+        radiusPx, radiusPx, android.graphics.Shader.TileMode.CLAMP
+    ).asComposeRenderEffect()
+    translate(-relativeOffset.x, -relativeOffset.y) {
+        drawLayer(layer)
+    }
+    layer.renderEffect = previousEffect
+}

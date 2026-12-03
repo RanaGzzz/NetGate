@@ -79,6 +79,7 @@ class FirewallPreferences(private val context: Context) {
         val SHOW_STATUS_BAR_DAILY_USAGE = booleanPreferencesKey("show_status_bar_daily_usage")
         val IS_DEEP_MONITOR_ENABLED = booleanPreferencesKey("is_deep_monitor_enabled")
         val BLUR_ENGINE_STYLE = stringPreferencesKey("blur_engine_style")
+        val BLUR_ENGINE_STYLE_MIGRATION_V2 = booleanPreferencesKey("blur_engine_style_migration_v2")
         val BLUR_INTENSITY = floatPreferencesKey("blur_intensity")
         val IS_BLUR_ANIMATION_ENABLED = booleanPreferencesKey("is_blur_animation_enabled")
         val VISUAL_PERFORMANCE_PRIORITY = stringPreferencesKey("visual_performance_priority")
@@ -134,8 +135,10 @@ class FirewallPreferences(private val context: Context) {
         val statusBarStyleName = prefs[Keys.STATUS_BAR_SPEED_STYLE] ?: StatusBarSpeedStyle.DOWNLOAD_UPLOAD.name
         val statusBarStyle = StatusBarSpeedStyle.entries.firstOrNull { it.name == statusBarStyleName }
             ?: StatusBarSpeedStyle.DOWNLOAD_UPLOAD
-        val blurStyleName = prefs[Keys.BLUR_ENGINE_STYLE] ?: BlurEngineStyle.ACRYLIC_PRO.name
-        val blurStyle = BlurEngineStyle.entries.firstOrNull { it.name == blurStyleName }
+        val rawBlurStyleName = prefs[Keys.BLUR_ENGINE_STYLE] ?: BlurEngineStyle.ACRYLIC_PRO.name
+        // MORPH is now a first-class style (Morph Glass); stored values are read verbatim.
+        // Legacy MORPH migration is handled write-time by migrateLegacyBlurStyleIfNeeded().
+        val blurStyle = BlurEngineStyle.entries.firstOrNull { it.name == rawBlurStyleName }
             ?: BlurEngineStyle.ACRYLIC_PRO
         val perfPriorityName = prefs[Keys.VISUAL_PERFORMANCE_PRIORITY] ?: VisualPerformancePriority.BALANCED.name
         val visualPerformancePriority = VisualPerformancePriority.entries.firstOrNull { it.name == perfPriorityName }
@@ -435,6 +438,34 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun setBlurEngineStyle(style: BlurEngineStyle) {
         context.firewallDataStore.edit { it[Keys.BLUR_ENGINE_STYLE] = style.name }
+    }
+
+    /**
+     * One-time deterministic migration of legacy MORPH preferences (pre-Phase 2.1).
+     *
+     * Legacy persisted value "MORPH" previously resolved to Frosted Glass under the default theme
+     * and to Morph Glass under Material 3 Expressive. This migration rewrites the stored value to
+     * the now-explicit FROSTED_GLASS / MORPH enum so identity no longer depends on the theme,
+     * without touching any other material selection. Guarded by a version flag so it runs once.
+     */
+    suspend fun migrateLegacyBlurStyleIfNeeded() {
+        context.firewallDataStore.edit { prefs ->
+            val alreadyMigrated = prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V2] ?: false
+            if (alreadyMigrated) return@edit
+            val raw = prefs[Keys.BLUR_ENGINE_STYLE]
+            if (raw == BlurEngineStyle.MORPH.name) {
+                val themeStyleName = prefs[Keys.THEME_STYLE] ?: NetGateThemeStyle.NETGATE_DEFAULT.name
+                val themeStyle = NetGateThemeStyle.entries.firstOrNull { it.name == themeStyleName }
+                    ?: NetGateThemeStyle.NETGATE_DEFAULT
+                val target = if (themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE) {
+                    BlurEngineStyle.MORPH
+                } else {
+                    BlurEngineStyle.FROSTED_GLASS
+                }
+                prefs[Keys.BLUR_ENGINE_STYLE] = target.name
+            }
+            prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V2] = true
+        }
     }
 
     suspend fun setBlurIntensity(intensity: Float) {
