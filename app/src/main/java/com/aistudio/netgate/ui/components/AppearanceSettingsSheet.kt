@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrightnessAuto
@@ -82,6 +83,7 @@ import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.isSystemRemoveAnimationsEnabled
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
 import kotlin.math.roundToInt
@@ -110,6 +112,7 @@ fun AppearanceSettingsAccordionBody(
     var perfPriorityExpanded by rememberSaveable { mutableStateOf(false) }
     var backgroundAnimExpanded by rememberSaveable { mutableStateOf(false) }
     var appIconExpanded by rememberSaveable { mutableStateOf(false) }
+    var accessibilityExpanded by rememberSaveable { mutableStateOf(false) }
     var bottomNavExpanded by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -549,6 +552,44 @@ fun AppearanceSettingsAccordionBody(
                         }
                     }
                 }
+            }
+        }
+
+        SettingsAccordionCard(
+            title = "Accessibility",
+            summary = if (preferences.isBlurAnimationEnabled) "Motion enabled" else "Reduced motion",
+            icon = Icons.Rounded.Accessibility,
+            statusLabel = if (preferences.isBlurAnimationEnabled) "On" else "Reduced",
+            expanded = accessibilityExpanded,
+            onToggleExpand = { accessibilityExpanded = !accessibilityExpanded },
+            modifier = Modifier.testTag("accessibility_settings_card"),
+            headerModifier = Modifier.testTag("accessibility_accordion_toggle")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactSwitchRow(
+                    title = "Reduce Motion",
+                    summary = "Limits nonessential animations and transitions",
+                    checked = !preferences.isBlurAnimationEnabled,
+                    icon = Icons.Rounded.Accessibility,
+                    onCheckedChange = { enabled -> onToggleBlurAnimation(!enabled) },
+                    testTag = "settings_reduce_motion_switch"
+                )
+                val systemReduced = isSystemRemoveAnimationsEnabled(LocalContext.current)
+                Text(
+                    text = if (systemReduced) {
+                        "System: animations are disabled"
+                    } else {
+                        "System: animations enabled"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("accessibility_system_status")
+                )
             }
         }
 
