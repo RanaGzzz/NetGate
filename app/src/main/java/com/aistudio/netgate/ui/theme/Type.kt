@@ -101,3 +101,6 @@ val AppTypography = Typography(
         letterSpacing = 0.4.sp
     )
 )
+
+// Tabular monospace numerals for live counters/metrics.
+val TabularMonospaceFontFamily = FontFamily.Monospace

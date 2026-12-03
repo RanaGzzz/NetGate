@@ -1,5 +1,7 @@
 package com.aistudio.netgate.ui.components
 
+import com.aistudio.netgate.R
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -89,8 +91,8 @@ fun FilterLogEntryCard(
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
     var isExpanded by rememberSaveable { mutableStateOf(false) }
-    var isAllowMenuOpen by remember { mutableStateOf(false) }
-    var showFalsePositiveDialog by remember { mutableStateOf(false) }
+    var isAllowMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var showFalsePositiveDialog by rememberSaveable { mutableStateOf(false) }
 
     val isBlocked = entry.status == DnsQueryStatus.BLOCKED_AD ||
         entry.status == DnsQueryStatus.BLOCKED_WEBSITE ||

@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui.components
 
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -171,7 +172,7 @@ fun VpnGuardContent(
     var pendingWarpConnectAfterPermission by rememberSaveable { mutableStateOf(false) }
     var pendingExportContent by remember { mutableStateOf<String?>(null) }
 
-    var showPasteDialog by remember { mutableStateOf(false) }
+    var showPasteDialog by rememberSaveable { mutableStateOf(false) }
     var viewedConfigProfile by remember { mutableStateOf<VpnGuardProfile?>(null) }
     var appPickerProfile by remember { mutableStateOf<VpnGuardProfile?>(null) }
 
@@ -1820,12 +1821,12 @@ private fun PasteVpnConfigDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, VpnGuardRoutingMode, Set<String>) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var rawText by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var rawText by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var routingMode by remember { mutableStateOf(VpnGuardRoutingMode.WHOLE_SYSTEM) }
-    var whatsappOnly by remember { mutableStateOf(false) }
+    var whatsappOnly by rememberSaveable { mutableStateOf(false) }
 
     val isOpenVpn = remember(rawText) { OpenVpnConfigHelper.looksLikeOpenVpnConfig(rawText) }
     val needsCredentials = remember(rawText, isOpenVpn) {
@@ -1947,7 +1948,7 @@ private fun SplitTunnelAppPickerSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedPackages by remember(profile.id) { mutableStateOf(profile.targetPackages) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var currentMode by remember(profile.id) {
         mutableStateOf(
             if (profile.routingMode == VpnGuardRoutingMode.WHOLE_SYSTEM) {

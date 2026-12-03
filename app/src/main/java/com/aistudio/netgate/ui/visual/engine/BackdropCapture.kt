@@ -89,6 +89,7 @@ class NativeBackdropBlurHolder(
         return buckets[bucket]
     }
 
+    @SuppressLint("NewApi")
     fun recordBucketIfNeeded(radiusPx: Float, size: IntSize) {
         if (radiusPx <= 0f) return
         val bucket = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4

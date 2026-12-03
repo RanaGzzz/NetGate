@@ -1,4 +1,5 @@
 <resources>
+    <string name="accessibility_icon_button">Icon button</string>
     <string name="app_name">NetGate</string>
     <string name="firewall_top_title">App Firewall &amp; Rules</string>
     <string name="firewall_top_subtitle">Manage app network access, Wi-Fi, and website rules</string>

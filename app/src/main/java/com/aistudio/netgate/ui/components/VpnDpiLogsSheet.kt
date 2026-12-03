@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui.components
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background

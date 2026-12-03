@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui.components
 
+import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context

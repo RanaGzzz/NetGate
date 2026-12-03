@@ -1,5 +1,7 @@
 package com.aistudio.netgate.ui.components
 
+import com.aistudio.netgate.R
+import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -64,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,8 +133,8 @@ fun HotspotAndWifiContent(
 ) {
     val context = LocalContext.current
     var editingClient by remember { mutableStateOf<HotspotClientInfo?>(null) }
-    var showCustomPortDialog by remember { mutableStateOf(false) }
-    var showCustomTimerDialog by remember { mutableStateOf(false) }
+    var showCustomPortDialog by rememberSaveable { mutableStateOf(false) }
+    var showCustomTimerDialog by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -343,7 +346,7 @@ private fun HotspotProxyCard(
         active -> EmeraldPrimary
         else -> BlockedRed
     }
-    var showGuide by remember { mutableStateOf(false) }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),

@@ -1,5 +1,7 @@
 package com.aistudio.netgate.ui.components
 
+import com.aistudio.netgate.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -66,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1076,7 +1079,7 @@ private fun WifiPasswordDialog(
     onConnect: (String) -> Unit
 ) {
     var password by remember { mutableStateOf("") }
-    var isVisible by remember { mutableStateOf(false) }
+    var isVisible by rememberSaveable { mutableStateOf(false) }
 
     FrostedAlertDialog(
         onDismissRequest = onDismiss,

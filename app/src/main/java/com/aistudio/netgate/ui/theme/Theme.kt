@@ -23,6 +23,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.composed
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -491,7 +495,7 @@ fun NetGateTheme(
             dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
         }
         NetGateThemeStyle.NETGATE_DEFAULT -> {
-            dynamicPalette ?: if (darkTheme) DarkColorScheme else LightColorScheme
+            dynamicPalette ?: if (darkTheme) ObsidianMercuryDarkColorScheme else LightColorScheme
         }
         // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
         NetGateThemeStyle.NEON_AURORA,
@@ -550,4 +554,87 @@ fun NetGateTheme(
             content = content
         )
     }
+}
+
+// Obsidian Mercury + Smoked Titanium liquid-glass dark color scheme (reference design)
+val ObsidianMercuryDarkColorScheme = darkColorScheme(
+    primary = md_theme_dark_primary,
+    onPrimary = md_theme_dark_onPrimary,
+    primaryContainer = md_theme_dark_surfaceVariant,
+    onPrimaryContainer = md_theme_dark_primary,
+    secondary = md_theme_dark_secondary,
+    onSecondary = md_theme_dark_background,
+    secondaryContainer = md_theme_dark_surfaceVariant,
+    onSecondaryContainer = md_theme_dark_secondary,
+    tertiary = md_theme_dark_tertiary,
+    onTertiary = md_theme_dark_background,
+    tertiaryContainer = md_theme_dark_surfaceVariant,
+    onTertiaryContainer = md_theme_dark_tertiary,
+    error = md_theme_dark_tertiary,
+    onError = md_theme_dark_background,
+    errorContainer = md_theme_dark_surfaceVariant,
+    onErrorContainer = md_theme_dark_tertiary,
+    background = md_theme_dark_background,
+    onBackground = md_theme_dark_onSurface,
+    surface = md_theme_dark_surface,
+    onSurface = md_theme_dark_onSurface,
+    surfaceVariant = md_theme_dark_surfaceVariant,
+    onSurfaceVariant = md_theme_dark_onSurfaceVariant,
+    surfaceContainerLowest = md_theme_dark_background,
+    surfaceContainerLow = md_theme_dark_surface,
+    surfaceContainer = md_theme_dark_surfaceVariant,
+    surfaceContainerHigh = md_theme_dark_surfaceVariant,
+    surfaceContainerHighest = md_theme_dark_surfaceVariant,
+    outline = md_theme_dark_outline,
+    outlineVariant = md_theme_dark_surfaceVariant
+)
+
+@Composable
+fun NetGateTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
+    NetGateTheme(
+        themeMode = if (darkTheme) ThemeMode.DARK else ThemeMode.LIGHT,
+        themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+        dynamicColor = false,
+        content = content
+    )
+}
+
+fun Modifier.glassCard(
+    hazeState: Any? = null,
+    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+    backgroundColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    borderColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    blurRadius: androidx.compose.ui.unit.Dp = 16.dp,
+    showGlow: Boolean = false
+): Modifier = this.composed {
+    val effectiveBgColor = if (backgroundColor == androidx.compose.ui.graphics.Color.Unspecified) {
+        androidx.compose.material3.MaterialTheme.colorScheme.surface
+    } else {
+        backgroundColor
+    }
+    val effectiveOutlineColor = if (borderColor == androidx.compose.ui.graphics.Color.Unspecified) {
+        androidx.compose.material3.MaterialTheme.colorScheme.outline
+    } else {
+        borderColor
+    }
+    this
+        .background(color = effectiveBgColor.copy(alpha = 0.70f), shape = shape)
+        .border(
+            width = 1.dp,
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                colors = listOf(
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f),
+                    androidx.compose.ui.graphics.Color.Transparent,
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.03f)
+                )
+            ),
+            shape = shape
+        )
+        .then(
+            if (showGlow) Modifier.border(width = 1.5.dp, color = androidx.compose.material3.MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), shape = shape)
+            else Modifier.border(width = 1.dp, color = effectiveOutlineColor.copy(alpha = 0.15f), shape = shape)
+        )
 }

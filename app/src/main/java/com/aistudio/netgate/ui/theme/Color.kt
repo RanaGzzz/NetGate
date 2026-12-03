@@ -77,3 +77,25 @@ val YouLiteSandLight = Color(0xFF755B27)
 val YouLiteDarkBg = Color(0xFF101412)
 val YouLiteDarkSurface = Color(0xFF181D1A)
 val YouLiteLightBg = Color(0xFFF6F9F6)
+
+// Obsidian Mercury + Smoked Titanium liquid-glass palette
+val md_theme_dark_background = Color(0xFF050507)
+val md_theme_dark_surface = Color(0xFF141416)
+val md_theme_dark_surfaceVariant = Color(0xFF1F1F21)
+
+val md_theme_dark_primary = Color(0xFF38BDF8)
+val md_theme_dark_onPrimary = Color(0xFF050507)
+val md_theme_dark_secondary = Color(0xFFE2E8F0)
+val md_theme_dark_tertiary = Color(0xFFF87171)
+
+val md_theme_dark_onSurface = Color(0xFFF1F5F9)
+val md_theme_dark_onSurfaceVariant = Color(0xFF94A3B8)
+val md_theme_dark_outline = Color(0xFF475569)
+
+// Obsidian Mercury aliases used by the liquid-glass surfaces
+val ObsidianBackground = md_theme_dark_background
+val SmokedTitaniumSurface = md_theme_dark_surface
+val SmokedTitaniumSurfaceVariant = md_theme_dark_surfaceVariant
+val ObsidianCyanAccent = md_theme_dark_primary
+val ObsidianSilverAccent = md_theme_dark_secondary
+val ObsidianCoralAlert = md_theme_dark_tertiary
