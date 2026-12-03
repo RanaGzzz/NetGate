@@ -129,19 +129,32 @@ class NativeBackdropSmokeInstrumentedTest {
                 }
             }
         }
+        val glassPixels = mutableMapOf<BlurEngineStyle, Int>()
         BlurEngineStyle.entries.forEach { style ->
             styleState.value = style
             composeRule.waitForIdle()
-            Thread.sleep(300)
+            Thread.sleep(1000)
             composeRule.waitForIdle()
-            try {
-                val img = composeRule.onRoot().captureToImage()
-                assert(img.width > 0 && img.height > 0) { "style $style produced empty capture" }
-            } catch (t: Throwable) {
-                // captureToImage can time out on software-rendered emulators; rendering itself
-                // succeeded (waitForIdle passed). Visual verification uses the debug preview.
-                println("WARN: captureToImage failed for $style: ${t.message}")
-            }
+            val img = composeRule.onRoot().captureToImage()
+            assert(img.width > 0 && img.height > 0) { "style $style produced empty capture" }
+            val bmp = img.asAndroidBitmap()
+            val gx = 40.coerceIn(0, bmp.width - 1)
+            val gy = 30.coerceIn(0, bmp.height - 1)
+            glassPixels[style] = bmp.getPixel(gx, gy)
+        }
+
+        // Real pixel distinction: OFF (no blur/signature) must differ from a blurred style.
+        val offPixel = glassPixels.getValue(BlurEngineStyle.OFF)
+        val blurredPixel = glassPixels.getValue(BlurEngineStyle.FROSTED_GLASS)
+        assert(offPixel != blurredPixel) {
+            "OFF and FROSTED_GLASS produced identical glass pixels ($offPixel)"
+        }
+
+        // Real pixel distinction: Liquid Glass must differ from a native material.
+        val liquidPixel = glassPixels.getValue(BlurEngineStyle.LIQUID_GLASS)
+        val nativePixel = glassPixels.getValue(BlurEngineStyle.SOFT_GLASS)
+        assert(liquidPixel != nativePixel) {
+            "LIQUID_GLASS and SOFT_GLASS produced identical glass pixels ($liquidPixel)"
         }
     }
 }
