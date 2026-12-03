@@ -70,6 +70,8 @@ import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.formatSpeedBytesPerSec
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -265,9 +267,13 @@ fun FirewallHeaderCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
+                val haptics = LocalNetGateHaptics.current
                 Switch(
                     checked = isFirewallActive,
-                    onCheckedChange = onToggleFirewall,
+                    onCheckedChange = { next ->
+                        haptics.perform(NetGateHapticCue.FIREWALL_POWER)
+                        onToggleFirewall(next)
+                    },
                     modifier = Modifier.testTag("master_firewall_switch"),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,

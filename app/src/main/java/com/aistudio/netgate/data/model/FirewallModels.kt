@@ -125,6 +125,22 @@ enum class NetGateThemeStyle(
         cornerRadiusBoostDp = 0f,
         springDampingRatio = 0.85f,
         springStiffness = 420f
+    ),
+    MIDNIGHT_GLASS(
+        title = "Midnight Glass",
+        subtitle = "Deep slate liquid glass with cyan-sky refraction and emerald glints",
+        badgeLabel = "Futuristic",
+        cornerRadiusBoostDp = 4f,
+        springDampingRatio = 0.80f,
+        springStiffness = 440f
+    ),
+    COSMIC_NEBULA(
+        title = "Cosmic Nebula",
+        subtitle = "Deep space indigo-violet liquid glass with vibrant violet & electric cyan glow",
+        badgeLabel = "Futuristic",
+        cornerRadiusBoostDp = 4f,
+        springDampingRatio = 0.80f,
+        springStiffness = 440f
     )
 }
 
@@ -137,12 +153,17 @@ val NetGateThemeStyle.behavior: NetGateThemeStyle
     get() = when (this) {
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> NetGateThemeStyle.NETGATE_DEFAULT
+        NetGateThemeStyle.QUANTUM_ICE,
+        NetGateThemeStyle.MIDNIGHT_GLASS,
+        NetGateThemeStyle.COSMIC_NEBULA -> NetGateThemeStyle.NETGATE_DEFAULT
         else -> this
     }
 
 val NetGateThemeStyle.isFuturisticPalette: Boolean
     get() = behavior != this
+
+val NetGateThemeStyle.isFuturisticGlass: Boolean
+    get() = this == NetGateThemeStyle.MIDNIGHT_GLASS || this == NetGateThemeStyle.COSMIC_NEBULA
 
 enum class VisualPerformancePriority(
     val title: String,
@@ -727,6 +748,33 @@ enum class StatusBarSpeedStyle(
     )
 }
 
+enum class HapticFeedbackStrength(
+    val title: String,
+    val subtitle: String,
+    val amplitudeScale: Float
+) {
+    OFF(
+        title = "Off",
+        subtitle = "Mute all NetGate tactile pulses",
+        amplitudeScale = 0f
+    ),
+    SUBTLE(
+        title = "Subtle",
+        subtitle = "Light feather-soft ticks on taps and switches",
+        amplitudeScale = 0.55f
+    ),
+    CRISP(
+        title = "Crisp",
+        subtitle = "Clean, balanced mechanical detents across controls",
+        amplitudeScale = 1.0f
+    ),
+    DYNAMIC(
+        title = "Dynamic",
+        subtitle = "Rich layered waveforms and strong shield pulses",
+        amplitudeScale = 1.35f
+    )
+}
+
 data class ThroughputSample(
     val timestampMs: Long,
     val rxBytesPerSec: Long,
@@ -801,9 +849,15 @@ data class FirewallPreferencesState(
     val isBlurAnimationEnabled: Boolean = true,
     val visualPerformancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
     val backgroundAnimation: BackgroundAnimationStyle = BackgroundAnimationStyle.NONE,
+    val backgroundAnimationSpeed: Float = 1.0f,
     val backgroundParallaxEnabled: Boolean = false,
     val backgroundSeasonalEnabled: Boolean = false,
     val appIconStyle: AppIconStyle = AppIconStyle.EMERALD,
+    val hapticFeedbackEnabled: Boolean = true,
+    val hapticFeedbackStrength: HapticFeedbackStrength = HapticFeedbackStrength.CRISP,
+    val hapticNavEnabled: Boolean = true,
+    val hapticControlsEnabled: Boolean = true,
+    val hapticAlertsEnabled: Boolean = true,
     val hotspotProxyEnabled: Boolean = false,
     val hotspotProxyPort: Int = 8890,
     val hotspotApplyNetGateFilters: Boolean = true,

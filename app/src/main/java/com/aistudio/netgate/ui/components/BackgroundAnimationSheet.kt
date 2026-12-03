@@ -1,18 +1,19 @@
 package com.aistudio.netgate.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,13 +29,15 @@ import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -44,6 +47,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,12 +56,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val SPEED_PRESETS = listOf(
+    0.5f to "Slow",
+    1.0f to "Normal",
+    1.5f to "Fast",
+    2.0f to "Turbo"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackgroundAnimationSheet(
     preferences: FirewallPreferencesState,
     onSelectAnimation: (BackgroundAnimationStyle) -> Unit,
+    onAnimationSpeedChange: (Float) -> Unit = {},
     onToggleParallax: (Boolean) -> Unit,
     onToggleSeasonal: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -64,6 +82,10 @@ fun BackgroundAnimationSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var presetsExpanded by rememberSaveable { mutableStateOf(true) }
     var effectsExpanded by rememberSaveable { mutableStateOf(true) }
+    val clampedSpeed = preferences.backgroundAnimationSpeed.coerceIn(0.25f, 2.5f)
+    val speedLabel = String.format(Locale.US, "%.2fx", (clampedSpeed * 4f).roundToInt() / 4f)
+        .replace(".00x", ".0x")
+        .replace(".50x", ".5x")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -109,6 +131,60 @@ fun BackgroundAnimationSheet(
                         label = preferences.backgroundAnimation.title,
                         accent = MaterialTheme.colorScheme.primary
                     )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Compact live backdrop preview so users can see each style & speed immediately.
+                FrostedSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .testTag("background_animation_preview")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.background,
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                )
+                            )
+                    ) {
+                        AnimatedAppBackground(
+                            style = preferences.backgroundAnimation,
+                            parallaxEnabled = preferences.backgroundParallaxEnabled,
+                            seasonalEnabled = preferences.backgroundSeasonalEnabled,
+                            speedMultiplier = clampedSpeed,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingsStatusPill(
+                                label = if (preferences.backgroundAnimation == BackgroundAnimationStyle.NONE) {
+                                    "Static Backdrop"
+                                } else {
+                                    "Live Preview • ${preferences.backgroundAnimation.title}"
+                                },
+                                accent = MaterialTheme.colorScheme.primary
+                            )
+                            SettingsStatusPill(
+                                label = speedLabel,
+                                accent = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -166,15 +242,104 @@ fun BackgroundAnimationSheet(
                     preferences.backgroundSeasonalEnabled
                 ).count { it }
                 SettingsAccordionCard(
-                    title = "Motion & Seasonal Effects",
-                    summary = "Parallax tilt & festive seasonal tint",
+                    title = "Motion, Speed & Seasonal Effects",
+                    summary = "Speed $speedLabel • Parallax & seasonal tint",
                     icon = Icons.Rounded.BlurOn,
-                    statusLabel = "$activeEffects/2 On",
+                    statusLabel = "$speedLabel • $activeEffects/2",
                     expanded = effectsExpanded,
                     onToggleExpand = { effectsExpanded = !effectsExpanded },
                     modifier = Modifier.testTag("background_effects_card")
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    SettingsIconBadge(
+                                        icon = Icons.Rounded.Speed,
+                                        accent = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Animation Speed",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Adjust cadence from gentle 0.25x to brisk 2.5x",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = speedLabel,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("background_speed_label")
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val haptics = LocalNetGateHaptics.current
+                            Slider(
+                                value = clampedSpeed,
+                                onValueChange = { raw ->
+                                    val snapped = ((raw * 4f).roundToInt() / 4f).coerceIn(0.25f, 2.5f)
+                                    if (abs(snapped - clampedSpeed) >= 0.05f) {
+                                        haptics.perform(NetGateHapticCue.SLIDER_STEP)
+                                    }
+                                    onAnimationSpeedChange(snapped)
+                                },
+                                valueRange = 0.25f..2.5f,
+                                steps = 8,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("background_speed_slider")
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SPEED_PRESETS.forEach { (presetSpeed, presetTitle) ->
+                                    val tagSuffix = presetSpeed.toString().replace('.', '_')
+                                    val isPresetSelected = abs(clampedSpeed - presetSpeed) < 0.05f
+                                    GlassChipPill(
+                                        item = GlassTabItem(
+                                            label = presetTitle,
+                                            testTag = "background_speed_preset_$tagSuffix"
+                                        ),
+                                        selected = isPresetSelected,
+                                        onClick = { onAnimationSpeedChange(presetSpeed) },
+                                        fillWidth = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                        SettingsCardDivider()
                         CompactSwitchRow(
                             title = "Parallax Effect",
                             summary = "Smooth background shifting when tilting the device",
@@ -224,13 +389,17 @@ private fun BackgroundAnimationTile(
     modifier: Modifier = Modifier
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val haptics = LocalNetGateHaptics.current
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
         tintColor = if (selected) accent.copy(alpha = 0.18f) else null,
         borderAccent = if (selected) accent else null,
         modifier = modifier
             .heightIn(min = 84.dp)
-            .clickable(onClick = onClick)
+            .clickable {
+                haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                onClick()
+            }
             .testTag("background_animation_${style.name.lowercase()}")
     ) {
         Column(

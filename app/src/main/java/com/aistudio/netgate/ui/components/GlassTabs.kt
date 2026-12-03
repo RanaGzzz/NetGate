@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -92,12 +93,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.aistudio.netgate.data.model.BlurEngineStyle
+import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
+import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
@@ -167,9 +175,15 @@ fun GlassTabs(
     if (items.isEmpty()) return
 
     val selectedAccent = items.getOrNull(selectedIndex)?.accentColor ?: MaterialTheme.colorScheme.primary
+    val navBlurOverride = if (variant == GlassTabVariant.BOTTOM_NAV) {
+        LocalBottomNavConfig.current.blurStyleOverride
+    } else {
+        null
+    }
     val blur = useBlurStyle(
         accentColor = selectedAccent,
-        useOverlayLiquid = variant == GlassTabVariant.BOTTOM_NAV
+        useOverlayLiquid = variant == GlassTabVariant.BOTTOM_NAV,
+        styleOverride = navBlurOverride
     )
 
     when (variant) {
@@ -212,38 +226,55 @@ internal fun GlassContainerSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val effectivePriority = LocalEffectivePerformancePriority.current
+    val blurConfig = LocalBlurEngineConfig.current
+    val navOverride = if (!isMenu) LocalBottomNavConfig.current.blurStyleOverride else null
+    val isLiquidObsidianDarkDock = !isMenu &&
+        navOverride == null &&
+        blur.themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        blur.isDark
     val bgColor = if (isMenu) blur.menuColor else blur.containerColor
     val borderColor = if (isMenu) blur.menuBorderColor else blur.containerBorderColor
-    val blurDp = when {
-        !blur.isBlurActive -> 0.dp
-        effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY -> 0.dp
-        isMenu -> blur.containerBlurDp
-        else -> blur.navBlurDp
-    }
+    val material = GlassMaterialResolver.resolve(blur.blurStyle, blur.themeStyle)
+    val materialProfile = material.profile
 
     // Sample the shared backdrop (recorded by FrostedBackdrop) so non-liquid materials blur the
     // real content behind the bar instead of their own (empty) surface layer.
     val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
     val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
-    val surfaceOffsetState = remember { mutableStateOf(Offset.Zero) }
-    val nativeBackdropRadiusPx = if (!blur.isBlurActive || effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) 0f
-        else with(LocalDensity.current) { (if (isMenu) blur.containerBlurDp else blur.navBlurDp).toPx() }
-    val navBucketLayer = if (nativeBackdropRadiusPx > 0f) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
-    if (navBucketLayer != null) nativeBackdropHolder?.ensureBucket(nativeBackdropRadiusPx, navBucketLayer)
+    val surfaceOffsetState = remember { mutableStateOf(Offset.Unspecified) }
+    val nativeBackdropRadiusPx = if (!blur.isBlurActive ||
+        blur.useFletchLiquid ||
+        effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
+    ) 0f else with(LocalDensity.current) { (if (isMenu) blur.containerBlurDp else blur.navBlurDp).toPx() }
+    val backdropSaturation = if (blur.isBlurActive) {
+        (materialProfile.backdropSaturation * effectivePriority.saturationBoostScale).coerceIn(0.35f, 1.48f)
+    } else {
+        1f
+    }
+
+    val motionActive by rememberMotionActive(
+        blur.isBlurActive && blur.blurStyle == BlurEngineStyle.MORPH && !blur.isReducedMotion
+    )
+    val morphMotionProgress = rememberLifecycleMotionProgress(
+        active = motionActive && effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY,
+        durationMillis = 5200,
+        initialPhase = 0.25f,
+        label = "glassContainerMorphMotion"
+    )
 
     // The navigation bar is material-driven like cards: signatures are composited by the shared
     // engine, and liquid surfaces skip them because Fletch supplies the optics.
-    val signatureModifier = if (blur.useFletchLiquid || blur.blurStyle == com.aistudio.netgate.data.model.BlurEngineStyle.OFF) {
+    val signatureModifier = if (blur.useFletchLiquid || blur.blurStyle == BlurEngineStyle.OFF) {
         Modifier
     } else {
         Modifier.glassMaterialSignature(
-            material = GlassMaterialResolver.resolve(blur.blurStyle, blur.themeStyle),
+            material = material,
             signature = GlassSignature(
                 isDark = blur.isDark,
                 accent = MaterialTheme.colorScheme.primary,
                 secondary = MaterialTheme.colorScheme.secondary,
-                motionProgress = { 0f },
-                intensityScale = 1f
+                motionProgress = { if (blur.blurStyle == BlurEngineStyle.MORPH) morphMotionProgress.value else 0f },
+                intensityScale = blurConfig.intensity
             )
         )
     }
@@ -253,7 +284,7 @@ internal fun GlassContainerSurface(
             state = blur.liquidState!!,
             recipe = com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial.liquidRecipe(
                 tint = bgColor,
-                intensityScale = 1f,
+                intensityScale = blurConfig.intensity,
                 overlay = true,
                 frostDp = blur.liquidFrostDp
             ),
@@ -264,24 +295,127 @@ internal fun GlassContainerSurface(
         Modifier
     }
 
-    val topSheenBrush = remember(blur.isDark, blur.blurStyle, blur.isBlurActive, isMenu) {
-        val alpha = if (!blur.isBlurActive) {
-            0.03f
+    val topSheenBrush = remember(blur.isDark, blur.blurStyle, blur.isBlurActive, isMenu, isLiquidObsidianDarkDock) {
+        if (isLiquidObsidianDarkDock) {
+            Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         } else {
-            (blur.blurStyle.highlightStrength * (if (blur.isDark) 0.14f else 0.34f)).coerceIn(0.03f, 0.42f)
-        }
-        val veilAlpha = if (blur.isBlurActive && !isMenu) {
-            (blur.blurStyle.frostVeilStrength * (if (blur.isDark) 0.08f else 0.18f)).coerceIn(0f, 0.14f)
-        } else {
-            0f
-        }
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = (alpha + veilAlpha).coerceAtMost(0.48f)),
-                Color.White.copy(alpha = veilAlpha * 0.4f),
-                Color.Transparent
+            val alpha = if (!blur.isBlurActive) {
+                0.03f
+            } else {
+                (blur.blurStyle.highlightStrength * (if (blur.isDark) 0.14f else 0.34f)).coerceIn(0.03f, 0.42f)
+            }
+            val veilAlpha = if (blur.isBlurActive && !isMenu) {
+                (blur.blurStyle.frostVeilStrength * (if (blur.isDark) 0.18f else 0.28f)).coerceIn(0f, 0.22f)
+            } else {
+                0f
+            }
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = (alpha + veilAlpha).coerceAtMost(0.48f)),
+                    Color.White.copy(alpha = veilAlpha * 0.45f),
+                    Color.Transparent
+                )
             )
+        }
+    }
+
+    val borderModifier = if (isLiquidObsidianDarkDock) {
+        Modifier.border(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.03f),
+                    Color.Black.copy(alpha = 0.90f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            ),
+            shape = shape
         )
+    } else if (!isMenu) {
+        when (blur.blurStyle) {
+            BlurEngineStyle.OFF -> Modifier.border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (blur.isDark) 0.18f else 0.28f),
+                        Color.White.copy(alpha = if (blur.isDark) 0.06f else 0.12f)
+                    )
+                ),
+                shape = shape
+            )
+            BlurEngineStyle.SOFT_GLASS -> Modifier.border(
+                width = 1.2.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (blur.isDark) 0.35f else 0.45f),
+                        Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.15f)
+                    )
+                ),
+                shape = shape
+            )
+            BlurEngineStyle.ACRYLIC_PRO -> Modifier.border(
+                width = 1.3.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (blur.isDark) 0.45f else 0.55f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (blur.isDark) 0.35f else 0.45f),
+                        Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.15f)
+                    )
+                ),
+                shape = shape
+            )
+            BlurEngineStyle.ULTRA_FROST -> Modifier.border(
+                width = 1.4.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (blur.isDark) 0.55f else 0.65f),
+                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.45f else 0.55f),
+                        Color.White.copy(alpha = if (blur.isDark) 0.14f else 0.22f)
+                    )
+                ),
+                shape = shape
+            )
+            BlurEngineStyle.FROSTED_GLASS -> Modifier.border(
+                width = 1.4.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (blur.isDark) 0.42f else 0.50f),
+                        Color.White.copy(alpha = if (blur.isDark) 0.10f else 0.18f)
+                    )
+                ),
+                shape = shape
+            )
+            BlurEngineStyle.MORPH -> Modifier.border(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (blur.isDark) 0.55f else 0.65f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (blur.isDark) 0.40f else 0.50f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = if (blur.isDark) 0.30f else 0.40f),
+                        Color.White.copy(alpha = 0.10f)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(1000f, 120f)
+                ),
+                shape = shape
+            )
+            BlurEngineStyle.LIQUID_GLASS -> Modifier.border(
+                width = 1.35.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF67E8F9).copy(alpha = 0.50f),
+                        Color(0xFF818CF8).copy(alpha = 0.40f),
+                        Color(0xFFF472B6).copy(alpha = 0.35f),
+                        Color(0xFF5EEAD4).copy(alpha = 0.45f),
+                        Color.White.copy(alpha = 0.55f)
+                    )
+                ),
+                shape = shape
+            )
+        }
+    } else {
+        Modifier.border(width = blur.containerBorderWidth, color = borderColor, shape = shape)
     }
 
     Box(
@@ -293,14 +427,16 @@ internal fun GlassContainerSurface(
                     shape = shape,
                     surfaceOffsetState = surfaceOffsetState,
                     backdropOriginState = nativeBackdropOriginState,
-                    radiusPx = nativeBackdropRadiusPx
+                    radiusPx = nativeBackdropRadiusPx,
+                    includeContent = !isMenu,
+                    saturation = backdropSaturation
                 )
             )
             .onGloballyPositioned { coords -> surfaceOffsetState.value = coords.positionInWindow() }
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
             .then(signatureModifier)
-            .border(width = blur.containerBorderWidth, color = borderColor, shape = shape)
+            .then(borderModifier)
     ) {
         // Redundant self-blur removed: surfaces now sample the shared pre-blurred backdrop layer.
         Box(
@@ -308,6 +444,79 @@ internal fun GlassContainerSurface(
                 .matchParentSize()
                 .background(topSheenBrush)
         )
+
+        // Distinctive optical signature overlay per blur preset
+        if (!isMenu && !isLiquidObsidianDarkDock) {
+            when (blur.blurStyle) {
+                BlurEngineStyle.ACRYLIC_PRO -> {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val streaks = 8
+                        val streakColor = Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.14f)
+                        for (i in 1..streaks) {
+                            val y = size.height * (i.toFloat() / (streaks + 1))
+                            drawLine(
+                                color = streakColor,
+                                start = Offset(size.width * 0.05f, y),
+                                end = Offset(size.width * 0.95f, y),
+                                strokeWidth = 1f
+                            )
+                        }
+                    }
+                }
+                BlurEngineStyle.ULTRA_FROST -> {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (blur.isDark) 0.16f else 0.22f),
+                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.09f else 0.14f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
+                BlurEngineStyle.FROSTED_GLASS -> {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawRect(brush = sharedDitherNoiseBrush, alpha = if (blur.isDark) 0.15f else 0.18f)
+                    }
+                }
+                BlurEngineStyle.MORPH -> {
+                    val sweepProgress = morphMotionProgress.value
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val sweepCenter = size.width * sweepProgress
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    (sweepProgress - 0.25f).coerceIn(0f, 1f) to Color.Transparent,
+                                    sweepProgress.coerceIn(0f, 1f) to Color.White.copy(alpha = if (blur.isDark) 0.14f else 0.22f),
+                                    (sweepProgress + 0.25f).coerceIn(0f, 1f) to Color.Transparent,
+                                    1.0f to Color.Transparent
+                                )
+                            )
+                        )
+                    }
+                }
+                BlurEngineStyle.LIQUID_GLASS -> {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF67E8F9).copy(alpha = 0.09f),
+                                    Color.Transparent,
+                                    Color(0xFFF472B6).copy(alpha = 0.07f)
+                                )
+                            )
+                        )
+                    }
+                }
+                else -> Unit
+            }
+        }
+
         content()
     }
 }
@@ -445,6 +654,7 @@ private fun GlassOptionChip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val effectivePriority = LocalEffectivePerformancePriority.current
+    val haptics = LocalNetGateHaptics.current
     val hasAccentOverride = item.accentColor != null
     val accent = item.accentColor ?: scheme.primary
     val chipShape = RoundedCornerShape(20.dp)
@@ -486,7 +696,10 @@ private fun GlassOptionChip(
             .clickable(
                 enabled = item.enabled,
                 role = Role.Tab,
-                onClick = onClick
+                onClick = {
+                    haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                    onClick()
+                }
             )
             .then(if (item.testTag.isNotEmpty()) Modifier.testTag(item.testTag) else Modifier)
     ) {
@@ -580,6 +793,7 @@ private fun GlassBottomNavTabs(
     val needsScroll = items.size > visibleCount
     val context = LocalContext.current
     val density = LocalDensity.current
+    val navHaptics = LocalNetGateHaptics.current
 
     val canScrollBack by remember { derivedStateOf { scrollState.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { scrollState.canScrollForward } }
@@ -700,12 +914,20 @@ private fun GlassBottomNavTabs(
                     label = "glassBottomNavIndicatorAlpha"
                 )
 
+                val scrollAnimSpec = MotionTokens.emphasisSpring<Float>(
+                    themeStyle = blur.themeStyle,
+                    priority = effectivePriority,
+                    isReducedMotion = blur.isReducedMotion
+                )
                 LaunchedEffect(clampedSelected, hasSelection, needsScroll, contentWidth) {
                     if (hasSelection && needsScroll && scrollState.maxValue > 0) {
                         val targetPx = with(density) {
                             (edgePad + (tabWidth + gap) * clampedSelected - maxWidth / 2 + tabWidth / 2).toPx()
                         }
-                        scrollState.animateScrollTo(targetPx.toInt().coerceIn(0, scrollState.maxValue))
+                        scrollState.animateScrollTo(
+                            value = targetPx.toInt().coerceIn(0, scrollState.maxValue),
+                            animationSpec = scrollAnimSpec
+                        )
                     }
                 }
 
@@ -844,6 +1066,7 @@ private fun GlassBottomNavTabs(
                                             indication = null,
                                             role = Role.Tab,
                                             onClick = {
+                                                navHaptics.perform(NetGateHapticCue.NAV_TAB)
                                                 item.onClick?.invoke()
                                                 onSelect(index)
                                             }
@@ -1054,6 +1277,7 @@ fun GlassDropdownMenuItem(
 ) {
     val blur = useBlurStyle(useOverlayLiquid = true)
     val effectivePriority = LocalEffectivePerformancePriority.current
+    val haptics = LocalNetGateHaptics.current
     val itemShape = RoundedCornerShape(14.dp)
     val colorSpec = MotionTokens.cleanTween<Color>(
         durationMillis = blur.indicatorTransitionMillis,
@@ -1082,7 +1306,10 @@ fun GlassDropdownMenuItem(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                    onClick()
+                }
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically

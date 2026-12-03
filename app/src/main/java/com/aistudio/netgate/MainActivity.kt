@@ -92,7 +92,14 @@ class MainActivity : ComponentActivity() {
                 blurIntensity = uiState.preferences.blurIntensity,
                 blurAnimationEnabled = uiState.preferences.isBlurAnimationEnabled,
                 visualPerformancePriority = uiState.preferences.visualPerformancePriority,
-                lowPowerMode = uiState.preferences.lowPowerMode
+                lowPowerMode = uiState.preferences.lowPowerMode,
+                hapticConfig = com.aistudio.netgate.ui.haptics.NetGateHapticConfig(
+                    enabled = uiState.preferences.hapticFeedbackEnabled,
+                    strength = uiState.preferences.hapticFeedbackStrength,
+                    navEnabled = uiState.preferences.hapticNavEnabled,
+                    controlsEnabled = uiState.preferences.hapticControlsEnabled,
+                    alertsEnabled = uiState.preferences.hapticAlertsEnabled
+                )
             ) {
                 CompositionLocalProvider(
                     LocalBottomNavConfig provides bottomNavConfig

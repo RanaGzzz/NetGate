@@ -39,20 +39,48 @@ import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
+private class BackgroundClockAccumulator(
+    private var initialized: Boolean = false,
+    private var lastPhase: Float = 0f,
+    private var elapsedSeconds: Float = 1.25f
+) {
+    fun sample(currentPhase: Float, active: Boolean, speedMultiplier: Float): Float {
+        if (!initialized) {
+            initialized = true
+            lastPhase = currentPhase
+            return elapsedSeconds
+        }
+        if (active) {
+            var deltaPhase = currentPhase - lastPhase
+            if (deltaPhase < -0.5f) {
+                deltaPhase += 1f
+            } else if (deltaPhase < 0f) {
+                deltaPhase = 0f
+            }
+            elapsedSeconds += deltaPhase * 10f * speedMultiplier
+        }
+        lastPhase = currentPhase
+        return elapsedSeconds
+    }
+}
+
 /**
  * Ambient animation painted behind every NetGate screen, above the aurora backdrop and below all
- * content. Uses an offscreen hardware compositing layer and lifecycle-aware phase progress that
- * pauses when backgrounded or when Android "Remove animations" is enabled.
+ * content. Uses an unwrapped continuous clock backed by [rememberLifecycleMotionProgress] and scaled
+ * by [speedMultiplier], so presets never suffer wrap-around seam jumps and pause cleanly when
+ * backgrounded or when reduced-motion / battery mode is active.
  */
 @Composable
 fun AnimatedAppBackground(
     style: BackgroundAnimationStyle,
     parallaxEnabled: Boolean,
     seasonalEnabled: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    speedMultiplier: Float = 1.0f
 ) {
     if (style == BackgroundAnimationStyle.NONE) return
 
@@ -64,7 +92,7 @@ fun AnimatedAppBackground(
         !reducedMotion &&
         effectivePriority.allowContinuousBackgroundMotion
 
-    // "Random" is resolved once per screen lifetime, not per frame.
+    // "Random" is resolved once per selection lifetime, not per frame.
     val resolved = remember(style) {
         if (style == BackgroundAnimationStyle.RANDOM) {
             BackgroundAnimationStyle.entries
@@ -74,35 +102,43 @@ fun AnimatedAppBackground(
             style
         }
     }
+
+    val safeSpeed = speedMultiplier.coerceIn(0.25f, 2.5f)
     val phase = rememberLifecycleMotionProgress(
         active = animateAllowed,
-        durationMillis = 20_000,
-        initialPhase = 0.12f,
+        durationMillis = 10_000,
+        initialPhase = 0.125f,
         label = "appBackground"
     )
+    val clockAccumulator = remember { BackgroundClockAccumulator() }
+
     val parallax = rememberParallaxOffset(enabled = parallaxEnabled && animateAllowed)
     val isDark = LocalIsDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = seasonalAccent(seasonalEnabled, MaterialTheme.colorScheme.secondary)
     val tertiary = MaterialTheme.colorScheme.tertiary
-    val alphaScale = if (isDark) 1f else 0.72f
-    val lineWidth = 1.4.dp
+    val alphaScale = if (isDark) 1f else 0.85f
+    val lineWidth = 1.6.dp
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     ) {
-        val t = phase.value
+        val t = clockAccumulator.sample(
+            currentPhase = phase.value,
+            active = animateAllowed,
+            speedMultiplier = safeSpeed
+        )
         translate(parallax.x.dp.toPx(), parallax.y.dp.toPx()) {
             when (resolved) {
-                BackgroundAnimationStyle.CIRCLES -> drawCircles(t, primary, secondary, alphaScale, lineWidth.toPx())
-                BackgroundAnimationStyle.RINGS -> drawRings(t, primary, secondary, alphaScale, lineWidth.toPx())
+                BackgroundAnimationStyle.CIRCLES -> drawCircles(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
+                BackgroundAnimationStyle.RINGS -> drawRings(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.MESH -> drawMesh(t, primary, secondary, tertiary, alphaScale)
-                BackgroundAnimationStyle.SPACE -> drawSpace(t, primary, secondary, alphaScale)
+                BackgroundAnimationStyle.SPACE -> drawSpace(t, primary, secondary, tertiary, alphaScale)
                 BackgroundAnimationStyle.SHAPES -> drawShapes(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.SNOW -> drawSnow(t, primary, secondary, alphaScale)
-                BackgroundAnimationStyle.GRID -> drawGrid(t, primary, alphaScale)
+                BackgroundAnimationStyle.GRID -> drawGrid(t, primary, secondary, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.PARTICLES -> drawParticles(t, primary, secondary, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.LAVA_LAMP -> drawLavaLamp(t, primary, secondary, tertiary, alphaScale)
                 BackgroundAnimationStyle.NONE, BackgroundAnimationStyle.RANDOM -> Unit
@@ -147,24 +183,36 @@ private fun DrawScope.drawCircles(
     t: Float,
     primary: Color,
     secondary: Color,
+    tertiary: Color,
     alphaScale: Float,
     strokeWidth: Float
 ) {
-    val twoPi = (2.0 * PI).toFloat()
-    repeat(7) { index ->
+    val palette = listOf(primary, secondary, tertiary)
+    repeat(10) { index ->
         val seed = index * 1.37f
-        val x = size.width * (0.12f + 0.76f * ((0.5f + 0.5f * sin(twoPi * t + seed)) * 0.7f + 0.15f))
-        val y = size.height * (0.10f + 0.80f * ((0.5f + 0.5f * cos(twoPi * t * 0.8f + seed)) * 0.7f + 0.15f))
-        val radius = size.minDimension * (0.05f + 0.035f * (1f + sin(twoPi * t + index)))
-        val color = if (index % 2 == 0) primary else secondary
+        val freqX = 0.22f + (index % 3) * 0.08f
+        val freqY = 0.18f + ((index + 1) % 3) * 0.07f
+        val x = size.width * (0.10f + 0.80f * (0.5f + 0.5f * sin(t * freqX + seed)))
+        val y = size.height * (0.10f + 0.80f * (0.5f + 0.5f * cos(t * freqY + seed * 0.8f)))
+        val breath = 0.5f + 0.5f * sin(t * 0.9f + index)
+        val radius = size.minDimension * (0.045f + (index % 4) * 0.024f + 0.022f * breath)
+        val color = palette[index % palette.size]
         drawCircle(
-            color = color.copy(alpha = 0.16f * alphaScale),
-            radius = radius,
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    color.copy(alpha = 0.28f * alphaScale),
+                    color.copy(alpha = 0.12f * alphaScale),
+                    Color.Transparent
+                ),
+                center = Offset(x, y),
+                radius = radius * 1.15f
+            ),
+            radius = radius * 1.15f,
             center = Offset(x, y)
         )
         drawCircle(
-            color = color.copy(alpha = 0.30f * alphaScale),
-            radius = radius * 1.18f,
+            color = color.copy(alpha = (0.28f + 0.14f * breath) * alphaScale),
+            radius = radius * 1.15f,
             center = Offset(x, y),
             style = Stroke(width = strokeWidth)
         )
@@ -175,28 +223,53 @@ private fun DrawScope.drawRings(
     t: Float,
     primary: Color,
     secondary: Color,
+    tertiary: Color,
     alphaScale: Float,
     strokeWidth: Float
 ) {
-    val twoPi = (2.0 * PI).toFloat()
-    val center = Offset(
-        x = size.width * (0.5f + 0.16f * sin(twoPi * t)),
-        y = size.height * (0.46f + 0.14f * cos(twoPi * t * 0.9f))
+    val centerA = Offset(
+        x = size.width * (0.50f + 0.20f * sin(t * 0.28f)),
+        y = size.height * (0.38f + 0.14f * cos(t * 0.22f))
     )
-    repeat(5) { index ->
-        val radius = size.minDimension * (0.13f + index * 0.10f + 0.02f * sin(twoPi * t + index))
+    val centerB = Offset(
+        x = size.width * (0.48f - 0.18f * cos(t * 0.21f)),
+        y = size.height * (0.68f + 0.12f * sin(t * 0.26f))
+    )
+
+    val ringCount = 5
+    repeat(ringCount) { index ->
+        val progress = ((t * 0.24f + index.toFloat() / ringCount) % 1f)
+        val envelope = sin(PI * progress).toFloat().coerceIn(0f, 1f)
+        val radius = size.minDimension * (0.08f + progress * 0.56f)
+        val color = if (index % 2 == 0) primary else secondary
         drawCircle(
-            color = (if (index % 2 == 0) primary else secondary)
-                .copy(alpha = (0.26f - index * 0.035f) * alphaScale),
+            color = color.copy(alpha = 0.44f * envelope * alphaScale),
             radius = radius,
-            center = center,
+            center = centerA,
+            style = Stroke(width = strokeWidth * (0.9f + (1f - progress) * 0.8f))
+        )
+    }
+    repeat(4) { index ->
+        val progress = ((t * 0.20f + index.toFloat() / 4f + 0.35f) % 1f)
+        val envelope = sin(PI * progress).toFloat().coerceIn(0f, 1f)
+        val radius = size.minDimension * (0.06f + progress * 0.46f)
+        drawCircle(
+            color = tertiary.copy(alpha = 0.36f * envelope * alphaScale),
+            radius = radius,
+            center = centerB,
             style = Stroke(width = strokeWidth)
         )
     }
+
     drawCircle(
-        color = primary.copy(alpha = 0.16f * alphaScale),
-        radius = size.minDimension * 0.035f,
-        center = center
+        color = primary.copy(alpha = 0.30f * alphaScale),
+        radius = size.minDimension * 0.032f,
+        center = centerA
+    )
+    drawCircle(
+        color = secondary.copy(alpha = 0.24f * alphaScale),
+        radius = size.minDimension * 0.026f,
+        center = centerB
     )
 }
 
@@ -207,23 +280,22 @@ private fun DrawScope.drawMesh(
     tertiary: Color,
     alphaScale: Float
 ) {
-    val twoPi = (2.0 * PI).toFloat()
-    data class Blob(val color: Color, val baseX: Float, val baseY: Float, val speed: Float, val radius: Float)
-    val blobs = listOf(
-        Blob(primary, 0.20f, 0.18f, 1.0f, 0.62f),
-        Blob(secondary, 0.82f, 0.34f, 0.8f, 0.58f),
-        Blob(tertiary, 0.34f, 0.82f, 1.2f, 0.60f),
-        Blob(primary, 0.72f, 0.86f, 0.9f, 0.44f)
+    data class MeshOrb(val color: Color, val baseX: Float, val baseY: Float, val freqX: Float, val freqY: Float, val radius: Float)
+    val orbs = listOf(
+        MeshOrb(primary, 0.24f, 0.22f, 0.34f, 0.27f, 0.58f),
+        MeshOrb(secondary, 0.78f, 0.36f, 0.26f, 0.35f, 0.56f),
+        MeshOrb(tertiary, 0.32f, 0.76f, 0.31f, 0.23f, 0.58f),
+        MeshOrb(primary, 0.74f, 0.80f, 0.24f, 0.30f, 0.48f)
     )
-    blobs.forEachIndexed { index, blob ->
-        val px = size.width * (blob.baseX + 0.10f * sin(twoPi * t * blob.speed + index))
-        val py = size.height * (blob.baseY + 0.09f * cos(twoPi * t * blob.speed * 0.8f + index))
-        val radius = size.maxDimension * blob.radius
+    orbs.forEachIndexed { index, orb ->
+        val px = size.width * (orb.baseX + 0.16f * sin(t * orb.freqX + index * 1.4f))
+        val py = size.height * (orb.baseY + 0.14f * cos(t * orb.freqY + index * 1.1f))
+        val radius = size.minDimension * orb.radius
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    blob.color.copy(alpha = 0.20f * alphaScale),
-                    blob.color.copy(alpha = 0.06f * alphaScale),
+                    orb.color.copy(alpha = 0.34f * alphaScale),
+                    orb.color.copy(alpha = 0.14f * alphaScale),
                     Color.Transparent
                 ),
                 center = Offset(px, py),
@@ -233,46 +305,111 @@ private fun DrawScope.drawMesh(
             center = Offset(px, py)
         )
     }
+
+    // Flowing mesh wave ribbons spanning full screen width so color interference visibly undulates.
+    val ribbonColors = listOf(primary, secondary, tertiary)
+    repeat(3) { band ->
+        val bandY = size.height * (0.28f + band * 0.24f)
+        val amplitude = size.height * 0.075f
+        val path = Path()
+        val steps = 16
+        for (step in 0..steps) {
+            val fraction = step / steps.toFloat()
+            val x = fraction * size.width
+            val wave1 = sin(fraction * 2.4f * PI.toFloat() + t * (0.65f + band * 0.18f) + band * 1.7f)
+            val wave2 = cos(fraction * 1.5f * PI.toFloat() - t * 0.48f + band)
+            val y = bandY + amplitude * (wave1 * 0.65f + wave2 * 0.35f)
+            if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(
+            path = path,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    ribbonColors[band].copy(alpha = 0.36f * alphaScale),
+                    ribbonColors[(band + 1) % ribbonColors.size].copy(alpha = 0.36f * alphaScale),
+                    Color.Transparent
+                )
+            ),
+            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+        )
+    }
 }
 
 private fun DrawScope.drawSpace(
     t: Float,
     primary: Color,
     secondary: Color,
+    tertiary: Color,
     alphaScale: Float
 ) {
     val random = Random(2026)
-    val twoPi = (2.0 * PI).toFloat()
-    repeat(70) { index ->
+    repeat(85) { index ->
         val baseX = random.nextFloat()
         val baseY = random.nextFloat()
-        val driftX = 0.055f * sin(twoPi * t + index * 0.7f)
-        val driftY = 0.032f * cos(twoPi * t * 0.8f + index * 0.5f)
-        val x = size.width * ((baseX + driftX + 1f) % 1f)
-        val y = size.height * ((baseY + driftY + 1f) % 1f)
-        val twinkle = 0.25f + 0.75f * (0.5f + 0.5f * sin(twoPi * (t * 3f) + index * 1.9f))
-        val radius = (0.7f + (index % 4) * 0.55f).dp.toPx()
+        val depth = 0.35f + (index % 4) * 0.25f
+        // Continuous diagonal starfield drift with clean wrap-around (no jump).
+        val normX = (baseX - t * 0.022f * depth).mod(1f)
+        val normY = (baseY + t * 0.030f * depth).mod(1f)
+        val x = normX * size.width
+        val y = normY * size.height
+        val twinkle = 0.28f + 0.72f * (0.5f + 0.5f * sin(t * (2.2f + (index % 3) * 0.8f) + index * 1.9f))
+        val radius = (0.9f + (index % 4) * 0.65f).dp.toPx()
+        val starColor = when {
+            index % 7 == 0 -> tertiary
+            index % 3 == 0 -> secondary
+            else -> primary
+        }
         drawCircle(
-            color = (if (index % 5 == 0) secondary else primary)
-                .copy(alpha = 0.62f * twinkle * alphaScale),
+            color = starColor.copy(alpha = 0.75f * twinkle * alphaScale),
             radius = radius,
             center = Offset(x, y)
         )
-        if (index % 17 == 0) {
-            val sparkle = 5.dp.toPx()
+        if (index % 13 == 0) {
+            val sparkle = (4.5f + 2.5f * twinkle).dp.toPx()
+            val flareColor = starColor.copy(alpha = 0.50f * twinkle * alphaScale)
             drawLine(
-                color = secondary.copy(alpha = 0.42f * twinkle * alphaScale),
+                color = flareColor,
                 start = Offset(x - sparkle, y),
                 end = Offset(x + sparkle, y),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = 1.2.dp.toPx(),
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = secondary.copy(alpha = 0.42f * twinkle * alphaScale),
+                color = flareColor,
                 start = Offset(x, y - sparkle),
                 end = Offset(x, y + sparkle),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = 1.2.dp.toPx(),
                 cap = StrokeCap.Round
+            )
+        }
+    }
+
+    // Smooth periodic shooting star meteor streaks across the sky.
+    repeat(2) { meteorIndex ->
+        val cycle = ((t * 0.32f + meteorIndex * 0.5f) % 1f)
+        if (cycle < 0.38f) {
+            val p = cycle / 0.38f
+            val alpha = sin(PI * p).toFloat() * 0.70f * alphaScale
+            val startX = size.width * (0.25f + meteorIndex * 0.45f + p * 0.48f)
+            val startY = size.height * (0.10f + meteorIndex * 0.28f + p * 0.26f)
+            val tailLen = size.minDimension * 0.16f
+            val tailEnd = Offset(startX - tailLen, startY - tailLen * 0.54f)
+            drawLine(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, secondary.copy(alpha = alpha)),
+                    start = tailEnd,
+                    end = Offset(startX, startY)
+                ),
+                start = tailEnd,
+                end = Offset(startX, startY),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = alpha),
+                radius = 2.2.dp.toPx(),
+                center = Offset(startX, startY)
             )
         }
     }
@@ -288,13 +425,16 @@ private fun DrawScope.drawShapes(
 ) {
     val twoPi = (2.0 * PI).toFloat()
     val colors = listOf(primary, secondary, tertiary)
-    repeat(4) { index ->
-        val sides = 3 + index
-        val radius = size.minDimension * (0.09f + index * 0.025f)
-        val cx = size.width * (0.22f + 0.18f * index) +
-            size.width * 0.045f * cos(twoPi * t + index * 1.1f)
-        val cy = size.height * (0.28f + 0.16f * (index % 2)) +
-            size.height * 0.065f * sin(twoPi * t + index)
+    val count = 9
+    repeat(count) { index ->
+        val sides = 3 + (index % 4)
+        val radius = size.minDimension * (0.055f + (index % 3) * 0.025f)
+        val col = index % 3
+        val row = index / 3
+        val baseX = 0.18f + col * 0.32f + (row % 2) * 0.06f
+        val baseY = (0.16f + row * 0.30f - t * (0.032f + (index % 3) * 0.012f)).mod(1.16f) - 0.08f
+        val cx = size.width * (baseX + 0.07f * cos(t * 0.55f + index * 1.1f))
+        val cy = size.height * baseY
         val path = Path()
         repeat(sides) { corner ->
             val angle = twoPi * corner / sides - (PI / 2).toFloat()
@@ -303,13 +443,18 @@ private fun DrawScope.drawShapes(
             if (corner == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
         path.close()
+        val color = colors[index % colors.size]
         rotate(
-            degrees = t * 360f * (if (index % 2 == 0) 1f else -1f),
+            degrees = t * (28f + (index % 3) * 14f) * (if (index % 2 == 0) 1f else -1f),
             pivot = Offset(cx, cy)
         ) {
             drawPath(
                 path = path,
-                color = colors[index % colors.size].copy(alpha = 0.34f * alphaScale),
+                color = color.copy(alpha = 0.13f * alphaScale)
+            )
+            drawPath(
+                path = path,
+                color = color.copy(alpha = 0.44f * alphaScale),
                 style = Stroke(width = strokeWidth)
             )
         }
@@ -323,16 +468,25 @@ private fun DrawScope.drawSnow(
     alphaScale: Float
 ) {
     val random = Random(1201)
-    val twoPi = (2.0 * PI).toFloat()
-    repeat(60) { index ->
+    repeat(75) { index ->
         val startX = random.nextFloat()
         val startY = random.nextFloat()
-        val speed = 0.35f + random.nextFloat() * 0.6f
-        val y = ((startY + t * speed) % 1.08f) * size.height - 0.04f * size.height
-        val x = size.width * startX + size.width * 0.03f * sin(twoPi * t * 2f + index)
-        val radius = (1.0f + (index % 3) * 0.8f).dp.toPx()
+        val depth = 0.4f + random.nextFloat() * 0.8f
+        // Full viewport fall in ~5-12 seconds at 1.0x speed, smoothly wrapping top/bottom.
+        val fallSpeed = 0.08f + depth * 0.11f
+        val normY = (startY + t * fallSpeed).mod(1.08f) - 0.04f
+        val sway = 0.035f * depth * sin(t * (1.2f + (index % 3) * 0.35f) + index * 0.9f)
+        val x = ((startX + sway).mod(1f)) * size.width
+        val y = normY * size.height
+        val radius = (1.3f + depth * 1.6f).dp.toPx()
+        val color = if (index % 5 == 0) secondary else primary
         drawCircle(
-            color = (if (index % 4 == 0) secondary else primary).copy(alpha = 0.42f * alphaScale),
+            color = color.copy(alpha = (0.22f + 0.14f * depth) * alphaScale),
+            radius = radius * 1.9f,
+            center = Offset(x, y)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = (0.40f + 0.25f * depth) * alphaScale),
             radius = radius,
             center = Offset(x, y)
         )
@@ -342,22 +496,47 @@ private fun DrawScope.drawSnow(
 private fun DrawScope.drawGrid(
     t: Float,
     primary: Color,
-    alphaScale: Float
+    secondary: Color,
+    alphaScale: Float,
+    strokeWidth: Float
 ) {
-    val twoPi = (2.0 * PI).toFloat()
-    val spacing = 30.dp.toPx()
+    val spacing = 34.dp.toPx()
     val columns = (size.width / spacing).toInt().coerceAtLeast(1) + 1
     val rows = (size.height / spacing).toInt().coerceAtLeast(1) + 1
     val center = Offset(size.width / 2f, size.height / 2f)
+
+    // Subtle cyber grid lines so the lattice reads clearly at a glance.
+    for (column in 0 until columns) {
+        val x = column * spacing
+        drawLine(
+            color = primary.copy(alpha = 0.085f * alphaScale),
+            start = Offset(x, 0f),
+            end = Offset(x, size.height),
+            strokeWidth = strokeWidth * 0.45f
+        )
+    }
+    for (row in 0 until rows) {
+        val y = row * spacing
+        drawLine(
+            color = primary.copy(alpha = 0.085f * alphaScale),
+            start = Offset(0f, y),
+            end = Offset(size.width, y),
+            strokeWidth = strokeWidth * 0.45f
+        )
+    }
+
     for (column in 0 until columns) {
         for (row in 0 until rows) {
             val x = column * spacing
             val y = row * spacing
-            val distance = hypot(x - center.x, y - center.y) / size.minDimension
-            val pulse = 0.5f + 0.5f * sin(twoPi * t * 2f - distance * 12f)
+            val distance = hypot(x - center.x, y - center.y) / size.minDimension.coerceAtLeast(1f)
+            val radialPulse = 0.5f + 0.5f * sin(t * 2.4f - distance * 9.5f)
+            val scanWave = 0.5f + 0.5f * sin(t * 1.6f - (x / size.width.coerceAtLeast(1f) + y / size.height.coerceAtLeast(1f)) * 4.5f)
+            val pulse = (radialPulse * 0.65f + scanWave * 0.35f).pow(1.4f)
+            val dotColor = if (pulse > 0.68f) secondary else primary
             drawCircle(
-                color = primary.copy(alpha = (0.12f + 0.32f * pulse) * alphaScale),
-                radius = (1.2f + 1.4f * pulse).dp.toPx(),
+                color = dotColor.copy(alpha = (0.14f + 0.46f * pulse) * alphaScale),
+                radius = (1.3f + 2.1f * pulse).dp.toPx(),
                 center = Offset(x, y)
             )
         }
@@ -372,32 +551,39 @@ private fun DrawScope.drawParticles(
     strokeWidth: Float
 ) {
     val random = Random(4049)
-    val twoPi = (2.0 * PI).toFloat()
-    val points = List(24) { index ->
+    val points = List(28) { index ->
         val baseX = random.nextFloat()
         val baseY = random.nextFloat()
+        val fx = 0.42f + (index % 4) * 0.14f
+        val fy = 0.36f + ((index + 2) % 4) * 0.12f
         Offset(
-            x = size.width * (baseX + 0.06f * sin(twoPi * t + index * 0.9f)),
-            y = size.height * (baseY + 0.05f * cos(twoPi * t * 0.8f + index * 1.3f))
+            x = size.width * ((baseX + 0.075f * sin(t * fx + index * 0.9f)).coerceIn(0.02f, 0.98f)),
+            y = size.height * ((baseY + 0.065f * cos(t * fy + index * 1.3f)).coerceIn(0.02f, 0.98f))
         )
     }
     points.forEachIndexed { index, point ->
+        val color = if (index % 3 == 0) secondary else primary
         drawCircle(
-            color = (if (index % 3 == 0) secondary else primary).copy(alpha = 0.55f * alphaScale),
-            radius = 1.8.dp.toPx(),
+            color = color.copy(alpha = 0.22f * alphaScale),
+            radius = 4.2.dp.toPx(),
+            center = point
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.68f * alphaScale),
+            radius = 2.1.dp.toPx(),
             center = point
         )
     }
-    val maxDistance = size.minDimension * 0.16f
+    val maxDistance = size.minDimension * 0.19f
     for (first in points.indices) {
         for (second in first + 1 until points.size) {
             val distance = (points[first] - points[second]).getDistance()
             if (distance < maxDistance) {
                 drawLine(
-                    color = primary.copy(alpha = 0.22f * (1f - distance / maxDistance) * alphaScale),
+                    color = primary.copy(alpha = 0.28f * (1f - distance / maxDistance) * alphaScale),
                     start = points[first],
                     end = points[second],
-                    strokeWidth = strokeWidth * 0.6f
+                    strokeWidth = strokeWidth * 0.65f
                 )
             }
         }
@@ -411,21 +597,33 @@ private fun DrawScope.drawLavaLamp(
     tertiary: Color,
     alphaScale: Float
 ) {
-    val twoPi = (2.0 * PI).toFloat()
-    val blobs = listOf(
-        Triple(primary, 0.28f, 0.24f),
-        Triple(secondary, 0.74f, 0.36f),
-        Triple(tertiary, 0.42f, 0.76f)
+    data class LavaBlob(
+        val color: Color,
+        val baseX: Float,
+        val startY: Float,
+        val riseSpeed: Float,
+        val wobbleFreq: Float,
+        val radiusScale: Float
     )
-    blobs.forEachIndexed { index, (color, baseX, baseY) ->
-        val x = size.width * (baseX + 0.10f * sin(twoPi * t * 0.6f + index * 1.7f))
-        val y = size.height * (baseY + 0.10f * cos(twoPi * t * 0.5f + index * 2.1f))
-        val radius = size.minDimension * (0.24f + 0.06f * sin(twoPi * t + index))
+
+    val blobs = listOf(
+        LavaBlob(primary, 0.24f, 0.15f, 0.065f, 0.85f, 0.24f),
+        LavaBlob(secondary, 0.72f, 0.42f, 0.052f, 0.72f, 0.27f),
+        LavaBlob(tertiary, 0.46f, 0.72f, 0.078f, 0.94f, 0.22f),
+        LavaBlob(primary, 0.80f, 0.88f, 0.058f, 0.68f, 0.20f),
+        LavaBlob(secondary, 0.18f, 0.60f, 0.048f, 0.80f, 0.25f),
+        LavaBlob(tertiary, 0.56f, 0.25f, 0.070f, 0.88f, 0.19f)
+    )
+    blobs.forEachIndexed { index, blob ->
+        val normY = 1.24f - ((blob.startY + t * blob.riseSpeed).mod(1.48f))
+        val x = size.width * (blob.baseX + 0.085f * sin(t * blob.wobbleFreq + index * 1.7f))
+        val y = size.height * normY
+        val radius = size.minDimension * (blob.radiusScale + 0.045f * sin(t * 0.9f + index))
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    color.copy(alpha = 0.28f * alphaScale),
-                    color.copy(alpha = 0.10f * alphaScale),
+                    blob.color.copy(alpha = 0.44f * alphaScale),
+                    blob.color.copy(alpha = 0.22f * alphaScale),
                     Color.Transparent
                 ),
                 center = Offset(x, y),
@@ -433,6 +631,18 @@ private fun DrawScope.drawLavaLamp(
             ),
             radius = radius,
             center = Offset(x, y)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f * alphaScale),
+                    Color.Transparent
+                ),
+                center = Offset(x - radius * 0.22f, y - radius * 0.22f),
+                radius = radius * 0.48f
+            ),
+            radius = radius * 0.48f,
+            center = Offset(x - radius * 0.22f, y - radius * 0.22f)
         )
     }
 }

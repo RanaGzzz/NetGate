@@ -38,13 +38,27 @@ val BlockedRedContainerDark = Color(0xFF3B1219)
 val BlockedRedContainerLight = Color(0xFFFEE2E2)
 val WarningAmber = Color(0xFFF59E0B)
 
-// Liquid Glass palette & chromatic dispersion rim stops
+// Liquid Glass palette (Dark Obsidian Liquid Glass tokens + chromatic dispersion stops)
 val LiquidGlassCyan = Color(0xFF38BDF8)
+val LiquidGlassAccentDeep = Color(0xFF0EA5E9)
+val LiquidGlassSecondaryHighlight = Color(0xFF7DD3FC)
 val LiquidGlassAqua = Color(0xFF2DD4BF)
 val LiquidGlassPrismViolet = Color(0xFFC084FC)
 val LiquidGlassPrismRose = Color(0xFFF472B6)
-val LiquidGlassDarkBg = Color(0xFF060B18)
-val LiquidGlassDarkSurface = Color(0xFF0E172A)
+val LiquidGlassDarkBgTop = Color(0xFF030407)
+val LiquidGlassDarkBg = Color(0xFF020204)
+val LiquidGlassDarkBgBottom = Color(0xFF000000)
+val LiquidGlassTopLeftSheen = Color(0xFF1E293B)
+val LiquidGlassActiveGlowPrimary = Color(0xFF0284C7)
+val LiquidGlassActiveGlowSecondary = Color(0xFF1D4ED8)
+val LiquidGlassDockTint = Color(0xFF030508)
+val LiquidGlassDarkSurface = Color(0xFF0B0E14)
+val LiquidGlassDarkSurfaceMid = Color(0xFF05070B)
+val LiquidGlassActiveSurface = Color(0xFF0F172A)
+val LiquidGlassActiveSurfaceMid = Color(0xFF060911)
+val LiquidGlassActiveSurfaceBottom = Color(0xFF020306)
+val LiquidGlassTextPrimary = Color(0xFFF8FAFC)
+val LiquidGlassTextSecondary = Color(0xFF94A3B8)
 val LiquidGlassLightBg = Color(0xFFEEF6FF)
 val LiquidGlassLightSurface = Color(0xFFFFFFFF)
 
@@ -78,15 +92,15 @@ val YouLiteDarkBg = Color(0xFF101412)
 val YouLiteDarkSurface = Color(0xFF181D1A)
 val YouLiteLightBg = Color(0xFFF6F9F6)
 
-// Obsidian Mercury + Smoked Titanium liquid-glass palette
+// Cyber Slate dark palette: obsidian dark surfaces with emerald green, emerald dark, and red hues
 val md_theme_dark_background = Color(0xFF050507)
 val md_theme_dark_surface = Color(0xFF141416)
 val md_theme_dark_surfaceVariant = Color(0xFF1F1F21)
 
-val md_theme_dark_primary = Color(0xFF38BDF8)
-val md_theme_dark_onPrimary = Color(0xFF050507)
-val md_theme_dark_secondary = Color(0xFFE2E8F0)
-val md_theme_dark_tertiary = Color(0xFFF87171)
+val md_theme_dark_primary = EmeraldBright
+val md_theme_dark_onPrimary = Color(0xFF002114)
+val md_theme_dark_secondary = EmeraldDeep
+val md_theme_dark_tertiary = BlockedRedBright
 
 val md_theme_dark_onSurface = Color(0xFFF1F5F9)
 val md_theme_dark_onSurfaceVariant = Color(0xFF94A3B8)
@@ -97,5 +111,5 @@ val ObsidianBackground = md_theme_dark_background
 val SmokedTitaniumSurface = md_theme_dark_surface
 val SmokedTitaniumSurfaceVariant = md_theme_dark_surfaceVariant
 val ObsidianCyanAccent = md_theme_dark_primary
-val ObsidianSilverAccent = md_theme_dark_secondary
-val ObsidianCoralAlert = md_theme_dark_tertiary
+val ObsidianSilverAccent = EmeraldDeep
+val ObsidianCoralAlert = BlockedRedBright

@@ -14,6 +14,8 @@ internal fun futuristicColorScheme(style: NetGateThemeStyle, dark: Boolean): Col
     NetGateThemeStyle.NEON_AURORA -> if (dark) NeonAuroraDark else NeonAuroraLight
     NetGateThemeStyle.SOLAR_FLARE -> if (dark) SolarFlareDark else SolarFlareLight
     NetGateThemeStyle.QUANTUM_ICE -> if (dark) QuantumIceDark else QuantumIceLight
+    NetGateThemeStyle.MIDNIGHT_GLASS -> if (dark) MidnightGlassDark else MidnightGlassLight
+    NetGateThemeStyle.COSMIC_NEBULA -> if (dark) CosmicNebulaDark else CosmicNebulaLight
     else -> if (dark) NeonAuroraDark else NeonAuroraLight
 }
 
@@ -207,4 +209,132 @@ private val QuantumIceLight = lightColorScheme(
     surfaceContainerHighest = Color(0xFFCCE3F1),
     outline = Color(0xFF6F8A9C),
     outlineVariant = Color(0xFFCADDEA)
+)
+
+val MidnightGlassDark = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF00354A),
+    primaryContainer = Color(0xFF074868),
+    onPrimaryContainer = Color(0xFFCBEBFF),
+    secondary = Color(0xFF7CC4FA),
+    onSecondary = Color(0xFF003353),
+    secondaryContainer = Color(0xFF133F60),
+    onSecondaryContainer = Color(0xFFCEEAFF),
+    tertiary = Color(0xFF5EEAD4),
+    onTertiary = Color(0xFF003730),
+    tertiaryContainer = Color(0xFF0F4E44),
+    onTertiaryContainer = Color(0xFFBAFBF0),
+    error = Color(0xFFFF6B7A),
+    onError = Color(0xFF3B0609),
+    errorContainer = Color(0xFF5A1822),
+    onErrorContainer = Color(0xFFFFD9DD),
+    background = Color(0xFF0A111A),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF131F2E),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF18273A),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    surfaceContainerLowest = Color(0xFF060B12),
+    surfaceContainerLow = Color(0xFF0E1724),
+    surfaceContainer = Color(0xFF131F2E),
+    surfaceContainerHigh = Color(0xFF18273A),
+    surfaceContainerHighest = Color(0xFF22344D),
+    outline = Color(0xFF4A627E),
+    outlineVariant = Color(0xFF24364D)
+)
+
+val MidnightGlassLight = lightColorScheme(
+    primary = Color(0xFF0284C7),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD3EEFF),
+    onPrimaryContainer = Color(0xFF00354E),
+    secondary = Color(0xFF026AA2),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCEEAFF),
+    onSecondaryContainer = Color(0xFF003353),
+    tertiary = Color(0xFF0D9488),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFCCFBF1),
+    onTertiaryContainer = Color(0xFF003730),
+    error = Color(0xFFDC2626),
+    onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF991B1B),
+    background = Color(0xFFF1F6FC),
+    onBackground = Color(0xFF0A1420),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0A1420),
+    surfaceVariant = Color(0xFFE2ECF7),
+    onSurfaceVariant = Color(0xFF3E5166),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF4F8FD),
+    surfaceContainer = Color(0xFFEAF1F9),
+    surfaceContainerHigh = Color(0xFFE0EBF5),
+    surfaceContainerHighest = Color(0xFFD6E3F0),
+    outline = Color(0xFF88A0B8),
+    outlineVariant = Color(0xFFC5D7E8)
+)
+
+val CosmicNebulaDark = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF00354A),
+    primaryContainer = Color(0xFF0A3B58),
+    onPrimaryContainer = Color(0xFFC6EBFF),
+    secondary = Color(0xFF7C3AED),
+    onSecondary = Color(0xFF23005A),
+    secondaryContainer = Color(0xFF40137F),
+    onSecondaryContainer = Color(0xFFEEDEFF),
+    tertiary = Color(0xFFA78BFA),
+    onTertiary = Color(0xFF270E63),
+    tertiaryContainer = Color(0xFF432884),
+    onTertiaryContainer = Color(0xFFEDDEFF),
+    error = Color(0xFFFF6B7A),
+    onError = Color(0xFF3B0609),
+    errorContainer = Color(0xFF5A1822),
+    onErrorContainer = Color(0xFFFFD9DD),
+    background = Color(0xFF0B0A16),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF161626),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1E1D33),
+    onSurfaceVariant = Color(0xFFD1D5DB),
+    surfaceContainerLowest = Color(0xFF06050E),
+    surfaceContainerLow = Color(0xFF100F1E),
+    surfaceContainer = Color(0xFF161626),
+    surfaceContainerHigh = Color(0xFF1E1D33),
+    surfaceContainerHighest = Color(0xFF2A2946),
+    outline = Color(0xFF675B88),
+    outlineVariant = Color(0xFF2C2849)
+)
+
+val CosmicNebulaLight = lightColorScheme(
+    primary = Color(0xFF0284C7),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD3EEFF),
+    onPrimaryContainer = Color(0xFF00354E),
+    secondary = Color(0xFF6D28D9),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEDE0FF),
+    onSecondaryContainer = Color(0xFF320078),
+    tertiary = Color(0xFF7C3AED),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFF0E5FF),
+    onTertiaryContainer = Color(0xFF3A0088),
+    error = Color(0xFFDC2626),
+    onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF991B1B),
+    background = Color(0xFFF7F5FE),
+    onBackground = Color(0xFF161224),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF161224),
+    surfaceVariant = Color(0xFFEDE8FA),
+    onSurfaceVariant = Color(0xFF4A445C),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF9F7FF),
+    surfaceContainer = Color(0xFFF2EEFB),
+    surfaceContainerHigh = Color(0xFFE9E3F5),
+    surfaceContainerHighest = Color(0xFFDFD8EE),
+    outline = Color(0xFF857E99),
+    outlineVariant = Color(0xFFD4CCE6)
 )

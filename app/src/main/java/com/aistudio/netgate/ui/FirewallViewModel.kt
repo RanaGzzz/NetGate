@@ -2115,6 +2115,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setBackgroundAnimationSpeed(speed: Float) {
+        viewModelScope.launch {
+            preferences.setBackgroundAnimationSpeed(speed)
+        }
+    }
+
     fun setBackgroundParallaxEnabled(enabled: Boolean) {
         viewModelScope.launch { preferences.setBackgroundParallaxEnabled(enabled) }
     }
@@ -2129,6 +2135,29 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             AppIconManager.apply(getApplication(), style)
             _snackbarMessages.trySend("App icon: ${style.title}")
         }
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHapticFeedbackEnabled(enabled) }
+    }
+
+    fun setHapticFeedbackStrength(strength: com.aistudio.netgate.data.model.HapticFeedbackStrength) {
+        viewModelScope.launch {
+            preferences.setHapticFeedbackStrength(strength)
+            _snackbarMessages.trySend("Haptic strength: ${strength.title}")
+        }
+    }
+
+    fun setHapticNavEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHapticNavEnabled(enabled) }
+    }
+
+    fun setHapticControlsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHapticControlsEnabled(enabled) }
+    }
+
+    fun setHapticAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHapticAlertsEnabled(enabled) }
     }
 
     fun clearAllRules() {

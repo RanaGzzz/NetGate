@@ -59,12 +59,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -82,6 +80,8 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.isSystemRemoveAnimationsEnabled
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
@@ -297,10 +297,14 @@ fun AppearanceSettingsAccordionBody(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
+                        val blurSliderHaptics = LocalNetGateHaptics.current
                         Slider(
                             value = sliderIntensityDraft,
                             onValueChange = { next ->
                                 val clamped = next.coerceIn(0.4f, 1.5f)
+                                if (kotlin.math.abs(clamped - sliderIntensityDraft) >= 0.03f) {
+                                    blurSliderHaptics.perform(NetGateHapticCue.SLIDER_STEP)
+                                }
                                 sliderIntensityDraft = clamped
                                 onBlurIntensityChange(clamped)
                             },
@@ -595,7 +599,7 @@ fun AppearanceSettingsAccordionBody(
 
         val navConfig = LocalBottomNavConfig.current
         val context = LocalContext.current
-        val haptic = LocalHapticFeedback.current
+        val haptics = LocalNetGateHaptics.current
 
         SettingsAccordionCard(
             title = "Bottom Navigation Bar",
@@ -639,7 +643,13 @@ fun AppearanceSettingsAccordionBody(
                     }
                     Slider(
                         value = navConfig.visibleCount.toFloat(),
-                        onValueChange = { BottomNavConfigManager.setVisibleCount(context, it.roundToInt()) },
+                        onValueChange = { next ->
+                            val rounded = next.roundToInt()
+                            if (rounded != navConfig.visibleCount) {
+                                haptics.perform(NetGateHapticCue.SLIDER_STEP)
+                            }
+                            BottomNavConfigManager.setVisibleCount(context, rounded)
+                        },
                         valueRange = 1f..maxVisibleCount.toFloat(),
                         steps = maxVisibleCount - 2,
                         modifier = Modifier
@@ -651,6 +661,56 @@ fun AppearanceSettingsAccordionBody(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                // Section: Bottom Navigation Bar Blur Effect
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val activeNavBlurLabel = navConfig.blurStyleOverride?.title
+                        ?: "Match App (${preferences.blurEngineStyle.title})"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Navigation Bar Blur",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = activeNavBlurLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("nav_blur_active_label")
+                        )
+                    }
+                    val blurChoices: List<BlurEngineStyle?> = listOf(null) + BlurEngineStyle.entries
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        blurChoices.chunked(2).forEach { rowChoices ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowChoices.forEach { style ->
+                                    val label = style?.title ?: "Match App"
+                                    val tag = "nav_blur_${style?.name?.lowercase() ?: "match_app"}"
+                                    GlassChipPill(
+                                        item = GlassTabItem(
+                                            label = label,
+                                            testTag = tag
+                                        ),
+                                        selected = navConfig.blurStyleOverride == style,
+                                        onClick = { BottomNavConfigManager.setBlurStyleOverride(context, style) },
+                                        fillWidth = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowChoices.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Section: Visible Tabs & Ordering (drag to reorder)
@@ -797,7 +857,7 @@ fun AppearanceSettingsAccordionBody(
                                                         onDragStart = {
                                                             draggedTabId = tabId
                                                             dragOffsetY = 0f
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            haptics.perform(NetGateHapticCue.REORDER_STEP)
                                                         },
                                                         onVerticalDrag = { change, dragAmount ->
                                                             change.consume()
@@ -816,7 +876,7 @@ fun AppearanceSettingsAccordionBody(
                                                                 BottomNavConfigManager.moveTab(context, currentIdx, nextIdx)
                                                                 dragOffsetY -= neighborHeight
                                                                 currentIdx = nextIdx
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                haptics.perform(NetGateHapticCue.REORDER_STEP)
                                                             }
                                                             while (currentIdx > 0 && dragOffsetY < -selfHeight * 0.55f) {
                                                                 val prevIdx = currentIdx - 1
@@ -826,7 +886,7 @@ fun AppearanceSettingsAccordionBody(
                                                                 BottomNavConfigManager.moveTab(context, currentIdx, prevIdx)
                                                                 dragOffsetY += neighborHeight
                                                                 currentIdx = prevIdx
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                haptics.perform(NetGateHapticCue.REORDER_STEP)
                                                             }
                                                         },
                                                         onDragEnd = {
@@ -857,6 +917,11 @@ fun AppearanceSettingsAccordionBody(
                                             checked = isVisible,
                                             onCheckedChange = {
                                                 val changed = BottomNavConfigManager.toggleTabVisibility(context, tabId)
+                                                if (changed) {
+                                                    haptics.performToggle(!isVisible)
+                                                } else {
+                                                    haptics.perform(NetGateHapticCue.WARNING_REJECT)
+                                                }
                                                 if (!changed && isVisible) {
                                                     Toast.makeText(
                                                         context,

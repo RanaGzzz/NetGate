@@ -19,6 +19,7 @@ import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.HapticFeedbackStrength
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.SniProxyPreset
@@ -84,9 +85,15 @@ class FirewallPreferences(private val context: Context) {
         val IS_BLUR_ANIMATION_ENABLED = booleanPreferencesKey("is_blur_animation_enabled")
         val VISUAL_PERFORMANCE_PRIORITY = stringPreferencesKey("visual_performance_priority")
         val BACKGROUND_ANIMATION = stringPreferencesKey("background_animation")
+        val BACKGROUND_ANIMATION_SPEED = floatPreferencesKey("background_animation_speed")
         val BACKGROUND_PARALLAX_ENABLED = booleanPreferencesKey("background_parallax_enabled")
         val BACKGROUND_SEASONAL_ENABLED = booleanPreferencesKey("background_seasonal_enabled")
         val APP_ICON_STYLE = stringPreferencesKey("app_icon_style")
+        val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
+        val HAPTIC_FEEDBACK_STRENGTH = stringPreferencesKey("haptic_feedback_strength")
+        val HAPTIC_NAV_ENABLED = booleanPreferencesKey("haptic_nav_enabled")
+        val HAPTIC_CONTROLS_ENABLED = booleanPreferencesKey("haptic_controls_enabled")
+        val HAPTIC_ALERTS_ENABLED = booleanPreferencesKey("haptic_alerts_enabled")
         val HOTSPOT_PROXY_ENABLED = booleanPreferencesKey("hotspot_proxy_enabled")
         val HOTSPOT_PROXY_PORT = intPreferencesKey("hotspot_proxy_port")
         val HOTSPOT_APPLY_NETGATE_FILTERS = booleanPreferencesKey("hotspot_apply_netgate_filters")
@@ -158,6 +165,9 @@ class FirewallPreferences(private val context: Context) {
         val smartProfileName = prefs[Keys.SMART_PROTECTION_PROFILE] ?: SmartProtectionProfile.BALANCED.name
         val smartProfile = SmartProtectionProfile.entries.firstOrNull { it.name == smartProfileName }
             ?: SmartProtectionProfile.BALANCED
+        val hapticStrengthName = prefs[Keys.HAPTIC_FEEDBACK_STRENGTH] ?: HapticFeedbackStrength.CRISP.name
+        val hapticStrength = HapticFeedbackStrength.entries.firstOrNull { it.name == hapticStrengthName }
+            ?: HapticFeedbackStrength.CRISP
 
         FirewallPreferencesState(
             isFirewallEnabled = prefs[Keys.IS_FIREWALL_ENABLED] ?: false,
@@ -199,9 +209,15 @@ class FirewallPreferences(private val context: Context) {
             isBlurAnimationEnabled = prefs[Keys.IS_BLUR_ANIMATION_ENABLED] ?: true,
             visualPerformancePriority = visualPerformancePriority,
             backgroundAnimation = backgroundAnimation,
+            backgroundAnimationSpeed = (prefs[Keys.BACKGROUND_ANIMATION_SPEED] ?: 1.0f).coerceIn(0.25f, 2.5f),
             backgroundParallaxEnabled = prefs[Keys.BACKGROUND_PARALLAX_ENABLED] ?: false,
             backgroundSeasonalEnabled = prefs[Keys.BACKGROUND_SEASONAL_ENABLED] ?: false,
             appIconStyle = appIconStyle,
+            hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
+            hapticFeedbackStrength = hapticStrength,
+            hapticNavEnabled = prefs[Keys.HAPTIC_NAV_ENABLED] ?: true,
+            hapticControlsEnabled = prefs[Keys.HAPTIC_CONTROLS_ENABLED] ?: true,
+            hapticAlertsEnabled = prefs[Keys.HAPTIC_ALERTS_ENABLED] ?: true,
             hotspotProxyEnabled = prefs[Keys.HOTSPOT_PROXY_ENABLED] ?: false,
             hotspotProxyPort = (prefs[Keys.HOTSPOT_PROXY_PORT] ?: 8890).coerceIn(1024, 65535),
             hotspotApplyNetGateFilters = prefs[Keys.HOTSPOT_APPLY_NETGATE_FILTERS] ?: true,
@@ -484,6 +500,12 @@ class FirewallPreferences(private val context: Context) {
         context.firewallDataStore.edit { it[Keys.BACKGROUND_ANIMATION] = style.name }
     }
 
+    suspend fun setBackgroundAnimationSpeed(speed: Float) {
+        context.firewallDataStore.edit {
+            it[Keys.BACKGROUND_ANIMATION_SPEED] = speed.coerceIn(0.25f, 2.5f)
+        }
+    }
+
     suspend fun setBackgroundParallaxEnabled(enabled: Boolean) {
         context.firewallDataStore.edit { it[Keys.BACKGROUND_PARALLAX_ENABLED] = enabled }
     }
@@ -494,6 +516,26 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun setAppIconStyle(style: AppIconStyle) {
         context.firewallDataStore.edit { it[Keys.APP_ICON_STYLE] = style.name }
+    }
+
+    suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticFeedbackStrength(strength: HapticFeedbackStrength) {
+        context.firewallDataStore.edit { it[Keys.HAPTIC_FEEDBACK_STRENGTH] = strength.name }
+    }
+
+    suspend fun setHapticNavEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.HAPTIC_NAV_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticControlsEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.HAPTIC_CONTROLS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticAlertsEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.HAPTIC_ALERTS_ENABLED] = enabled }
     }
 
     suspend fun setHotspotProxyEnabled(enabled: Boolean) {

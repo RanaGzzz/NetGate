@@ -37,9 +37,13 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.behavior
 import com.aistudio.netgate.data.model.isFuturisticPalette
 import com.aistudio.netgate.data.model.ThemeMode
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticConfig
+import com.aistudio.netgate.ui.haptics.rememberNetGateHaptics
 
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalThemeStyle = staticCompositionLocalOf { NetGateThemeStyle.NETGATE_DEFAULT }
+val LocalRawThemeStyle = staticCompositionLocalOf { NetGateThemeStyle.NETGATE_DEFAULT }
 val LocalDynamicColorEnabled = staticCompositionLocalOf { true }
 
 private val DarkColorScheme = darkColorScheme(
@@ -49,7 +53,7 @@ private val DarkColorScheme = darkColorScheme(
     onPrimaryContainer = EmeraldBright,
     secondary = WifiAccent,
     onSecondary = Color(0xFF002638),
-    secondaryContainer = Color(0xFF0C2D42),
+    secondaryContainer = EmeraldContainerDark,
     onSecondaryContainer = WifiAccent,
     tertiary = DataAccent,
     onTertiary = Color(0xFF1E103D),
@@ -107,32 +111,32 @@ private val LightColorScheme = lightColorScheme(
 private val LiquidGlassDarkColorScheme = darkColorScheme(
     primary = LiquidGlassCyan,
     onPrimary = Color(0xFF001E2E),
-    primaryContainer = Color(0xFF0B3554),
-    onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = LiquidGlassAqua,
-    onSecondary = Color(0xFF00241E),
-    secondaryContainer = Color(0xFF083933),
-    onSecondaryContainer = Color(0xFF99F6E4),
-    tertiary = LiquidGlassPrismViolet,
-    onTertiary = Color(0xFF280B47),
-    tertiaryContainer = Color(0xFF39195E),
-    onTertiaryContainer = Color(0xFFE9D5FF),
+    primaryContainer = LiquidGlassActiveSurface,
+    onPrimaryContainer = LiquidGlassSecondaryHighlight,
+    secondary = LiquidGlassSecondaryHighlight,
+    onSecondary = LiquidGlassActiveSurfaceBottom,
+    secondaryContainer = LiquidGlassDarkSurface,
+    onSecondaryContainer = LiquidGlassCyan,
+    tertiary = LiquidGlassAccentDeep,
+    onTertiary = Color(0xFF001E2E),
+    tertiaryContainer = LiquidGlassTopLeftSheen,
+    onTertiaryContainer = LiquidGlassSecondaryHighlight,
     error = BlockedRedBright,
     onError = Color(0xFF3B0609),
     errorContainer = BlockedRedContainerDark,
     onErrorContainer = BlockedRedBright,
     background = LiquidGlassDarkBg,
-    onBackground = Color(0xFFF8FAFC),
+    onBackground = LiquidGlassTextPrimary,
     surface = LiquidGlassDarkSurface,
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF17243D),
-    onSurfaceVariant = Color(0xFFAEC0D8),
-    surfaceContainerLowest = Color(0xFF040812),
-    surfaceContainerLow = Color(0xFF0D1528),
-    surfaceContainer = Color(0xFF142038),
-    surfaceContainerHigh = Color(0xFF1D2D4E),
-    outline = Color(0xFF4C6A94),
-    outlineVariant = Color(0xFF263858)
+    onSurface = LiquidGlassTextPrimary,
+    surfaceVariant = LiquidGlassActiveSurface,
+    onSurfaceVariant = LiquidGlassTextSecondary,
+    surfaceContainerLowest = LiquidGlassDarkBgBottom,
+    surfaceContainerLow = LiquidGlassDarkSurfaceMid,
+    surfaceContainer = LiquidGlassDarkSurface,
+    surfaceContainerHigh = LiquidGlassActiveSurface,
+    outline = LiquidGlassTopLeftSheen,
+    outlineVariant = LiquidGlassActiveSurfaceMid
 )
 
 private val LiquidGlassLightColorScheme = lightColorScheme(
@@ -303,7 +307,9 @@ private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
         NetGateThemeStyle.NETGATE_DEFAULT,
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> AppShapes
+        NetGateThemeStyle.QUANTUM_ICE,
+        NetGateThemeStyle.MIDNIGHT_GLASS,
+        NetGateThemeStyle.COSMIC_NEBULA -> AppShapes
         NetGateThemeStyle.LIQUID_GLASS -> Shapes(
             extraSmall = RoundedCornerShape(12.dp),
             small = RoundedCornerShape(16.dp),
@@ -415,6 +421,7 @@ fun NetGateTheme(
     blurAnimationEnabled: Boolean = true,
     visualPerformancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
     lowPowerMode: Boolean = false,
+    hapticConfig: NetGateHapticConfig = NetGateHapticConfig(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -495,12 +502,14 @@ fun NetGateTheme(
             dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
         }
         NetGateThemeStyle.NETGATE_DEFAULT -> {
-            dynamicPalette ?: if (darkTheme) ObsidianMercuryDarkColorScheme else LightColorScheme
+            if (darkTheme) ObsidianMercuryDarkColorScheme else (dynamicPalette ?: LightColorScheme)
         }
         // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> futuristicColorScheme(themeStyle, darkTheme)
+        NetGateThemeStyle.QUANTUM_ICE,
+        NetGateThemeStyle.MIDNIGHT_GLASS,
+        NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
     }
 
     val reduceTransparency by rememberReduceTransparencyState()
@@ -528,15 +537,19 @@ fun NetGateTheme(
                 behaviorStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE)
     )
 
+    val netGateHaptics = rememberNetGateHaptics(hapticConfig)
+
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
         LocalThemeStyle provides behaviorStyle,
+        LocalRawThemeStyle provides themeStyle,
         LocalDynamicColorEnabled provides (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
         LocalExpressiveMotion provides motionSpec,
         LocalPerformanceMode provides lowPowerMode,
         LocalVisualPerformancePriority provides visualPerformancePriority,
         LocalEffectivePerformancePriority provides effectivePriority,
         LocalReducedMotion provides isReducedMotion,
+        LocalNetGateHaptics provides netGateHaptics,
         LocalBlurEngineConfig provides BlurEngineConfig(
             style = blurEngineStyle,
             intensity = blurIntensity.coerceIn(0.4f, 1.5f),
@@ -556,24 +569,24 @@ fun NetGateTheme(
     }
 }
 
-// Obsidian Mercury + Smoked Titanium liquid-glass dark color scheme (reference design)
+// Cyber Slate dark color scheme: obsidian dark surfaces with emerald green, blue, and red hues
 val ObsidianMercuryDarkColorScheme = darkColorScheme(
     primary = md_theme_dark_primary,
     onPrimary = md_theme_dark_onPrimary,
-    primaryContainer = md_theme_dark_surfaceVariant,
+    primaryContainer = EmeraldContainerDark,
     onPrimaryContainer = md_theme_dark_primary,
     secondary = md_theme_dark_secondary,
     onSecondary = md_theme_dark_background,
-    secondaryContainer = md_theme_dark_surfaceVariant,
+    secondaryContainer = Color(0xFF0C2D42),
     onSecondaryContainer = md_theme_dark_secondary,
     tertiary = md_theme_dark_tertiary,
     onTertiary = md_theme_dark_background,
-    tertiaryContainer = md_theme_dark_surfaceVariant,
+    tertiaryContainer = BlockedRedContainerDark,
     onTertiaryContainer = md_theme_dark_tertiary,
-    error = md_theme_dark_tertiary,
+    error = BlockedRedBright,
     onError = md_theme_dark_background,
-    errorContainer = md_theme_dark_surfaceVariant,
-    onErrorContainer = md_theme_dark_tertiary,
+    errorContainer = BlockedRedContainerDark,
+    onErrorContainer = BlockedRedBright,
     background = md_theme_dark_background,
     onBackground = md_theme_dark_onSurface,
     surface = md_theme_dark_surface,

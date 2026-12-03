@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.R
+import com.aistudio.netgate.data.model.BlurEngineStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,7 +113,8 @@ data class BottomNavConfig(
     val iconScale: BottomNavIconScale = BottomNavIconScale.STANDARD,
     val orderedTabIds: List<BottomNavTabId> = DEFAULT_TAB_ORDER,
     val visibleTabIds: Set<BottomNavTabId> = BottomNavTabId.entries.toSet(),
-    val visibleCount: Int = DEFAULT_NAV_VISIBLE_COUNT
+    val visibleCount: Int = DEFAULT_NAV_VISIBLE_COUNT,
+    val blurStyleOverride: BlurEngineStyle? = null
 ) {
     val activeOrderedTabs: List<BottomNavTabId>
         get() = orderedTabIds.filter { it in visibleTabIds }
@@ -128,6 +130,7 @@ object BottomNavConfigManager {
     private const val KEY_KNOWN_TABS = "key_nav_known_tabs"
     private const val KEY_VISIBLE_COUNT = "key_nav_visible_count"
     private const val KEY_NUDGE_COUNT = "key_nav_nudge_count"
+    private const val KEY_BLUR_STYLE = "key_nav_blur_style"
 
     private val _configFlow = MutableStateFlow(BottomNavConfig())
     val configFlow: StateFlow<BottomNavConfig> = _configFlow.asStateFlow()
@@ -204,13 +207,18 @@ object BottomNavConfigManager {
             BottomNavTabId.entries.toSet()
         }
 
+        val blurStyleOverride = prefs.getString(KEY_BLUR_STYLE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw -> runCatching { BlurEngineStyle.valueOf(raw) }.getOrNull() }
+
         val config = BottomNavConfig(
             heightOption = height,
             widthOption = width,
             iconScale = scale,
             orderedTabIds = orderedList,
             visibleTabIds = visibleSet,
-            visibleCount = visibleCount
+            visibleCount = visibleCount,
+            blurStyleOverride = blurStyleOverride
         )
         _configFlow.value = config
 
@@ -314,6 +322,13 @@ object BottomNavConfigManager {
         persist(context, updated)
     }
 
+    fun setBlurStyleOverride(context: Context, style: BlurEngineStyle?) {
+        if (style == _configFlow.value.blurStyleOverride) return
+        val updated = _configFlow.value.copy(blurStyleOverride = style)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
     fun toggleTabVisibility(context: Context, tabId: BottomNavTabId): Boolean {
         val currentVisible = _configFlow.value.visibleTabIds
         return if (tabId in currentVisible) {
@@ -385,6 +400,7 @@ object BottomNavConfigManager {
             .putString(KEY_VISIBLE, config.visibleTabIds.joinToString(",") { it.name })
             .putString(KEY_KNOWN_TABS, BottomNavTabId.entries.joinToString(",") { it.name })
             .putInt(KEY_VISIBLE_COUNT, config.visibleCount)
+            .putString(KEY_BLUR_STYLE, config.blurStyleOverride?.name ?: "")
             .apply()
     }
 }

@@ -62,15 +62,31 @@ import androidx.compose.ui.window.DialogProperties
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.isFuturisticGlass
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.ui.theme.GlassBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.expressiveLiquidTouch
 import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.theme.BlurEngine.frostedChromaticEdge
 import com.aistudio.netgate.ui.theme.BlurEngine.liquidGlassRefractionEdge
+import com.aistudio.netgate.ui.theme.LiquidGlassAccentDeep
+import com.aistudio.netgate.ui.theme.LiquidGlassActiveGlowPrimary
+import com.aistudio.netgate.ui.theme.LiquidGlassActiveGlowSecondary
+import com.aistudio.netgate.ui.theme.LiquidGlassActiveSurface
+import com.aistudio.netgate.ui.theme.LiquidGlassActiveSurfaceBottom
+import com.aistudio.netgate.ui.theme.LiquidGlassActiveSurfaceMid
 import com.aistudio.netgate.ui.theme.LiquidGlassAqua
 import com.aistudio.netgate.ui.theme.LiquidGlassCyan
+import com.aistudio.netgate.ui.theme.LiquidGlassDarkBg
+import com.aistudio.netgate.ui.theme.LiquidGlassDarkBgBottom
+import com.aistudio.netgate.ui.theme.LiquidGlassDarkBgTop
+import com.aistudio.netgate.ui.theme.LiquidGlassDarkSurface
+import com.aistudio.netgate.ui.theme.LiquidGlassDarkSurfaceMid
 import com.aistudio.netgate.ui.theme.LiquidGlassPrismStops
+import com.aistudio.netgate.ui.theme.LiquidGlassSecondaryHighlight
+import com.aistudio.netgate.ui.theme.LiquidGlassTextSecondary
+import com.aistudio.netgate.ui.theme.LiquidGlassTopLeftSheen
 import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalDynamicColorEnabled
@@ -81,6 +97,7 @@ import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalPerformanceMode
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.liquidFrostDp
@@ -114,7 +131,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private val sharedDitherNoiseBrush: ShaderBrush by lazy { buildDitherNoiseShaderBrush() }
+internal val sharedDitherNoiseBrush: ShaderBrush by lazy { buildDitherNoiseShaderBrush() }
 
 private fun buildDitherNoiseShaderBrush(): ShaderBrush {
     val size = 64
@@ -169,6 +186,7 @@ fun frostedSheetScrimColor(): Color {
 fun FrostedBackdrop(
     isFirewallActive: Boolean,
     backgroundAnimation: BackgroundAnimationStyle = BackgroundAnimationStyle.NONE,
+    backgroundAnimationSpeed: Float = 1.0f,
     backgroundParallaxEnabled: Boolean = false,
     backgroundSeasonalEnabled: Boolean = false,
     modifier: Modifier = Modifier,
@@ -177,6 +195,7 @@ fun FrostedBackdrop(
     val isDark = LocalIsDarkTheme.current
     val blurConfig = LocalBlurEngineConfig.current
     val themeStyle = LocalThemeStyle.current
+    val rawThemeStyle = LocalRawThemeStyle.current
     val useDynamicColor = LocalDynamicColorEnabled.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val reducedMotion = LocalReducedMotion.current
@@ -241,7 +260,9 @@ fun FrostedBackdrop(
         NetGateThemeStyle.NETGATE_DEFAULT,
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> when (blurConfig.style) {
+        NetGateThemeStyle.QUANTUM_ICE,
+        NetGateThemeStyle.MIDNIGHT_GLASS,
+        NetGateThemeStyle.COSMIC_NEBULA -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0.12f
             BlurEngineStyle.SOFT_GLASS -> 0.22f
             BlurEngineStyle.ACRYLIC_PRO -> 0.30f
@@ -259,35 +280,58 @@ fun FrostedBackdrop(
     val intensityAlpha = (baseIntensityAlpha * (0.70f + 0.30f * intensityScale) * priorityAlphaScale)
         .coerceIn(0.08f, 0.65f)
 
+    val navBlurOverride = LocalBottomNavConfig.current.blurStyleOverride
+    val effectiveNavBlurStyle = navBlurOverride ?: blurConfig.style
+    val navUsesLiquid = if (navBlurOverride != null) {
+        navBlurOverride == BlurEngineStyle.LIQUID_GLASS
+    } else {
+        liquidGlassActive(themeStyle, effectiveNavBlurStyle)
+    }
     val liquidActive = !reduceTransparency &&
         !isPerformanceMode &&
         effectivePriority.allowRefraction &&
         liquidGlassActive(themeStyle, blurConfig.style)
+    val overlayLiquidActive = !reduceTransparency &&
+        !isPerformanceMode &&
+        effectivePriority.allowRefraction &&
+        (liquidGlassActive(themeStyle, blurConfig.style) ||
+            (navUsesLiquid && (navBlurOverride != null || themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)))
     val backdropLiquidState = rememberBackdropCapture(liquidActive)
-    val overlayLiquidState = rememberBackdropCapture(liquidActive)
-    // Native (non-liquid) backdrop capture for the five native materials: capture the shared
+    val overlayLiquidState = rememberBackdropCapture(overlayLiquidActive)
+    // Native (non-liquid) backdrop capture for the native materials: capture the shared
     // background into a GraphicsLayer so glass surfaces can blur the real backdrop instead of
-    // their own layer.
+    // their own layer. Also capture contentLayer whenever the bottom nav bar uses a native blur.
+    val appUsesNativeBackdrop = blurConfig.style != BlurEngineStyle.OFF && blurConfig.style != BlurEngineStyle.LIQUID_GLASS
+    val navUsesNativeBackdrop = effectiveNavBlurStyle != BlurEngineStyle.OFF &&
+        !navUsesLiquid &&
+        (navBlurOverride != null || themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)
     val nativeBackdropActive = !reduceTransparency && !isPerformanceMode &&
         effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
-        blurConfig.style != BlurEngineStyle.OFF && blurConfig.style != BlurEngineStyle.LIQUID_GLASS
+        (appUsesNativeBackdrop || navUsesNativeBackdrop)
     val nativeBackdropLayer = rememberNativeBackdrop(nativeBackdropActive)
-    val nativeContentActive = nativeBackdropActive && !liquidGlassActive(blurConfig.themeStyle, blurConfig.style)
+    val nativeContentActive = !reduceTransparency && !isPerformanceMode &&
+        effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
+        navUsesNativeBackdrop
     val nativeContentLayer = rememberNativeBackdrop(nativeContentActive)
     val nativeDensity = LocalDensity.current
     val nativeLayoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-    val backdropOriginState = remember { mutableStateOf(Offset.Zero) }
-    val nativeBackdropHolder = remember(nativeBackdropLayer) {
-        nativeBackdropLayer?.let { NativeBackdropBlurHolder(it, nativeContentLayer, nativeDensity, nativeLayoutDirection) }
+    val nativeGraphicsContext = androidx.compose.ui.platform.LocalGraphicsContext.current
+    val backdropOriginState = remember { mutableStateOf(Offset.Unspecified) }
+    val nativeBackdropHolder = remember(nativeBackdropLayer, nativeContentLayer, nativeDensity, nativeLayoutDirection, nativeGraphicsContext) {
+        nativeBackdropLayer?.let {
+            NativeBackdropBlurHolder(it, nativeContentLayer, nativeDensity, nativeLayoutDirection, nativeGraphicsContext)
+        }
     }
     if (nativeBackdropHolder != null) nativeBackdropHolder.backdropOriginState = backdropOriginState
     DisposableEffect(nativeBackdropHolder) {
         onDispose { nativeBackdropHolder?.release() }
     }
-    // Pre-register the modal-radius bucket so cards (which use modalBlurDp) find a shared layer.
-    val modalBlurRadiusPx = if (nativeBackdropActive) with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() } else 0f
+    // Pre-register the modal-radius bucket (backdrop-only, exclude contentLayer) so cards find a shared layer.
+    val modalBlurRadiusPx = if (nativeBackdropActive && appUsesNativeBackdrop) {
+        with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
+    } else 0f
     val modalBucketLayer = if (modalBlurRadiusPx > 0f) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
-    if (modalBucketLayer != null) nativeBackdropHolder?.ensureBucket(modalBlurRadiusPx, modalBucketLayer)
+    if (modalBucketLayer != null) nativeBackdropHolder?.ensureBucket(modalBlurRadiusPx, modalBucketLayer, includeContent = false)
 
     CompositionLocalProvider(
         LocalNativeBackdropLayer provides nativeBackdropLayer,
@@ -328,11 +372,21 @@ fun FrostedBackdrop(
                         backdropOriginState.value = coords.positionInWindow()
                     }
             ) {
-                if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE) {
+                if (rawThemeStyle.isFuturisticGlass) {
+                    GlassBackdrop(
+                        style = rawThemeStyle,
+                        darkTheme = isDark,
+                        animate = shouldAnimateDrift
+                    )
+                } else if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE) {
                     LiteTonalBackdropCanvas(
                         primary = primaryGlowState.value,
                         secondary = secondary,
                         isDark = isDark
+                    )
+                } else if (isDark && themeStyle == NetGateThemeStyle.LIQUID_GLASS) {
+                    DarkObsidianLiquidBackdropCanvas(
+                        isConnected = isFirewallActive
                     )
                 } else {
                     AuroraBackdropCanvas(
@@ -353,6 +407,7 @@ fun FrostedBackdrop(
 
                 AnimatedAppBackground(
                     style = backgroundAnimation,
+                    speedMultiplier = backgroundAnimationSpeed,
                     parallaxEnabled = backgroundParallaxEnabled,
                     seasonalEnabled = backgroundSeasonalEnabled,
                     modifier = Modifier.matchParentSize()
@@ -383,6 +438,55 @@ fun FrostedBackdrop(
         }
     }
 }
+}
+
+@Composable
+private fun DarkObsidianLiquidBackdropCanvas(
+    isConnected: Boolean
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    LiquidGlassDarkBgTop,
+                    LiquidGlassDarkBg,
+                    LiquidGlassDarkBgBottom
+                )
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    LiquidGlassTopLeftSheen.copy(alpha = 0.16f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.14f, size.height * 0.08f),
+                radius = size.maxDimension * 0.72f
+            )
+        )
+        if (isConnected) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        LiquidGlassActiveGlowPrimary.copy(alpha = 0.22f),
+                        LiquidGlassActiveGlowSecondary.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.24f),
+                    radius = size.maxDimension * 0.68f
+                )
+            )
+        }
+        // Haze/backdrop base + idle/active tint
+        drawRect(color = LiquidGlassDarkBg.copy(alpha = 0.18f))
+        drawRect(
+            color = if (isConnected) {
+                LiquidGlassAccentDeep.copy(alpha = 0.045f)
+            } else {
+                LiquidGlassTextSecondary.copy(alpha = 0.02f)
+            }
+        )
+    }
 }
 
 @Composable
@@ -433,8 +537,9 @@ private fun AuroraBackdropCanvas(
     }
 
     // Morph uses a deeper teal/blue + accent wash layered smoothly under an offscreen blurred canvas
-    val morphTeal = if (useDynamicColor) secondary else LiquidGlassAqua
-    val morphBlue = if (useDynamicColor) tertiary else LiquidGlassCyan
+    val currentThemeStyle = LocalThemeStyle.current
+    val morphTeal = if (currentThemeStyle == NetGateThemeStyle.NETGATE_DEFAULT || useDynamicColor) secondary else LiquidGlassAqua
+    val morphBlue = if (currentThemeStyle == NetGateThemeStyle.NETGATE_DEFAULT) tertiary else if (useDynamicColor) tertiary else LiquidGlassCyan
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(
@@ -468,7 +573,7 @@ private fun AuroraBackdropCanvas(
             val driftX = sin(phase).toFloat() * size.width * driftAmp
             val driftY = cos(phase * 0.85).toFloat() * size.height * (driftAmp * 0.9f)
             val breath = 1f + (if (isMorph) 0.12f else 0.07f) * sin(phase * 1.5).toFloat()
-            val scaleBoost = if (isDark) 1.0f else 0.80f
+            val scaleBoost = if (!isDark) 0.80f else 1.0f
 
             if (isMorph) {
                 val angleCos = cos(phase * 0.5).toFloat()
@@ -604,7 +709,7 @@ fun FrostedSurface(
     val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
     val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
     val nativeDensity = LocalDensity.current
-    val surfaceOffsetState = remember { mutableStateOf(Offset.Zero) }
+    val surfaceOffsetState = remember { mutableStateOf(Offset.Unspecified) }
     val useDynamicColor = LocalDynamicColorEnabled.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val isPerformanceMode = LocalPerformanceMode.current
@@ -638,6 +743,9 @@ fun FrostedSurface(
     val material = GlassMaterialResolver.resolve(blurConfig.style, blurConfig.themeStyle)
     val materialProfile = material.profile
     val nativeBackdropRadiusPx = if (nativeBackdropHolder == null ||
+        useFletchLiquid ||
+        blurConfig.style == BlurEngineStyle.OFF ||
+        blurConfig.style == BlurEngineStyle.LIQUID_GLASS ||
         effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY ||
         reduceTransparency || isPerformanceMode
     ) 0f else with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
@@ -667,7 +775,9 @@ fun FrostedSurface(
         NetGateThemeStyle.NETGATE_DEFAULT,
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> if (isDark) {
+        NetGateThemeStyle.QUANTUM_ICE,
+        NetGateThemeStyle.MIDNIGHT_GLASS,
+        NetGateThemeStyle.COSMIC_NEBULA -> if (isDark) {
             blurConfig.style.tintAlphaDark
         } else {
             blurConfig.style.tintAlphaLight
@@ -730,8 +840,13 @@ fun FrostedSurface(
         NetGateThemeStyle.NETGATE_DEFAULT,
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> blurConfig.style.highlightStrength
+        NetGateThemeStyle.QUANTUM_ICE,
+        NetGateThemeStyle.MIDNIGHT_GLASS,
+        NetGateThemeStyle.COSMIC_NEBULA -> blurConfig.style.highlightStrength
     } * priorityHighlightScale
+
+    val isLiquidObsidianDark = isDark && themeStyle == NetGateThemeStyle.LIQUID_GLASS
+    val isLiquidObsidianActive = resolvedAccent != null || glowAccent != null
 
     val outlineColor = MaterialTheme.colorScheme.outline
     val morphAccentPrimary = MaterialTheme.colorScheme.primary
@@ -739,6 +854,7 @@ fun FrostedSurface(
     val borderBrush = borderBrushOverride ?: remember(
         isDark,
         resolvedAccent,
+        glowAccent,
         sheenStrength,
         outlineColor,
         themeStyle,
@@ -755,6 +871,26 @@ fun FrostedSurface(
                     outlineColor.copy(alpha = 0.45f)
                 )
             )
+            isLiquidObsidianDark && !isLiquidObsidianActive -> {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.03f),
+                        Color.Black.copy(alpha = 0.90f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                )
+            }
+            isLiquidObsidianDark && isLiquidObsidianActive -> {
+                Brush.linearGradient(
+                    colors = listOf(
+                        LiquidGlassSecondaryHighlight.copy(alpha = 0.48f),
+                        LiquidGlassCyan.copy(alpha = 0.14f),
+                        Color(0xFF020408).copy(alpha = 0.85f),
+                        LiquidGlassActiveGlowPrimary.copy(alpha = 0.34f)
+                    )
+                )
+            }
             themeStyle == NetGateThemeStyle.LIQUID_GLASS && resolvedAccent == null -> {
                 Brush.linearGradient(
                     colors = LiquidGlassPrismStops.mapIndexed { idx, stop ->
@@ -821,8 +957,36 @@ fun FrostedSurface(
         }
     }
 
-    val sheenBrush = remember(isDark, sheenStrength, themeStyle, isMorph) {
-        if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE && !isMorph) {
+    val liquidObsidianBodyBrush = remember(isLiquidObsidianDark, isLiquidObsidianActive) {
+        if (!isLiquidObsidianDark) {
+            null
+        } else if (isLiquidObsidianActive) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    LiquidGlassActiveSurface.copy(alpha = 0.58f),
+                    LiquidGlassActiveSurfaceMid.copy(alpha = 0.78f),
+                    LiquidGlassActiveSurfaceBottom.copy(alpha = 0.92f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    LiquidGlassDarkSurface.copy(alpha = 0.64f),
+                    LiquidGlassDarkSurfaceMid.copy(alpha = 0.84f),
+                    LiquidGlassDarkBg.copy(alpha = 0.95f)
+                )
+            )
+        }
+    }
+
+    val liquidObsidianHazeTint = if (isLiquidObsidianActive) {
+        LiquidGlassAccentDeep.copy(alpha = 0.045f).compositeOver(LiquidGlassDarkBg)
+    } else {
+        LiquidGlassTextSecondary.copy(alpha = 0.02f).compositeOver(LiquidGlassDarkBg)
+    }
+
+    val sheenBrush = remember(isDark, sheenStrength, themeStyle, isMorph, isLiquidObsidianDark) {
+        if (isLiquidObsidianDark || (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE && !isMorph)) {
             Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         } else {
             Brush.verticalGradient(
@@ -843,7 +1007,8 @@ fun FrostedSurface(
         }
     }
 
-    val glintModifier = if ((motionSpec.enableCornerGlints || isMorph) &&
+    val glintModifier = if (!isLiquidObsidianDark &&
+        (motionSpec.enableCornerGlints || isMorph) &&
         effectivePriority.allowRefraction &&
         !reduceTransparency
     ) {
@@ -874,7 +1039,8 @@ fun FrostedSurface(
     }
 
     val cardFrostDp = materialProfile.scaledCardFrost(intensityScale).dp
-    val enableOpticalFrostLayer = blurConfig.style != BlurEngineStyle.OFF &&
+    val enableOpticalFrostLayer = !isLiquidObsidianDark &&
+        blurConfig.style != BlurEngineStyle.OFF &&
         themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE &&
         !isBatteryEfficiency &&
         !reduceTransparency
@@ -883,7 +1049,7 @@ fun FrostedSurface(
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val ditherBrush = sharedDitherNoiseBrush
 
-    val borderWidth = if (reduceTransparency) {
+    val borderWidth = if (reduceTransparency || isLiquidObsidianDark) {
         1.dp
     } else if (themeStyle == NetGateThemeStyle.LIQUID_GLASS || isMorph) {
         (blurConfig.style.borderWidthDp * 1.05f).dp
@@ -912,7 +1078,7 @@ fun FrostedSurface(
                     Modifier.liquidGlassSurface(
                         state = activeLiquidState!!,
                         recipe = LiquidGlassMaterial.liquidRecipe(
-                            tint = glassFill,
+                            tint = if (isLiquidObsidianDark) liquidObsidianHazeTint.copy(alpha = 0.22f) else glassFill,
                             intensityScale = intensityScale,
                             frostDp = cardFrostDp
                         ),
@@ -930,14 +1096,15 @@ fun FrostedSurface(
                     shape = shape,
                     surfaceOffsetState = surfaceOffsetState,
                     backdropOriginState = nativeBackdropOriginState,
-                    radiusPx = nativeBackdropRadiusPx
+                    radiusPx = nativeBackdropRadiusPx,
+                    saturation = materialProfile.backdropSaturation
                 )
             )
             .onGloballyPositioned { coords ->
                 surfaceOffsetState.value = coords.positionInWindow()
             },
         shape = shape,
-        color = if (useFletchLiquid) Color.Transparent else glassFill,
+        color = if (useFletchLiquid || isLiquidObsidianDark) Color.Transparent else glassFill,
         shadowElevation = elevation,
         border = BorderStroke(
             width = borderWidth,
@@ -951,7 +1118,16 @@ fun FrostedSurface(
                 modifier = Modifier
                     .clip(shape)
                     .then(
-                        if (motionSpec.enableRefractionShader) {
+                        if (liquidObsidianBodyBrush != null) {
+                            Modifier.background(liquidObsidianBodyBrush)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(
+                        if (isLiquidObsidianDark) {
+                            Modifier
+                        } else if (motionSpec.enableRefractionShader) {
                             Modifier.liquidGlassRefractionEdge(
                                 enabled = true,
                                 shape = shape
@@ -966,7 +1142,7 @@ fun FrostedSurface(
                     .background(sheenBrush)
                     .then(
                         // OFF stays genuinely non-blurred: no material signature is drawn for it.
-                        if (blurConfig.style == BlurEngineStyle.OFF) {
+                        if (blurConfig.style == BlurEngineStyle.OFF || isLiquidObsidianDark) {
                             Modifier
                         } else {
                             Modifier.glassMaterialSignature(
@@ -999,32 +1175,29 @@ fun FrostedSurface(
                                         color = Color.White.copy(alpha = veilAlpha)
                                     )
                                 }
-                                val topSpot = Offset(size.width * 0.14f, size.height * 0.08f)
-                                drawCircle(
+                                val topSpot = Offset(size.width * 0.14f, size.height * 0.06f)
+                                drawRect(
                                     brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            ((if (isHueTheme) resolvedAccent else null) ?: primaryColor).copy(alpha = glowStrength),
-                                            Color.Transparent
+                                        colorStops = arrayOf(
+                                            0.0f to ((if (isHueTheme) resolvedAccent else null) ?: primaryColor).copy(alpha = glowStrength * 0.78f),
+                                            0.50f to ((if (isHueTheme) resolvedAccent else null) ?: primaryColor).copy(alpha = glowStrength * 0.24f),
+                                            1.0f to Color.Transparent
                                         ),
                                         center = topSpot,
-                                        radius = size.maxDimension * 0.58f
-                                    ),
-                                    center = topSpot,
-                                    radius = size.maxDimension * 0.58f
+                                        radius = (size.maxDimension * 0.95f).coerceAtLeast(1f)
+                                    )
                                 )
-                                val bottomSpot = Offset(size.width * 0.90f, size.height * 0.92f)
-                                drawCircle(
+                                val bottomSpot = Offset(size.width * 0.90f, size.height * 0.94f)
+                                drawRect(
                                     brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            secondaryColor.copy(alpha = (glowStrength * 0.88f).coerceAtMost(0.40f)),
-                                            tertiaryColor.copy(alpha = (glowStrength * 0.45f).coerceAtMost(0.25f)),
-                                            Color.Transparent
+                                        colorStops = arrayOf(
+                                            0.0f to secondaryColor.copy(alpha = (glowStrength * 0.58f).coerceAtMost(0.28f)),
+                                            0.55f to tertiaryColor.copy(alpha = (glowStrength * 0.22f).coerceAtMost(0.14f)),
+                                            1.0f to Color.Transparent
                                         ),
                                         center = bottomSpot,
-                                        radius = size.maxDimension * 0.52f
-                                    ),
-                                    center = bottomSpot,
-                                    radius = size.maxDimension * 0.52f
+                                        radius = (size.maxDimension * 0.92f).coerceAtLeast(1f)
+                                    )
                                 )
                                 if (renderBudget.allowGrain && materialProfile.grain > 0f) {
                                     drawRect(
@@ -1094,12 +1267,12 @@ fun FrostedSheetContainer(
         !reduceTransparency
     val ditherBrush = sharedDitherNoiseBrush
 
-    // Sheet scrim opacity derives from the resolved material tint, not a parallel style table.
-    val basePresetSheetAlpha = (0.86f + 0.12f * sheetMaterialProfile.tintAlpha(isDark))
-        .coerceIn(0.90f, 0.99f)
+    // Keep sheet scrim solid enough that main-screen animations/cards never ghost through Soft Glass or Ultra Frost.
+    val basePresetSheetAlpha = (0.955f + 0.038f * sheetMaterialProfile.tintAlpha(isDark))
+        .coerceIn(0.955f, 0.992f)
     val baseSheetAlpha = when {
-        reduceTransparency -> 0.98f
-        isBatteryEfficiency -> (basePresetSheetAlpha + 0.04f).coerceAtMost(0.97f)
+        reduceTransparency -> 0.99f
+        isBatteryEfficiency -> (basePresetSheetAlpha + 0.02f).coerceAtMost(0.99f)
         else -> basePresetSheetAlpha
     }
 
@@ -1115,30 +1288,32 @@ fun FrostedSheetContainer(
             val meshAlpha = if (blurConfig.style == BlurEngineStyle.OFF) {
                 0f
             } else {
-                sheetMaterialProfile.edgeLighting * (if (isDark) 0.42f else 0.33f) *
-                    intensityScale.coerceAtMost(1.35f) * (if (isBatteryEfficiency) 0.65f else 1f)
+                (sheetMaterialProfile.edgeLighting * (if (isDark) 0.16f else 0.14f) *
+                    intensityScale.coerceAtMost(1.20f) * (if (isBatteryEfficiency) 0.65f else 1f))
+                    .coerceAtMost(0.22f)
             }
+            val isLiquidObsidianSheet = isDark && themeStyle == NetGateThemeStyle.LIQUID_GLASS
             val c1 = when {
+                isLiquidObsidianSheet -> LiquidGlassActiveGlowPrimary
                 isMorph && !useDynamicColor -> LiquidGlassAqua
                 themeStyle == NetGateThemeStyle.LIQUID_GLASS -> LiquidGlassCyan
                 else -> primaryColor
             }
             val c2 = when {
+                isLiquidObsidianSheet -> LiquidGlassCyan
                 isMorph && !useDynamicColor -> LiquidGlassCyan
                 themeStyle == NetGateThemeStyle.LIQUID_GLASS -> LiquidGlassAqua
                 else -> secondaryColor
             }
-            val c3 = if (themeStyle == NetGateThemeStyle.LIQUID_GLASS) {
-                com.aistudio.netgate.ui.theme.LiquidGlassPrismViolet
-            } else {
-                tertiaryColor
+            val c3 = when {
+                isLiquidObsidianSheet -> LiquidGlassTopLeftSheen
+                themeStyle == NetGateThemeStyle.LIQUID_GLASS -> com.aistudio.netgate.ui.theme.LiquidGlassPrismViolet
+                else -> tertiaryColor
             }
-            val sheetBlurDp = if (isBatteryEfficiency) 0f else blurConfig.style.modalBlurDp * 1.45f * intensityScale
 
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .then(
                         if (sheetLiquidState != null) {
                             Modifier.glassCaptureRoot(sheetLiquidState)
@@ -1146,63 +1321,60 @@ fun FrostedSheetContainer(
                             Modifier
                         }
                     )
-                    .then(
-                        if (sheetBlurDp > 0.5f) {
-                            Modifier.blurEngineBackdrop(
-                                radius = sheetBlurDp.dp,
-                                saturation = blurConfig.style.saturationBoost * effectivePriority.saturationBoostScale
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
             ) {
                 val p = progressState.value * 2.0 * PI
-                val dx = sin(p).toFloat() * size.width * 0.08f
-                val dy = cos(p * 0.85).toFloat() * size.height * 0.06f
+                val dx = sin(p).toFloat() * size.width * 0.06f
+                val dy = cos(p * 0.85).toFloat() * size.height * 0.05f
 
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            sheetSurfaceColor.copy(alpha = (baseSheetAlpha * 0.85f).coerceIn(0.45f, 0.92f)),
-                            sheetSurfaceColor.copy(alpha = (baseSheetAlpha * 0.96f).coerceIn(0.55f, 0.96f))
+                            sheetSurfaceColor.copy(alpha = (baseSheetAlpha * 0.94f).coerceIn(0.90f, 0.98f)),
+                            sheetSurfaceColor.copy(alpha = (baseSheetAlpha * 0.98f).coerceIn(0.94f, 0.99f))
                         )
                     )
                 )
-                val center1 = Offset(size.width * 0.16f + dx, size.height * 0.16f + dy)
-                drawCircle(
+                val fullRadius = size.maxDimension.coerceAtLeast(1f) * 1.05f
+                val center1 = Offset(size.width * 0.16f + dx, size.height * 0.14f + dy)
+                drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(c1.copy(alpha = meshAlpha.coerceAtMost(0.55f)), Color.Transparent),
+                        colorStops = arrayOf(
+                            0.0f to c1.copy(alpha = meshAlpha),
+                            0.48f to c1.copy(alpha = meshAlpha * 0.35f),
+                            1.0f to Color.Transparent
+                        ),
                         center = center1,
-                        radius = size.maxDimension * 0.62f
-                    ),
-                    center = center1,
-                    radius = size.maxDimension * 0.62f
+                        radius = fullRadius
+                    )
                 )
                 val center2 = Offset(size.width * 0.88f - dx, size.height * 0.44f + dy)
-                drawCircle(
+                drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(c2.copy(alpha = (meshAlpha * 0.90f).coerceAtMost(0.50f)), Color.Transparent),
+                        colorStops = arrayOf(
+                            0.0f to c2.copy(alpha = meshAlpha * 0.82f),
+                            0.48f to c2.copy(alpha = meshAlpha * 0.28f),
+                            1.0f to Color.Transparent
+                        ),
                         center = center2,
-                        radius = size.maxDimension * 0.54f
-                    ),
-                    center = center2,
-                    radius = size.maxDimension * 0.54f
+                        radius = fullRadius * 0.95f
+                    )
                 )
-                val center3 = Offset(size.width * 0.28f - dy, size.height * 0.82f - dx)
-                drawCircle(
+                val center3 = Offset(size.width * 0.28f - dy, size.height * 0.84f - dx)
+                drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(c3.copy(alpha = (meshAlpha * 0.82f).coerceAtMost(0.45f)), Color.Transparent),
+                        colorStops = arrayOf(
+                            0.0f to c3.copy(alpha = meshAlpha * 0.70f),
+                            0.48f to c3.copy(alpha = meshAlpha * 0.22f),
+                            1.0f to Color.Transparent
+                        ),
                         center = center3,
-                        radius = size.maxDimension * 0.56f
-                    ),
-                    center = center3,
-                    radius = size.maxDimension * 0.56f
+                        radius = fullRadius * 0.95f
+                    )
                 )
                 if (effectivePriority.allowNoiseGrain && blurConfig.style.grainStrength > 0f) {
                     drawRect(
                         brush = ditherBrush,
-                        alpha = (blurConfig.style.grainStrength * 1.15f).coerceIn(0.08f, 0.30f)
+                        alpha = (blurConfig.style.grainStrength * 0.85f).coerceIn(0.04f, 0.18f)
                     )
                 }
             }
@@ -1215,8 +1387,16 @@ fun FrostedSheetContainer(
                 .frostedChromaticEdge(shape = sheetTopShape)
         )
 
+        val clearedBackdropOrigin = remember { mutableStateOf(Offset.Zero) }
+        val clearedContentOrigin = remember { mutableStateOf(Offset.Zero) }
         CompositionLocalProvider(
             LocalBackdropLiquidState provides sheetLiquidState,
+            LocalOverlayLiquidState provides null,
+            LocalNativeBackdropBlurHolder provides null,
+            LocalNativeBackdropLayer provides null,
+            LocalNativeContentLayer provides null,
+            LocalNativeBackdropOrigin provides clearedBackdropOrigin,
+            LocalNativeContentOrigin provides clearedContentOrigin,
             LocalContentColor provides MaterialTheme.colorScheme.onSurface
         ) {
             content()
@@ -1244,10 +1424,17 @@ fun FrostedAlertDialog(
         onDismissRequest = onDismissRequest,
         properties = properties
     ) {
-        // Clear cross-window liquid state so FrostedSurface inside Dialog renders crisp optical glass
+        val clearedBackdropOrigin = remember { mutableStateOf(Offset.Zero) }
+        val clearedContentOrigin = remember { mutableStateOf(Offset.Zero) }
+        // Clear cross-window liquid & native backdrop state so FrostedSurface inside Dialog renders crisp optical glass
         CompositionLocalProvider(
             LocalBackdropLiquidState provides null,
-            LocalOverlayLiquidState provides null
+            LocalOverlayLiquidState provides null,
+            LocalNativeBackdropBlurHolder provides null,
+            LocalNativeBackdropLayer provides null,
+            LocalNativeContentLayer provides null,
+            LocalNativeBackdropOrigin provides clearedBackdropOrigin,
+            LocalNativeContentOrigin provides clearedContentOrigin
         ) {
             FrostedSurface(
                 modifier = modifier

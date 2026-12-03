@@ -166,21 +166,22 @@ import com.aistudio.netgate.ui.components.HotspotAndWifiContent
 import com.aistudio.netgate.ui.components.ImportRulesDialog
 import com.aistudio.netgate.ui.components.VpnDpiLogsSheet
 import com.aistudio.netgate.ui.components.VpnGuardContent
+import com.aistudio.netgate.ui.components.BottomNavTabId
+import com.aistudio.netgate.ui.components.DEFAULT_TAB_ORDER
+import com.aistudio.netgate.ui.components.LocalBottomNavConfig
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.websiteManagementItems
+import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
-import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
-import com.aistudio.netgate.ui.theme.liquidGlassActive
-import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquefiable
 import kotlinx.coroutines.launch
@@ -307,6 +308,7 @@ fun FirewallScreen(
     FrostedBackdrop(
         isFirewallActive = isFirewallActive,
         backgroundAnimation = uiState.preferences.backgroundAnimation,
+        backgroundAnimationSpeed = uiState.preferences.backgroundAnimationSpeed,
         backgroundParallaxEnabled = uiState.preferences.backgroundParallaxEnabled,
         backgroundSeasonalEnabled = uiState.preferences.backgroundSeasonalEnabled,
         modifier = modifier
@@ -607,12 +609,17 @@ fun FirewallScreen(
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        val activeStyle = LocalThemeStyle.current
                         val overlayLiquidState = LocalOverlayLiquidState.current
+                        val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
                         val nativeContentLayer = LocalNativeContentLayer.current
                         val nativeContentOriginState = LocalNativeContentOrigin.current
                         val nativeContentDensity = LocalDensity.current
-                        val activeScreenKey = Pair(uiState.currentDestination, isSniDpiSelected)
+                        val bottomNavConfig = LocalBottomNavConfig.current
+                        val activeScreenKey = resolveActiveNavTabId(
+                            destination = uiState.currentDestination,
+                            isSniDpiSelected = isSniDpiSelected,
+                            dataUsageSubTab = uiState.dataUsageState.selectedSubTab
+                        )
                         AnimatedContent(
                             targetState = activeScreenKey,
                             transitionSpec = {
@@ -620,7 +627,8 @@ fun FirewallScreen(
                                     (EnterTransition.None togetherWith ExitTransition.None)
                                         .using(SizeTransform(clip = false))
                                 } else {
-                                    val forward = navOrderIndex(targetState) >= navOrderIndex(initialState)
+                                    val forward = navOrderIndex(targetState, bottomNavConfig.orderedTabIds) >=
+                                        navOrderIndex(initialState, bottomNavConfig.orderedTabIds)
                                     val screenDuration = MotionTokens.screenDurationMillis(effectivePriority, reducedMotion)
                                     val fadeEnterMs = (screenDuration * 0.82f).toInt().coerceAtLeast(80)
                                     val exitMs = (screenDuration * 0.76f).toInt().coerceAtLeast(70)
@@ -649,13 +657,6 @@ fun FirewallScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(
-                                    if (liquidGlassActive(activeStyle, LocalBlurEngineConfig.current.style) && overlayLiquidState != null) {
-                                        Modifier.liquefiable(overlayLiquidState)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .then(
                                     if (nativeContentLayer != null) {
                                         Modifier
                                             .onGloballyPositioned { coords -> nativeContentOriginState.value = coords.positionInWindow() }
@@ -665,12 +666,13 @@ fun FirewallScreen(
                                                     layoutDirection,
                                                     IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
                                                 ) { this@drawWithContent.drawContent() }
+                                                nativeBackdropHolder?.let { it.currentContentFrameId += 1 }
                                                 this@drawWithContent.drawContent()
                                             }
                                     } else Modifier
                                 )
-                        ) { (destination, sniDpiActive) ->
-                            if (sniDpiActive) {
+                        ) { targetTab ->
+                            if (targetTab == BottomNavTabId.SNI_DPI) {
                                 SniDpiContent(
                                     state = uiState.websiteBlockerState,
                                     isFirewallActive = isFirewallActive,
@@ -697,8 +699,22 @@ fun FirewallScreen(
                                     onReportFalsePositive = viewModel::reportFalsePositive,
                                     onNotifyCopied = viewModel::notifyFilterLogAction
                                 )
-                            } else when (destination) {
+                            } else when (targetTab.toAppDestination()) {
                                 AppDestination.DATA_USAGE -> {
+                                    val scopedDataUsageState = when (targetTab) {
+                                        BottomNavTabId.WIFI ->
+                                            uiState.dataUsageState.copy(selectedSubTab = DataUsageSubTab.WIFI)
+                                        BottomNavTabId.SPEED_TEST ->
+                                            uiState.dataUsageState.copy(selectedSubTab = DataUsageSubTab.SPEED_TEST)
+                                        else -> if (
+                                            uiState.dataUsageState.selectedSubTab == DataUsageSubTab.WIFI ||
+                                            uiState.dataUsageState.selectedSubTab == DataUsageSubTab.SPEED_TEST
+                                        ) {
+                                            uiState.dataUsageState.copy(selectedSubTab = DataUsageSubTab.OVERVIEW)
+                                        } else {
+                                            uiState.dataUsageState
+                                        }
+                                    }
                                     val activeNetLabel = when (uiState.effectiveNetworkType) {
                                         ActiveNetworkType.WIFI -> "Wi-Fi"
                                         ActiveNetworkType.MOBILE_DATA -> "Mobile Data"
@@ -706,7 +722,7 @@ fun FirewallScreen(
                                         ActiveNetworkType.NONE -> "Offline"
                                     }
                                     DataUsageContent(
-                                        state = uiState.dataUsageState,
+                                        state = scopedDataUsageState,
                                         liveTelemetry = uiState.liveTelemetry,
                                         isFirewallActive = isFirewallActive,
                                         isDeepMonitorEnabled = uiState.preferences.isDeepMonitorEnabled,
@@ -1359,6 +1375,11 @@ fun FirewallScreen(
                 showBackgroundSheet = true
             },
             onAppIconChange = viewModel::setAppIconStyle,
+            onToggleHapticsEnabled = viewModel::setHapticFeedbackEnabled,
+            onHapticStrengthChange = viewModel::setHapticFeedbackStrength,
+            onToggleNavHaptics = viewModel::setHapticNavEnabled,
+            onToggleControlsHaptics = viewModel::setHapticControlsEnabled,
+            onToggleAlertsHaptics = viewModel::setHapticAlertsEnabled,
             onReplayStartupAnimation = {
                 viewModel.closeSettings()
                 onReplayStartupAnimation()
@@ -1485,6 +1506,7 @@ fun FirewallScreen(
         BackgroundAnimationSheet(
             preferences = uiState.preferences,
             onSelectAnimation = viewModel::setBackgroundAnimation,
+            onAnimationSpeedChange = viewModel::setBackgroundAnimationSpeed,
             onToggleParallax = viewModel::setBackgroundParallaxEnabled,
             onToggleSeasonal = viewModel::setBackgroundSeasonalEnabled,
             onDismiss = { showBackgroundSheet = false }
@@ -1516,21 +1538,47 @@ fun FirewallScreen(
     }
 }
 
-private fun navOrderIndex(key: Pair<AppDestination, Boolean>): Int =
-    if (key.second) {
-        2
-    } else {
-        when (key.first) {
-            AppDestination.FIREWALL -> 0
-            AppDestination.WEBSITES -> 1
-            AppDestination.VPN_GUARD -> 3
-            AppDestination.DNS -> 4
-            AppDestination.HOTSPOT -> 5
-            AppDestination.DATA_USAGE -> 6
-            AppDestination.SYSTEM_PERFORMANCE -> 7
-            AppDestination.TOOLS -> 8
-        }
+private fun resolveActiveNavTabId(
+    destination: AppDestination,
+    isSniDpiSelected: Boolean,
+    dataUsageSubTab: DataUsageSubTab
+): BottomNavTabId = when {
+    isSniDpiSelected -> BottomNavTabId.SNI_DPI
+    destination == AppDestination.FIREWALL -> BottomNavTabId.FIREWALL
+    destination == AppDestination.WEBSITES -> BottomNavTabId.AD_BLOCKER
+    destination == AppDestination.VPN_GUARD -> BottomNavTabId.VPN
+    destination == AppDestination.DNS -> BottomNavTabId.DNS
+    destination == AppDestination.HOTSPOT -> BottomNavTabId.HOTSPOT
+    destination == AppDestination.DATA_USAGE -> when (dataUsageSubTab) {
+        DataUsageSubTab.WIFI -> BottomNavTabId.WIFI
+        DataUsageSubTab.SPEED_TEST -> BottomNavTabId.SPEED_TEST
+        else -> BottomNavTabId.USAGE
     }
+    destination == AppDestination.SYSTEM_PERFORMANCE -> BottomNavTabId.SYSTEM_PERF
+    destination == AppDestination.TOOLS -> BottomNavTabId.TOOLS
+    else -> BottomNavTabId.FIREWALL
+}
+
+private fun BottomNavTabId.toAppDestination(): AppDestination = when (this) {
+    BottomNavTabId.FIREWALL -> AppDestination.FIREWALL
+    BottomNavTabId.AD_BLOCKER -> AppDestination.WEBSITES
+    BottomNavTabId.SNI_DPI -> AppDestination.FIREWALL
+    BottomNavTabId.VPN -> AppDestination.VPN_GUARD
+    BottomNavTabId.DNS -> AppDestination.DNS
+    BottomNavTabId.HOTSPOT -> AppDestination.HOTSPOT
+    BottomNavTabId.USAGE,
+    BottomNavTabId.WIFI,
+    BottomNavTabId.SPEED_TEST -> AppDestination.DATA_USAGE
+    BottomNavTabId.SYSTEM_PERF -> AppDestination.SYSTEM_PERFORMANCE
+    BottomNavTabId.TOOLS -> AppDestination.TOOLS
+}
+
+private fun navOrderIndex(
+    tabId: BottomNavTabId,
+    orderedTabIds: List<BottomNavTabId> = DEFAULT_TAB_ORDER
+): Int = orderedTabIds.indexOf(tabId).takeIf { it >= 0 }
+    ?: DEFAULT_TAB_ORDER.indexOf(tabId).takeIf { it >= 0 }
+    ?: 0
 
 private enum class FirewallContentTab {
     ALL_APPS,

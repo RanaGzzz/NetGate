@@ -423,11 +423,13 @@ fun resolveWcagAccessibleContentColor(
 @Composable
 fun useBlurStyle(
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    useOverlayLiquid: Boolean = false
+    useOverlayLiquid: Boolean = false,
+    styleOverride: BlurEngineStyle? = null
 ): GlassBlurStyle {
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
     val config = LocalBlurEngineConfig.current
+    val effectiveStyle = styleOverride ?: config.style
     val themeStyle = LocalThemeStyle.current
     val isPerformanceMode = LocalPerformanceMode.current
     val effectivePriority = LocalEffectivePerformancePriority.current
@@ -441,25 +443,30 @@ fun useBlurStyle(
     }
     val reduceTransparency by rememberReduceTransparencyState()
 
+    val hasExplicitStyleOverride = styleOverride != null
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val isBatteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
     val isPerformanceFallback = !blurSupported ||
         isPerformanceMode ||
         reduceTransparency ||
-        config.style == BlurEngineStyle.OFF
+        effectiveStyle == BlurEngineStyle.OFF
     val isBlurActive = !isPerformanceFallback &&
-        themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
+        (hasExplicitStyleOverride || themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)
 
     val useFletchLiquid = isBlurActive &&
         effectivePriority.allowRefraction &&
-        liquidGlassActive(themeStyle, config.style) &&
+        (if (hasExplicitStyleOverride) {
+            effectiveStyle == BlurEngineStyle.LIQUID_GLASS
+        } else {
+            liquidGlassActive(themeStyle, effectiveStyle)
+        }) &&
         resolvedLiquidState != null
 
     val intensityScale = (config.intensity * effectivePriority.blurRadiusScale).coerceIn(0.25f, 1.75f)
     val styleTransitionMillis = MotionTokens.stateDurationMillis(effectivePriority, isReducedMotion)
     val indicatorTransitionMillis = MotionTokens.screenDurationMillis(effectivePriority, isReducedMotion)
 
-    val basePresetAlpha = if (isDark) config.style.tintAlphaDark else config.style.tintAlphaLight
+    val basePresetAlpha = if (isDark) effectiveStyle.tintAlphaDark else effectiveStyle.tintAlphaLight
     val fallbackPresetAlpha = when {
         reduceTransparency -> 0.96f
         isBatteryEfficiency -> (basePresetAlpha + 0.22f).coerceIn(0.84f, 0.94f)
@@ -467,39 +474,60 @@ fun useBlurStyle(
         else -> BlurEngineStyle.OFF.tintAlphaLight
     }
 
+    val isLiquidThemeDarkDock = useOverlayLiquid &&
+        themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        isDark &&
+        isBlurActive &&
+        !isBatteryEfficiency
+
     val targetContainerAlpha = when {
         !isBlurActive -> fallbackPresetAlpha
         isBatteryEfficiency -> (basePresetAlpha + 0.20f).coerceIn(0.76f, 0.92f)
+        isLiquidThemeDarkDock && !hasExplicitStyleOverride -> 0.72f
+        useOverlayLiquid && useFletchLiquid -> (basePresetAlpha * 0.42f).coerceIn(0.18f, 0.36f)
+        useOverlayLiquid -> when (effectiveStyle) {
+            BlurEngineStyle.OFF -> fallbackPresetAlpha
+            BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.22f else 0.32f
+            BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.26f else 0.36f
+            BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.38f else 0.48f
+            BlurEngineStyle.FROSTED_GLASS -> if (isDark) 0.28f else 0.38f
+            BlurEngineStyle.MORPH -> if (isDark) 0.24f else 0.34f
+            BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.20f else 0.30f
+        }
         useFletchLiquid -> (basePresetAlpha * 0.78f).coerceIn(0.28f, 0.78f)
         else -> basePresetAlpha
     }
 
     val targetContainerBlur = if (isBlurActive) {
-        (config.style.modalBlurDp * intensityScale).dp
+        (effectiveStyle.modalBlurDp * intensityScale).dp
     } else {
         0.dp
     }
     val targetNavBlur = if (isBlurActive) {
-        (config.style.navLiquidFrostDp(config.intensity).value * effectivePriority.blurRadiusScale * 1.15f).dp
+        (effectiveStyle.navLiquidFrostDp(config.intensity).value * effectivePriority.blurRadiusScale * 1.65f).dp
     } else {
         0.dp
     }
     val targetLiquidFrost = if (useFletchLiquid) {
         val scaledIntensity = (config.intensity * effectivePriority.blurRadiusScale).coerceIn(0.4f, 1.65f)
         if (useOverlayLiquid) {
-            config.style.navLiquidFrostDp(scaledIntensity)
+            effectiveStyle.navLiquidFrostDp(scaledIntensity)
         } else {
-            config.style.liquidFrostDp(scaledIntensity)
+            effectiveStyle.liquidFrostDp(scaledIntensity)
         }
     } else {
         0.dp
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val tintWeight = (((config.style.saturationBoost - 1.0f) * 0.45f) +
-        config.style.frostVeilStrength * 0.08f).coerceIn(0.03f, 0.20f)
+    val tintWeight = (((effectiveStyle.saturationBoost - 1.0f) * 0.45f) +
+        effectiveStyle.frostVeilStrength * 0.08f).coerceIn(0.03f, 0.20f)
     val baseContainerSurface = if (isDark) colorScheme.surfaceContainerHigh else colorScheme.surfaceContainerLow
-    val targetContainerBase = lerp(baseContainerSurface, colorScheme.primaryContainer, tintWeight)
+    val targetContainerBase = if (isLiquidThemeDarkDock && !hasExplicitStyleOverride) {
+        LiquidGlassDockTint
+    } else {
+        lerp(baseContainerSurface, colorScheme.primaryContainer, tintWeight)
+    }
     val targetContainerColor = targetContainerBase.copy(alpha = targetContainerAlpha)
 
     val menuAlpha = if (isBlurActive && !isBatteryEfficiency) {
@@ -516,13 +544,13 @@ fun useBlurStyle(
     val borderStrength = when {
         reduceTransparency -> 0.52f
         !isBlurActive -> 0.34f
-        else -> (0.18f + (1f - basePresetAlpha) * 0.30f + config.style.highlightStrength * 0.08f)
+        else -> (0.18f + (1f - basePresetAlpha) * 0.30f + effectiveStyle.highlightStrength * 0.08f)
             .coerceIn(0.18f, 0.52f)
     }
     val targetBorderBase = if (isDark) {
-        lerp(colorScheme.outlineVariant, Color.White, 0.16f + config.style.highlightStrength * 0.08f)
+        lerp(colorScheme.outlineVariant, Color.White, 0.16f + effectiveStyle.highlightStrength * 0.08f)
     } else {
-        lerp(colorScheme.outline, Color.White, 0.24f + config.style.highlightStrength * 0.10f)
+        lerp(colorScheme.outline, Color.White, 0.24f + effectiveStyle.highlightStrength * 0.10f)
     }
     val targetContainerBorderColor = targetBorderBase.copy(alpha = borderStrength)
     val targetMenuBorderColor = targetBorderBase.copy(alpha = (borderStrength * 1.15f).coerceAtMost(0.58f))
@@ -584,7 +612,7 @@ fun useBlurStyle(
     val inactiveContentColor by animateColorAsState(targetInactiveContentColor, crossfadeColorSpec, label = "blurStyleInactiveFg")
 
     val targetSaturation = if (isBlurActive) {
-        (config.style.saturationBoost * effectivePriority.saturationBoostScale).coerceIn(0.95f, 1.48f)
+        (effectiveStyle.saturationBoost * effectivePriority.saturationBoostScale).coerceIn(0.95f, 1.48f)
     } else {
         1f
     }
@@ -595,7 +623,7 @@ fun useBlurStyle(
     )
 
     return GlassBlurStyle(
-        blurStyle = config.style,
+        blurStyle = effectiveStyle,
         themeStyle = themeStyle,
         isDark = isDark,
         blurSupported = blurSupported,
@@ -610,7 +638,7 @@ fun useBlurStyle(
         saturation = saturation,
         containerColor = containerColor,
         containerBorderColor = containerBorderColor,
-        containerBorderWidth = config.style.borderWidthDp.dp,
+        containerBorderWidth = effectiveStyle.borderWidthDp.dp,
         menuColor = menuColor,
         menuBorderColor = menuBorderColor,
         indicatorColor = indicatorColor,
@@ -628,10 +656,10 @@ fun useBlurStyle(
         accentColor = accentColor,
         styleTransitionMillis = styleTransitionMillis,
         indicatorTransitionMillis = indicatorTransitionMillis,
-        liquidRefraction = (if (useOverlayLiquid) 0.24f else 0.18f) * config.style.refractionFactor,
+        liquidRefraction = (if (useOverlayLiquid) 0.24f else 0.18f) * effectiveStyle.refractionFactor,
         liquidCurve = if (useOverlayLiquid) 0.30f else 0.24f,
         liquidEdge = if (useOverlayLiquid) 0.065f else 0.045f,
-        liquidDispersion = (if (useOverlayLiquid) 0.032f else 0.022f) * config.style.dispersionFactor
+        liquidDispersion = (if (useOverlayLiquid) 0.032f else 0.022f) * effectiveStyle.dispersionFactor
     )
 }
 
@@ -738,7 +766,7 @@ object BlurEngine {
                 AndroidRenderEffect.createBlurEffect(
                     quantizedRadius,
                     quantizedRadius,
-                    Shader.TileMode.MIRROR
+                    Shader.TileMode.CLAMP
                 ).asComposeRenderEffect()
             }
             this.graphicsLayer {

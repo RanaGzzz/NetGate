@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
@@ -36,6 +37,8 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +74,7 @@ import com.aistudio.netgate.data.model.AppUpdateStatus
 import com.aistudio.netgate.data.model.AppUpdateUiState
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.HapticFeedbackStrength
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.data.model.VisualPerformancePriority
@@ -97,6 +101,11 @@ fun FirewallSettingsSheet(
     onVisualPerformancePriorityChange: (VisualPerformancePriority) -> Unit = {},
     onOpenBackgroundAnimation: () -> Unit = {},
     onAppIconChange: (AppIconStyle) -> Unit = {},
+    onToggleHapticsEnabled: (Boolean) -> Unit = {},
+    onHapticStrengthChange: (HapticFeedbackStrength) -> Unit = {},
+    onToggleNavHaptics: (Boolean) -> Unit = {},
+    onToggleControlsHaptics: (Boolean) -> Unit = {},
+    onToggleAlertsHaptics: (Boolean) -> Unit = {},
     onReplayStartupAnimation: () -> Unit = {},
     onToggleShowSystemApps: (Boolean) -> Unit,
     onToggleShowOfflineApps: (Boolean) -> Unit,
@@ -134,6 +143,7 @@ fun FirewallSettingsSheet(
     }
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(false) }
+    var hapticsExpanded by rememberSaveable { mutableStateOf(false) }
     var backgroundSystemExpanded by rememberSaveable { mutableStateOf(false) }
     var monitorExpanded by rememberSaveable { mutableStateOf(false) }
     var priorityExpanded by rememberSaveable { mutableStateOf(false) }
@@ -242,6 +252,44 @@ fun FirewallSettingsSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val hapticsActive = preferences.hapticFeedbackEnabled &&
+                    preferences.hapticFeedbackStrength != HapticFeedbackStrength.OFF
+                SettingsAccordionCard(
+                    title = "Haptic Feedback",
+                    summary = if (hapticsActive) {
+                        "Strength: ${preferences.hapticFeedbackStrength.title} • Tactile pulses active"
+                    } else {
+                        "Tactile pulses muted"
+                    },
+                    icon = Icons.Rounded.Vibration,
+                    iconAccent = if (hapticsActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    statusLabel = if (hapticsActive) preferences.hapticFeedbackStrength.title else "Off",
+                    statusAccent = if (hapticsActive) {
+                        EmeraldPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    expanded = hapticsExpanded,
+                    onToggleExpand = { hapticsExpanded = !hapticsExpanded },
+                    modifier = Modifier.testTag("settings_haptic_card"),
+                    headerModifier = Modifier.testTag("settings_open_haptics")
+                ) {
+                    HapticSettingsAccordionBody(
+                        preferences = preferences,
+                        onToggleHapticsEnabled = onToggleHapticsEnabled,
+                        onStrengthChange = onHapticStrengthChange,
+                        onToggleNavHaptics = onToggleNavHaptics,
+                        onToggleControlsHaptics = onToggleControlsHaptics,
+                        onToggleAlertsHaptics = onToggleAlertsHaptics
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 val systemActiveCount = listOf(
                     preferences.isStatusBarSpeedEnabled,
                     preferences.excludeFromRecents,
@@ -324,6 +372,7 @@ fun FirewallSettingsSheet(
                                         title = "Show System Apps",
                                         summary = "Include pre-installed Android system apps",
                                         checked = preferences.showSystemApps,
+                                        icon = Icons.Rounded.Android,
                                         onCheckedChange = onToggleShowSystemApps,
                                         testTag = "settings_show_system_apps_switch"
                                     )
@@ -332,6 +381,7 @@ fun FirewallSettingsSheet(
                                         title = "Show Offline Apps",
                                         summary = "Include apps without INTERNET permission",
                                         checked = preferences.showOfflineApps,
+                                        icon = Icons.Rounded.WifiOff,
                                         onCheckedChange = onToggleShowOfflineApps,
                                         testTag = "settings_show_offline_apps_switch"
                                     )

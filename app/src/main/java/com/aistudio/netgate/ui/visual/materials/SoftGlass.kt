@@ -1,7 +1,6 @@
 package com.aistudio.netgate.ui.visual.materials
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -18,16 +17,27 @@ object SoftGlassMaterial : GlassMaterial {
     override val profile: GlassMaterialProfile = GlassMaterialProfiles.SOFT_GLASS
 
     override fun DrawScope.drawMaterialSignature(signature: GlassSignature) {
-        // A single, very faint top-light ellipse; everything else is engine diffusion.
-        val alpha = (if (signature.isDark) 0.045f else 0.075f) * signature.intensityScale
-        drawOval(
+        // Soft, edge-free light veil across the full card bounds (no bounded oval perimeter).
+        val topAlpha = (if (signature.isDark) 0.045f else 0.085f) * signature.intensityScale
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = topAlpha),
+                    Color.White.copy(alpha = topAlpha * 0.25f),
+                    Color.Transparent
+                )
+            )
+        )
+        drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = alpha), Color.Transparent),
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = topAlpha * 0.55f),
+                    0.55f to Color.White.copy(alpha = topAlpha * 0.16f),
+                    1.0f to Color.Transparent
+                ),
                 center = Offset(size.width * 0.5f, 0f),
-                radius = size.maxDimension * 0.62f
-            ),
-            topLeft = Offset.Zero,
-            size = Size(size.width, size.height)
+                radius = size.maxDimension * 1.15f
+            )
         )
     }
 }

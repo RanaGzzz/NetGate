@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntSize
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
@@ -245,6 +247,7 @@ internal fun SettingsAccordionCard(
 ) {
     val effectivePriority = LocalEffectivePerformancePriority.current
     val reducedMotion = LocalReducedMotion.current
+    val haptics = LocalNetGateHaptics.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = MotionTokens.emphasisSpring(
@@ -267,7 +270,10 @@ internal fun SettingsAccordionCard(
             Row(
                 modifier = headerModifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand)
+                    .clickable {
+                        haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                        onToggleExpand()
+                    }
                     .heightIn(min = 60.dp)
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -423,9 +429,13 @@ internal fun CompactSwitchRow(
             } else {
                 Spacer(modifier = Modifier.width(10.dp))
             }
+            val switchHaptics = LocalNetGateHaptics.current
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = { next ->
+                    switchHaptics.performToggle(next)
+                    onCheckedChange(next)
+                },
                 modifier = Modifier.testTag(testTag)
             )
         }

@@ -4,18 +4,23 @@ import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -60,60 +65,121 @@ class NativeBackdropBlurHolder(
     val sourceLayer: GraphicsLayer,
     val contentLayer: GraphicsLayer?,
     val density: Density,
-    val layoutDirection: LayoutDirection
+    val layoutDirection: LayoutDirection,
+    private val graphicsContext: GraphicsContext? = null
 ) {
+    private data class BucketKey(
+        val radiusBucketPx: Int,
+        val saturationBucket: Int,
+        val includeContent: Boolean
+    )
+
     val contentOriginState = mutableStateOf(Offset.Zero)
     var backdropOriginState: State<Offset> = mutableStateOf(Offset.Zero)
-    private val maxBuckets = 3
-    private val buckets = LinkedHashMap<Int, GraphicsLayer>()
-    private val effectsSet = mutableSetOf<Int>()
-    private val lastFrameId = mutableMapOf<Int, Long>()
+    private val maxBuckets = 16
+    private val buckets = LinkedHashMap<BucketKey, GraphicsLayer>()
+    private val ownedBuckets = mutableSetOf<BucketKey>()
+    private val effectsSet = mutableSetOf<BucketKey>()
+    private val lastFrameToken = mutableMapOf<BucketKey, Long>()
     @Volatile
     var currentFrameId: Long = 0L
+    @Volatile
+    var currentContentFrameId: Long = 0L
 
-    fun ensureBucket(radiusPx: Float, layer: GraphicsLayer) {
+    private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
+
+    private fun toSaturationBucket(saturation: Float): Int = (saturation * 10f).roundToInt().coerceIn(2, 20)
+
+    fun ensureBucket(
+        radiusPx: Float,
+        layer: GraphicsLayer? = null,
+        includeContent: Boolean = false,
+        saturation: Float = 1f
+    ) {
         if (radiusPx <= 0f) return
-        val bucket = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
-        if (buckets.size >= maxBuckets && bucket !in buckets) {
+        val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
+        if (key in buckets) return
+        val createdLayer = graphicsContext?.createGraphicsLayer()
+        val resolvedLayer = createdLayer ?: layer ?: return
+        if (buckets.size >= maxBuckets) {
             val oldest = buckets.keys.first()
-            buckets.remove(oldest)
+            val removed = buckets.remove(oldest)
+            if (ownedBuckets.remove(oldest) && removed != null) {
+                runCatching { graphicsContext?.releaseGraphicsLayer(removed) }
+            }
             effectsSet.remove(oldest)
-            lastFrameId.remove(oldest)
+            lastFrameToken.remove(oldest)
         }
-        buckets.getOrPut(bucket) { layer }
+        buckets[key] = resolvedLayer
+        if (createdLayer != null) {
+            ownedBuckets.add(key)
+        }
     }
 
-    fun bucketLayer(radiusPx: Float): GraphicsLayer? {
+    fun bucketLayer(
+        radiusPx: Float,
+        includeContent: Boolean = false,
+        saturation: Float = 1f
+    ): GraphicsLayer? {
         if (radiusPx <= 0f) return null
-        val bucket = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
-        return buckets[bucket]
+        val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
+        return buckets[key]
     }
 
     @SuppressLint("NewApi")
-    fun recordBucketIfNeeded(radiusPx: Float, size: IntSize) {
+    fun recordBucketIfNeeded(
+        radiusPx: Float,
+        size: IntSize,
+        includeContent: Boolean = false,
+        saturation: Float = 1f
+    ) {
         if (radiusPx <= 0f) return
-        val bucket = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
-        val layer = buckets[bucket] ?: return
-        if (lastFrameId[bucket] == currentFrameId) return
+        val bucketPx = toBucketPx(radiusPx)
+        val satBucket = toSaturationBucket(saturation)
+        val key = BucketKey(bucketPx, satBucket, includeContent)
+        if (key !in buckets) {
+            ensureBucket(radiusPx, layer = null, includeContent = includeContent, saturation = saturation)
+        }
+        val layer = buckets[key] ?: return
+        val frameToken = if (includeContent) (currentFrameId * 31L) + currentContentFrameId else currentFrameId
+        if (!includeContent && lastFrameToken[key] == frameToken) return
         val recordSize = if (sourceLayer.size.width > 0 && sourceLayer.size.height > 0) sourceLayer.size else size
         layer.record(density, layoutDirection, recordSize) {
             drawLayer(sourceLayer)
-            contentLayer?.let { cl ->
-                val backdropOrigin = backdropOriginState.value
-                val contentOrigin = contentOriginState.value
-                val dx = contentOrigin.x - backdropOrigin.x
-                val dy = contentOrigin.y - backdropOrigin.y
-                translate(dx, dy) { drawLayer(cl) }
+            if (includeContent) {
+                contentLayer?.let { cl ->
+                    val backdropOrigin = backdropOriginState.value
+                    val contentOrigin = contentOriginState.value
+                    val dx = contentOrigin.x - backdropOrigin.x
+                    val dy = contentOrigin.y - backdropOrigin.y
+                    translate(dx, dy) { drawLayer(cl) }
+                }
             }
         }
-        if (bucket !in effectsSet) {
-            layer.renderEffect = BlurRenderer.createBlurRenderEffect(bucket.toFloat())
-            effectsSet.add(bucket)
+        if (key !in effectsSet) {
+            val resolvedSat = satBucket / 10f
+            layer.renderEffect = if (satBucket != 10) {
+                BlurRenderer.createChainedAcrylicRenderEffect(bucketPx.toFloat(), resolvedSat)
+            } else {
+                BlurRenderer.createBlurRenderEffect(bucketPx.toFloat())
+            }
+            effectsSet.add(key)
         }
-        lastFrameId[bucket] = currentFrameId
+        lastFrameToken[key] = frameToken
     }
 
-    fun release() = Unit
+    fun release() {
+        ownedBuckets.toList().forEach { key ->
+            val layer = buckets.remove(key)
+            if (layer != null) {
+                runCatching { graphicsContext?.releaseGraphicsLayer(layer) }
+            }
+        }
+        ownedBuckets.clear()
+        buckets.clear()
+        effectsSet.clear()
+        lastFrameToken.clear()
+    }
 }
 
 @SuppressLint("NewApi")
@@ -122,20 +188,50 @@ fun Modifier.nativeBackdropBlur(
     shape: androidx.compose.ui.graphics.Shape,
     surfaceOffsetState: State<Offset>,
     backdropOriginState: State<Offset>,
-    radiusPx: Float
+    radiusPx: Float,
+    includeContent: Boolean = false,
+    saturation: Float = 1f
 ): Modifier = if (holder == null || radiusPx <= 0f ||
     android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
 ) this else this.composed {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    val graphicsContext = LocalGraphicsContext.current
+    val currentHolder by rememberUpdatedState(holder)
+    val currentShape by rememberUpdatedState(shape)
+    val currentRadiusPx by rememberUpdatedState(radiusPx)
+    val currentIncludeContent by rememberUpdatedState(includeContent)
+    val currentSaturation by rememberUpdatedState(saturation)
+    val fallbackLayer = remember(holder, includeContent) { graphicsContext.createGraphicsLayer() }
+    androidx.compose.runtime.DisposableEffect(fallbackLayer) {
+        onDispose { runCatching { graphicsContext.releaseGraphicsLayer(fallbackLayer) } }
+    }
     this.drawBehind {
-        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        if (size.width <= 0f || size.height <= 0f || currentRadiusPx <= 0f) return@drawBehind
+        val surfacePos = surfaceOffsetState.value
+        val backdropOrigin = backdropOriginState.value
+        if (surfacePos == Offset.Unspecified || backdropOrigin == Offset.Unspecified) return@drawBehind
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
-        val offset = surfaceOffsetState.value - backdropOriginState.value
-        holder.recordBucketIfNeeded(radiusPx, IntSize(w, h))
-        val bucket = holder.bucketLayer(radiusPx) ?: return@drawBehind
-        val outline = shape.createOutline(size, layoutDirection, density)
+        val offset = surfacePos - backdropOrigin
+        currentHolder.ensureBucket(
+            radiusPx = currentRadiusPx,
+            layer = fallbackLayer,
+            includeContent = currentIncludeContent,
+            saturation = currentSaturation
+        )
+        currentHolder.recordBucketIfNeeded(
+            radiusPx = currentRadiusPx,
+            size = IntSize(w, h),
+            includeContent = currentIncludeContent,
+            saturation = currentSaturation
+        )
+        val bucket = currentHolder.bucketLayer(
+            radiusPx = currentRadiusPx,
+            includeContent = currentIncludeContent,
+            saturation = currentSaturation
+        ) ?: return@drawBehind
+        val outline = currentShape.createOutline(size, layoutDirection, density)
         val path = when (outline) {
             is Outline.Generic -> outline.path
             is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }

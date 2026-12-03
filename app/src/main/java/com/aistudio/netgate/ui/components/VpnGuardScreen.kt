@@ -13,7 +13,13 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.aistudio.netgate.data.model.isFuturisticGlass
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.glassCard
+import com.aistudio.netgate.ui.theme.glassPill
+import com.aistudio.netgate.ui.theme.rememberGlassCtaBrush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -951,6 +957,9 @@ private fun VpnGuardHeroCard(
     val isConnected = runtime.connectionState == VpnGuardConnectionState.CONNECTED
     val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
     val isDark = LocalIsDarkTheme.current
+    val themeStyle = LocalRawThemeStyle.current
+    val isFuturisticGlass = themeStyle.isFuturisticGlass
+    val ctaBrush = rememberGlassCtaBrush(style = themeStyle, darkTheme = isDark)
 
     // Icon + card hue follow the provider of the running (else selected) profile.
     val providerAccent = state.currentProviderAccent() ?: MaterialTheme.colorScheme.primary
@@ -969,6 +978,7 @@ private fun VpnGuardHeroCard(
         tintColor = accentColor.copy(alpha = if (isConnected) (if (isDark) 0.16f else 0.10f) else 0.08f),
         modifier = Modifier
             .fillMaxWidth()
+            .glassCard(style = themeStyle, darkTheme = isDark, cornerRadius = 26.dp, elevated = isConnected)
             .testTag("vpn_guard_hero_card")
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -1165,25 +1175,43 @@ private fun VpnGuardHeroCard(
                         }
                     }
                 } else if (selectedProfile != null) {
-                    Button(
-                        onClick = { onConnect(selectedProfile) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
+                    val connectButtonModifier = if (isFuturisticGlass) {
+                        Modifier
+                            .weight(1f)
+                            .background(brush = ctaBrush, shape = RoundedCornerShape(14.dp))
+                            .testTag("vpn_guard_connect_button")
+                    } else {
+                        Modifier
                             .weight(1f)
                             .testTag("vpn_guard_connect_button")
+                    }
+                    Button(
+                        onClick = { onConnect(selectedProfile) },
+                        colors = if (isFuturisticGlass) ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent) else ButtonDefaults.buttonColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = connectButtonModifier
                     ) {
                         Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Connect ${selectedProfile.name}")
                     }
                 } else {
+                    val warpButtonModifier = if (isFuturisticGlass) {
+                        Modifier
+                            .weight(1f)
+                            .background(brush = ctaBrush, shape = RoundedCornerShape(14.dp))
+                            .testTag("vpn_guard_connect_button")
+                    } else {
+                        Modifier
+                            .weight(1f)
+                            .testTag("vpn_guard_connect_button")
+                    }
                     Button(
                         onClick = onQuickGenerateWarpAndConnect,
                         enabled = !state.isGeneratingWarp,
+                        colors = if (isFuturisticGlass) ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent) else ButtonDefaults.buttonColors(),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("vpn_guard_connect_button")
+                        modifier = warpButtonModifier
                     ) {
                         Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))

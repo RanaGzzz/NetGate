@@ -19,19 +19,27 @@ object UltraFrostMaterial : GlassMaterial {
     override fun DrawScope.drawMaterialSignature(signature: GlassSignature) {
         val diffusion = (profile.diffusion * signature.intensityScale).coerceIn(0f, 0.5f)
         if (diffusion <= 0f) return
-        val alpha = (if (signature.isDark) 0.22f else 0.34f) * diffusion
-        drawOval(
-            brush = Brush.radialGradient(
+        val baseVeilAlpha = (if (signature.isDark) 0.09f else 0.16f) * diffusion
+        val sheenAlpha = (if (signature.isDark) 0.14f else 0.22f) * diffusion
+        drawRect(
+            brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = alpha),
-                    Color.White.copy(alpha = alpha * 0.45f),
-                    Color.Transparent
+                    Color.White.copy(alpha = sheenAlpha),
+                    Color.White.copy(alpha = baseVeilAlpha),
+                    Color.White.copy(alpha = baseVeilAlpha * 0.65f)
+                )
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = sheenAlpha * 0.65f),
+                    0.55f to Color.White.copy(alpha = baseVeilAlpha * 0.40f),
+                    1.0f to Color.Transparent
                 ),
-                center = Offset(size.width * 0.38f, size.height * 0.30f),
-                radius = size.maxDimension * 0.85f
-            ),
-            topLeft = Offset.Zero,
-            size = size
+                center = Offset(size.width * 0.28f, size.height * 0.12f),
+                radius = size.maxDimension * 1.25f
+            )
         )
     }
 }
