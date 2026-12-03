@@ -96,6 +96,10 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.useBlurStyle
+import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
+import com.aistudio.netgate.ui.visual.materials.GlassSignature
+import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
+import com.aistudio.netgate.ui.visual.materials.liquidGlassSurface
 import io.github.fletchmckee.liquid.liquid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -209,17 +213,35 @@ internal fun GlassContainerSurface(
         else -> blur.navBlurDp
     }
 
+    // The navigation bar is material-driven like cards: signatures are composited by the shared
+    // engine, and liquid surfaces skip them because Fletch supplies the optics.
+    val signatureModifier = if (blur.useFletchLiquid || blur.blurStyle == com.aistudio.netgate.data.model.BlurEngineStyle.OFF) {
+        Modifier
+    } else {
+        Modifier.glassMaterialSignature(
+            material = GlassMaterialResolver.resolve(blur.blurStyle, blur.themeStyle),
+            signature = GlassSignature(
+                isDark = blur.isDark,
+                accent = MaterialTheme.colorScheme.primary,
+                secondary = MaterialTheme.colorScheme.secondary,
+                motionProgress = 0f,
+                intensityScale = 1f
+            )
+        )
+    }
+
     val liquidModifier = if (blur.useFletchLiquid && blur.liquidState != null && !isMenu) {
-        Modifier.liquid(blur.liquidState) {
-            this.shape = shape
-            this.frost = blur.liquidFrostDp
-            this.refraction = blur.liquidRefraction
-            this.curve = blur.liquidCurve
-            this.edge = blur.liquidEdge
-            this.dispersion = blur.liquidDispersion
-            this.saturation = blur.saturation
-            this.tint = bgColor
-        }
+        Modifier.liquidGlassSurface(
+            state = blur.liquidState!!,
+            recipe = com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial.liquidRecipe(
+                tint = bgColor,
+                intensityScale = 1f,
+                overlay = true,
+                frostDp = blur.liquidFrostDp
+            ),
+            shape = shape,
+            saturation = blur.saturation
+        )
     } else {
         Modifier
     }
@@ -249,6 +271,7 @@ internal fun GlassContainerSurface(
             .then(liquidModifier)
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
+            .then(signatureModifier)
             .border(width = blur.containerBorderWidth, color = borderColor, shape = shape)
     ) {
         if (!blur.useFletchLiquid && blurDp > 0.5.dp) {

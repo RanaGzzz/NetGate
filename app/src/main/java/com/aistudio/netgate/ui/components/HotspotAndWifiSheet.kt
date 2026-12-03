@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,6 +90,10 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WifiAccent
 
 @Composable
@@ -932,6 +937,9 @@ private fun WifiAutomationCard(
     onToggleOpenPanelNotify: (Boolean) -> Unit
 ) {
     val isLocked = preferences.globalWifiBlocked
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val motionSpec = LocalExpressiveMotion.current
+    val reducedMotion = LocalReducedMotion.current
     val timerRemainingMs = (preferences.globalWifiTimerExpiresAtMillis - nowMillis).coerceAtLeast(0L)
     val hasActiveTimer = preferences.globalWifiTimerExpiresAtMillis > 0L && timerRemainingMs > 0L
 
@@ -942,7 +950,18 @@ private fun WifiAutomationCard(
             .fillMaxWidth()
             .testTag("wifi_automation_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .animateContentSize(
+                    animationSpec = MotionTokens.emphasisSpring(
+                        priority = effectivePriority,
+                        damping = motionSpec.spatialDampingRatio,
+                        stiffness = motionSpec.spatialStiffness,
+                        isReducedMotion = reducedMotion
+                    )
+                )
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

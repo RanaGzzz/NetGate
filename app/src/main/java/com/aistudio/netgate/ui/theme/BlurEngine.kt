@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 import androidx.compose.animation.core.FiniteAnimationSpec
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.ui.visual.engine.BlurRenderer.glassBackdropBlur
 
 data class BlurEngineConfig(
     val style: BlurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
@@ -694,28 +695,9 @@ object BlurEngine {
 
     fun Modifier.blurEngineBackdrop(
         radius: Dp,
-        saturation: Float
-    ): Modifier = composed {
-        if (radius <= 0.5.dp) {
-            this
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val density = LocalDensity.current
-            val radiusPx = with(density) { radius.toPx().coerceIn(1f, 96f) }
-            val quantizedRadius = (radiusPx * 2f).roundToInt() / 2f
-            val quantizedSat = (saturation * 50f).roundToInt() / 50f
-            val cachedEffect = remember(quantizedRadius, quantizedSat) {
-                createChainedAcrylicRenderEffect(quantizedRadius, quantizedSat)
-            }
-            this.graphicsLayer {
-                renderEffect = cachedEffect
-            }
-        } else {
-            this.blur(
-                radius = radius,
-                edgeTreatment = BlurredEdgeTreatment.Unbounded
-            )
-        }
-    }
+        saturation: Float,
+        saturationChain: Boolean = true
+    ): Modifier = glassBackdropBlur(radius, saturation, saturationChain)
 
     fun Modifier.blurEngineModalDepth(active: Boolean): Modifier = composed {
         val config = LocalBlurEngineConfig.current
@@ -856,7 +838,7 @@ object BlurEngine {
         val isLiquid = liquidGlassActive(blurConfig.themeStyle, blurConfig.style)
         val frostScale = blurConfig.style.highlightStrength
         val chromaticScale = if (effectivePriority.allowChromaticBorder) {
-            blurConfig.style.dispersionFactor.coerceIn(0.25f, 1.25f)
+            blurConfig.style.dispersionFactor.coerceIn(0f, 1.25f)
         } else {
             0.15f
         }
@@ -966,20 +948,4 @@ object BlurEngine {
             }
     }
 
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun createChainedAcrylicRenderEffect(
-        radiusPx: Float,
-        saturation: Float
-    ): RenderEffect {
-        val blurNode = AndroidRenderEffect.createBlurEffect(
-            radiusPx,
-            radiusPx,
-            Shader.TileMode.CLAMP
-        )
-        val matrix = ColorMatrix().apply { setSaturation(saturation) }
-        val colorNode = AndroidRenderEffect.createColorFilterEffect(
-            ColorMatrixColorFilter(matrix)
-        )
-        return AndroidRenderEffect.createChainEffect(blurNode, colorNode).asComposeRenderEffect()
-    }
 }

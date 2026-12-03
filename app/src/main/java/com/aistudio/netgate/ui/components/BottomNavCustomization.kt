@@ -83,6 +83,7 @@ import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
+import com.aistudio.netgate.ui.theme.liquidFrostDp
 import com.aistudio.netgate.ui.theme.navLiquidFrostDp
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import io.github.fletchmckee.liquid.liquid
@@ -146,39 +147,21 @@ fun GlassPillBottomNav(
         blurConfig.style != BlurEngineStyle.OFF &&
         overlayLiquidState != null
 
+    // Single source of truth: the nav tint derives from the resolved preset tint. The +/- offsets
+    // are intentional, documented component overrides for Liquid Glass (Fletch) and M3 Expressive.
+    val presetTintAlpha = if (isDark) blurConfig.style.tintAlphaDark else blurConfig.style.tintAlphaLight
     val baseNavAlpha = when (themeStyle) {
         NetGateThemeStyle.MATERIAL_YOU_LITE -> if (isDark) 0.92f else 0.96f
-        NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> if (isDark) 0.84f else 0.90f
+        NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> (presetTintAlpha + 0.14f).coerceIn(0.80f, 0.94f)
         NetGateThemeStyle.LIQUID_GLASS -> if (useFletchLiquid) {
-            when (blurConfig.style) {
-                BlurEngineStyle.OFF -> if (isDark) 0.68f else 0.74f
-                BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.50f else 0.56f
-                BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.42f else 0.50f
-                BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.34f else 0.42f
-                BlurEngineStyle.MORPH -> if (isDark) 0.30f else 0.38f
-                BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.30f else 0.38f
-            }
+            (presetTintAlpha - 0.26f).coerceIn(0.28f, 0.72f)
         } else {
-            when (blurConfig.style) {
-                BlurEngineStyle.OFF -> if (isDark) 0.88f else 0.90f
-                BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.70f else 0.76f
-                BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.60f else 0.68f
-                BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.50f else 0.60f
-                BlurEngineStyle.MORPH -> if (isDark) 0.44f else 0.54f
-                BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.44f else 0.54f
-            }
+            (presetTintAlpha - 0.04f).coerceIn(0.40f, 0.90f)
         }
         NetGateThemeStyle.NETGATE_DEFAULT,
         NetGateThemeStyle.NEON_AURORA,
         NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE -> when (blurConfig.style) {
-            BlurEngineStyle.OFF -> if (isDark) 0.94f else 0.96f
-            BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.78f else 0.84f
-            BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.68f else 0.76f
-            BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.56f else 0.66f
-            BlurEngineStyle.MORPH -> if (isDark) 0.50f else 0.60f
-            BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.50f else 0.60f
-        }
+        NetGateThemeStyle.QUANTUM_ICE -> presetTintAlpha
     }
     val navAlpha = when {
         reduceTransparency -> 0.96f
@@ -256,14 +239,8 @@ fun GlassPillBottomNav(
     }
 
     val navFrostDp = blurConfig.style.navLiquidFrostDp(intensityScale)
-    val backdropBlurDp = when (blurConfig.style) {
-        BlurEngineStyle.OFF -> 0f
-        BlurEngineStyle.SOFT_GLASS -> 8f
-        BlurEngineStyle.ACRYLIC_PRO -> 14f
-        BlurEngineStyle.ULTRA_FROST -> 20f
-        BlurEngineStyle.MORPH -> 24f
-        BlurEngineStyle.LIQUID_GLASS -> 24f
-    } * intensityScale
+    // Nav glow diffusion reuses the authoritative preset frost radii instead of its own table.
+    val backdropBlurDp = blurConfig.style.liquidFrostDp(1f).value * intensityScale
     val scrollState = rememberScrollState()
 
     val navConfig = LocalBottomNavConfig.current
@@ -286,7 +263,7 @@ fun GlassPillBottomNav(
             color = if (useFletchLiquid) Color.Transparent else containerColor,
             shadowElevation = if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE) 6.dp else 18.dp,
             border = BorderStroke(
-                width = if (isLiquidOrMorph) 1.35.dp else 1.dp,
+                width = blurConfig.style.borderWidthDp.dp,
                 brush = outerBorderBrush
             ),
             modifier = Modifier
