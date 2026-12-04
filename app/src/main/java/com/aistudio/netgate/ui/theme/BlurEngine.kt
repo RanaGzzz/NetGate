@@ -81,9 +81,10 @@ data class BlurEngineConfig(
 
 data class ExpressiveMotionSpec(
     val themeStyle: NetGateThemeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+    val blurStyle: BlurEngineStyle = BlurEngineStyle.OFF,
     val spatialDampingRatio: Float = themeStyle.springDampingRatio,
     val spatialStiffness: Float = themeStyle.springStiffness,
-    val enableRefractionShader: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS,
+    val enableRefractionShader: Boolean = liquidGlassActive(themeStyle, blurStyle),
     val enablePrismEdges: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS,
     val enableCornerGlints: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS,
     val enableLiquidTouchPhysics: Boolean =
@@ -211,11 +212,7 @@ data class GlassBlurStyle(
     val inactiveBadgeTextColor: Color,
     val accentColor: Color,
     val styleTransitionMillis: Int,
-    val indicatorTransitionMillis: Int,
-    val liquidRefraction: Float,
-    val liquidCurve: Float,
-    val liquidEdge: Float,
-    val liquidDispersion: Float
+    val indicatorTransitionMillis: Int
 )
 
 fun BlurEngineStyle.liquidFrostDp(intensity: Float = 1f): Dp = when (this) {
@@ -655,11 +652,7 @@ fun useBlurStyle(
         ),
         accentColor = accentColor,
         styleTransitionMillis = styleTransitionMillis,
-        indicatorTransitionMillis = indicatorTransitionMillis,
-        liquidRefraction = (if (useOverlayLiquid) 0.24f else 0.18f) * effectiveStyle.refractionFactor,
-        liquidCurve = if (useOverlayLiquid) 0.30f else 0.24f,
-        liquidEdge = if (useOverlayLiquid) 0.065f else 0.045f,
-        liquidDispersion = (if (useOverlayLiquid) 0.032f else 0.022f) * effectiveStyle.dispersionFactor
+        indicatorTransitionMillis = indicatorTransitionMillis
     )
 }
 
@@ -790,11 +783,15 @@ object BlurEngine {
         shape: Shape = RoundedCornerShape(20.dp),
         strength: Float = 0.022f
     ): Modifier = composed {
-        val motion = LocalExpressiveMotion.current
+        val themeStyle = LocalThemeStyle.current
         val blurConfig = LocalBlurEngineConfig.current
         val effectivePriority = LocalEffectivePerformancePriority.current
         val reduceTransparency by rememberReduceTransparencyState()
-        if (!enabled || !motion.enableRefractionShader || !effectivePriority.allowRefraction || reduceTransparency) {
+        if (!enabled ||
+            !liquidGlassActive(themeStyle, blurConfig.style) ||
+            !effectivePriority.allowRefraction ||
+            reduceTransparency
+        ) {
             return@composed this
         }
         val isDark = LocalIsDarkTheme.current

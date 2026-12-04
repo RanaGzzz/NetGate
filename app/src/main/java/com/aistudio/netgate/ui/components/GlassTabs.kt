@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -65,6 +66,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -107,7 +110,14 @@ import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
+import com.aistudio.netgate.ui.theme.LocalPerformanceMode
+import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.useBlurStyle
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnosticsRegistry
+import com.aistudio.netgate.ui.visual.diagnostics.visualBlurFallbackReason
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
@@ -226,6 +236,8 @@ internal fun GlassContainerSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val effectivePriority = LocalEffectivePerformancePriority.current
+    val isPerformanceMode = LocalPerformanceMode.current
+    val reduceTransparency by rememberReduceTransparencyState()
     val blurConfig = LocalBlurEngineConfig.current
     val navOverride = if (!isMenu) LocalBottomNavConfig.current.blurStyleOverride else null
     val isLiquidObsidianDarkDock = !isMenu &&
@@ -250,6 +262,61 @@ internal fun GlassContainerSurface(
         (materialProfile.backdropSaturation * effectivePriority.saturationBoostScale).coerceIn(0.35f, 1.48f)
     } else {
         1f
+    }
+
+    val diagnosticsSurfaceId = remember { "GlassContainerSurface-${java.util.UUID.randomUUID()}" }
+    val diagnosticsBackend = when {
+        blur.blurStyle == BlurEngineStyle.OFF -> VisualBlurBackend.NONE
+        blur.useFletchLiquid -> VisualBlurBackend.FLETCH_LIQUID
+        nativeBackdropRadiusPx > 0f -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
+        else -> VisualBlurBackend.TINT_ONLY
+    }
+    val diagnosticsBlurActive = blur.isBlurActive && (blur.useFletchLiquid || nativeBackdropRadiusPx > 0f)
+    val diagnosticsCaptureAvailable = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) blur.liquidState != null else null
+    val diagnostics = VisualBlurDiagnostics(
+        surfaceId = diagnosticsSurfaceId,
+        surfaceType = VisualBlurSurfaceType.BOTTOM_NAVIGATION,
+        requestedStyle = blur.blurStyle,
+        material = material::class.simpleName ?: "Unknown",
+        backend = diagnosticsBackend,
+        fletchLiquidActive = blur.useFletchLiquid,
+        nativeBackdropBlurActive = nativeBackdropRadiusPx > 0f,
+        captureStateAvailable = diagnosticsCaptureAvailable,
+        fallbackActive = blur.blurStyle != BlurEngineStyle.OFF &&
+            (diagnosticsBackend == VisualBlurBackend.TINT_ONLY ||
+                (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS &&
+                    diagnosticsBackend == VisualBlurBackend.NATIVE_BACKDROP_BLUR)),
+        fallbackReason = visualBlurFallbackReason(
+            requestedStyle = blur.blurStyle,
+            backend = diagnosticsBackend,
+            blurActive = diagnosticsBlurActive,
+            fletchLiquidActive = blur.useFletchLiquid,
+            captureStateAvailable = diagnosticsCaptureAvailable,
+            performanceMode = isPerformanceMode,
+            batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
+            reduceTransparency = reduceTransparency,
+            allowRefraction = effectivePriority.allowRefraction
+        ),
+        blurActive = diagnosticsBlurActive,
+        performanceMode = isPerformanceMode,
+        batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
+        reduceTransparency = reduceTransparency,
+        allowRefraction = effectivePriority.allowRefraction
+    )
+    LaunchedEffect(
+        blur.blurStyle,
+        blur.useFletchLiquid,
+        nativeBackdropRadiusPx,
+        blur.liquidState != null,
+        reduceTransparency,
+        isPerformanceMode,
+        effectivePriority,
+        material::class
+    ) {
+        VisualBlurDiagnosticsRegistry.publish(diagnostics)
+    }
+    DisposableEffect(diagnosticsSurfaceId) {
+        onDispose { VisualBlurDiagnosticsRegistry.clear(diagnosticsSurfaceId) }
     }
 
     val motionActive by rememberMotionActive(
@@ -299,13 +366,22 @@ internal fun GlassContainerSurface(
         if (isLiquidObsidianDarkDock) {
             Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         } else {
+            val isLiquidGlass = blur.blurStyle == BlurEngineStyle.LIQUID_GLASS
             val alpha = if (!blur.isBlurActive) {
                 0.03f
             } else {
-                (blur.blurStyle.highlightStrength * (if (blur.isDark) 0.14f else 0.34f)).coerceIn(0.03f, 0.42f)
+                (blur.blurStyle.highlightStrength * (if (blur.isDark) {
+                    if (isLiquidGlass) 0.10f else 0.14f
+                } else {
+                    if (isLiquidGlass) 0.24f else 0.34f
+                })).coerceIn(0.03f, 0.42f)
             }
             val veilAlpha = if (blur.isBlurActive && !isMenu) {
-                (blur.blurStyle.frostVeilStrength * (if (blur.isDark) 0.18f else 0.28f)).coerceIn(0f, 0.22f)
+                (blur.blurStyle.frostVeilStrength * (if (blur.isDark) {
+                    if (isLiquidGlass) 0.10f else 0.18f
+                } else {
+                    if (isLiquidGlass) 0.16f else 0.28f
+                })).coerceIn(0f, 0.22f)
             } else {
                 0f
             }
@@ -463,43 +539,73 @@ internal fun GlassContainerSurface(
                         }
                     }
                 }
+                // Bottom-nav looks. The shared material signatures are tuned for large cards and are
+                // far too faint on a thin bar (Frosted's grain was ~0.5% alpha), so Soft, Ultra Frost
+                // and Frosted only differed by blur radius. Each gets an overlay that reads on the bar.
+                BlurEngineStyle.SOFT_GLASS -> {
+                    // Airy, light, nearly clear: a bright veil that fades down plus a thin top highlight.
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (blur.isDark) 0.16f else 0.30f),
+                                    Color.White.copy(alpha = if (blur.isDark) 0.05f else 0.10f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = if (blur.isDark) 0.40f else 0.60f),
+                                    Color.Transparent
+                                )
+                            ),
+                            start = Offset(0f, 1.dp.toPx()),
+                            end = Offset(size.width, 1.dp.toPx()),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
                 BlurEngineStyle.ULTRA_FROST -> {
+                    // Dense, milky and cool: a uniform white veil, a brighter top sheen and a pale blue base.
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = if (blur.isDark) 0.16f else 0.22f),
-                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.09f else 0.14f),
-                                        Color.Transparent
+                                        Color.White.copy(alpha = if (blur.isDark) 0.30f else 0.42f),
+                                        Color.White.copy(alpha = if (blur.isDark) 0.20f else 0.30f),
+                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.18f else 0.26f)
                                     )
                                 )
                             )
                     )
                 }
                 BlurEngineStyle.FROSTED_GLASS -> {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(brush = sharedDitherNoiseBrush, alpha = if (blur.isDark) 0.15f else 0.18f)
+                    // Visible fine grain over a light diffusion veil (the old noise tile was ~3% alpha).
+                    val speckles = remember {
+                        val rng = kotlin.random.Random(0xF205)
+                        List(360) { Offset(rng.nextFloat(), rng.nextFloat()) }
                     }
-                }
-                BlurEngineStyle.MORPH -> {
-                    val sweepProgress = morphMotionProgress.value
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        val sweepCenter = size.width * sweepProgress
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    (sweepProgress - 0.25f).coerceIn(0f, 1f) to Color.Transparent,
-                                    sweepProgress.coerceIn(0f, 1f) to Color.White.copy(alpha = if (blur.isDark) 0.14f else 0.22f),
-                                    (sweepProgress + 0.25f).coerceIn(0f, 1f) to Color.Transparent,
-                                    1.0f to Color.Transparent
-                                )
-                            )
+                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.07f else 0.12f))
+                        val points = speckles.map { Offset(it.x * size.width, it.y * size.height) }
+                        drawPoints(
+                            points = points,
+                            pointMode = PointMode.Points,
+                            color = Color.White.copy(alpha = if (blur.isDark) 0.28f else 0.40f),
+                            strokeWidth = 1.2.dp.toPx(),
+                            cap = StrokeCap.Round
                         )
                     }
                 }
+                // Morph: its moving sweep is drawn once by glassMaterialSignature above. A second,
+                // stop-based sweep used to be layered here; its clamped stops collapsed into hard
+                // bright edges near the ends and recomposed the bar every animation frame.
+                BlurEngineStyle.MORPH -> Unit
                 BlurEngineStyle.LIQUID_GLASS -> {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         drawRect(

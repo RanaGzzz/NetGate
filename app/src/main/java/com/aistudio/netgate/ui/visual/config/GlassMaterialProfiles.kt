@@ -68,14 +68,17 @@ object GlassMaterialProfiles {
         surfaceDepth: Float,
         saturationChain: Boolean,
         backdropSaturation: Float,
+        cardFrostOverride: Float? = null,
+        navFrostOverride: Float? = null,
+        ambientBlurOverride: Float? = null,
     ) = GlassMaterialProfile(
         kind = kind,
         style = style,
         displayName = displayName,
         modalBlurDp = style.modalBlurDp,
-        cardFrostDp = style.liquidFrostDp(1f).value,
-        navFrostDp = style.navLiquidFrostDp(1f).value,
-        ambientBlurDp = style.liquidFrostDp(1f).value,
+        cardFrostDp = cardFrostOverride ?: style.liquidFrostDp(1f).value,
+        navFrostDp = navFrostOverride ?: style.navLiquidFrostDp(1f).value,
+        ambientBlurDp = ambientBlurOverride ?: style.liquidFrostDp(1f).value,
         tintAlphaDark = style.tintAlphaDark,
         tintAlphaLight = style.tintAlphaLight,
         saturation = style.saturationBoost,
@@ -142,6 +145,9 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.34f,
         saturationChain = true,
         backdropSaturation = 1.38f,
+        cardFrostOverride = 8f,
+        navFrostOverride = 6f,
+        ambientBlurOverride = 8f,
     )
 
     val DISABLED = profile(

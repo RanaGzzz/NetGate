@@ -529,6 +529,7 @@ fun NetGateTheme(
         !reduceTransparency
     val motionSpec = ExpressiveMotionSpec(
         themeStyle = behaviorStyle,
+        blurStyle = blurEngineStyle,
         enableRefractionShader = liquidActive,
         enablePrismEdges = liquidActive && effectivePriority.allowChromaticBorder,
         enableCornerGlints = liquidActive && effectivePriority.allowChromaticBorder,

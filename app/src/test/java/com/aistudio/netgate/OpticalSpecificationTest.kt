@@ -54,9 +54,9 @@ class OpticalSpecificationTest {
         val liquid = BlurEngineStyle.LIQUID_GLASS
         // VERIFY cells recovered from the established Liquid Glass / Fletch liquid recipe.
         assertEquals(34f, liquid.modalBlurDp, 0.001f)
-        assertEquals(0.54f, liquid.tintAlphaDark, 0.001f)
-        assertEquals(0.62f, liquid.tintAlphaLight, 0.001f)
-        assertEquals(0.10f, liquid.frostVeilStrength, 0.001f)
+        assertEquals(0.48f, liquid.tintAlphaDark, 0.001f)
+        assertEquals(0.56f, liquid.tintAlphaLight, 0.001f)
+        assertEquals(0.04f, liquid.frostVeilStrength, 0.001f)
         assertEquals(0.10f, liquid.grainStrength, 0.001f)
         assertEquals(1.22f, liquid.refractionFactor, 0.001f)
         assertEquals(1.25f, liquid.dispersionFactor, 0.001f)

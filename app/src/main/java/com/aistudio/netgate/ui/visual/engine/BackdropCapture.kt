@@ -39,8 +39,8 @@ fun Modifier.glassCaptureRoot(state: LiquidState?): Modifier =
 
 val LocalNativeBackdropLayer = compositionLocalOf<GraphicsLayer?> { null }
 val LocalNativeContentLayer = compositionLocalOf<GraphicsLayer?> { null }
-val LocalNativeContentOrigin = compositionLocalOf { mutableStateOf(Offset.Zero) }
-val LocalNativeBackdropOrigin = compositionLocalOf { mutableStateOf(Offset.Zero) }
+val LocalNativeContentOrigin = compositionLocalOf { mutableStateOf(Offset.Unspecified) }
+val LocalNativeBackdropOrigin = compositionLocalOf { mutableStateOf(Offset.Unspecified) }
 val LocalNativeBackdropBlurHolder = compositionLocalOf<NativeBackdropBlurHolder?> { null }
 
 @Composable
@@ -66,7 +66,7 @@ class NativeBackdropBlurHolder(
     val contentLayer: GraphicsLayer?,
     val density: Density,
     val layoutDirection: LayoutDirection,
-    private val graphicsContext: GraphicsContext? = null
+    val graphicsContext: GraphicsContext? = null
 ) {
     private data class BucketKey(
         val radiusBucketPx: Int,
@@ -74,7 +74,7 @@ class NativeBackdropBlurHolder(
         val includeContent: Boolean
     )
 
-    val contentOriginState = mutableStateOf(Offset.Zero)
+    val contentOriginState = mutableStateOf(Offset.Unspecified)
     var backdropOriginState: State<Offset> = mutableStateOf(Offset.Zero)
     private val maxBuckets = 16
     private val buckets = LinkedHashMap<BucketKey, GraphicsLayer>()
@@ -142,7 +142,7 @@ class NativeBackdropBlurHolder(
         }
         val layer = buckets[key] ?: return
         val frameToken = if (includeContent) (currentFrameId * 31L) + currentContentFrameId else currentFrameId
-        if (!includeContent && lastFrameToken[key] == frameToken) return
+        if (lastFrameToken[key] == frameToken) return
         val recordSize = if (sourceLayer.size.width > 0 && sourceLayer.size.height > 0) sourceLayer.size else size
         layer.record(density, layoutDirection, recordSize) {
             drawLayer(sourceLayer)
@@ -202,15 +202,29 @@ fun Modifier.nativeBackdropBlur(
     val currentRadiusPx by rememberUpdatedState(radiusPx)
     val currentIncludeContent by rememberUpdatedState(includeContent)
     val currentSaturation by rememberUpdatedState(saturation)
-    val fallbackLayer = remember(holder, includeContent) { graphicsContext.createGraphicsLayer() }
-    androidx.compose.runtime.DisposableEffect(fallbackLayer) {
-        onDispose { runCatching { graphicsContext.releaseGraphicsLayer(fallbackLayer) } }
+    // Allocate a per-surface fallback GraphicsLayer only when the holder has no GraphicsContext of
+    // its own. In normal production the holder is constructed with LocalGraphicsContext.current, so
+    // no fallback layer is allocated and holder-owned bucket layers are used. When the holder was
+    // constructed without a GraphicsContext (e.g. direct/test construction), create the fallback
+    // using this composition's LocalGraphicsContext.current and pass it to ensureBucket, restoring
+    // the previous fallback contract. The fallback layer is owned by this modifier and released on
+    // disposal; it is never added to the holder's ownedBuckets, so there is no double release.
+    val fallbackLayer = if (holder?.graphicsContext == null) {
+        remember(holder, includeContent) { graphicsContext.createGraphicsLayer() }
+    } else {
+        null
+    }
+    if (fallbackLayer != null) {
+        androidx.compose.runtime.DisposableEffect(fallbackLayer) {
+            onDispose { runCatching { graphicsContext.releaseGraphicsLayer(fallbackLayer) } }
+        }
     }
     this.drawBehind {
         if (size.width <= 0f || size.height <= 0f || currentRadiusPx <= 0f) return@drawBehind
         val surfacePos = surfaceOffsetState.value
         val backdropOrigin = backdropOriginState.value
         if (surfacePos == Offset.Unspecified || backdropOrigin == Offset.Unspecified) return@drawBehind
+        if (currentIncludeContent && currentHolder.contentOriginState.value == Offset.Unspecified) return@drawBehind
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
         val offset = surfacePos - backdropOrigin

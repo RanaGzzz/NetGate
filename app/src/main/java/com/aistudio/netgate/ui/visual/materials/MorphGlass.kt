@@ -67,7 +67,15 @@ object MorphGlassMaterial : GlassMaterial {
 
         // 3. Bevel edge lighting along the top inset: dimensional, not a full-surface gradient.
         drawLine(
-            color = Color.White.copy(alpha = 0.26f * depth),
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.26f * depth),
+                    Color.Transparent
+                ),
+                startX = w * 0.12f,
+                endX = w * 0.88f
+            ),
             start = Offset(w * 0.12f, 1.5.dp.toPx()),
             end = Offset(w * 0.88f, 1.5.dp.toPx()),
             strokeWidth = 1.2.dp.toPx()

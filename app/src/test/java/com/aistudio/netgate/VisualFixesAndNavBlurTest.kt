@@ -20,10 +20,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
@@ -37,7 +40,11 @@ import com.aistudio.netgate.ui.components.AppearanceSettingsAccordionBody
 import com.aistudio.netgate.ui.components.BackgroundAnimationSheet
 import com.aistudio.netgate.ui.components.BottomNavConfigManager
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
+import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedBackdrop
+import com.aistudio.netgate.ui.components.FrostedSheetContainer
+import com.aistudio.netgate.ui.components.GlassContainerSurface
+import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.components.FrostedSheetContainer
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
 import com.aistudio.netgate.ui.haptics.NetGateHapticConfig
@@ -50,7 +57,14 @@ import com.aistudio.netgate.ui.theme.NetGateTheme
 import com.aistudio.netgate.ui.theme.ObsidianMercuryDarkColorScheme
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.theme.wcagContrastRatio
+import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
+import com.aistudio.netgate.ui.theme.useBlurStyle
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnosticsRegistry
+import com.aistudio.netgate.ui.visual.diagnostics.visualBlurFallbackReason
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
+import com.aistudio.netgate.ui.visual.engine.rememberBackdropCapture
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeContentLayer
 import com.aistudio.netgate.ui.visual.engine.NativeBackdropBlurHolder
@@ -585,4 +599,759 @@ class VisualFixesAndNavBlurTest {
         assertFalse(enabled)
         composeRule.onNodeWithTag("haptic_strength_active_label").assertTextEquals("Muted")
     }
+
+    @Test
+    fun `Liquid Glass uses Fletch Liquid only when capture state is available`() {
+        var withState: Boolean? = null
+        var withoutState: Boolean? = null
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                val state = rememberBackdropCapture(true)
+                CompositionLocalProvider(LocalBackdropLiquidState provides state) {
+                    withState = useBlurStyle().useFletchLiquid
+                }
+                CompositionLocalProvider(LocalBackdropLiquidState provides null) {
+                    withoutState = useBlurStyle().useFletchLiquid
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue(withState == true)
+        assertFalse(withoutState == true)
+    }
+
+    @Test
+    fun `Liquid Glass disables Fletch Liquid under battery efficiency`() {
+        var useLiquid: Boolean? = null
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                visualPerformancePriority = VisualPerformancePriority.BATTERY_EFFICIENCY,
+                blurAnimationEnabled = false
+            ) {
+                val state = rememberBackdropCapture(true)
+                CompositionLocalProvider(LocalBackdropLiquidState provides state) {
+                    useLiquid = useBlurStyle().useFletchLiquid
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertFalse(useLiquid == true)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report Liquid Glass Fletch rendering`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_liquid"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.FLETCH_LIQUID, diagnostics.backend)
+        assertTrue(diagnostics.fletchLiquidActive)
+        assertFalse(diagnostics.fallbackActive)
+        assertEquals(BlurEngineStyle.LIQUID_GLASS, diagnostics.requestedStyle)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report Liquid Glass native fallback`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    CompositionLocalProvider(LocalBackdropLiquidState provides null) {
+                        FrostedSurface(
+                            modifier = Modifier.testTag("diag_fallback"),
+                            diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                        ) {
+                            androidx.compose.material3.Text("content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.NATIVE_BACKDROP_BLUR, diagnostics.backend)
+        assertFalse(diagnostics.fletchLiquidActive)
+        assertTrue(diagnostics.fallbackActive)
+                assertEquals("Liquid capture state unavailable", diagnostics.fallbackReason)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report performance mode restriction`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false,
+                lowPowerMode = true
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_performance"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
+        assertFalse(diagnostics.blurActive)
+        assertTrue(diagnostics.performanceMode)
+        assertTrue(diagnostics.fallbackActive)
+        assertEquals("Performance mode disables blur", diagnostics.fallbackReason)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report battery efficiency restriction`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false,
+                visualPerformancePriority = VisualPerformancePriority.BATTERY_EFFICIENCY
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_battery"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
+        assertFalse(diagnostics.blurActive)
+        assertTrue(diagnostics.batteryEfficiency)
+        assertTrue(diagnostics.fallbackActive)
+        assertEquals("Battery efficiency disables blur", diagnostics.fallbackReason)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report reduced transparency restriction`() {
+        assertEquals(
+            "Reduced transparency disables blur",
+            visualBlurFallbackReason(
+                requestedStyle = BlurEngineStyle.LIQUID_GLASS,
+                backend = VisualBlurBackend.TINT_ONLY,
+                blurActive = false,
+                fletchLiquidActive = false,
+                captureStateAvailable = false,
+                performanceMode = false,
+                batteryEfficiency = false,
+                reduceTransparency = true,
+                allowRefraction = true
+            )
+        )
+    }
+
+    @Test
+    fun `Visual blur diagnostics report sheet Liquid Glass rendering`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSheetContainer(
+                        modifier = Modifier.testTag("diag_sheet")
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.SHEET
+        }
+        assertEquals(VisualBlurBackend.MESH_TINT, diagnostics.backend)
+        assertTrue(diagnostics.fletchLiquidActive)
+        assertTrue(diagnostics.captureStateAvailable ?: false)
+        assertFalse(diagnostics.nativeBackdropBlurActive)
+        assertFalse(diagnostics.blurActive)
+        assertFalse(diagnostics.fallbackActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report background capture`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    androidx.compose.material3.Text("content")
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.BACKGROUND
+        }
+        assertEquals(VisualBlurBackend.CAPTURE_ROOT, diagnostics.backend)
+        assertTrue(diagnostics.fletchLiquidActive)
+        assertFalse(diagnostics.fallbackActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics distinguish Liquid native fallback from tint fallback`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    CompositionLocalProvider(LocalBackdropLiquidState provides null) {
+                        FrostedSurface(
+                            modifier = Modifier.testTag("diag_native_fallback"),
+                            diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                        ) {
+                            androidx.compose.material3.Text("content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.NATIVE_BACKDROP_BLUR, diagnostics.backend)
+        assertTrue(diagnostics.fallbackActive)
+        assertFalse(diagnostics.fletchLiquidActive)
+        assertEquals("Liquid capture state unavailable", diagnostics.fallbackReason)
+    }
+
+    @Test
+    fun `Visual blur diagnostics report tint only when no native holder`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                CompositionLocalProvider(LocalNativeBackdropBlurHolder provides null) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_tint_fallback"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
+        assertTrue(diagnostics.fallbackActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics refraction restriction does not imply blur disabled`() {
+        assertEquals(
+            "Refraction not allowed",
+            com.aistudio.netgate.ui.visual.diagnostics.visualBlurFallbackReason(
+                requestedStyle = BlurEngineStyle.LIQUID_GLASS,
+                backend = VisualBlurBackend.NATIVE_BACKDROP_BLUR,
+                blurActive = true,
+                fletchLiquidActive = false,
+                captureStateAvailable = true,
+                performanceMode = false,
+                batteryEfficiency = false,
+                reduceTransparency = false,
+                allowRefraction = false
+            )
+        )
+    }
+
+    @Test
+    fun `Visual blur diagnostics fallback reason precedence is deterministic`() {
+        assertEquals(
+            "Performance mode disables blur",
+            com.aistudio.netgate.ui.visual.diagnostics.visualBlurFallbackReason(
+                requestedStyle = BlurEngineStyle.LIQUID_GLASS,
+                backend = VisualBlurBackend.TINT_ONLY,
+                blurActive = false,
+                fletchLiquidActive = false,
+                captureStateAvailable = false,
+                performanceMode = true,
+                batteryEfficiency = true,
+                reduceTransparency = true,
+                allowRefraction = true
+            )
+        )
+    }
+
+    @Test
+    fun `Visual blur diagnostics OFF state is consistent across surface types`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.OFF,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_off_card"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                    FrostedSheetContainer(
+                        modifier = Modifier.testTag("diag_off_sheet")
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val card = VisualBlurDiagnosticsRegistry.snapshot().values.first { it.surfaceType == VisualBlurSurfaceType.CARD }
+        val sheet = VisualBlurDiagnosticsRegistry.snapshot().values.first { it.surfaceType == VisualBlurSurfaceType.SHEET }
+        val background = VisualBlurDiagnosticsRegistry.snapshot().values.first { it.surfaceType == VisualBlurSurfaceType.BACKGROUND }
+        assertEquals(VisualBlurBackend.NONE, card.backend)
+        assertEquals(VisualBlurBackend.NONE, sheet.backend)
+        assertEquals(VisualBlurBackend.NONE, background.backend)
+        assertFalse(card.blurActive)
+        assertFalse(sheet.blurActive)
+        assertFalse(background.blurActive)
+        assertFalse(card.fallbackActive)
+        assertFalse(sheet.fallbackActive)
+        assertFalse(background.fallbackActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics background distinguishes backdrop from overlay capture`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    androidx.compose.material3.Text("content")
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.BACKGROUND
+        }
+        assertTrue(diagnostics.captureStateAvailable == diagnostics.fletchLiquidActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics dialog reports tint only`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedAlertDialog(
+                    onDismissRequest = {},
+                    confirmButton = { androidx.compose.material3.Text("OK") }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.DIALOG
+        }
+        assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
+        assertFalse(diagnostics.fletchLiquidActive)
+        assertFalse(diagnostics.nativeBackdropBlurActive)
+        assertFalse(diagnostics.captureStateAvailable ?: true)
+        assertFalse(diagnostics.fallbackActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics bottom navigation reports backend`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    val blur = useBlurStyle()
+                    GlassContainerSurface(
+                        blur = blur,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.BOTTOM_NAVIGATION
+        }
+        assertEquals(VisualBlurBackend.FLETCH_LIQUID, diagnostics.backend)
+        assertTrue(diagnostics.fletchLiquidActive)
+    }
+
+    @Test
+    fun `Visual blur diagnostics multiple surfaces are independent`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_multi_card"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_multi_wifi"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.WIFI_CARD
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val snapshot = VisualBlurDiagnosticsRegistry.snapshot()
+        assertTrue(snapshot.size >= 3)
+        assertNotNull(snapshot.values.firstOrNull { it.surfaceType == VisualBlurSurfaceType.CARD })
+        assertNotNull(snapshot.values.firstOrNull { it.surfaceType == VisualBlurSurfaceType.WIFI_CARD })
+        assertNotNull(snapshot.values.firstOrNull { it.surfaceType == VisualBlurSurfaceType.BACKGROUND })
+    }
+
+    @Test
+    fun `Visual blur diagnostics disposal clears entries`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+        var show by mutableStateOf(true)
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    if (show) {
+                        FrostedSurface(
+                            modifier = Modifier.testTag("diag_disposable"),
+                            diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                        ) {
+                            androidx.compose.material3.Text("content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue(VisualBlurDiagnosticsRegistry.snapshot().values.any { it.surfaceType == VisualBlurSurfaceType.CARD })
+        show = false
+        composeRule.waitForIdle()
+        assertFalse(VisualBlurDiagnosticsRegistry.snapshot().values.any { it.surfaceType == VisualBlurSurfaceType.CARD })
+    }
+
+    @Test
+    fun `Visual blur diagnostics latest returns most recently published`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+        val first = com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics(
+            surfaceId = "first",
+            surfaceType = VisualBlurSurfaceType.CARD,
+            requestedStyle = BlurEngineStyle.LIQUID_GLASS,
+            material = "Test",
+            backend = VisualBlurBackend.TINT_ONLY,
+            fletchLiquidActive = false,
+            nativeBackdropBlurActive = false,
+            captureStateAvailable = null,
+            fallbackActive = false,
+            fallbackReason = null,
+            blurActive = false,
+            performanceMode = false,
+            batteryEfficiency = false,
+            reduceTransparency = false,
+            allowRefraction = true
+        )
+        val second = first.copy(surfaceId = "second")
+        VisualBlurDiagnosticsRegistry.publish(first)
+        VisualBlurDiagnosticsRegistry.publish(second)
+        assertEquals("second", VisualBlurDiagnosticsRegistry.latest(VisualBlurSurfaceType.CARD)?.surfaceId)
+    }
+
+    @Test
+    fun `Visual blur diagnostics unchanged publish does not add duplicate`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+        val diagnostics = com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics(
+            surfaceId = "unchanged",
+            surfaceType = VisualBlurSurfaceType.CARD,
+            requestedStyle = BlurEngineStyle.LIQUID_GLASS,
+            material = "Test",
+            backend = VisualBlurBackend.TINT_ONLY,
+            fletchLiquidActive = false,
+            nativeBackdropBlurActive = false,
+            captureStateAvailable = null,
+            fallbackActive = false,
+            fallbackReason = null,
+            blurActive = false,
+            performanceMode = false,
+            batteryEfficiency = false,
+            reduceTransparency = false,
+            allowRefraction = true
+        )
+        VisualBlurDiagnosticsRegistry.publish(diagnostics)
+        VisualBlurDiagnosticsRegistry.publish(diagnostics)
+        assertEquals(1, VisualBlurDiagnosticsRegistry.snapshot().size)
+    }
+
+    @Test
+    fun `Visual blur diagnostics clear does not remove other entries`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+        val first = com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics(
+            surfaceId = "keep",
+            surfaceType = VisualBlurSurfaceType.CARD,
+            requestedStyle = BlurEngineStyle.LIQUID_GLASS,
+            material = "Test",
+            backend = VisualBlurBackend.TINT_ONLY,
+            fletchLiquidActive = false,
+            nativeBackdropBlurActive = false,
+            captureStateAvailable = null,
+            fallbackActive = false,
+            fallbackReason = null,
+            blurActive = false,
+            performanceMode = false,
+            batteryEfficiency = false,
+            reduceTransparency = false,
+            allowRefraction = true
+        )
+        val second = first.copy(surfaceId = "remove")
+        VisualBlurDiagnosticsRegistry.publish(first)
+        VisualBlurDiagnosticsRegistry.publish(second)
+        VisualBlurDiagnosticsRegistry.clear("remove")
+        assertEquals(1, VisualBlurDiagnosticsRegistry.snapshot().size)
+        assertEquals("keep", VisualBlurDiagnosticsRegistry.snapshot().keys.single())
+    }
+
+    @Test
+    fun `Sheet diagnostics remain mesh tint when capture is unavailable`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false,
+                lowPowerMode = true
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSheetContainer(
+                        modifier = Modifier.testTag("diag_sheet_unavailable")
+                    ) {
+                        androidx.compose.material3.Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.SHEET
+        }
+        assertEquals(VisualBlurBackend.MESH_TINT, diagnostics.backend)
+        assertFalse(diagnostics.fletchLiquidActive)
+        assertFalse(diagnostics.captureStateAvailable ?: true)
+        assertFalse(diagnostics.fallbackActive)
+    }
+
+    @Test
+    fun `Nested card uses Fletch when sheet capture is available`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSheetContainer(
+                        modifier = Modifier.testTag("diag_sheet_nested")
+                    ) {
+                        FrostedSurface(
+                            modifier = Modifier.testTag("diag_nested_card"),
+                            diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                        ) {
+                            androidx.compose.material3.Text("content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.FLETCH_LIQUID, diagnostics.backend)
+        assertTrue(diagnostics.fletchLiquidActive)
+    }
+
+    @Test
+    fun `Nested card uses tint when sheet capture is unavailable`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false,
+                lowPowerMode = true
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSheetContainer(
+                        modifier = Modifier.testTag("diag_sheet_nested_unavailable")
+                    ) {
+                        FrostedSurface(
+                            modifier = Modifier.testTag("diag_nested_card_unavailable"),
+                            diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                        ) {
+                            androidx.compose.material3.Text("content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
+        assertFalse(diagnostics.fletchLiquidActive)
+    }
 }
+
