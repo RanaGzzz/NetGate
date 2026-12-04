@@ -165,6 +165,9 @@ class NetGateVpnService : VpnService() {
     @Volatile
     private var latestTunnelError: String? = null
 
+    /** Last tunnel error already recorded as a lifecycle event, so one failure is counted once. */
+    private var lastRecordedTunnelError: String? = null
+
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallbackRegistered = false
     private val wifiNetworks = mutableSetOf<Network>()
@@ -479,6 +482,11 @@ class NetGateVpnService : VpnService() {
                     return START_NOT_STICKY
                 }
                 AppLogCollector.info("Service", "Firewall VPN service started", "Initializing tunnel and rule engine")
+                ServiceEventLog.record(
+                    LiveServiceId.VPN_SERVICE,
+                    ServiceEventKind.STARTED,
+                    "Firewall service started"
+                )
                 serviceScope.launch {
                     preferences.setFirewallEnabled(true)
                     // The kill switch has to be known before the TUN is planned: a per-app or hybrid
@@ -550,6 +558,12 @@ class NetGateVpnService : VpnService() {
 
     override fun onRevoke() {
         AppLogCollector.warn("Service", "VPN permission revoked", "Android system or another VPN app revoked NetGate TUN")
+        ServiceEventLog.record(
+            LiveServiceId.VPN_SERVICE,
+            ServiceEventKind.ERROR,
+            "VPN permission revoked by the system",
+            counter = ServiceEventCounter.PERMISSION_REVOKED
+        )
         val generation = startGeneration.get()
         serviceScope.launch {
             preferences.setFirewallEnabled(false)
@@ -561,6 +575,11 @@ class NetGateVpnService : VpnService() {
     override fun onDestroy() {
         stopping = true
         AppLogCollector.info("Service", "NetGateVpnService destroyed", "Released wakelock and closed TUN interface")
+        ServiceEventLog.record(
+            LiveServiceId.VPN_SERVICE,
+            ServiceEventKind.STOPPED,
+            "Firewall service stopped"
+        )
         unregisterPhysicalNetworkCallback()
         rulesJob?.cancel()
         timerJob?.cancel()
@@ -2267,6 +2286,18 @@ class NetGateVpnService : VpnService() {
             // A live tunnel clears both the retry budget and the visible error.
             tunnelEstablishAttempts = 0
             latestTunnelError = null
+        }
+        val tunnelError = latestTunnelError
+        if (tunnelError != lastRecordedTunnelError) {
+            lastRecordedTunnelError = tunnelError
+            if (tunnelError != null) {
+                ServiceEventLog.record(
+                    LiveServiceId.VPN_SERVICE,
+                    ServiceEventKind.ERROR,
+                    "Tunnel error: ${tunnelError.take(120)}",
+                    counter = ServiceEventCounter.TUNNEL_ERROR
+                )
+            }
         }
         val recentSnapshot = synchronized(recentBlockedLock) { recentBlockedQueue.toList() }
         val logSnapshot = synchronized(dnsLogLock) { dnsLogQueue.toList() }

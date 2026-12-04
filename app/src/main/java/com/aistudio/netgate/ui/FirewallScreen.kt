@@ -970,6 +970,47 @@ fun FirewallScreen(
                                         onToggleLowPowerMode = viewModel::setLowPowerMode,
                                         onToggleDeepMonitor = viewModel::setDeepMonitorEnabled,
                                         onResetNetworkStats = viewModel::resetLiveSessionStats,
+                                        advancedPreferences = advancedPreferences,
+                                        onHealthAction = { action ->
+                                            when (action.kind) {
+                                                com.aistudio.netgate.health.HealthActionKind.ENABLE_FIREWALL ->
+                                                    onRequestEnableFirewall()
+                                                com.aistudio.netgate.health.HealthActionKind.NOTIFICATIONS ->
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            android.content.Intent(
+                                                                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                                                            ).apply {
+                                                                putExtra(
+                                                                    android.provider.Settings.EXTRA_APP_PACKAGE,
+                                                                    context.packageName
+                                                                )
+                                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            }
+                                                        )
+                                                    }
+                                                com.aistudio.netgate.health.HealthActionKind.BATTERY_OPTIMIZATION ->
+                                                    viewModel.requestBatteryOptimizationExemption()
+                                                com.aistudio.netgate.health.HealthActionKind.USAGE_ACCESS ->
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            android.content.Intent(
+                                                                android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS
+                                                            ).apply {
+                                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            }
+                                                        )
+                                                    }
+                                                com.aistudio.netgate.health.HealthActionKind.DNS_SETTINGS ->
+                                                    selectAppDestination(AppDestination.DNS)
+                                                com.aistudio.netgate.health.HealthActionKind.DPI_SETTINGS ->
+                                                    isSniDpiSelected = true
+                                                com.aistudio.netgate.health.HealthActionKind.VPN_GUARD ->
+                                                    selectAppDestination(AppDestination.VPN_GUARD)
+                                                com.aistudio.netgate.health.HealthActionKind.SELF_TEST ->
+                                                    showSelfTest = true
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -1461,6 +1502,7 @@ fun FirewallScreen(
         com.aistudio.netgate.ui.components.SelfTestSheet(
             viewModel = selfTestViewModel,
             speedTestInProgress = uiState.speedTestState.isRunning,
+            onOpenLogs = { viewModel.openVpnDpiLogs() },
             onDismiss = { showSelfTest = false }
         )
     }

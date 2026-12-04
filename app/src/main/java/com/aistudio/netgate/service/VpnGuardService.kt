@@ -69,6 +69,11 @@ class VpnGuardService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
+                ServiceEventLog.record(
+                    LiveServiceId.VPN_GUARD,
+                    ServiceEventKind.STARTED,
+                    "VPN Guard foreground service started"
+                )
                 return START_STICKY
             }
         }
@@ -92,6 +97,11 @@ class VpnGuardService : Service() {
     override fun onDestroy() {
         isForegroundStarted.set(false)
         pendingStop.set(false)
+        ServiceEventLog.record(
+            LiveServiceId.VPN_GUARD,
+            ServiceEventKind.STOPPED,
+            "VPN Guard foreground service stopped"
+        )
         serviceScope.cancel()
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

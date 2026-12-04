@@ -206,6 +206,11 @@ object WifiAutomationManager {
         val appContext = context.applicationContext
         val prefs = FirewallPreferences(appContext)
         val before = prefs.preferencesFlow.first()
+        ServiceEventLog.record(
+            LiveServiceId.AUTOMATION,
+            ServiceEventKind.INFO,
+            "Wi-Fi traffic lock ${if (locked) "applied" else "released"} (${origin.name.lowercase()})"
+        )
         prefs.setGlobalWifiBlocked(locked)
         prefs.setWifiProfileLockSsid(
             if (locked && origin == WifiLockOrigin.PROFILE) profileSsid.orEmpty() else ""

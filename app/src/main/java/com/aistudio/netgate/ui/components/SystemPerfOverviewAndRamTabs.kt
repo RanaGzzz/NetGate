@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.service.LiveServiceId
 import com.aistudio.netgate.system.DeviceInfo
 import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
@@ -42,6 +43,7 @@ import com.aistudio.netgate.ui.theme.WifiAccent
 @Composable
 internal fun AppAndRamTabContent(
     perfState: SystemPerformanceState,
+    trendSamples: List<com.aistudio.netgate.system.TrendSample> = emptyList(),
     onClearHistory: () -> Unit,
     onOpenSelfTest: () -> Unit,
     modifier: Modifier = Modifier
@@ -165,7 +167,50 @@ internal fun AppAndRamTabContent(
             }
         }
 
-        // 3. Hardware & Runtime Spec Card
+        // 3. Persisted long-term trend (low-frequency, survives sessions)
+        FrostedSurface(
+            shape = RoundedCornerShape(22.dp),
+            borderAccent = DataAccent.copy(alpha = 0.50f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sysperf_persisted_trend_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SysPerfCardHeader(
+                    title = "Persisted trend",
+                    subtitle = "Low-frequency samples (1/min, capped)",
+                    icon = Icons.Rounded.DeveloperBoard,
+                    accent = DataAccent
+                )
+                if (trendSamples.size < 2) {
+                    SysPerfNoteText("Collecting persisted trend samples (one per minute)…")
+                } else {
+                    val mems = trendSamples.map { it.processMemoryBytes.toFloat() }
+                    val rxs = trendSamples.map { it.trafficRxBytes?.toFloat() }
+                    PerfAreaChart(
+                        height = 118.dp,
+                        series = listOf(
+                            PerfSeries(
+                                label = "Process RAM",
+                                color = WifiAccent,
+                                values = mems,
+                                filled = true
+                            ),
+                            PerfSeries(
+                                label = "NetGate RX bytes",
+                                color = EmeraldPrimary,
+                                values = rxs
+                            )
+                        )
+                    )
+                }
+            }
+        }
+
+        // 4. Hardware & Runtime Spec Card
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
             borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
@@ -301,6 +346,7 @@ private fun CpuAndMemoryTrendChart(history: List<SystemHistorySample>) {
 
 internal data class RuntimeStatusEntry(
     val number: Int,
+    val id: LiveServiceId,
     val label: String,
     val status: String,
     val accent: Color,
@@ -321,6 +367,7 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
     return listOf(
         RuntimeStatusEntry(
             number = 1,
+            id = LiveServiceId.VPN_SERVICE,
             label = "VPN service",
             status = if (vpnRunning) "Running" else "Stopped",
             accent = if (vpnRunning) EmeraldPrimary else BlockedRed,
@@ -328,6 +375,7 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
         ),
         RuntimeStatusEntry(
             number = 2,
+            id = LiveServiceId.FIREWALL,
             label = "Firewall",
             status = if (fwEnabled) "Enabled" else "Disabled",
             accent = if (fwEnabled) EmeraldPrimary else MaterialTheme.colorScheme.outline,
@@ -335,18 +383,21 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
         ),
         RuntimeStatusEntry(
             number = 3,
+            id = LiveServiceId.NETWORK_MONITOR,
             label = "Network monitoring",
             status = if (monRunning) "Running" else "Stopped",
             accent = if (monRunning) EmeraldPrimary else BlockedRed
         ),
         RuntimeStatusEntry(
             number = 4,
+            id = LiveServiceId.HOTSPOT,
             label = "Hotspot proxy",
             status = if (hsRunning) "Running" else "Stopped",
             accent = if (hsRunning) EmeraldPrimary else BlockedRed
         ),
         RuntimeStatusEntry(
             number = 5,
+            id = LiveServiceId.DNS,
             label = "DNS protection",
             status = if (dohEnabled) "DoH enabled" else "Standard",
             accent = if (dohEnabled) EmeraldPrimary else WarningAmber,
@@ -354,6 +405,7 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
         ),
         RuntimeStatusEntry(
             number = 6,
+            id = LiveServiceId.DPI,
             label = "DPI engine",
             status = dpiMode,
             accent = if (dpiActive) WifiAccent else MaterialTheme.colorScheme.outline,
@@ -361,12 +413,14 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
         ),
         RuntimeStatusEntry(
             number = 7,
+            id = LiveServiceId.NETWORK_MONITOR,
             label = "Connection monitoring",
             status = if (connSupported) "Supported" else "Unsupported",
             accent = if (connSupported) EmeraldPrimary else BlockedRed
         ),
         RuntimeStatusEntry(
             number = 8,
+            id = LiveServiceId.AUTOMATION,
             label = "Active monitoring tasks",
             status = "${uiState.allManagedApps.size} apps tracked",
             accent = WifiAccent

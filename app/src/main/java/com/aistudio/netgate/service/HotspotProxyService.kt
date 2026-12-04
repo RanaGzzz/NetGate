@@ -76,6 +76,11 @@ class HotspotProxyService : Service() {
         }
 
         startForegroundCompat(buildNotification(HotspotProxyManager.runtimeState.value))
+        ServiceEventLog.record(
+            LiveServiceId.HOTSPOT,
+            ServiceEventKind.STARTED,
+            "Hotspot proxy service started"
+        )
         HotspotProxyManager.refreshEnvironment(applicationContext)
         return START_STICKY
     }
@@ -88,6 +93,11 @@ class HotspotProxyService : Service() {
         deviceState?.stop()
         deviceState = null
         HotspotProxyManager.stop(applicationContext)
+        ServiceEventLog.record(
+            LiveServiceId.HOTSPOT,
+            ServiceEventKind.STOPPED,
+            "Hotspot proxy service stopped"
+        )
         serviceScope.cancel()
         super.onDestroy()
     }

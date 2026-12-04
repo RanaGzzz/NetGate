@@ -43,6 +43,7 @@ class SelfTestRunner(
     fun run(checks: List<SelfTestCheck>): Flow<TestResult> = flow {
         for (check in checks) {
             val startedAt = elapsedMs()
+            val wallStart = System.currentTimeMillis()
             val outcome = execute(check)
             emit(
                 TestResult(
@@ -52,7 +53,10 @@ class SelfTestRunner(
                     status = outcome.status,
                     durationMs = (elapsedMs() - startedAt).coerceAtLeast(0L),
                     message = outcome.message,
-                    detail = outcome.detail?.take(maxDetailChars)
+                    detail = outcome.detail?.take(maxDetailChars),
+                    description = outcome.description,
+                    recommendation = outcome.recommendation,
+                    startedAtMs = wallStart
                 )
             )
         }

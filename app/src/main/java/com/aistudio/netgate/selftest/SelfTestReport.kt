@@ -100,7 +100,9 @@ object SelfTestReport {
     fun markdown(
         metadata: SelfTestReportMetadata,
         results: List<TestResult>,
-        logLines: List<String> = emptyList()
+        logLines: List<String> = emptyList(),
+        liveMonitorSnapshot: String? = null,
+        healthSummary: String? = null
     ): String {
         val summary = TestSummary.of(results)
         return buildString {
@@ -116,11 +118,23 @@ object SelfTestReport {
             appendLine("| Android API | ${metadata.androidApi} |")
             appendLine("| Device | ${metadata.deviceModel.ifBlank { "unknown" }} |")
             appendLine("| Generated | ${formatTimestamp(metadata.generatedAtMs)} |")
-            appendLine(
-                "| Summary | ${summary.total} tests — ${summary.pass} pass, " +
+                        appendLine("| Summary | ${summary.total} tests — ${summary.pass} pass, " +
                     "${summary.fail} fail, ${summary.warn} warn, ${summary.skip} skip |"
             )
             appendLine()
+
+            liveMonitorSnapshot?.takeIf { it.isNotBlank() }?.let { snapshot ->
+                appendLine("## Live Monitor snapshot")
+                appendLine()
+                appendLine(snapshot)
+                appendLine()
+            }
+            healthSummary?.takeIf { it.isNotBlank() }?.let { summaryText ->
+                appendLine("## Health summary")
+                appendLine()
+                appendLine(summaryText)
+                appendLine()
+            }
 
             for ((group, groupResults) in results.groupBy { it.group }) {
                 appendLine("## $group")
@@ -152,7 +166,9 @@ object SelfTestReport {
     fun json(
         metadata: SelfTestReportMetadata,
         results: List<TestResult>,
-        logLines: List<String> = emptyList()
+        logLines: List<String> = emptyList(),
+        liveMonitorSnapshot: String? = null,
+        healthSummary: String? = null
     ): String {
         val summary = TestSummary.of(results)
         val root = JSONObject()
@@ -185,14 +201,19 @@ object SelfTestReport {
                     .put("name", result.name)
                     .put("status", result.status.name)
                     .put("durationMs", result.durationMs)
+                    .put("startedAtMs", result.startedAtMs)
                     .put("message", result.message)
                     .put("detail", result.detail ?: "")
+                    .put("description", result.description ?: "")
+                    .put("recommendation", result.recommendation ?: "")
             )
         }
         root.put("results", resultsArray)
         val logsArray = JSONArray()
         logLines.forEach { line -> logsArray.put(redact(line)) }
         root.put("logs", logsArray)
+        if (!liveMonitorSnapshot.isNullOrBlank()) root.put("liveMonitorSnapshot", liveMonitorSnapshot)
+        if (!healthSummary.isNullOrBlank()) root.put("healthSummary", healthSummary)
         return root.toString(2)
     }
 
@@ -215,6 +236,8 @@ object SelfTestReport {
         TestStatus.FAIL -> "FAIL"
         TestStatus.WARN -> "WARN"
         TestStatus.SKIP -> "SKIP"
+        TestStatus.NOT_SUPPORTED -> "N/A"
+        TestStatus.RUNNING -> "RUN"
     }
 
     private fun formatTimestamp(epochMs: Long): String =

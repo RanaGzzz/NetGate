@@ -27,7 +27,12 @@ object BackgroundPowerHelper {
      */
     const val OPERATION_WAKE_LOCK_TIMEOUT_MS = 20_000L
 
-    private val wakeLocks = ConcurrentHashMap<String, PowerManager.WakeLock>()
+    private data class HeldLock(val lock: PowerManager.WakeLock, val acquiredAtMs: Long, val timeoutMs: Long)
+
+    /** One of NetGate's own wake locks, for Live Monitor visibility. */
+    data class WakeLockInfo(val tag: String, val heldSinceMs: Long, val timeoutMs: Long)
+
+    private val wakeLocks = ConcurrentHashMap<String, HeldLock>()
 
     /**
      * Acquires a partial wake lock for [tag] that expires after [timeoutMs].
@@ -47,7 +52,7 @@ object BackgroundPowerHelper {
             .getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
         runCatching {
             val existing = wakeLocks[tag]
-            if (existing != null && existing.isHeld) return
+            if (existing != null && existing.lock.isHeld) return
             val lock = powerManager.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "NetGate:$tag"
@@ -55,7 +60,7 @@ object BackgroundPowerHelper {
                 setReferenceCounted(false)
                 acquire(timeoutMs)
             }
-            wakeLocks[tag] = lock
+            wakeLocks[tag] = HeldLock(lock = lock, acquiredAtMs = System.currentTimeMillis(), timeoutMs = timeoutMs)
         }
     }
 
@@ -82,11 +87,26 @@ object BackgroundPowerHelper {
 
     fun releaseServiceWakeLock(tag: String) {
         runCatching {
-            wakeLocks.remove(tag)?.let { lock ->
-                if (lock.isHeld) lock.release()
+            wakeLocks.remove(tag)?.let { held ->
+                if (held.lock.isHeld) held.lock.release()
             }
         }
     }
+
+    /**
+     * Wake locks NetGate currently holds, newest first.
+     *
+     * Only locks this app created are observable; Android exposes no API to enumerate other apps'
+     * or system wake locks, so the Live Monitor scopes this to NetGate.
+     */
+    fun heldWakeLocks(nowMs: Long = System.currentTimeMillis()): List<WakeLockInfo> =
+        wakeLocks.entries
+            .mapNotNull { (tag, held) ->
+                if (!held.lock.isHeld) return@mapNotNull null
+                if (nowMs - held.acquiredAtMs > held.timeoutMs) return@mapNotNull null
+                WakeLockInfo(tag = tag, heldSinceMs = held.acquiredAtMs, timeoutMs = held.timeoutMs)
+            }
+            .sortedByDescending { it.heldSinceMs }
 
     fun isPowerSaveMode(context: Context): Boolean {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager

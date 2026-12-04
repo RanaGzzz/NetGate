@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -28,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -76,6 +78,7 @@ import com.aistudio.netgate.selftest.TestSummary
 fun SelfTestSheet(
     viewModel: SelfTestViewModel,
     speedTestInProgress: Boolean,
+    onOpenLogs: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -169,6 +172,20 @@ fun SelfTestSheet(
                 if (isRunning) {
                     Spacer(modifier = Modifier.height(10.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.cancel() },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("self_test_cancel_button")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cancel", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
 
                 statusMessage?.let { message ->
@@ -187,11 +204,28 @@ fun SelfTestSheet(
 
                 for ((group, groupResults) in results.groupBy { it.group }) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = group,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = group,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.runGroup(group, speedTestInProgress) },
+                            enabled = !isRunning && !speedTestInProgress,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Run group", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -200,7 +234,7 @@ fun SelfTestSheet(
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             groupResults.forEachIndexed { index, result ->
-                                SelfTestResultRow(result)
+                                SelfTestResultRow(result, viewModel, speedTestInProgress, isRunning)
                                 if (index != groupResults.lastIndex) SettingsCardDivider()
                             }
                         }
@@ -208,7 +242,20 @@ fun SelfTestSheet(
                 }
 
                 if (results.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onOpenLogs,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("self_test_view_logs")
+                    ) {
+                        Text("View diagnostic logs", style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -329,7 +376,7 @@ private fun SummaryCount(label: String, count: Int, color: Color) {
 }
 
 @Composable
-private fun SelfTestResultRow(result: TestResult) {
+private fun SelfTestResultRow(result: TestResult, viewModel: SelfTestViewModel, speedTestInProgress: Boolean, isRunning: Boolean) {
     var expanded by remember(result.id) { mutableStateOf(false) }
     val accent = statusColor(result.status)
     Column(
@@ -346,7 +393,7 @@ private fun SelfTestResultRow(result: TestResult) {
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = result.name,
                     style = MaterialTheme.typography.bodyMedium,
@@ -357,12 +404,41 @@ private fun SelfTestResultRow(result: TestResult) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                result.description?.let { description ->
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (result.startedAtMs > 0L) {
+                    Text(
+                        text = "Started ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(result.startedAtMs))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                result.recommendation?.let { recommendation ->
+                    Text(
+                        text = "Recommended: $recommendation",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
+                }
             }
             Text(
                 text = SelfTestReport.statusLabel(result.status),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = accent
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            IconButton(
+                onClick = { viewModel.runTest(result.id, speedTestInProgress) },
+                enabled = !isRunning && !speedTestInProgress,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Run ${result.name}", modifier = Modifier.size(16.dp))
+            }
         }
         if (expanded) {
             result.detail?.let { detail ->
@@ -397,6 +473,8 @@ private fun statusColor(status: TestStatus): Color = when (status) {
     TestStatus.FAIL -> BlockedRed
     TestStatus.WARN -> WarningAmber
     TestStatus.SKIP -> WifiAccent
+    TestStatus.NOT_SUPPORTED -> WifiAccent
+    TestStatus.RUNNING -> WarningAmber
 }
 
 private fun statusIcon(status: TestStatus): ImageVector = when (status) {
@@ -404,4 +482,6 @@ private fun statusIcon(status: TestStatus): ImageVector = when (status) {
     TestStatus.FAIL -> Icons.Rounded.Error
     TestStatus.WARN -> Icons.Rounded.Warning
     TestStatus.SKIP -> Icons.AutoMirrored.Rounded.HelpOutline
+    TestStatus.NOT_SUPPORTED -> Icons.AutoMirrored.Rounded.HelpOutline
+    TestStatus.RUNNING -> Icons.Rounded.PlayArrow
 }

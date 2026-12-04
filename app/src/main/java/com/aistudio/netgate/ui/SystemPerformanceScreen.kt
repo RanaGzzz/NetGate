@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.data.model.AdvancedPreferencesState
+import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.system.SystemPerformanceMonitor
 import com.aistudio.netgate.ui.components.AllVitalsTabContent
 import com.aistudio.netgate.ui.components.AppAndRamTabContent
@@ -68,11 +70,14 @@ fun SystemPerformanceContent(
     onToggleLowPowerMode: (Boolean) -> Unit = {},
     onToggleDeepMonitor: (Boolean) -> Unit = {},
     onResetNetworkStats: () -> Unit = {},
+    advancedPreferences: AdvancedPreferencesState = AdvancedPreferencesState(),
+    onHealthAction: (HealthAction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val monitor = remember { SystemPerformanceMonitor(context) }
     val perfState by monitor.state.collectAsStateWithLifecycle()
+    val trendSamples by monitor.trendSamples.collectAsStateWithLifecycle()
     val portraitBottomPadding = rememberBottomNavClearancePadding()
     var selectedTab by rememberSaveable { mutableStateOf(SystemPerfTab.ALL_VITALS) }
 
@@ -160,7 +165,8 @@ fun SystemPerformanceContent(
 
                                 SystemPerfTab.APP_AND_RAM -> AppAndRamTabContent(
                                     perfState = perfState,
-                                    onClearHistory = { monitor.clearHistory() },
+                                    trendSamples = trendSamples,
+                                    onClearHistory = { monitor.clearHistory(); monitor.clearTrends() },
                                     onOpenSelfTest = onOpenSelfTest
                                 )
 
@@ -174,7 +180,10 @@ fun SystemPerformanceContent(
                                     onToggleLowPowerMode = onToggleLowPowerMode,
                                     onToggleDeepMonitor = onToggleDeepMonitor,
                                     onClearHistory = { monitor.clearHistory() },
-                                    onOpenSelfTest = onOpenSelfTest
+                                    onOpenSelfTest = onOpenSelfTest,
+                                    advancedPreferences = advancedPreferences,
+                                    onHealthAction = onHealthAction,
+                                    perfState = perfState
                                 )
 
                                 SystemPerfTab.THERMALS -> ThermalsTabContent(

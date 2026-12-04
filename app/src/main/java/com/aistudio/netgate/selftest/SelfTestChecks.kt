@@ -39,6 +39,8 @@ import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.security.KeystoreSecretBox
 import com.aistudio.netgate.service.backup.EncryptedBackupManager
 import com.aistudio.netgate.service.LocalFilteringProxyServer
+import com.aistudio.netgate.service.session.VpnSessionCoordinator
+import com.aistudio.netgate.service.session.VpnSlotOwner
 import com.aistudio.netgate.service.AppTimerScheduler
 import com.aistudio.netgate.service.ProxyFilterDecision
 import com.aistudio.netgate.service.policy.NetworkPolicy
@@ -46,6 +48,7 @@ import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
 import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
+import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.service.power.DeviceResourceState
 import com.aistudio.netgate.system.SystemPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
@@ -677,6 +680,103 @@ object SelfTestChecks {
                 } finally {
                     server.stop()
                 }
+            }
+        }
+        ,
+        SelfTestCheck("proxy-allowed-host", GROUP_SERVICE, "LocalFilteringProxyServer allowed host") {
+            withContext(Dispatchers.IO) {
+                val server = LocalFilteringProxyServer(
+                    port = 0,
+                    bindHost = "127.0.0.1",
+                    stripTrackingParams = false,
+                    protectSocket = { true },
+                    evaluateRequest = { _, _ -> ProxyFilterDecision(allow = true, reason = "allowed") },
+                    onRequestLogged = { _, _ -> },
+                    resolveTargetAddresses = { emptyList() }
+                )
+                if (!server.start()) return@withContext TestOutcome.fail("proxy did not start")
+                val bound = server.boundPort
+                try {
+                    java.net.Socket().use { socket ->
+                        socket.connect(java.net.InetSocketAddress("127.0.0.1", bound), 2_000)
+                        socket.soTimeout = 2_000
+                        val out = socket.getOutputStream()
+                        out.write("GET http://allowed.example.test/ HTTP/1.1\r\nHost: allowed.example.test\r\nConnection: close\r\n\r\n".toByteArray())
+                        out.flush()
+                        val response = ByteArray(256)
+                        val read = socket.getInputStream().read(response)
+                        val text = if (read > 0) String(response, 0, read) else ""
+                        if (text.startsWith("HTTP/1.1 403")) {
+                            return@withContext TestOutcome.fail("allowed host was blocked")
+                        }
+                    }
+                    TestOutcome.pass("allowed host was not blocked")
+                } finally {
+                    server.stop()
+                }
+            }
+        },
+        SelfTestCheck("vpn-mutual-exclusion", GROUP_SERVICE, "VPN slot ownership") {
+            val state = VpnSessionCoordinator.instance.state.value
+            when (state.owner) {
+                VpnSlotOwner.LOCAL_FIREWALL -> TestOutcome.pass("Firewall owns the VPN slot")
+                VpnSlotOwner.TUNNEL -> {
+                    if (FirewallPreferencesState().isFirewallEnabled) {
+                        TestOutcome.warn("VPN Guard holds the slot while the firewall is enabled")
+                    } else {
+                        TestOutcome.pass("VPN Guard owns the slot and the firewall is paused")
+                    }
+                }
+                else -> TestOutcome.pass("No NetGate VPN slot owner")
+            }
+        },
+        SelfTestCheck("doh-transport-path", GROUP_DNS, "DoH upstream resolves to HTTPS") {
+            val prefs = FirewallPreferencesState(
+                useDohUpstream = true,
+                selectedUpstreamDns = com.aistudio.netgate.data.model.UpstreamDnsServer.CLOUDFLARE_STANDARD
+            )
+            val url = prefs.resolvedDohUrl()
+            if (url.startsWith("https://")) TestOutcome.pass("DoH URL is HTTPS")
+            else TestOutcome.fail("DoH URL is not HTTPS")
+        },
+        SelfTestCheck("kill-switch-consistency", GROUP_FIREWALL, "Kill switch consistency") {
+            val advanced = AdvancedPreferences(context).flow.first()
+            val firewallEnabled = FirewallPreferencesState().isFirewallEnabled
+            when {
+                advanced.killSwitchEnabled && !firewallEnabled ->
+                    TestOutcome.warn("Kill switch is on but the firewall is disabled")
+                else -> TestOutcome.pass("Kill switch and firewall are consistent")
+            }
+        },
+        SelfTestCheck("widget-security", GROUP_SERVICE, "Widget provider is registered") {
+            val registered = runCatching {
+                context.packageManager.getReceiverInfo(
+                    android.content.ComponentName(context, com.aistudio.netgate.widget.NetGateWidgetProvider::class.java),
+                    0
+                )
+            }.isSuccess
+            if (registered) TestOutcome.pass("Widget provider registered")
+            else TestOutcome.warn("Widget provider is not registered")
+        },
+        SelfTestCheck("timer-alarm-rearm", GROUP_SERVICE, "Exact alarm permission") {
+            val alarmManager = context.getSystemService(android.app.AlarmManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                if (alarmManager?.canScheduleExactAlarms() == true) {
+                    TestOutcome.pass("Exact alarms can be scheduled")
+                } else {
+                    TestOutcome.warn("Exact alarm permission not granted")
+                }
+            } else {
+                TestOutcome.pass("Exact alarms available on this API level")
+            }
+        },
+        SelfTestCheck("resource-cleanup", GROUP_SYSTEM_PERFORMANCE, "Resource usage stays bounded") {
+            val fdCount = runCatching { java.io.File("/proc/self/fd").listFiles()?.size ?: 0 }.getOrDefault(0)
+            val threadCount = Thread.activeCount()
+            when {
+                fdCount >= 950 -> TestOutcome.warn("Many open file descriptors: $fdCount")
+                threadCount >= 500 -> TestOutcome.warn("Many threads: $threadCount")
+                else -> TestOutcome.pass("FDs=$fdCount, threads=$threadCount")
             }
         }
     )

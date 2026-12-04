@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.net.TrafficStats
 import android.os.Process
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
@@ -99,6 +100,10 @@ class SystemPerformanceMonitor(private val context: Context) {
     private var batteryReceiverRegistered = false
     private var batteryReceiver: BroadcastReceiver? = null
     private var pollJob: Job? = null
+    private var trendJob: Job? = null
+    private val trendStore = TrendStore(appContext)
+    private val _trendSamples = MutableStateFlow(trendStore.read())
+    val trendSamples: StateFlow<List<TrendSample>> = _trendSamples.asStateFlow()
     private val appStartMs = SystemClock.elapsedRealtime()
 
     fun start() {
@@ -128,6 +133,14 @@ class SystemPerformanceMonitor(private val context: Context) {
                 }
             }
         }
+        if (trendJob == null || trendJob?.isActive != true) {
+            trendJob = scope.launch {
+                while (isActive) {
+                    appendTrendSample()
+                    delay(60_000L)
+                }
+            }
+        }
     }
 
     /**
@@ -146,6 +159,8 @@ class SystemPerformanceMonitor(private val context: Context) {
     fun stop() {
         pollJob?.cancel()
         pollJob = null
+        trendJob?.cancel()
+        trendJob = null
         try {
             batteryReceiver?.let { appContext.unregisterReceiver(it) }
         } catch (_: Exception) {
@@ -163,6 +178,29 @@ class SystemPerformanceMonitor(private val context: Context) {
 
     fun clearHistory() {
         _state.value = _state.value.copy(history = emptyList())
+    }
+
+    fun clearTrends() {
+        trendStore.clear()
+        _trendSamples.value = emptyList()
+    }
+
+    private fun appendTrendSample() {
+        if (!_state.value.monitoringEnabled) return
+        val device = _state.value.deviceInfo ?: return
+        val uid = Process.myUid()
+        val rx = TrafficStats.getUidRxBytes(uid).takeIf { it >= 0L }
+        val tx = TrafficStats.getUidTxBytes(uid).takeIf { it >= 0L }
+        trendStore.append(
+            TrendSample(
+                timestampMs = System.currentTimeMillis(),
+                processMemoryBytes = device.processMemoryBytes,
+                processCpuTimeMs = device.processCpuTimeMs,
+                trafficRxBytes = rx,
+                trafficTxBytes = tx
+            )
+        )
+        _trendSamples.value = trendStore.read()
     }
 
     private fun updateBattery(intent: Intent) {

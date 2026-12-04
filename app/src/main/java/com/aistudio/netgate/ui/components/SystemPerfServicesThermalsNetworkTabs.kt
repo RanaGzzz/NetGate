@@ -2,6 +2,7 @@ package com.aistudio.netgate.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +57,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.data.model.AdvancedPreferencesState
+import com.aistudio.netgate.health.HealthAction
+import com.aistudio.netgate.service.LiveServiceId
+import com.aistudio.netgate.health.HealthCheckCollector
+import com.aistudio.netgate.health.HealthReport
+import com.aistudio.netgate.service.ServiceEventLog
+import com.aistudio.netgate.system.CpuEstimate
+import com.aistudio.netgate.system.NetGateResourceSnapshot
+import com.aistudio.netgate.system.ResourceWarningInput
+import com.aistudio.netgate.system.ResourceWarningPolicy
 import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
 import com.aistudio.netgate.system.ThermalMetrics
@@ -72,10 +91,76 @@ internal fun ServicesTabContent(
     onToggleDeepMonitor: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onOpenSelfTest: () -> Unit,
+    advancedPreferences: AdvancedPreferencesState = AdvancedPreferencesState(),
+    onHealthAction: (HealthAction) -> Unit = {},
+    perfState: SystemPerformanceState = SystemPerformanceState(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val runtimeRows = buildRuntimeStatusEntries(uiState)
+    val eventCounters by ServiceEventLog.counters.collectAsStateWithLifecycle()
+    val cpuEstimatePercent = remember(perfState.history) { CpuEstimate.percent(perfState.history) }
+    val cpuWindowMs = remember(perfState.history) { CpuEstimate.windowMs(perfState.history) }
+    val resourceSnapshot = remember(perfState.deviceInfo, cpuEstimatePercent, cpuWindowMs) {
+        NetGateResourceSnapshot(
+            processMemoryBytes = perfState.deviceInfo?.processMemoryBytes ?: 0L,
+            cpuEstimatePercent = cpuEstimatePercent,
+            cpuWindowMs = cpuWindowMs,
+            threadCount = perfState.deviceInfo?.threadCount ?: 0,
+            openFileDescriptorCount = perfState.deviceInfo?.openFileDescriptorCount ?: 0
+        )
+    }
+    val resourceWarnings = remember(resourceSnapshot, eventCounters) {
+        ResourceWarningPolicy.evaluate(
+            ResourceWarningInput(
+                processMemoryBytes = resourceSnapshot.processMemoryBytes,
+                cpuEstimatePercent = resourceSnapshot.cpuEstimatePercent,
+                openFileDescriptorCount = resourceSnapshot.openFileDescriptorCount,
+                recoveries = eventCounters.recoveries
+            )
+        )
+    }
+    var healthRecheckTick by remember { mutableIntStateOf(0) }
+    // Only re-evaluate when an input the policy reads changes: the runtime counters update on every
+    // DNS query, and re-opening the database for each of those would be wasteful.
+    val healthVpn = uiState.vpnRuntimeState
+    val healthGuard = uiState.vpnGuardState.runtimeState
+    val healthHotspot = uiState.hotspotProxyState
+    val healthPrefs = uiState.preferences
+    val dnsObserved = healthVpn.allowedDnsQueriesCount + healthVpn.blockedDnsQueriesCount > 0L
+    var detailServiceId by rememberSaveable { mutableStateOf<String?>(null) }
+    val healthReport by produceState<HealthReport?>(
+        initialValue = null,
+        healthRecheckTick,
+        healthVpn.isServiceRunning,
+        healthVpn.isTunnelActive,
+        healthVpn.tunnelError,
+        healthVpn.loadedAdDomainsCount,
+        healthVpn.isHttpsProxyActive,
+        dnsObserved,
+        healthGuard.connectionState,
+        healthGuard.pausedLocalFirewallForVpn,
+        healthGuard.errorMessage,
+        healthHotspot.isProxyRunning,
+        healthHotspot.errorMessage,
+        healthPrefs.isFirewallEnabled,
+        healthPrefs.websiteFilterMode,
+        healthPrefs.isAdBlockerEnabled,
+        healthPrefs.useDohUpstream,
+        healthPrefs.dpiBypassMode,
+        healthPrefs.hotspotProxyEnabled,
+        healthPrefs.globalWifiTimerExpiresAtMillis,
+        healthPrefs.globalWifiBlocked,
+        healthPrefs.wifiProfileLockSsid,
+        healthPrefs.wifiProfiles,
+        healthPrefs.autoBlockWifiOnWifiEnabled,
+        healthPrefs.wifiAutomationLockActive,
+        healthPrefs.isDeepMonitorEnabled,
+        advancedPreferences.killSwitchEnabled,
+        advancedPreferences.killSwitchEngaged
+    ) {
+        value = HealthCheckCollector(context).collect(uiState, advancedPreferences)
+    }
     val healthyCount = runtimeRows.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
     val matrixAccent = when {
         healthyCount == runtimeRows.size -> EmeraldPrimary
@@ -89,6 +174,16 @@ internal fun ServicesTabContent(
             .testTag("sysperf_services_content"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. NetGate Health (positive runtime signals only)
+        HealthCheckCard(
+            report = healthReport,
+            onRecheck = { healthRecheckTick++ },
+            onAction = onHealthAction
+        )
+
+        // 0b. Unusually high resource use, from measured values only.
+        ResourceWarningCard(warnings = resourceWarnings)
+
         // 1. NetGate Runtime Status Matrix (All 8 Rows)
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
@@ -155,7 +250,9 @@ internal fun ServicesTabContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 5.dp),
+                            .clickable { detailServiceId = row.id.name }
+                            .padding(vertical = 5.dp)
+                            .testTag("sysperf_service_row_${row.number}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -343,6 +440,18 @@ internal fun ServicesTabContent(
                 label = "Battery Usage",
                 modifier = Modifier.weight(1f),
                 testTag = "sysperf_services_battery_usage_button"
+            )
+        }
+    }
+
+    detailServiceId?.let { encoded ->
+        runCatching { LiveServiceId.valueOf(encoded) }.getOrNull()?.let { service ->
+            ServiceDetailSheet(
+                service = service,
+                uiState = uiState,
+                advanced = advancedPreferences,
+                resources = resourceSnapshot,
+                onDismiss = { detailServiceId = null }
             )
         }
     }

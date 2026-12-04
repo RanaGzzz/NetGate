@@ -94,6 +94,11 @@ class NetworkMonitorService : Service() {
         }
 
         SystemNetworkMonitor.markServiceRunning(true)
+        ServiceEventLog.record(
+            LiveServiceId.NETWORK_MONITOR,
+            ServiceEventKind.STARTED,
+            "Network monitor service started"
+        )
         val initialTelemetry = SystemNetworkMonitor.sampleNow(applicationContext)
         if (!startForegroundCompat(buildNotification(initialTelemetry))) {
             return START_NOT_STICKY
@@ -111,6 +116,11 @@ class NetworkMonitorService : Service() {
         BackgroundPowerHelper.releaseServiceWakeLock("speed-monitor")
         SystemNetworkMonitor.flushToDisk(applicationContext)
         SystemNetworkMonitor.markServiceRunning(false)
+        ServiceEventLog.record(
+            LiveServiceId.NETWORK_MONITOR,
+            ServiceEventKind.STOPPED,
+            "Network monitor service stopped"
+        )
         serviceScope.cancel()
         super.onDestroy()
     }

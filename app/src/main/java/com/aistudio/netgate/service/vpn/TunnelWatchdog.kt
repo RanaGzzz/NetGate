@@ -85,6 +85,12 @@ object TunnelWatchdog {
         val ctx = context.applicationContext
         appContext = ctx
         ensureStarted(ctx)
+        com.aistudio.netgate.service.ServiceEventLog.record(
+            com.aistudio.netgate.service.LiveServiceId.VPN_GUARD,
+            com.aistudio.netgate.service.ServiceEventKind.RECOVERY,
+            "VPN Guard dropped; watchdog is recovering",
+            counter = com.aistudio.netgate.service.ServiceEventCounter.RECOVERY
+        )
         scope.launch {
             if (prefs.killSwitchEnabled) {
                 AdvancedPreferences(ctx).setKillSwitchEngaged(true)

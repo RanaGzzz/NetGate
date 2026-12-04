@@ -121,6 +121,8 @@ class SystemPerformanceScreenTest {
         // Services tab
         composeRule.onNodeWithTag("sysperf_tab_services").performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_health_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_health_recheck").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_runtime_matrix_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("1. VPN service").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("8. Active monitoring tasks").performScrollTo().assertIsDisplayed()
