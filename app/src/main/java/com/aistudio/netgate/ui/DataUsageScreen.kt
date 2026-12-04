@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -354,6 +355,7 @@ fun DataUsageContent(
                             onRefresh = onRefreshUsage
                         )
                     }
+                    usageErrorMessageItem(state.errorMessage)
                     if (!state.hasUsageAccess) {
                         item(key = "usage_access_card") {
                             UsageAccessPermissionCard(
@@ -483,28 +485,13 @@ fun DataUsageContent(
                         )
                     }
 
+                    usageErrorMessageItem(state.errorMessage)
+
                     if (!state.hasUsageAccess) {
                         item(key = "usage_access_card") {
                             UsageAccessPermissionCard(
                                 onGrantClick = { openUsageAccessSettings(context) }
                             )
-                        }
-                    }
-
-                    state.errorMessage?.let { err ->
-                        item(key = "usage_error") {
-                            FrostedSurface(
-                                shape = RoundedCornerShape(16.dp),
-                                borderAccent = BlockedRed,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = BlockedRed,
-                                    modifier = Modifier.padding(14.dp)
-                                )
-                            }
                         }
                     }
 
@@ -1281,6 +1268,30 @@ private fun DataUsageLimitCard(
                 )
             }
         }
+    }
+}
+
+private fun LazyListScope.usageErrorMessageItem(errorMessage: String?) {
+    errorMessage?.let { err ->
+        item(key = "usage_error") {
+            UsageErrorMessageCard(err)
+        }
+    }
+}
+
+@Composable
+private fun UsageErrorMessageCard(errorMessage: String) {
+    FrostedSurface(
+        shape = RoundedCornerShape(16.dp),
+        borderAccent = BlockedRed,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = BlockedRed,
+            modifier = Modifier.padding(14.dp)
+        )
     }
 }
 

@@ -25,6 +25,16 @@ class SystemPerformanceParsersTest {
     }
 
     @Test
+    fun thermalZoneKindsSeparateBatteryFromSkin() {
+        assertEquals(ThermalZoneKind.CPU, SystemPerformanceParsers.thermalZoneKind("cpu-0"))
+        assertEquals(ThermalZoneKind.CPU, SystemPerformanceParsers.thermalZoneKind("soc_thermal"))
+        assertEquals(ThermalZoneKind.GPU, SystemPerformanceParsers.thermalZoneKind("gpu"))
+        assertEquals(ThermalZoneKind.SKIN, SystemPerformanceParsers.thermalZoneKind("skin"))
+        assertNull(SystemPerformanceParsers.thermalZoneKind("battery"))
+        assertNull(SystemPerformanceParsers.thermalZoneKind("battery_temp"))
+    }
+
+    @Test
     fun thermalStatusLabels() {
         assertEquals("None", SystemPerformanceParsers.thermalStatusLabel(0))
         assertEquals("Light", SystemPerformanceParsers.thermalStatusLabel(1))

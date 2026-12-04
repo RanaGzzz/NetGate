@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,6 +30,23 @@ class SystemPerformanceMonitorLifecycleTest {
         val state = monitor.state.first()
         assertNotNull(state.deviceInfo)
         monitor.destroy()
+    }
+
+    @Test
+    fun monitoringActiveTracksStartStopAndDispose() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val monitor = SystemPerformanceMonitor(context)
+
+        assertFalse(monitor.state.value.monitoringActive)
+        monitor.start()
+        assertTrue(monitor.state.value.monitoringActive)
+        monitor.stop()
+        assertFalse(monitor.state.value.monitoringActive)
+
+        monitor.start()
+        assertTrue(monitor.state.value.monitoringActive)
+        monitor.destroy()
+        assertFalse(monitor.state.value.monitoringActive)
     }
 
     @Test

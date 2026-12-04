@@ -396,14 +396,14 @@ internal fun ServicesTabContent(
 
                 SysPerfInfoRow(
                     label = "Adaptive monitoring",
-                    value = "Active",
-                    valueColor = EmeraldPrimary,
+                    value = if (perfState.monitoringActive) "Active" else "Inactive",
+                    valueColor = if (perfState.monitoringActive) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     showDivider = true
                 )
                 SysPerfInfoRow(
                     label = "Background monitoring",
-                    value = "Active",
-                    valueColor = EmeraldPrimary
+                    value = "Foreground only",
+                    valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 SysPerfNoteText("Benchmark results are labeled separately from device measurements; no specific battery savings are claimed.")
@@ -510,7 +510,10 @@ internal fun ThermalsTabContent(
                     thermal = thermal
                 )
 
-                ThermalZoneMeters(thermal = thermal)
+                ThermalZoneMeters(
+                    thermal = thermal,
+                    batteryTemperatureCelsius = perfState.battery.temperatureCelsius
+                )
 
                 SysPerfInfoRow("Thermal status", thermal.statusLabel, valueColor = thermalAccent, showDivider = true)
                 SysPerfInfoRow(
@@ -530,10 +533,15 @@ internal fun ThermalsTabContent(
                 )
                 SysPerfInfoRow(
                     "Skin (surface) temperature (device-reported)",
-                    thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable"
+                    thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable",
+                    showDivider = true
+                )
+                SysPerfInfoRow(
+                    "Battery temperature (device-reported)",
+                    perfState.battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable"
                 )
 
-                SysPerfNoteText("Skin temperature is the device's surface/skin thermal sensor (not battery temperature). CPU/GPU/skin readings are best-effort from device thermal zones and may be unavailable; thermal headroom is not a temperature in °C.")
+                SysPerfNoteText("Skin temperature is the device's surface/skin thermal sensor (not battery temperature). Battery temperature is reported separately by the battery sensor. CPU/GPU/skin readings are best-effort from device thermal zones and may be unavailable; thermal headroom is not a temperature in °C.")
             }
         }
 
@@ -605,7 +613,10 @@ private fun ThermalHistoryMultiLineChart(
 }
 
 @Composable
-private fun ThermalZoneMeters(thermal: ThermalMetrics) {
+private fun ThermalZoneMeters(
+    thermal: ThermalMetrics,
+    batteryTemperatureCelsius: Float?
+) {
     val headroom = thermal.headroom?.coerceIn(0f, 1f)
     val ringAccent = if (headroom != null) perfLoadColor(headroom) else thermalAccentColor(thermal)
     Row(
@@ -627,7 +638,8 @@ private fun ThermalZoneMeters(thermal: ThermalMetrics) {
             listOf(
                 Triple("CPU", thermal.cpuTemperatureCelsius, BlockedRed),
                 Triple("GPU", thermal.gpuTemperatureCelsius, WarningAmber),
-                Triple("Skin", thermal.skinTemperatureCelsius, WifiAccent)
+                Triple("Skin", thermal.skinTemperatureCelsius, WifiAccent),
+                Triple("Battery", batteryTemperatureCelsius, EmeraldPrimary)
             ).forEach { (label, temp, accent) ->
                 PerfMeterBar(
                     label = label,

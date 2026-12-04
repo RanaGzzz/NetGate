@@ -11,6 +11,7 @@ import com.aistudio.netgate.ui.visual.materials.SoftGlassMaterial
 import com.aistudio.netgate.ui.visual.materials.UltraFrostMaterial
 import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,6 +62,12 @@ class VisualMaterialResolverTest {
         }
         // Disallowed returns null even for liquid.
         assertEquals(null, GlassMaterialResolver.liquidMaterialOrNull(BlurEngineStyle.LIQUID_GLASS, liquidAllowed = false))
+    }
+
+    @Test
+    fun frostedMaterialHasNoSpeckleField() {
+        val fieldNames = FrostedGlassMaterial::class.java.declaredFields.map { it.name }
+        assertFalse("Frosted material should not retain speckle data", fieldNames.contains("speckles"))
     }
 
     @Test

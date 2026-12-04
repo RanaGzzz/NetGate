@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui
 
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +13,11 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.system.BatteryMetrics
+import com.aistudio.netgate.system.SystemPerformanceState
+import com.aistudio.netgate.system.ThermalMetrics
+import com.aistudio.netgate.ui.components.ServicesTabContent
+import com.aistudio.netgate.ui.components.ThermalsTabContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -157,5 +163,69 @@ class SystemPerformanceScreenTest {
         assertTrue(toggledLowPower)
         assertTrue(toggledDeepMonitor)
         assertTrue(resetStats)
+    }
+
+    @Test
+    fun `services tab reports inactive monitoring when the monitor is not running`() {
+        composeRule.setContent {
+            NetGateTheme {
+                LazyColumn {
+                    item {
+                        ServicesTabContent(
+                            uiState = sampleUiState(),
+                            onRequestEnableFirewall = {},
+                            onDisableFirewall = {},
+                            onOpenDnsProtection = {},
+                            onOpenVpnHub = {},
+                            onOpenSniDpi = {},
+                            onToggleLowPowerMode = {},
+                            onToggleDeepMonitor = {},
+                            onClearHistory = {},
+                            onOpenSelfTest = {},
+                            perfState = SystemPerformanceState(monitoringActive = false)
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Inactive").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Foreground only").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `thermals show battery separately and unavailable skin`() {
+        composeRule.setContent {
+            NetGateTheme {
+                LazyColumn {
+                    item {
+                        ThermalsTabContent(
+                            perfState = SystemPerformanceState(
+                                battery = BatteryMetrics(temperatureCelsius = 41f),
+                                thermal = ThermalMetrics(
+                                    status = 0,
+                                    statusLabel = "None",
+                                    headroom = 0.5f,
+                                    cpuTemperatureCelsius = 50f,
+                                    gpuTemperatureCelsius = 45f,
+                                    skinTemperatureCelsius = null
+                                )
+                            ),
+                            onClearHistory = {},
+                            onOpenSelfTest = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Battery temperature (device-reported)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("41.0 °C").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Skin (surface) temperature (device-reported)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Unavailable").performScrollTo().assertIsDisplayed()
     }
 }

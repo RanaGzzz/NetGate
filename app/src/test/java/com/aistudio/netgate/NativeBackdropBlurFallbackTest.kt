@@ -50,6 +50,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
                 bucketHolder[0] = holder.bucketLayer(10f, includeContent = false)
             }
@@ -73,6 +74,7 @@ class NativeBackdropBlurFallbackTest {
             val ctx = LocalGraphicsContext.current
             if (source != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, ctx)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.ensureBucket(10f, includeContent = false)
                 bucketHolder[0] = holder.bucketLayer(10f, includeContent = false)
             }
@@ -96,6 +98,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
                 firstHolder[0] = holder.bucketLayer(10f, includeContent = false)
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
@@ -181,6 +184,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, counting)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 for (i in 0..16) {
                     holder.ensureBucket((i + 1) * 4f, includeContent = false)
                 }
@@ -200,6 +204,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
                 val bucketBefore = holder.bucketLayer(10f, includeContent = false)
@@ -252,6 +257,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 assertEquals(Offset.Unspecified, holder.contentOriginState.value)
                 assertEquals(Offset.Unspecified, holder.backdropOriginState.value)
             }
@@ -268,6 +274,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 // backdrop origin stays Unspecified (default after F-12 fix)
                 holder.contentOriginState.value = Offset.Zero
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
@@ -297,6 +304,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
                 // content origin stays Unspecified
                 holder.ensureBucket(10f, layer = fallback, includeContent = true)
@@ -326,6 +334,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
 
                 val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
@@ -360,6 +369,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
                 val bucket = holder.bucketLayer(10f, includeContent = false)!!
 
@@ -392,6 +402,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
                 holder.contentOriginState.value = Offset.Zero
                 holder.ensureBucket(10f, layer = fallback, includeContent = true)
@@ -420,6 +431,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, realCtx)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 // No pre-registration (F-09 removal): bucket absent initially.
                 assertNull(holder.bucketLayer(12f, includeContent = false))
                 // First surface use creates it.
@@ -439,6 +451,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, realCtx)
+                source.record(density, layoutDir, androidx.compose.ui.unit.IntSize(4, 4)) {}
                 holder.ensureBucket(12f, includeContent = false)
                 val first = holder.bucketLayer(12f, includeContent = false)
                 // Second surface: ensureBucket is a no-op for existing key.
@@ -446,6 +459,209 @@ class NativeBackdropBlurFallbackTest {
                 val second = holder.bucketLayer(12f, includeContent = false)
                 assertNotNull(first)
                 assertSame(first, second)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `invalid source size prevents recording`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                val bucket = holder.bucketLayer(10f, includeContent = false)!!
+                val sizeBefore = bucket.size
+
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val tokens = field.get(holder) as MutableMap<Any, Long>
+
+                holder.currentFrameId = 99L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = false)
+                assertTrue("token must not be recorded when source size is invalid", tokens.isEmpty())
+                assertEquals("bucket must not be recorded", sizeBefore, bucket.size)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `multiple consumers share the same bucket`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.registerConsumer("consumer-a", false) {}
+                holder.registerConsumer("consumer-b", false) {}
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                val first = holder.bucketLayer(10f, includeContent = false)
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                val second = holder.bucketLayer(10f, includeContent = false)
+                assertNotNull(first)
+                assertSame(first, second)
+                holder.unregisterConsumer("consumer-a")
+                holder.unregisterConsumer("consumer-b")
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `multiple consumers use different bucket keys`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val fallback2 = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null && fallback2 != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.registerConsumer("consumer-a", false) {}
+                holder.registerConsumer("consumer-b", false) {}
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                holder.ensureBucket(20f, layer = fallback2, includeContent = false)
+                val first = holder.bucketLayer(10f, includeContent = false)
+                val second = holder.bucketLayer(20f, includeContent = false)
+                assertNotNull(first)
+                assertNotNull(second)
+                assertTrue(first !== second)
+                holder.unregisterConsumer("consumer-a")
+                holder.unregisterConsumer("consumer-b")
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `bucket key changes during a consumer lifecycle`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.registerConsumer("consumer-a", false) {}
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                holder.ensureBucket(20f, layer = fallback, includeContent = false)
+                assertNotNull(holder.bucketLayer(10f, includeContent = false))
+                assertNotNull(holder.bucketLayer(20f, includeContent = false))
+                holder.unregisterConsumer("consumer-a")
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `one consumer disposing does not affect another`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.registerConsumer("consumer-a", false) {}
+                holder.registerConsumer("consumer-b", false) {}
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                holder.unregisterConsumer("consumer-a")
+                assertNotNull(holder.bucketLayer(10f, includeContent = false))
+                holder.unregisterConsumer("consumer-b")
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `active consumers remain protected under bucket capacity pressure`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.registerConsumer("consumer-a", false) {}
+                holder.ensureBucket(4f, layer = fallback, includeContent = false)
+                val protectedBucket = holder.bucketLayer(4f, includeContent = false)
+                for (i in 0 until 20) {
+                    holder.ensureBucket((i + 2) * 4f, layer = fallback, includeContent = false)
+                }
+                assertNotNull(protectedBucket)
+                assertSame(protectedBucket, holder.bucketLayer(4f, includeContent = false))
+                holder.unregisterConsumer("consumer-a")
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `bucket is released and recreated after consumers dispose`() {
+        val createCount = intArrayOf(0)
+        val releaseCount = intArrayOf(0)
+        composeRule.setContent {
+            val realCtx = LocalGraphicsContext.current
+            val counting = object : androidx.compose.ui.graphics.GraphicsContext {
+                override fun createGraphicsLayer(): GraphicsLayer {
+                    createCount[0]++
+                    return realCtx.createGraphicsLayer()
+                }
+
+                override fun releaseGraphicsLayer(layer: GraphicsLayer) {
+                    releaseCount[0]++
+                    realCtx.releaseGraphicsLayer(layer)
+                }
+            }
+            val source = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, counting)
+                holder.registerConsumer("consumer-a", false) {}
+                holder.ensureBucket(4f, includeContent = false)
+                holder.unregisterConsumer("consumer-a")
+                for (i in 0 until 20) {
+                    holder.ensureBucket((i + 2) * 4f, includeContent = false)
+                }
+                val createdBefore = createCount[0]
+                val releasedBefore = releaseCount[0]
+                holder.ensureBucket(4f, includeContent = false)
+                assertNotNull(holder.bucketLayer(4f, includeContent = false))
+                assertTrue(createCount[0] > createdBefore)
+                assertTrue(releaseCount[0] >= releasedBefore)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `repeated registration and disposal keep consumer count correct`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            val fallback = rememberNativeBackdrop(true)
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("consumerCount")
+                field.isAccessible = true
+                repeat(5) {
+                    holder.registerConsumer("consumer-a", false) {}
+                    assertEquals(1, field.get(holder) as Int)
+                    holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                    holder.unregisterConsumer("consumer-a")
+                    assertEquals(0, field.get(holder) as Int)
+                }
             }
         }
         composeRule.waitForIdle()

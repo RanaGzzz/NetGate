@@ -69,6 +69,7 @@ import com.aistudio.netgate.ui.theme.GlassBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.expressiveLiquidTouch
 import com.aistudio.netgate.ui.theme.liquidGlassActive
+import com.aistudio.netgate.ui.theme.isBlurAllowedForTheme
 import com.aistudio.netgate.ui.theme.BlurEngine.frostedChromaticEdge
 import com.aistudio.netgate.ui.theme.BlurEngine.liquidGlassRefractionEdge
 import com.aistudio.netgate.ui.theme.LiquidGlassAccentDeep
@@ -289,11 +290,12 @@ fun FrostedBackdrop(
 
     val navBlurOverride = LocalBottomNavConfig.current.blurStyleOverride
     val effectiveNavBlurStyle = navBlurOverride ?: blurConfig.style
-    val navUsesLiquid = if (navBlurOverride != null) {
-        navBlurOverride == BlurEngineStyle.LIQUID_GLASS
-    } else {
-        liquidGlassActive(themeStyle, effectiveNavBlurStyle)
-    }
+    val navBlurAllowed = isBlurAllowedForTheme(
+        themeStyle = themeStyle,
+        blurStyle = effectiveNavBlurStyle,
+        hasExplicitOverride = navBlurOverride != null
+    )
+    val navUsesLiquid = liquidGlassActive(themeStyle, effectiveNavBlurStyle)
     val liquidActive = !reduceTransparency &&
         !isPerformanceMode &&
         effectivePriority.allowRefraction &&
@@ -302,19 +304,27 @@ fun FrostedBackdrop(
         !isPerformanceMode &&
         effectivePriority.allowRefraction &&
         (liquidGlassActive(themeStyle, blurConfig.style) ||
-            (navUsesLiquid && (navBlurOverride != null || themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)))
+            (navUsesLiquid && navBlurAllowed))
     val backdropLiquidState = rememberBackdropCapture(liquidActive)
     val overlayLiquidState = rememberBackdropCapture(overlayLiquidActive)
     // Native (non-liquid) backdrop capture for the native materials: capture the shared
     // background into a GraphicsLayer so glass surfaces can blur the real backdrop instead of
     // their own layer. Also capture contentLayer whenever the bottom nav bar uses a native blur.
-    val appUsesNativeBackdrop = blurConfig.style != BlurEngineStyle.OFF && blurConfig.style != BlurEngineStyle.LIQUID_GLASS
+    val appBlurAllowed = isBlurAllowedForTheme(
+        themeStyle = themeStyle,
+        blurStyle = blurConfig.style,
+        hasExplicitOverride = false
+    )
+    val appUsesNativeBackdrop = appBlurAllowed &&
+        blurConfig.style != BlurEngineStyle.OFF &&
+        blurConfig.style != BlurEngineStyle.LIQUID_GLASS
     // Liquid Glass normally renders through Fletch, but keep a native backdrop holder available so
     // surfaces can fall back to native blur when capture state is unavailable.
-    val liquidNativeFallbackCandidate = blurConfig.style == BlurEngineStyle.LIQUID_GLASS
-    val navUsesNativeBackdrop = effectiveNavBlurStyle != BlurEngineStyle.OFF &&
-        !navUsesLiquid &&
-        (navBlurOverride != null || themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)
+    val liquidNativeFallbackCandidate = appBlurAllowed &&
+        blurConfig.style == BlurEngineStyle.LIQUID_GLASS
+    val navUsesNativeBackdrop = navBlurAllowed &&
+        effectiveNavBlurStyle != BlurEngineStyle.OFF &&
+        !navUsesLiquid
     val nativeBackdropActive = !reduceTransparency && !isPerformanceMode &&
         effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
         (appUsesNativeBackdrop || navUsesNativeBackdrop || liquidNativeFallbackCandidate)
@@ -324,6 +334,10 @@ fun FrostedBackdrop(
         navUsesNativeBackdrop
 
     val backdropDiagnosticsId = remember { "FrostedBackdrop-${java.util.UUID.randomUUID()}" }
+    val backdropBlurActive = appBlurAllowed &&
+        blurConfig.style != BlurEngineStyle.OFF &&
+        !reduceTransparency &&
+        !isPerformanceMode
     val backdropDiagnostics = VisualBlurDiagnostics(
         surfaceId = backdropDiagnosticsId,
         surfaceType = VisualBlurSurfaceType.BACKGROUND,
@@ -333,11 +347,13 @@ fun FrostedBackdrop(
         fletchLiquidActive = backdropLiquidState != null,
         nativeBackdropBlurActive = nativeBackdropActive,
         captureStateAvailable = backdropLiquidState != null,
-        fallbackActive = blurConfig.style == BlurEngineStyle.LIQUID_GLASS && backdropLiquidState == null,
+        fallbackActive = appBlurAllowed &&
+            blurConfig.style == BlurEngineStyle.LIQUID_GLASS &&
+            backdropLiquidState == null,
         fallbackReason = visualBlurFallbackReason(
             requestedStyle = blurConfig.style,
             backend = VisualBlurBackend.CAPTURE_ROOT,
-            blurActive = blurConfig.style != BlurEngineStyle.OFF && !reduceTransparency && !isPerformanceMode,
+            blurActive = backdropBlurActive,
             fletchLiquidActive = backdropLiquidState != null || overlayLiquidState != null,
             captureStateAvailable = backdropLiquidState != null,
             performanceMode = isPerformanceMode,
@@ -345,7 +361,7 @@ fun FrostedBackdrop(
             reduceTransparency = reduceTransparency,
             allowRefraction = effectivePriority.allowRefraction
         ),
-        blurActive = blurConfig.style != BlurEngineStyle.OFF && !reduceTransparency && !isPerformanceMode,
+        blurActive = backdropBlurActive,
         performanceMode = isPerformanceMode,
         batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
         reduceTransparency = reduceTransparency,
@@ -353,6 +369,9 @@ fun FrostedBackdrop(
     )
     LaunchedEffect(
         blurConfig.style,
+        themeStyle,
+        appBlurAllowed,
+        nativeBackdropActive,
         backdropLiquidState != null,
         overlayLiquidState != null,
         reduceTransparency,

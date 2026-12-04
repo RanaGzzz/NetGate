@@ -144,7 +144,13 @@ class NativeBackdropBlurHolder(
     val contentOriginState = mutableStateOf(Offset.Unspecified)
     var backdropOriginState: State<Offset> = mutableStateOf(Offset.Unspecified)
     private val maxBuckets = 16
-    private val buckets = LinkedHashMap<BucketKey, GraphicsLayer>()
+    // Access-ordered: buckets that are actively read move to the most-recently-used end,
+    // so eviction drops the least-recently-used bucket instead of one still in use.
+    private val buckets = LinkedHashMap<BucketKey, GraphicsLayer>(16, 0.75f, true)
+    private val bucketLock = Any()
+    private val bucketTouchFrame = mutableMapOf<BucketKey, Long>()
+    @Volatile
+    private var consumerCount = 0
     private val ownedBuckets = mutableSetOf<BucketKey>()
     private val effectsSet = mutableSetOf<BucketKey>()
     private val lastFrameToken = mutableMapOf<BucketKey, Long>()
@@ -159,12 +165,14 @@ class NativeBackdropBlurHolder(
     fun registerConsumer(key: Any, includeContent: Boolean, invalidate: () -> Unit) {
         synchronized(consumerLock) {
             surfaceConsumers[key] = ConsumerRegistration(includeContent, invalidate)
+            consumerCount = surfaceConsumers.size
         }
     }
 
     fun unregisterConsumer(key: Any) {
         synchronized(consumerLock) {
             surfaceConsumers.remove(key)
+            consumerCount = surfaceConsumers.size
         }
     }
 
@@ -206,7 +214,7 @@ class NativeBackdropBlurHolder(
         consumers.forEach { it() }
     }
 
-    private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 2f).roundToInt().coerceAtLeast(1) * 2
+    private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
 
     private fun toSaturationBucket(saturation: Float): Int = (saturation * 10f).roundToInt().coerceIn(2, 20)
 
@@ -216,23 +224,43 @@ class NativeBackdropBlurHolder(
         includeContent: Boolean = false,
         saturation: Float = 1f
     ) {
-        if (radiusPx <= 0f) return
-        val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
-        if (key in buckets) return
-        val createdLayer = graphicsContext?.createGraphicsLayer()
-        val resolvedLayer = createdLayer ?: layer ?: return
-        if (buckets.size >= maxBuckets) {
-            val oldest = buckets.keys.first()
-            val removed = buckets.remove(oldest)
-            if (ownedBuckets.remove(oldest) && removed != null) {
-                runCatching { graphicsContext?.releaseGraphicsLayer(removed) }
+        synchronized(bucketLock) {
+            if (radiusPx <= 0f) return
+            val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
+            if (key in buckets) {
+                // Touch access order so an in-use bucket is not treated as the oldest.
+                buckets[key]
+                if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
+                return
             }
-            effectsSet.remove(oldest)
-            lastFrameToken.remove(oldest)
-        }
-        buckets[key] = resolvedLayer
-        if (createdLayer != null) {
-            ownedBuckets.add(key)
+            val createdLayer = graphicsContext?.createGraphicsLayer()
+            val resolvedLayer = createdLayer ?: layer ?: return
+            if (buckets.size >= maxBuckets) {
+                // With active consumers, only evict buckets that have been inactive for a
+                // few frames. This prevents releasing a layer still referenced by a surface.
+                // Without consumers, ordinary LRU eviction remains available for cleanup.
+                val candidate = if (consumerCount > 0) {
+                    buckets.keys.firstOrNull { candidate ->
+                        (bucketTouchFrame[candidate] ?: Long.MIN_VALUE) < currentFrameId - 2
+                    }
+                } else {
+                    buckets.keys.firstOrNull()
+                }
+                if (candidate != null) {
+                    val removed = buckets.remove(candidate)
+                    if (ownedBuckets.remove(candidate) && removed != null) {
+                        runCatching { graphicsContext?.releaseGraphicsLayer(removed) }
+                    }
+                    effectsSet.remove(candidate)
+                    lastFrameToken.remove(candidate)
+                    bucketTouchFrame.remove(candidate)
+                }
+            }
+            buckets[key] = resolvedLayer
+            if (createdLayer != null) {
+                ownedBuckets.add(key)
+            }
+            if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
         }
     }
 
@@ -243,7 +271,10 @@ class NativeBackdropBlurHolder(
     ): GraphicsLayer? {
         if (radiusPx <= 0f) return null
         val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
-        return buckets[key]
+        synchronized(bucketLock) {
+            if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
+            return buckets[key]
+        }
     }
 
     @SuppressLint("NewApi")
@@ -253,6 +284,7 @@ class NativeBackdropBlurHolder(
         includeContent: Boolean = false,
         saturation: Float = 1f
     ) {
+        synchronized(bucketLock) {
         if (radiusPx <= 0f) return
         val bucketPx = toBucketPx(radiusPx)
         val satBucket = toSaturationBucket(saturation)
@@ -270,9 +302,15 @@ class NativeBackdropBlurHolder(
         if (backdropOrigin == Offset.Unspecified) return
         val contentOrigin = if (includeContent) contentOriginState.value else null
         if (includeContent && contentOrigin == Offset.Unspecified) return
+        // The capture region must be the shared backdrop layer, never the consuming surface.
+        // If the backdrop layer has not been sized yet, skip this frame instead of recording
+        // a surface-sized bucket that would be misaligned with the backdrop.
+        if (sourceLayer.size.width <= 0 || sourceLayer.size.height <= 0) return
         val frameToken = if (includeContent) (currentFrameId * 31L) + currentContentFrameId else currentFrameId
         if (lastFrameToken[key] == frameToken) return
-        val recordSize = if (sourceLayer.size.width > 0 && sourceLayer.size.height > 0) sourceLayer.size else size
+        val recordSize = sourceLayer.size
+        // Touch the bucket so LRU eviction protects buckets still being rendered.
+        buckets[key]
         layer.record(density, layoutDirection, recordSize) {
             drawLayer(sourceLayer)
             if (includeContent) {
@@ -301,22 +339,28 @@ class NativeBackdropBlurHolder(
         if (!contentWaitingForFirstFrame) {
             lastFrameToken[key] = frameToken
         }
+        if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
+        }
     }
 
     fun release() {
-        ownedBuckets.toList().forEach { key ->
-            val layer = buckets.remove(key)
-            if (layer != null) {
-                runCatching { graphicsContext?.releaseGraphicsLayer(layer) }
+        synchronized(bucketLock) {
+            ownedBuckets.toList().forEach { key ->
+                val layer = buckets.remove(key)
+                if (layer != null) {
+                    runCatching { graphicsContext?.releaseGraphicsLayer(layer) }
+                }
             }
+            ownedBuckets.clear()
+            buckets.clear()
+            effectsSet.clear()
+            lastFrameToken.clear()
+            bucketTouchFrame.clear()
         }
-        ownedBuckets.clear()
-        buckets.clear()
-        effectsSet.clear()
-        lastFrameToken.clear()
         synchronized(consumerLock) {
             surfaceConsumers.clear()
             contentRecorders.clear()
+            consumerCount = 0
         }
     }
 }

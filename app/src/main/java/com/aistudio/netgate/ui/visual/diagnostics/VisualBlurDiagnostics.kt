@@ -14,6 +14,8 @@ enum class VisualBlurSurfaceType {
     SHEET,
     BACKGROUND,
     FROSTED_SURFACE,
+    TRAY,
+    MENU,
     OTHER
 }
 

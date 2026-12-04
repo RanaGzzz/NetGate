@@ -13,7 +13,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -44,7 +49,14 @@ import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedBackdrop
 import com.aistudio.netgate.ui.components.FrostedSheetContainer
 import com.aistudio.netgate.ui.components.GlassContainerSurface
+import com.aistudio.netgate.ui.components.GlassGroupTrack
+import com.aistudio.netgate.ui.components.GlassTabItem
+import com.aistudio.netgate.ui.components.GlassTabVariant
+import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.FrostedSurface
+import com.aistudio.netgate.ui.components.glassContainerBlurRadiusDp
+import com.aistudio.netgate.ui.components.glassContainerDiagnosticsSurfaceType
+import com.aistudio.netgate.ui.components.usesNavigationLiquidOverlay
 import com.aistudio.netgate.ui.components.FrostedSheetContainer
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
 import com.aistudio.netgate.ui.haptics.NetGateHapticConfig
@@ -63,11 +75,13 @@ import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnosticsRegistry
 import com.aistudio.netgate.ui.visual.diagnostics.visualBlurFallbackReason
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType
+import com.aistudio.netgate.ui.visual.config.GlassMaterialKind
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.rememberBackdropCapture
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeContentLayer
 import com.aistudio.netgate.ui.visual.engine.NativeBackdropBlurHolder
+import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -427,11 +441,126 @@ class VisualFixesAndNavBlurTest {
         assertEquals(BlurEngineStyle.SOFT_GLASS, resolvedNav!!.blurStyle)
         assertFalse(resolvedNav!!.useFletchLiquid)
 
-        // Under MATERIAL_YOU_LITE theme, explicit LIQUID_GLASS nav override enables Fletch Liquid on nav
+        // Under MATERIAL_YOU_LITE theme, explicit LIQUID_GLASS nav override must not enable Fletch Liquid
         navOverride = BlurEngineStyle.LIQUID_GLASS
         composeRule.waitForIdle()
-        assertTrue(resolvedNav!!.isBlurActive)
-        assertTrue(resolvedNav!!.useFletchLiquid)
+        assertFalse(resolvedNav!!.isBlurActive)
+        assertFalse(resolvedNav!!.useFletchLiquid)
+    }
+
+    @Test
+    fun `Material You Lite blocks Liquid for ordinary surfaces and navigation`() {
+        var ordinaryLiquid: GlassBlurStyle? = null
+        var ordinaryLiquidNoOverride: GlassBlurStyle? = null
+        var navigationLiquid: GlassBlurStyle? = null
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.MATERIAL_YOU_LITE,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    ordinaryLiquid = useBlurStyle(
+                        useOverlayLiquid = false,
+                        styleOverride = BlurEngineStyle.LIQUID_GLASS
+                    )
+                    ordinaryLiquidNoOverride = useBlurStyle(
+                        useOverlayLiquid = false,
+                        styleOverride = null
+                    )
+                    navigationLiquid = useBlurStyle(
+                        useOverlayLiquid = true,
+                        styleOverride = BlurEngineStyle.LIQUID_GLASS
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertFalse(ordinaryLiquid!!.isBlurActive)
+        assertFalse(ordinaryLiquid!!.useFletchLiquid)
+        assertFalse(ordinaryLiquidNoOverride!!.isBlurActive)
+        assertFalse(ordinaryLiquidNoOverride!!.useFletchLiquid)
+        assertFalse(navigationLiquid!!.isBlurActive)
+        assertFalse(navigationLiquid!!.useFletchLiquid)
+    }
+
+    @Test
+    fun `Material You Lite keeps Morph Frosted and Acrylic native without Fletch`() {
+        var activeStyle by mutableStateOf(BlurEngineStyle.MORPH)
+        val ordinary = mutableMapOf<BlurEngineStyle, GlassBlurStyle>()
+        val navigationOverride = mutableMapOf<BlurEngineStyle, GlassBlurStyle>()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.MATERIAL_YOU_LITE,
+                dynamicColor = false,
+                blurEngineStyle = activeStyle,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    ordinary[activeStyle] = useBlurStyle(useOverlayLiquid = false)
+                    navigationOverride[activeStyle] = useBlurStyle(
+                        useOverlayLiquid = true,
+                        styleOverride = activeStyle
+                    )
+                }
+            }
+        }
+
+        listOf(
+            BlurEngineStyle.MORPH,
+            BlurEngineStyle.FROSTED_GLASS,
+            BlurEngineStyle.ACRYLIC_PRO
+        ).forEach { style ->
+            activeStyle = style
+            composeRule.waitForIdle()
+
+            val ordinaryStyle = ordinary.getValue(style)
+            assertFalse("$style ordinary container must stay unblurred in Material You Lite", ordinaryStyle.isBlurActive)
+            assertFalse(ordinaryStyle.useFletchLiquid)
+
+            val navStyle = navigationOverride.getValue(style)
+            assertTrue("$style explicit navigation override should remain native", navStyle.isBlurActive)
+            assertFalse(navStyle.useFletchLiquid)
+        }
+    }
+
+    @Test
+    fun `Material You Lite does not capture a native backdrop for a Liquid navigation override`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalBottomNavConfig provides com.aistudio.netgate.ui.components.BottomNavConfig(
+                    blurStyleOverride = BlurEngineStyle.LIQUID_GLASS
+                )
+            ) {
+                NetGateTheme(
+                    themeMode = ThemeMode.DARK,
+                    themeStyle = NetGateThemeStyle.MATERIAL_YOU_LITE,
+                    dynamicColor = false,
+                    blurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
+                    blurAnimationEnabled = false
+                ) {
+                    FrostedBackdrop(isFirewallActive = true) {
+                        Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.latest(VisualBlurSurfaceType.BACKGROUND)
+        assertNotNull(diagnostics)
+        val background = diagnostics!!
+        assertFalse(background.fletchLiquidActive)
+        assertFalse(background.nativeBackdropBlurActive)
+        assertFalse(background.blurActive)
     }
 
     @Test
@@ -1195,7 +1324,8 @@ class VisualFixesAndNavBlurTest {
                     val blur = useBlurStyle()
                     GlassContainerSurface(
                         blur = blur,
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        isNavigationBar = true
                     ) {
                         androidx.compose.material3.Text("content")
                     }
@@ -1209,6 +1339,108 @@ class VisualFixesAndNavBlurTest {
         }
         assertEquals(VisualBlurBackend.FLETCH_LIQUID, diagnostics.backend)
         assertTrue(diagnostics.fletchLiquidActive)
+    }
+
+    @Test
+    fun `bottom navigation uses navigation radius while tray uses container radius`() {
+        var navigationRadius: Dp? = null
+        var trayRadius: Dp? = null
+        var expectedNavigationRadius: Dp? = null
+        var expectedContainerRadius: Dp? = null
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.FROSTED_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                val blur = useBlurStyle()
+                expectedNavigationRadius = blur.navBlurDp
+                expectedContainerRadius = blur.containerBlurDp
+                navigationRadius = glassContainerBlurRadiusDp(blur, isNavigationSurface = true)
+                trayRadius = glassContainerBlurRadiusDp(blur, isNavigationSurface = false)
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertEquals(expectedNavigationRadius, navigationRadius)
+        assertEquals(expectedContainerRadius, trayRadius)
+        assertNotEquals(navigationRadius, trayRadius)
+    }
+
+    @Test
+    fun `navigation Liquid overlay is isolated from container Liquid overlay`() {
+        assertTrue(usesNavigationLiquidOverlay(isNavigationSurface = true))
+        assertFalse(usesNavigationLiquidOverlay(isNavigationSurface = false))
+    }
+
+    @Test
+    fun `Visual blur diagnostics classify trays and menus separately`() {
+        assertEquals(
+            VisualBlurSurfaceType.BOTTOM_NAVIGATION,
+            glassContainerDiagnosticsSurfaceType(isNavigationSurface = true, isMenu = false)
+        )
+        assertEquals(
+            VisualBlurSurfaceType.TRAY,
+            glassContainerDiagnosticsSurfaceType(isNavigationSurface = false, isMenu = false)
+        )
+        assertEquals(
+            VisualBlurSurfaceType.MENU,
+            glassContainerDiagnosticsSurfaceType(isNavigationSurface = false, isMenu = true)
+        )
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    GlassContainerSurface(
+                        blur = useBlurStyle(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("diag_tray")
+                    ) {
+                        androidx.compose.material3.Text("tray")
+                    }
+                    GlassContainerSurface(
+                        blur = useBlurStyle(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        isMenu = true,
+                        modifier = Modifier.testTag("diag_menu")
+                    ) {
+                        androidx.compose.material3.Text("menu")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val surfaceTypes = VisualBlurDiagnosticsRegistry.snapshot().values
+            .map { it.surfaceType }
+            .toSet()
+        assertTrue(surfaceTypes.contains(VisualBlurSurfaceType.TRAY))
+        assertTrue(surfaceTypes.contains(VisualBlurSurfaceType.MENU))
+        assertFalse(surfaceTypes.contains(VisualBlurSurfaceType.BOTTOM_NAVIGATION))
+    }
+
+    @Test
+    fun `Morph Frosted and Acrylic remain independent materials`() {
+        val morph = GlassMaterialResolver.resolve(BlurEngineStyle.MORPH)
+        val frosted = GlassMaterialResolver.resolve(BlurEngineStyle.FROSTED_GLASS)
+        val acrylic = GlassMaterialResolver.resolve(BlurEngineStyle.ACRYLIC_PRO)
+
+        assertEquals(GlassMaterialKind.MORPH, morph.kind)
+        assertEquals(GlassMaterialKind.FROSTED, frosted.kind)
+        assertEquals(GlassMaterialKind.ACRYLIC, acrylic.kind)
+        assertNotEquals(morph::class, frosted::class)
+        assertNotEquals(frosted::class, acrylic::class)
+        assertNotEquals(morph::class, acrylic::class)
     }
 
     @Test
@@ -1462,6 +1694,62 @@ class VisualFixesAndNavBlurTest {
         }
         assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
         assertFalse(diagnostics.fletchLiquidActive)
+    }
+
+    @Test
+    fun `all blur styles render across navigation cards and settings trays`() {
+        val styles = listOf(
+            BlurEngineStyle.LIQUID_GLASS,
+            BlurEngineStyle.MORPH,
+            BlurEngineStyle.FROSTED_GLASS,
+            BlurEngineStyle.ACRYLIC_PRO
+        )
+        var style by mutableStateOf(styles.first())
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                dynamicColor = false,
+                blurEngineStyle = style,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    Column {
+                        GlassTabs(
+                            items = listOf(
+                                GlassTabItem(
+                                    label = "Home",
+                                    activeIcon = Icons.Filled.Home,
+                                    testTag = "isolation_nav_home"
+                                ),
+                                GlassTabItem(
+                                    label = "Settings",
+                                    activeIcon = Icons.Filled.Settings,
+                                    testTag = "isolation_nav_settings"
+                                )
+                            ),
+                            selectedIndex = 0,
+                            onSelect = {},
+                            variant = GlassTabVariant.BOTTOM_NAV
+                        )
+                        FrostedSurface(modifier = Modifier.testTag("isolation_card")) {
+                            Text("card")
+                        }
+                        GlassGroupTrack(modifier = Modifier.testTag("isolation_tray")) {
+                            Text("tray")
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        styles.forEach { candidate ->
+            style = candidate
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("floating_frosted_nav_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("isolation_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("isolation_tray").assertIsDisplayed()
+        }
     }
 }
 

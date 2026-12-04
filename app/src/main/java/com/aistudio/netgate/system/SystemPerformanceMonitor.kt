@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
@@ -89,6 +90,7 @@ data class SystemPerformanceState(
     val battery: BatteryMetrics = BatteryMetrics(),
     val thermal: ThermalMetrics = ThermalMetrics(),
     val monitoringEnabled: Boolean = true,
+    val monitoringActive: Boolean = false,
     val history: List<SystemHistorySample> = emptyList()
 )
 
@@ -103,12 +105,15 @@ class SystemPerformanceMonitor(private val context: Context) {
     private var batteryReceiver: BroadcastReceiver? = null
     private var pollJob: Job? = null
     private var trendJob: Job? = null
+    @Volatile private var historyGeneration = 0L
+    @Volatile private var skipNextHistorySample = false
     private val trendStore = TrendStore(appContext)
     private val _trendSamples = MutableStateFlow(trendStore.read())
     val trendSamples: StateFlow<List<TrendSample>> = _trendSamples.asStateFlow()
     private val appStartMs = SystemClock.elapsedRealtime()
 
     fun start() {
+        _state.update { it.copy(monitoringActive = true) }
         if (!batteryReceiverRegistered) {
             try {
                 val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -159,6 +164,7 @@ class SystemPerformanceMonitor(private val context: Context) {
     }
 
     fun stop() {
+        _state.update { it.copy(monitoringActive = false) }
         pollJob?.cancel()
         pollJob = null
         trendJob?.cancel()
@@ -179,7 +185,9 @@ class SystemPerformanceMonitor(private val context: Context) {
     }
 
     fun clearHistory() {
-        _state.value = _state.value.copy(history = emptyList())
+        historyGeneration++
+        skipNextHistorySample = true
+        _state.update { it.copy(history = emptyList()) }
     }
 
     fun clearTrends() {
@@ -339,6 +347,8 @@ class SystemPerformanceMonitor(private val context: Context) {
 
         // History
         val prev = _state.value
+        val sampleGeneration = historyGeneration
+        val skipHistory = skipNextHistorySample.also { skipNextHistorySample = false }
         val sample = SystemHistorySample(
             timestampMs = System.currentTimeMillis(),
             batteryPercent = prev.battery.levelPercent,
@@ -353,13 +363,17 @@ class SystemPerformanceMonitor(private val context: Context) {
             javaHeapBytes = deviceInfo.javaHeapUsedBytes,
             nativeHeapBytes = deviceInfo.nativeHeapUsedBytes
         )
-        val newHistory = (prev.history + sample).takeLast(60)
-
-        _state.value = prev.copy(
-            deviceInfo = deviceInfo,
-            thermal = thermal,
-            history = newHistory
-        )
+        _state.update { current ->
+            current.copy(
+                deviceInfo = deviceInfo,
+                thermal = thermal,
+                history = if (!skipHistory && sampleGeneration == historyGeneration) {
+                    (current.history + sample).takeLast(60)
+                } else {
+                    current.history
+                }
+            )
+        }
     }
 
     private fun readKernelVersion(): String? {
@@ -384,10 +398,11 @@ class SystemPerformanceMonitor(private val context: Context) {
                 val tempRaw = try { File(zone, "temp").readText().trim() } catch (_: Exception) { "" }
                 val temp = tempRaw.toFloatOrNull()?.let { it / 1000f } // millidegrees
                 if (temp == null || temp <= 0f || temp > 200f) continue
-                when {
-                    type.contains("cpu") || type.contains("soc") -> if (cpu == null || temp > cpu) cpu = temp
-                    type.contains("gpu") -> if (gpu == null || temp > gpu) gpu = temp
-                    type.contains("skin") || type.contains("battery") -> if (skin == null || temp > skin) skin = temp
+                when (SystemPerformanceParsers.thermalZoneKind(type)) {
+                    ThermalZoneKind.CPU -> if (cpu == null || temp > cpu) cpu = temp
+                    ThermalZoneKind.GPU -> if (gpu == null || temp > gpu) gpu = temp
+                    ThermalZoneKind.SKIN -> if (skin == null || temp > skin) skin = temp
+                    null -> Unit
                 }
             }
         } catch (_: Exception) {

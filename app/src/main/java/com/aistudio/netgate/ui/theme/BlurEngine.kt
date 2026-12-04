@@ -100,6 +100,17 @@ data class ExpressiveMotionSpec(
 fun liquidGlassActive(themeStyle: NetGateThemeStyle, blurStyle: BlurEngineStyle): Boolean =
     blurStyle == BlurEngineStyle.LIQUID_GLASS && themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
 
+/**
+ * Material You Lite disables blur unless an explicit non-Liquid override asks for a native material.
+ * Liquid Glass is never allowed there, even through an explicit navigation override.
+ */
+fun isBlurAllowedForTheme(
+    themeStyle: NetGateThemeStyle,
+    blurStyle: BlurEngineStyle,
+    hasExplicitOverride: Boolean
+): Boolean = themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE ||
+    (hasExplicitOverride && blurStyle != BlurEngineStyle.LIQUID_GLASS)
+
 val LocalBlurEngineConfig = staticCompositionLocalOf { BlurEngineConfig() }
 val LocalExpressiveMotion = staticCompositionLocalOf { ExpressiveMotionSpec() }
 val LocalBackdropLiquidState = staticCompositionLocalOf<LiquidState?> { null }
@@ -448,15 +459,11 @@ fun useBlurStyle(
         reduceTransparency ||
         effectiveStyle == BlurEngineStyle.OFF
     val isBlurActive = !isPerformanceFallback &&
-        (hasExplicitStyleOverride || themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)
+        isBlurAllowedForTheme(themeStyle, effectiveStyle, hasExplicitStyleOverride)
 
     val useFletchLiquid = isBlurActive &&
         effectivePriority.allowRefraction &&
-        (if (hasExplicitStyleOverride) {
-            effectiveStyle == BlurEngineStyle.LIQUID_GLASS
-        } else {
-            liquidGlassActive(themeStyle, effectiveStyle)
-        }) &&
+        liquidGlassActive(themeStyle, effectiveStyle) &&
         resolvedLiquidState != null
 
     val intensityScale = (config.intensity * effectivePriority.blurRadiusScale).coerceIn(0.25f, 1.75f)

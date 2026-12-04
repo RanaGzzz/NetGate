@@ -235,11 +235,33 @@ fun GlassTabs(
     }
 }
 
+/**
+ * Navigation uses the larger navigation blur radius; every other glass container, including
+ * settings trays and menus, uses the container radius.
+ */
+internal fun glassContainerBlurRadiusDp(blur: GlassBlurStyle, isNavigationSurface: Boolean): Dp =
+    if (isNavigationSurface) blur.navBlurDp else blur.containerBlurDp
+
+/** The stronger Liquid overlay recipe is navigation-only; trays use the container recipe. */
+internal fun usesNavigationLiquidOverlay(isNavigationSurface: Boolean): Boolean =
+    isNavigationSurface
+
+/** Classifies the one shared glass container without mislabeling ordinary trays as navigation. */
+internal fun glassContainerDiagnosticsSurfaceType(
+    isNavigationSurface: Boolean,
+    isMenu: Boolean
+): VisualBlurSurfaceType = when {
+    isNavigationSurface -> VisualBlurSurfaceType.BOTTOM_NAVIGATION
+    isMenu -> VisualBlurSurfaceType.MENU
+    else -> VisualBlurSurfaceType.TRAY
+}
+
 @Composable
 internal fun GlassContainerSurface(
     blur: GlassBlurStyle,
     shape: Shape,
     isMenu: Boolean = false,
+    isNavigationBar: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -248,13 +270,14 @@ internal fun GlassContainerSurface(
     val reduceTransparency by rememberReduceTransparencyState()
     val blurConfig = LocalBlurEngineConfig.current
     val rawThemeStyle = LocalRawThemeStyle.current
-    val navOverride = if (!isMenu) LocalBottomNavConfig.current.blurStyleOverride else null
-    val isLiquidObsidianDarkDock = !isMenu &&
+    val isNavigationSurface = isNavigationBar && !isMenu
+    val navOverride = if (isNavigationSurface) LocalBottomNavConfig.current.blurStyleOverride else null
+    val isLiquidObsidianDarkDock = isNavigationSurface &&
         navOverride == null &&
         blur.themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
         blur.blurStyle == BlurEngineStyle.LIQUID_GLASS &&
         blur.isDark
-    val isFuturisticGlassDock = !isMenu &&
+    val isFuturisticGlassDock = isNavigationSurface &&
         navOverride == null &&
         rawThemeStyle.isFuturisticGlass &&
         (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS || blur.blurStyle == BlurEngineStyle.OFF)
@@ -272,7 +295,9 @@ internal fun GlassContainerSurface(
     val nativeBackdropRadiusPx = if (!blur.isBlurActive ||
         blur.useFletchLiquid ||
         effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
-    ) 0f else with(LocalDensity.current) { (if (isMenu) blur.containerBlurDp else blur.navBlurDp).toPx() }
+    ) 0f else with(LocalDensity.current) {
+        glassContainerBlurRadiusDp(blur, isNavigationSurface).toPx()
+    }
     val backdropSaturation = if (blur.isBlurActive) {
         (materialProfile.backdropSaturation * effectivePriority.saturationBoostScale).coerceIn(0.35f, 1.48f)
     } else {
@@ -290,7 +315,7 @@ internal fun GlassContainerSurface(
     val diagnosticsCaptureAvailable = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) blur.liquidState != null else null
     val diagnostics = VisualBlurDiagnostics(
         surfaceId = diagnosticsSurfaceId,
-        surfaceType = VisualBlurSurfaceType.BOTTOM_NAVIGATION,
+        surfaceType = glassContainerDiagnosticsSurfaceType(isNavigationSurface, isMenu),
         requestedStyle = blur.blurStyle,
         material = material::class.simpleName ?: "Unknown",
         backend = diagnosticsBackend,
@@ -344,9 +369,12 @@ internal fun GlassContainerSurface(
         label = "glassContainerMorphMotion"
     )
 
-    // The navigation bar is material-driven like cards: signatures are composited by the shared
-    // engine, and liquid surfaces skip them because Fletch supplies the optics.
-    val signatureModifier = if (blur.useFletchLiquid || blur.blurStyle == BlurEngineStyle.OFF) {
+    // Only the bottom navigation carries material signatures; ordinary glass containers and
+    // settings trays stay clean. Liquid surfaces skip them because Fletch supplies the optics.
+    val signatureModifier = if (!isNavigationSurface ||
+        blur.useFletchLiquid ||
+        blur.blurStyle == BlurEngineStyle.OFF
+    ) {
         Modifier
     } else {
         Modifier.glassMaterialSignature(
@@ -367,7 +395,7 @@ internal fun GlassContainerSurface(
             recipe = com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial.liquidRecipe(
                 tint = bgColor,
                 intensityScale = blurConfig.intensity,
-                overlay = true,
+                overlay = usesNavigationLiquidOverlay(isNavigationSurface),
                 frostDp = blur.liquidFrostDp
             ),
             shape = shape,
@@ -378,7 +406,7 @@ internal fun GlassContainerSurface(
     }
 
     val topSheenBrush = remember(blur.isDark, blur.blurStyle, blur.isBlurActive, isMenu, isLiquidObsidianDarkDock) {
-        if (isLiquidObsidianDarkDock || blur.blurStyle == BlurEngineStyle.OFF) {
+        if (!isNavigationSurface || isLiquidObsidianDarkDock || blur.blurStyle == BlurEngineStyle.OFF) {
             Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         } else if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) {
             val alpha = if (!blur.isBlurActive) {
@@ -424,7 +452,7 @@ internal fun GlassContainerSurface(
             ),
             shape = shape
         )
-    } else if (!isMenu) {
+    } else if (isNavigationSurface) {
         when (blur.blurStyle) {
             BlurEngineStyle.OFF -> Modifier.border(
                 width = 1.dp,
@@ -532,24 +560,14 @@ internal fun GlassContainerSurface(
                 .background(topSheenBrush)
         )
 
-        // Distinctive optical signature overlay per blur preset
-        if (!isMenu && !isLiquidObsidianDarkDock) {
+        // Distinctive optical signature overlay per blur preset, navigation-only.
+        if (isNavigationSurface && !isLiquidObsidianDarkDock) {
             when (blur.blurStyle) {
                 BlurEngineStyle.OFF -> Unit
                 BlurEngineStyle.ACRYLIC_PRO -> {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        val streaks = 8
-                        val streakColor = Color.White.copy(alpha = if (blur.isDark) 0.14f else 0.22f)
-                        for (i in 1..streaks) {
-                            val y = size.height * (i.toFloat() / (streaks + 1))
-                            drawLine(
-                                color = streakColor,
-                                start = Offset(size.width * 0.06f, y),
-                                end = Offset(size.width * 0.94f, y),
-                                strokeWidth = 1.2f
-                            )
-                        }
-                    }
+                    // Clean acrylic relies on tonal density, saturation boost and its
+                    // primary-tinted border; no artificial scanline/streak overlay.
+                    Unit
                 }
                 BlurEngineStyle.SOFT_GLASS -> {
                     // Airy, sheer, nearly clear: crisp top specular hairline so the live backdrop stays clear
@@ -585,21 +603,9 @@ internal fun GlassContainerSurface(
                     )
                 }
                 BlurEngineStyle.FROSTED_GLASS -> {
-                    // Visible fine grain over a light matte diffusion veil
-                    val speckles = remember {
-                        val rng = kotlin.random.Random(0xF205)
-                        List(380) { Offset(rng.nextFloat(), rng.nextFloat()) }
-                    }
+                    // Smooth, velvety matte diffusion only: no painted speckle/noise dots.
                     Canvas(modifier = Modifier.matchParentSize()) {
                         drawRect(Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.14f))
-                        val points = speckles.map { Offset(it.x * size.width, it.y * size.height) }
-                        drawPoints(
-                            points = points,
-                            pointMode = PointMode.Points,
-                            color = Color.White.copy(alpha = if (blur.isDark) 0.36f else 0.48f),
-                            strokeWidth = 1.4.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
                     }
                 }
                 BlurEngineStyle.MORPH -> {
@@ -1027,6 +1033,7 @@ private fun GlassBottomNavTabs(
         GlassContainerSurface(
             blur = blur,
             shape = sharedShape,
+            isNavigationBar = true,
             modifier = Modifier
                 .widthIn(max = maxContainerWidth)
                 .fillMaxWidth()
