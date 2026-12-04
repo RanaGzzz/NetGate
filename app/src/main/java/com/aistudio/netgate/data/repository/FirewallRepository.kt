@@ -909,7 +909,8 @@ class FirewallRepository(
             ?.takeIf { it.isNotBlank() && it != "02:00:00:00:00:00" }
         val channel = frequencyToWifiChannel(freq)
         val securityLabel = resolveWifiSecurityLabel(wifiInfo)
-        val wifiSafety = WifiSafetyChecker.evaluate(securityLabel, securityLabel == "Open", false)
+        val wifiCaptivePortal = wifiCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+        val wifiSafety = WifiSafetyChecker.evaluate(securityLabel, securityLabel == "Open", wifiCaptivePortal)
 
         val privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             linkProps?.isPrivateDnsActive == true

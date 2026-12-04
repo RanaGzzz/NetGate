@@ -307,6 +307,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 "available=$nowAvailable"
             )
         }
+        if (nowAvailable && com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)) {
+            com.aistudio.netgate.security.SecurityEventLog.record(
+                "BIOMETRIC_ENROLLMENT_CHANGED",
+                "biometric enrollment changed"
+            )
+        }
         prefs.edit().putBoolean("biometric_available", nowAvailable).apply()
     }
 

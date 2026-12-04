@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.security.SecurityEvent
@@ -30,6 +31,7 @@ import com.aistudio.netgate.security.SecurityEventLog
 @Composable
 fun SecurityAuditSheet(onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
     var events by remember { mutableStateOf(SecurityEventLog.snapshot()) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -41,7 +43,7 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
             Text("Security Audit Log", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                "Events are stored in memory only and are redacted of IPs, hostnames and packages.",
+                "Events are persisted locally and redacted of IPs, hostnames and packages.",
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -58,6 +60,15 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                     SecurityEventLog.clear()
                     events = SecurityEventLog.snapshot()
                 }) { Text("Clear") }
+                OutlinedButton(onClick = {
+                    val json = org.json.JSONArray().apply {
+                        events.forEach { e ->
+                            put(org.json.JSONObject().put("t", e.timestampMs).put("type", e.type).put("detail", e.detail))
+                        }
+                    }.toString(2)
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NetGate Security Audit", json))
+                }) { Text("Copy JSON") }
             }
             Spacer(modifier = Modifier.height(12.dp))
             LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {

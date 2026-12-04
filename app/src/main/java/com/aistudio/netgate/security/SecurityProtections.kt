@@ -64,7 +64,7 @@ object SecurityEventLog {
     @Synchronized
     fun record(type: String, detail: String, timestampMs: Long = System.currentTimeMillis()) {
         if (events.size >= CAP) events.removeFirst()
-        events.addLast(SecurityEvent(timestampMs, type, detail))
+        events.addLast(SecurityEvent(timestampMs, type, DnsPrivacyPolicy.redactForExport(detail)))
         save()
     }
 

@@ -307,7 +307,7 @@ fun VpnDpiLogsSheet(
                         }
                         IconButton(
                             onClick = {
-                                val exportText = if (selectedTab == LogStreamTab.LIVE_APP) {
+                                val rawExportText = if (selectedTab == LogStreamTab.LIVE_APP) {
                                     AppLogCollector.formatForExport(filteredAppLogs)
                                 } else {
                                     buildString {
@@ -315,6 +315,7 @@ fun VpnDpiLogsSheet(
                                         appendLine(formatLogEntriesForClipboard(filteredLogs))
                                     }
                                 }
+                                val exportText = com.aistudio.netgate.security.DnsPrivacyPolicy.redactForExport(rawExportText)
                                 val exportedFile = AppLogCollector.exportToCacheFile(context, exportText)
                                 if (exportedFile != null) {
                                     val launched = runCatching {
