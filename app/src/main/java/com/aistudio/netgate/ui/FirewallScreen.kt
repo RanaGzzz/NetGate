@@ -204,6 +204,7 @@ fun FirewallScreen(
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
     var showAdvancedProtection by rememberSaveable { mutableStateOf(false) }
     var showSelfTest by rememberSaveable { mutableStateOf(false) }
+    var showSecurityAudit by rememberSaveable { mutableStateOf(false) }
     var selfTestInitialGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val selfTestViewModel: com.aistudio.netgate.selftest.SelfTestViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel()
@@ -1487,7 +1488,29 @@ fun FirewallScreen(
             },
                                 confirmButton = {
                 TextButton(
-                    onClick = viewModel::applyPendingSettingsImport,
+                    onClick = {
+                        val activity = context as? androidx.fragment.app.FragmentActivity
+                        val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                        val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
+                            enabled = true,
+                            areaProtected = true,
+                            available = available
+                        )
+                        if (needsLock && activity != null) {
+                            com.aistudio.netgate.security.BiometricLockController.authenticate(
+                                activity,
+                                "Confirm settings import"
+                            ) { success ->
+                                if (success) viewModel.applyPendingSettingsImport()
+                                else com.aistudio.netgate.security.SecurityEventLog.record(
+                                    "BIOMETRIC_AUTH_FAILED",
+                                    "settings import"
+                                )
+                            }
+                        } else {
+                            viewModel.applyPendingSettingsImport()
+                        }
+                    },
                     modifier = Modifier.testTag("settings_import_apply_confirm")
                 ) {
                     Text("Apply & reload")
@@ -1498,6 +1521,12 @@ fun FirewallScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showSecurityAudit) {
+        com.aistudio.netgate.ui.components.SecurityAuditSheet(
+            onDismiss = { showSecurityAudit = false }
         )
     }
 
@@ -1524,9 +1553,46 @@ fun FirewallScreen(
             onRequestBatteryExemption = viewModel::requestBatteryOptimizationExemption,
             onCheckUpdates = viewModel::checkForGitHubUpdates,
             onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-            onExportBackup = viewModel::exportEncryptedBackup,
-            onImportBackup = viewModel::importEncryptedBackup,
+            onExportBackup = { password ->
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
+                    enabled = true, areaProtected = true, available = available
+                )
+                if (needsLock && activity != null) {
+                    com.aistudio.netgate.security.BiometricLockController.authenticate(
+                        activity, "Confirm backup export"
+                    ) { success ->
+                        if (success) viewModel.exportEncryptedBackup(password)
+                        else com.aistudio.netgate.security.SecurityEventLog.record(
+                            "BIOMETRIC_AUTH_FAILED", "backup export"
+                        )
+                    }
+                } else {
+                    viewModel.exportEncryptedBackup(password)
+                }
+            },
+            onImportBackup = { payload, password ->
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
+                    enabled = true, areaProtected = true, available = available
+                )
+                if (needsLock && activity != null) {
+                    com.aistudio.netgate.security.BiometricLockController.authenticate(
+                        activity, "Confirm backup import"
+                    ) { success ->
+                        if (success) viewModel.importEncryptedBackup(payload, password)
+                        else com.aistudio.netgate.security.SecurityEventLog.record(
+                            "BIOMETRIC_AUTH_FAILED", "backup import"
+                        )
+                    }
+                } else {
+                    viewModel.importEncryptedBackup(payload, password)
+                }
+            },
             onClearBackupState = viewModel::clearBackupState,
+            onOpenSecurityAudit = { showSecurityAudit = true },
             onOpenNotificationSettings = {
                 runCatching {
                     context.startActivity(

@@ -67,6 +67,11 @@ object SecurityEventLog {
 
     @Synchronized
     fun size(): Int = events.size
+
+    @Synchronized
+    fun trimTo(max: Int) {
+        while (events.size > max.coerceAtLeast(0)) events.removeFirst()
+    }
 }
 
 data class SecurityEvent(val timestampMs: Long, val type: String, val detail: String)

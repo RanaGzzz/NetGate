@@ -96,6 +96,7 @@ import com.aistudio.netgate.data.network.SpeedTestState
 import com.aistudio.netgate.data.repository.FirewallRepository
 import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.security.SettingsImportValidator
+import com.aistudio.netgate.security.UpdateSourceValidator
 import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.AdEnginePerfStats

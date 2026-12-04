@@ -83,6 +83,7 @@ fun AdvancedProtectionSheet(
     onImportBackup: (String, String) -> Unit,
     onClearBackupState: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenSecurityAudit: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -372,14 +373,22 @@ fun AdvancedProtectionSheet(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                if (backupState.isWorking) {
+                                if (backupState.isWorking) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onOpenSecurityAudit,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Security Audit Log", maxLines = 1)
+                }
             }
         }
-        }
     }
+}
 }
 
 @Composable

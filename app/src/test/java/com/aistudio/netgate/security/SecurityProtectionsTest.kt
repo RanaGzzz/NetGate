@@ -34,6 +34,15 @@ class SecurityProtectionsTest {
     }
 
     @Test
+    fun securityEventLogTrimTo() {
+        SecurityEventLog.clear()
+        repeat(10) { SecurityEventLog.record("TEST", "detail-$it") }
+        SecurityEventLog.trimTo(3)
+        assertEquals(3, SecurityEventLog.size())
+        SecurityEventLog.clear()
+    }
+
+    @Test
     fun settingsImportValidator() {
         assertTrue(SettingsImportValidator.validate("""{"preferences":{}}""").isSuccess)
         assertTrue(SettingsImportValidator.validate("""{"appRules":[]}""").isSuccess)
