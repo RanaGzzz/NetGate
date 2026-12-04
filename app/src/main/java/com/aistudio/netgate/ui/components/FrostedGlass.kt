@@ -960,7 +960,8 @@ fun FrostedSurface(
         NetGateThemeStyle.COSMIC_NEBULA -> blurConfig.style.highlightStrength
     } * priorityHighlightScale
 
-    val isLiquidObsidianDark = isDark && themeStyle == NetGateThemeStyle.LIQUID_GLASS
+    val isLiquidObsidianDark = isDark && themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        blurConfig.style == BlurEngineStyle.LIQUID_GLASS
     val isLiquidObsidianActive = resolvedAccent != null || glowAccent != null
 
     val outlineColor = MaterialTheme.colorScheme.outline

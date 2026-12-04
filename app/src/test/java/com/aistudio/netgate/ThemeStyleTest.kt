@@ -100,6 +100,11 @@ class ThemeStyleTest {
             NetGateTheme(
                 themeMode = activeMode,
                 themeStyle = activeStyle,
+                blurEngineStyle = if (activeStyle == NetGateThemeStyle.LIQUID_GLASS) {
+                    BlurEngineStyle.LIQUID_GLASS
+                } else {
+                    BlurEngineStyle.ACRYLIC_PRO
+                },
                 dynamicColor = false
             ) {
                 val motion = LocalExpressiveMotion.current

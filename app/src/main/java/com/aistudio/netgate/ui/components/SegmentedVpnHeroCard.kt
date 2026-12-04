@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.glassCard
 import com.aistudio.netgate.ui.theme.glassPill
 import com.aistudio.netgate.ui.theme.glassTokensFor
@@ -54,6 +56,7 @@ fun SegmentedVpnHeroCard(
     val colorScheme = MaterialTheme.colorScheme
     val tokens = glassTokensFor(style, darkTheme)
     val ctaBrush = rememberGlassCtaBrush(style, darkTheme)
+    val haptics = LocalNetGateHaptics.current
 
     val statusTitle = if (isConnected) {
         "Protected • ${selectedTab.label}"
@@ -147,7 +150,10 @@ fun SegmentedVpnHeroCard(
                         color = tokens.borderTop.copy(alpha = 0.25f),
                         shape = RoundedCornerShape(14.dp)
                     )
-                    .clickable(onClick = onOpenLogsClick)
+                    .clickable(onClick = {
+                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                        onOpenLogsClick()
+                    })
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)

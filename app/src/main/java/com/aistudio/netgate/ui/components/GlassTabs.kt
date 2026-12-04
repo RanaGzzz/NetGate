@@ -249,6 +249,7 @@ internal fun GlassContainerSurface(
     val isLiquidObsidianDarkDock = !isMenu &&
         navOverride == null &&
         blur.themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        blur.blurStyle == BlurEngineStyle.LIQUID_GLASS &&
         blur.isDark
     val isFuturisticGlassDock = !isMenu &&
         navOverride == null &&

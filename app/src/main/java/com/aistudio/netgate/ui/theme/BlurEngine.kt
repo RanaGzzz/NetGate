@@ -93,12 +93,12 @@ data class ExpressiveMotionSpec(
 )
 
 /**
- * Refractive "liquid" rendering is on for the Liquid Glass theme, and also when the Liquid Glass blur
- * engine style is chosen under any glass theme (Material You Lite never uses blur).
+ * Refractive "liquid" rendering is driven ONLY by the selected blur engine style. The theme (colours,
+ * palette) must never force the liquid pipeline onto Soft/Frosted/Acrylic/Ultra Frost/Morph, otherwise
+ * every blur choice looks identical. Material You Lite never uses blur.
  */
 fun liquidGlassActive(themeStyle: NetGateThemeStyle, blurStyle: BlurEngineStyle): Boolean =
-    themeStyle == NetGateThemeStyle.LIQUID_GLASS ||
-        (blurStyle == BlurEngineStyle.LIQUID_GLASS && themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE)
+    blurStyle == BlurEngineStyle.LIQUID_GLASS && themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
 
 val LocalBlurEngineConfig = staticCompositionLocalOf { BlurEngineConfig() }
 val LocalExpressiveMotion = staticCompositionLocalOf { ExpressiveMotionSpec() }

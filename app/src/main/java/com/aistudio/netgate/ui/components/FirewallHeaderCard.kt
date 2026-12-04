@@ -120,6 +120,7 @@ fun FirewallHeaderCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val haptics = LocalNetGateHaptics.current
     val themeStyle = LocalThemeStyle.current
     val blurConfig = LocalBlurEngineConfig.current
     val motionSpec = LocalExpressiveMotion.current
@@ -345,7 +346,7 @@ fun FirewallHeaderCard(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenAdBlocker)
+                        .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onOpenAdBlocker() })
                         .testTag("header_ad_guard_pill")
                 )
             }
@@ -370,7 +371,7 @@ fun FirewallHeaderCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenNetworkMonitor)
+                    .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onOpenNetworkMonitor() })
                     .testTag("header_live_monitor_strip")
             ) {
                 Row(
@@ -464,7 +465,7 @@ fun FirewallHeaderCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenHotspot)
+                        .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onOpenHotspot() })
                         .testTag("header_hotspot_wifi_status_strip")
                 ) {
                     Row(
@@ -526,7 +527,7 @@ fun FirewallHeaderCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenVpnGuard)
+                    .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onOpenVpnGuard() })
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .testTag("header_vpn_guard_strip"),
                 verticalAlignment = Alignment.CenterVertically
@@ -700,6 +701,7 @@ private fun QuickInfoPill(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val haptics = LocalNetGateHaptics.current
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = when {
@@ -718,7 +720,7 @@ private fun QuickInfoPill(
         modifier = modifier
             .heightIn(min = 38.dp)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onClick() })
     ) {
         Row(
             modifier = Modifier

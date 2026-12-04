@@ -39,7 +39,11 @@ class AccentAndThemeRulesTest {
 
     @Test
     fun `liquid glass blur style enables liquid rendering except in Material You Lite`() {
-        assertTrue(liquidGlassActive(NetGateThemeStyle.LIQUID_GLASS, BlurEngineStyle.SOFT_GLASS))
+        // The Liquid Glass theme must NOT force liquid optics onto other blur styles.
+        BlurEngineStyle.values().filter { it != BlurEngineStyle.LIQUID_GLASS }.forEach {
+            assertFalse(liquidGlassActive(NetGateThemeStyle.LIQUID_GLASS, it))
+        }
+        assertTrue(liquidGlassActive(NetGateThemeStyle.LIQUID_GLASS, BlurEngineStyle.LIQUID_GLASS))
         assertTrue(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.LIQUID_GLASS))
         assertFalse(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.MORPH))
         assertFalse(liquidGlassActive(NetGateThemeStyle.MATERIAL_YOU_LITE, BlurEngineStyle.LIQUID_GLASS))

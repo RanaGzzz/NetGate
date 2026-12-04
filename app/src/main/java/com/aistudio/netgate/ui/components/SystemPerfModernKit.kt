@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -86,12 +88,16 @@ internal fun PerfSectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(22.dp)
+    val haptics = LocalNetGateHaptics.current
     FrostedSurface(
         shape = shape,
         borderAccent = accent.copy(alpha = 0.50f),
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = {
+            haptics.perform(NetGateHapticCue.CARD_TOUCH)
+            onClick()
+        }) else Modifier)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Column(

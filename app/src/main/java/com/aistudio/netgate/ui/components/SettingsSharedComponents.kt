@@ -162,6 +162,7 @@ internal fun SettingsNavigationCard(
     statusLabel: String? = null,
     statusAccent: Color = iconAccent
 ) {
+    val haptics = LocalNetGateHaptics.current
     FrostedSurface(
         shape = RoundedCornerShape(SettingsCardCorner),
         modifier = Modifier.fillMaxWidth()
@@ -169,7 +170,10 @@ internal fun SettingsNavigationCard(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable(onClick = {
+                    haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                    onClick()
+                })
                 .heightIn(min = 60.dp)
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,

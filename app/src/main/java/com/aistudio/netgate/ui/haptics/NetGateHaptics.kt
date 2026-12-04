@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui.haptics
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -268,6 +269,7 @@ private fun dispatchPlatformHaptic(
     }
 }
 
+@SuppressLint("WrongConstant")
 @RequiresApi(Build.VERSION_CODES.R)
 private fun buildCompositionEffect(
     vibrator: Vibrator,
