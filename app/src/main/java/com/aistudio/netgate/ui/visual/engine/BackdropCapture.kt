@@ -75,7 +75,7 @@ class NativeBackdropBlurHolder(
     )
 
     val contentOriginState = mutableStateOf(Offset.Unspecified)
-    var backdropOriginState: State<Offset> = mutableStateOf(Offset.Zero)
+    var backdropOriginState: State<Offset> = mutableStateOf(Offset.Unspecified)
     private val maxBuckets = 16
     private val buckets = LinkedHashMap<BucketKey, GraphicsLayer>()
     private val ownedBuckets = mutableSetOf<BucketKey>()
@@ -141,6 +141,15 @@ class NativeBackdropBlurHolder(
             ensureBucket(radiusPx, layer = null, includeContent = includeContent, saturation = saturation)
         }
         val layer = buckets[key] ?: return
+        // Defensive origin validation: never record using Offset.Unspecified, which would
+        // propagate NaN into coordinate math / layer translation. Backdrop-only buckets need
+        // a valid backdrop origin; content-inclusive buckets need both. Invalid origins skip
+        // recording without consuming/updating the frame token, so a later valid origin can
+        // still trigger a recording. Offset.Zero remains a valid origin.
+        val backdropOrigin = backdropOriginState.value
+        if (backdropOrigin == Offset.Unspecified) return
+        val contentOrigin = if (includeContent) contentOriginState.value else null
+        if (includeContent && contentOrigin == Offset.Unspecified) return
         val frameToken = if (includeContent) (currentFrameId * 31L) + currentContentFrameId else currentFrameId
         if (lastFrameToken[key] == frameToken) return
         val recordSize = if (sourceLayer.size.width > 0 && sourceLayer.size.height > 0) sourceLayer.size else size
@@ -148,10 +157,9 @@ class NativeBackdropBlurHolder(
             drawLayer(sourceLayer)
             if (includeContent) {
                 contentLayer?.let { cl ->
-                    val backdropOrigin = backdropOriginState.value
-                    val contentOrigin = contentOriginState.value
-                    val dx = contentOrigin.x - backdropOrigin.x
-                    val dy = contentOrigin.y - backdropOrigin.y
+                    val co = contentOrigin!!
+                    val dx = co.x - backdropOrigin.x
+                    val dy = co.y - backdropOrigin.y
                     translate(dx, dy) { drawLayer(cl) }
                 }
             }

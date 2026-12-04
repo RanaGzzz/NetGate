@@ -17,7 +17,9 @@ import com.aistudio.netgate.ui.visual.engine.NativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropBlur
 import com.aistudio.netgate.ui.visual.engine.rememberNativeBackdrop
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -198,6 +200,7 @@ class NativeBackdropBlurFallbackTest {
             val layoutDir = LocalLayoutDirection.current
             if (source != null && fallback != null) {
                 val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
                 holder.ensureBucket(10f, layer = fallback, includeContent = false)
                 val bucketBefore = holder.bucketLayer(10f, includeContent = false)
                 assertNotNull(bucketBefore)
@@ -236,6 +239,213 @@ class NativeBackdropBlurFallbackTest {
                 val bucketAfter = holder.bucketLayer(10f, includeContent = false)
                 assertNotNull(bucketAfter)
                 assertSame(bucketBefore, bucketAfter)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `holder defaults both origins to Unspecified`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                assertEquals(Offset.Unspecified, holder.contentOriginState.value)
+                assertEquals(Offset.Unspecified, holder.backdropOriginState.value)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `invalid backdrop origin prevents recording`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                // backdrop origin stays Unspecified (default after F-12 fix)
+                holder.contentOriginState.value = Offset.Zero
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                val bucket = holder.bucketLayer(10f, includeContent = false)!!
+                val sizeBefore = bucket.size
+
+                holder.currentFrameId = 7L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = false)
+                // No recording: token not consumed, size unchanged.
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val tokens = field.get(holder) as MutableMap<Any, Long>
+                assertTrue("token must not be recorded on invalid backdrop origin", tokens.isEmpty())
+                assertEquals("bucket must not be recorded", sizeBefore, bucket.size)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `invalid content origin prevents content-inclusive recording`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+                // content origin stays Unspecified
+                holder.ensureBucket(10f, layer = fallback, includeContent = true)
+                val bucket = holder.bucketLayer(10f, includeContent = true)!!
+                val sizeBefore = bucket.size
+
+                holder.currentFrameId = 8L
+                holder.currentContentFrameId = 1L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = true)
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val tokens = field.get(holder) as MutableMap<Any, Long>
+                assertTrue("token must not be recorded on invalid content origin", tokens.isEmpty())
+                assertEquals("bucket must not be recorded", sizeBefore, bucket.size)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `invalid origins do not consume or update dedup token`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val tokens = field.get(holder) as MutableMap<Any, Long>
+
+                // First, a valid recording to establish a token.
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+                holder.currentFrameId = 10L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = false)
+                val key = tokens.keys.first()
+                val tokenAfterValid = tokens[key]
+                assertNotNull(tokenAfterValid)
+
+                // Now invalidate origin and attempt recording on a new frame.
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Unspecified)
+                holder.currentFrameId = 11L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = false)
+                assertEquals("invalid attempt must not update token", tokenAfterValid, tokens[key])
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `transition from Unspecified to valid origin permits recording`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.ensureBucket(10f, layer = fallback, includeContent = false)
+                val bucket = holder.bucketLayer(10f, includeContent = false)!!
+
+                // Invalid attempt: no recording.
+                holder.currentFrameId = 20L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = false)
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val tokens = field.get(holder) as MutableMap<Any, Long>
+                assertTrue("no token after invalid attempt", tokens.isEmpty())
+
+                // Transition to valid origin on a new frame.
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+                holder.currentFrameId = 21L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = false)
+                assertFalse("token must be recorded after transition", tokens.isEmpty())
+                assertEquals(androidx.compose.ui.unit.IntSize(4, 4), bucket.size)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `valid Offset Zero origins are accepted`() {
+        composeRule.setContent {
+            val source = rememberNativeBackdrop(true)
+            val fallback = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null && fallback != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, null)
+                holder.backdropOriginState = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+                holder.contentOriginState.value = Offset.Zero
+                holder.ensureBucket(10f, layer = fallback, includeContent = true)
+                val bucket = holder.bucketLayer(10f, includeContent = true)!!
+
+                holder.currentFrameId = 30L
+                holder.currentContentFrameId = 2L
+                holder.recordBucketIfNeeded(10f, androidx.compose.ui.unit.IntSize(4, 4), includeContent = true)
+                val field = NativeBackdropBlurHolder::class.java.getDeclaredField("lastFrameToken")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val tokens = field.get(holder) as MutableMap<Any, Long>
+                assertFalse("Zero origins must allow recording", tokens.isEmpty())
+                assertEquals(androidx.compose.ui.unit.IntSize(4, 4), bucket.size)
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `modal bucket created lazily on first surface use`() {
+        composeRule.setContent {
+            val realCtx = LocalGraphicsContext.current
+            val source = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, realCtx)
+                // No pre-registration (F-09 removal): bucket absent initially.
+                assertNull(holder.bucketLayer(12f, includeContent = false))
+                // First surface use creates it.
+                holder.ensureBucket(12f, includeContent = false)
+                assertNotNull(holder.bucketLayer(12f, includeContent = false))
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `multiple surfaces reuse the same bucket`() {
+        composeRule.setContent {
+            val realCtx = LocalGraphicsContext.current
+            val source = rememberNativeBackdrop(true)
+            val density = LocalDensity.current
+            val layoutDir = LocalLayoutDirection.current
+            if (source != null) {
+                val holder = NativeBackdropBlurHolder(source, null, density, layoutDir, realCtx)
+                holder.ensureBucket(12f, includeContent = false)
+                val first = holder.bucketLayer(12f, includeContent = false)
+                // Second surface: ensureBucket is a no-op for existing key.
+                holder.ensureBucket(12f, includeContent = false)
+                val second = holder.bucketLayer(12f, includeContent = false)
+                assertNotNull(first)
+                assertSame(first, second)
             }
         }
         composeRule.waitForIdle()

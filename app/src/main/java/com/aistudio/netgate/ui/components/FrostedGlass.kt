@@ -377,12 +377,6 @@ fun FrostedBackdrop(
     DisposableEffect(nativeBackdropHolder) {
         onDispose { nativeBackdropHolder?.release() }
     }
-    // Pre-register the modal-radius bucket (backdrop-only, exclude contentLayer) so cards find a shared layer.
-    val modalBlurRadiusPx = if (nativeBackdropActive && appUsesNativeBackdrop) {
-        with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
-    } else 0f
-    val modalBucketLayer = if (modalBlurRadiusPx > 0f) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
-    if (modalBucketLayer != null) nativeBackdropHolder?.ensureBucket(modalBlurRadiusPx, modalBucketLayer, includeContent = false)
 
     CompositionLocalProvider(
         LocalNativeBackdropLayer provides nativeBackdropLayer,
