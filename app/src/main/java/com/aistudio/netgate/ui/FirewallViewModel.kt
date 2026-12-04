@@ -296,6 +296,20 @@ data class FirewallUiState(
 
 class FirewallViewModel(application: Application) : AndroidViewModel(application) {
 
+    init {
+        com.aistudio.netgate.security.SecurityEventLog.init(application)
+        val prefs = application.getSharedPreferences("netgate_biometric", android.content.Context.MODE_PRIVATE)
+        val wasAvailable = prefs.getBoolean("biometric_available", false)
+        val nowAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(application)
+        if (wasAvailable != nowAvailable) {
+            com.aistudio.netgate.security.SecurityEventLog.record(
+                "BIOMETRIC_AVAILABILITY_CHANGED",
+                "available=$nowAvailable"
+            )
+        }
+        prefs.edit().putBoolean("biometric_available", nowAvailable).apply()
+    }
+
     private val appContext: Application get() = getApplication()
 
     private val database = NetGateDatabase.getInstance(application)

@@ -48,22 +48,34 @@ object WifiSafetyChecker {
     }
 }
 
-/** Capped, in-memory security event log with redaction-friendly storage. */
+/** Capped, persisted security event log with redaction-friendly storage. */
 object SecurityEventLog {
     private const val CAP = 200
+    private const val PREFS = "netgate_security_audit"
+    private const val KEY_EVENTS = "events"
     private val events = ArrayDeque<SecurityEvent>()
+    private var appContext: android.content.Context? = null
+
+    fun init(context: android.content.Context) {
+        appContext = context.applicationContext
+        load()
+    }
 
     @Synchronized
     fun record(type: String, detail: String, timestampMs: Long = System.currentTimeMillis()) {
         if (events.size >= CAP) events.removeFirst()
         events.addLast(SecurityEvent(timestampMs, type, detail))
+        save()
     }
 
     @Synchronized
     fun snapshot(): List<SecurityEvent> = events.toList()
 
     @Synchronized
-    fun clear() = events.clear()
+    fun clear() {
+        events.clear()
+        save()
+    }
 
     @Synchronized
     fun size(): Int = events.size
@@ -71,6 +83,40 @@ object SecurityEventLog {
     @Synchronized
     fun trimTo(max: Int) {
         while (events.size > max.coerceAtLeast(0)) events.removeFirst()
+        save()
+    }
+
+    @Synchronized
+    private fun load() {
+        val ctx = appContext ?: return
+        val raw = ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .getString(KEY_EVENTS, null) ?: return
+        events.clear()
+        runCatching {
+            val arr = org.json.JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                events.addLast(
+                    SecurityEvent(
+                        timestampMs = o.optLong("t"),
+                        type = o.optString("type"),
+                        detail = o.optString("detail")
+                    )
+                )
+            }
+            while (events.size > CAP) events.removeFirst()
+        }
+    }
+
+    @Synchronized
+    private fun save() {
+        val ctx = appContext ?: return
+        val arr = org.json.JSONArray()
+        for (e in events) {
+            arr.put(org.json.JSONObject().put("t", e.timestampMs).put("type", e.type).put("detail", e.detail))
+        }
+        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY_EVENTS, arr.toString()).apply()
     }
 }
 
@@ -80,11 +126,15 @@ data class SecurityEvent(val timestampMs: Long, val type: String, val detail: St
 object SettingsImportValidator {
     fun validate(raw: String): Result<Unit> = runCatching {
         require(raw.isNotBlank()) { "Import payload is empty" }
-        // Lightweight structural check: a valid import must contain at least one known top-level key.
-        // Full JSON parsing is performed by SettingsTransferCodec.decode before anything is applied.
+        require(raw.length <= 5 * 1024 * 1024) { "Import payload is too large" }
+        require(!raw.contains('\u0000')) { "Import payload contains invalid bytes" }
+        val trimmed = raw.trim()
+        require(trimmed.startsWith("{") && trimmed.endsWith("}")) { "Import payload is not a JSON object" }
         val hasKnownKey = raw.contains("\"preferences\"") || raw.contains("\"appRules\"") || raw.contains("\"websiteRules\"")
         require(hasKnownKey) { "Import payload is missing preferences or rules" }
-        require(raw.trim().startsWith("{") && raw.trim().endsWith("}")) { "Import payload is not a JSON object" }
+        require(!raw.contains("<script", ignoreCase = true) && !raw.contains("javascript:", ignoreCase = true)) {
+            "Import payload contains unsafe content"
+        }
     }
 }
 
@@ -93,8 +143,11 @@ object UpdateSourceValidator {
     private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
 
     fun validate(url: String, expectedSha256: String): Result<Unit> = runCatching {
-        require(url.startsWith("https://", ignoreCase = true)) { "Update URL must use HTTPS" }
-        require(url.substringAfter("://").substringBefore('/').isNotBlank()) { "Update URL host is missing" }
+                require(url.startsWith("https://", ignoreCase = true)) { "Update URL must use HTTPS" }
+        require(url.length <= 2048) { "Update URL is too long" }
+        val host = url.substringAfter("://").substringBefore('/')
+        require(host.isNotBlank()) { "Update URL host is missing" }
+        require(!host.equals("localhost", ignoreCase = true) && host != "127.0.0.1") { "Update host is not allowed" }
         require(!url.contains("..")) { "Update URL contains path traversal" }
         require(SHA256.matches(expectedSha256)) { "A 64-character SHA-256 checksum is required" }
     }
