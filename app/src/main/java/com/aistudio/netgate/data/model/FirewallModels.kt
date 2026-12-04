@@ -765,17 +765,17 @@ enum class HapticFeedbackStrength(
     SUBTLE(
         title = "Subtle",
         subtitle = "Light feather-soft ticks on taps and switches",
-        amplitudeScale = 0.55f
+        amplitudeScale = 0.75f
     ),
     CRISP(
         title = "Crisp",
         subtitle = "Clean, balanced mechanical detents across controls",
-        amplitudeScale = 1.0f
+        amplitudeScale = 1.2f
     ),
     DYNAMIC(
         title = "Dynamic",
         subtitle = "Rich layered waveforms and strong shield pulses",
-        amplitudeScale = 1.35f
+        amplitudeScale = 1.6f
     )
 }
 
@@ -868,6 +868,7 @@ data class FirewallPreferencesState(
     val hapticNavEnabled: Boolean = true,
     val hapticControlsEnabled: Boolean = true,
     val hapticAlertsEnabled: Boolean = true,
+    val hapticCardTouchEnabled: Boolean = true,
     val hotspotProxyEnabled: Boolean = false,
     val hotspotProxyPort: Int = 8890,
     val hotspotApplyNetGateFilters: Boolean = true,

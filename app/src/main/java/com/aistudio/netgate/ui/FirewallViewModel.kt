@@ -2201,6 +2201,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { preferences.setHapticAlertsEnabled(enabled) }
     }
 
+    fun setHapticCardTouchEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHapticCardTouchEnabled(enabled) }
+    }
+
     fun clearAllRules() {
         viewModelScope.launch {
             repository.clearAllRules()

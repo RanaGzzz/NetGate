@@ -282,6 +282,20 @@ fun VpnGuardContent(
     val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
     val selectedProfile = state.profiles.firstOrNull { it.id == state.selectedProfileId }
 
+    var selectedEngineTab by rememberSaveable { mutableStateOf(VpnEngineTab.WARP) }
+    // Keep the selected tab aligned with the actually active engine while connected.
+    LaunchedEffect(runtime.connectionState, runtime.activeProfileName) {
+        if (isConnected) {
+            val name = runtime.activeProfileName.lowercase()
+            selectedEngineTab = when {
+                name.contains("warp") -> VpnEngineTab.WARP
+                name.contains("vpngate") -> VpnEngineTab.VPNGATE
+                runtime.protocol == VpnGuardProtocol.OPENVPN -> VpnEngineTab.OPENVPN
+                else -> VpnEngineTab.WIREGUARD
+            }
+        }
+    }
+
     var isAddConfigSelected by rememberSaveable { mutableStateOf(false) }
     var lastServerSubTab by rememberSaveable { mutableStateOf(VpnGuardSubTab.VPNGATE) }
     LaunchedEffect(state.selectedSubTab) {
@@ -357,25 +371,152 @@ fun VpnGuardContent(
         when (activeMainTab) {
             VpnHubMainTab.QUICK_CONNECT -> {
                 item(key = "vpn_guard_hero") {
-                    VpnGuardHeroCard(
-                        state = state,
-                        selectedProfile = selectedProfile,
-                        isLocalFirewallActive = isLocalFirewallActive,
-                        dpiBypassMode = dpiBypassMode,
-                        nowMillis = nowMillis,
-                        onConnect = { profile -> connectWithPermissionCheck(profile) },
-                        onDisconnect = { restoreFw -> onDisconnect(restoreFw) },
-                        onQuickGenerateWarpAndConnect = {
-                            val prep = VpnService.prepare(context)
-                            if (prep == null) {
-                                onGenerateWarpProfile("Cloudflare WARP", VpnGuardRoutingMode.WHOLE_SYSTEM, emptySet(), true)
+                    val themeStyle = LocalRawThemeStyle.current
+                    val isDark = LocalIsDarkTheme.current
+                    SegmentedVpnHeroCard(
+                        style = themeStyle,
+                        darkTheme = isDark,
+                        isConnected = isConnected,
+                        selectedTab = selectedEngineTab,
+                        onSelectTab = { tab ->
+                            // While connected, the active engine is authoritative; ignore tab switches so
+                            // the session is never silently retargeted.
+                            if (!isConnected) selectedEngineTab = tab
+                        },
+                        onPrimaryActionClick = {
+                            if (isConnected || isConnecting) {
+                                onDisconnect(false)
                             } else {
-                                pendingWarpConnectAfterPermission = true
-                                vpnPermissionLauncher.launch(prep)
+                                when (selectedEngineTab) {
+                                    VpnEngineTab.WARP -> {
+                                        val prep = VpnService.prepare(context)
+                                        if (prep == null) {
+                                            onGenerateWarpProfile("Cloudflare WARP", VpnGuardRoutingMode.WHOLE_SYSTEM, emptySet(), true)
+                                        } else {
+                                            pendingWarpConnectAfterPermission = true
+                                            vpnPermissionLauncher.launch(prep)
+                                        }
+                                    }
+                                    VpnEngineTab.WIREGUARD, VpnEngineTab.OPENVPN -> {
+                                        val protocol = if (selectedEngineTab == VpnEngineTab.WIREGUARD) VpnGuardProtocol.WIREGUARD else VpnGuardProtocol.OPENVPN
+                                        val profile = state.profiles.firstOrNull { it.id == state.selectedProfileId && it.protocol == protocol }
+                                            ?: state.profiles.firstOrNull { it.protocol == protocol }
+                                        if (profile != null) {
+                                            connectWithPermissionCheck(profile)
+                                        } else {
+                                            onNotifyMessage("Import a ${selectedEngineTab.label} profile first")
+                                        }
+                                    }
+                                    VpnEngineTab.VPNGATE -> {
+                                        onNotifyMessage("Open the Server List tab to connect a VPNGate relay")
+                                    }
+                                }
                             }
                         },
-                        onOpenVpnLogs = onOpenVpnLogs
+                        onOpenLogsClick = { onOpenVpnLogs?.invoke() },
+                        modifier = Modifier.testTag("vpn_guard_hero_card")
                     )
+                }
+
+                item(key = "vpn_guard_status_block") {
+                    val runtime = state.runtimeState
+                    val showStatus = runtime.connectionState != VpnGuardConnectionState.DISCONNECTED
+                    if (showStatus) {
+                        FrostedSurface(
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = when (runtime.connectionState) {
+                                        VpnGuardConnectionState.CONNECTED -> "Connected (${runtime.protocol.label})"
+                                        VpnGuardConnectionState.CONNECTING -> "Connecting (${runtime.protocol.label})…"
+                                        VpnGuardConnectionState.DISCONNECTING -> "Disconnecting…"
+                                        VpnGuardConnectionState.ERROR -> "Error"
+                                        else -> ""
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (runtime.activeProfileName.isNotBlank()) {
+                                    Text(
+                                        text = runtime.activeProfileName + if (runtime.endpoint.isNotBlank()) " • ${runtime.endpoint}" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (runtime.errorMessage != null && runtime.connectionState == VpnGuardConnectionState.ERROR) {
+                                    Text(
+                                        text = runtime.errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BlockedRed,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (runtime.connectionState == VpnGuardConnectionState.CONNECTED) {
+                                    Text(
+                                        text = "↓ ${formatDataBytes(runtime.rxBytes)} (${formatSpeedBytesPerSec(runtime.rxSpeedBytesPerSec)})  ↑ ${formatDataBytes(runtime.txBytes)} (${formatSpeedBytesPerSec(runtime.txSpeedBytesPerSec)})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    val scopeBadge = when (runtime.routingMode) {
+                                        VpnGuardRoutingMode.WHOLE_SYSTEM -> "Whole System"
+                                        VpnGuardRoutingMode.SELECTED_APPS -> "${runtime.routedPackagesCount} Selected App(s)"
+                                        VpnGuardRoutingMode.EXCLUDE_APPS -> "All Except ${runtime.routedPackagesCount} App(s)"
+                                    }
+                                    Text(
+                                        text = "Scope: $scopeBadge • Tunnel IP: ${runtime.tunnelAddresses.ifBlank { "Assigned" }}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Active engine: ${runtime.protocol.label} • Profile: ${runtime.activeProfileName.ifBlank { "—" }} • Uptime: ${formatCountdownTimer((nowMillis - runtime.connectedSinceMs).coerceAtLeast(0L))}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (runtime.connectionState == VpnGuardConnectionState.CONNECTED && dpiBypassMode != DpiBypassMode.OFF) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = WarningAmber.copy(alpha = 0.10f),
+                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.30f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "DPI Bypass is temporarily paused because VPN is active. It will automatically resume when you disconnect VPN.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = WarningAmber,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Firewall: ${if (isLocalFirewallActive) "Active" else "Inactive"} • DPI: ${if (dpiBypassMode != DpiBypassMode.OFF) "Paused (VPN active)" else "Disabled"}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (isLocalFirewallActive && !isConnected && !isConnecting) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = WifiAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                        border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Android permits one active VPN service at a time — connecting a VPN tunnel will pause NetGate's local firewall TUN until you disconnect.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 item(key = "saved_profiles_heading") {
@@ -938,308 +1079,6 @@ fun VpnGuardContent(
                 onUpdateProfileRouting(profile.id, mode, selectedSet)
             }
         )
-    }
-}
-
-@Composable
-private fun VpnGuardHeroCard(
-    state: VpnGuardUiState,
-    selectedProfile: VpnGuardProfile?,
-    isLocalFirewallActive: Boolean,
-    dpiBypassMode: DpiBypassMode = DpiBypassMode.OFF,
-    nowMillis: Long,
-    onConnect: (VpnGuardProfile) -> Unit,
-    onDisconnect: (Boolean) -> Unit,
-    onQuickGenerateWarpAndConnect: () -> Unit,
-    onOpenVpnLogs: (() -> Unit)? = null
-) {
-    val runtime = state.runtimeState
-    val isConnected = runtime.connectionState == VpnGuardConnectionState.CONNECTED
-    val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
-    val isDark = LocalIsDarkTheme.current
-    val themeStyle = LocalRawThemeStyle.current
-    val isFuturisticGlass = themeStyle.isFuturisticGlass
-    val ctaBrush = rememberGlassCtaBrush(style = themeStyle, darkTheme = isDark)
-
-    // Icon + card hue follow the provider of the running (else selected) profile.
-    val providerAccent = state.currentProviderAccent() ?: MaterialTheme.colorScheme.primary
-    val accentColor by animateColorAsState(
-        targetValue = when (runtime.connectionState) {
-            VpnGuardConnectionState.ERROR -> BlockedRed
-            else -> providerAccent
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "vpnGuardAccent"
-    )
-
-    FrostedSurface(
-        shape = RoundedCornerShape(26.dp),
-        borderAccent = accentColor.copy(alpha = if (isConnected || isConnecting) 0.85f else 0.45f),
-        tintColor = accentColor.copy(alpha = if (isConnected) (if (isDark) 0.16f else 0.10f) else 0.08f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .glassCard(style = themeStyle, darkTheme = isDark, cornerRadius = 26.dp, elevated = isConnected)
-            .testTag("vpn_guard_hero_card")
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accentColor.copy(alpha = 0.20f),
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(25.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = when (runtime.connectionState) {
-                                VpnGuardConnectionState.CONNECTED -> "VPN Connected (${runtime.protocol.label})"
-                                VpnGuardConnectionState.CONNECTING -> "Establishing ${runtime.protocol.label}…"
-                                VpnGuardConnectionState.DISCONNECTING -> "Disconnecting…"
-                                VpnGuardConnectionState.ERROR -> "Tunnel Error"
-                                VpnGuardConnectionState.DISCONNECTED -> "VPN Ready"
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = when {
-                                isConnected -> "${runtime.activeProfileName} • ${runtime.endpoint}"
-                                isConnecting -> runtime.activeProfileName
-                                runtime.errorMessage != null -> runtime.errorMessage
-                                selectedProfile != null -> "Ready: ${selectedProfile.name} (${selectedProfile.protocol.label} • ${selectedProfile.routingMode.title})"
-                                else -> "Import WireGuard (.conf), OpenVPN (.ovpn), generate WARP, or connect VPNGate directly"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (runtime.errorMessage != null && !isConnected) {
-                                BlockedRed
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            if (isConnected) {
-                Spacer(modifier = Modifier.height(12.dp))
-                val durationMs = (nowMillis - runtime.connectedSinceMs).coerceAtLeast(0L)
-                val scopeBadge = when (runtime.routingMode) {
-                    VpnGuardRoutingMode.WHOLE_SYSTEM -> "Whole System"
-                    VpnGuardRoutingMode.SELECTED_APPS -> "${runtime.routedPackagesCount} Selected App(s)"
-                    VpnGuardRoutingMode.EXCLUDE_APPS -> "All Except ${runtime.routedPackagesCount} App(s)"
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MetricBox(
-                        label = "Download",
-                        value = "${formatDataBytes(runtime.rxBytes)} (${formatSpeedBytesPerSec(runtime.rxSpeedBytesPerSec)})",
-                        accent = EmeraldPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MetricBox(
-                        label = "Upload",
-                        value = "${formatDataBytes(runtime.txBytes)} (${formatSpeedBytesPerSec(runtime.txSpeedBytesPerSec)})",
-                        accent = DataAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Scope: $scopeBadge • Tunnel IP: ${runtime.tunnelAddresses.ifBlank { "Assigned" }} • Uptime: ${formatCountdownTimer(durationMs)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                val dpiEnabled = dpiBypassMode != DpiBypassMode.OFF
-                val dpiPausedByVpn = dpiEnabled && isConnected
-                val dpiRunning = dpiEnabled && !dpiPausedByVpn && isLocalFirewallActive
-                val dpiStatus = when {
-                    !dpiEnabled -> "Disabled"
-                    dpiPausedByVpn -> "Paused"
-                    dpiRunning -> "Running"
-                    else -> "Inactive"
-                }
-                val dpiColor = when {
-                    dpiPausedByVpn -> WarningAmber
-                    dpiRunning -> EmeraldPrimary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Firewall: ${if (isLocalFirewallActive) "Active" else "Inactive"}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isLocalFirewallActive) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = dpiColor,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "DPI Bypass: $dpiStatus",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = dpiColor
-                    )
-                }
-                if (dpiPausedByVpn) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = WarningAmber.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.30f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "DPI Bypass is temporarily paused because VPN is active. It will automatically resume when you disconnect VPN.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = WarningAmber,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-
-            if (isLocalFirewallActive && !isConnected && !isConnecting) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = WifiAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
-                    border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Android permits one active VPN service at a time — connecting a VPN tunnel will pause NetGate's local firewall TUN until you disconnect.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isConnected || isConnecting) {
-                    Button(
-                        onClick = { onDisconnect(false) },
-                        colors = ButtonDefaults.buttonColors(containerColor = BlockedRed),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("vpn_guard_disconnect_button")
-                    ) {
-                        Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Disconnect VPN")
-                    }
-                    if (runtime.pausedLocalFirewallForVpn) {
-                        OutlinedButton(
-                            onClick = { onDisconnect(true) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Switch to Firewall")
-                        }
-                    }
-                } else if (selectedProfile != null) {
-                    val connectButtonModifier = if (isFuturisticGlass) {
-                        Modifier
-                            .weight(1f)
-                            .background(brush = ctaBrush, shape = RoundedCornerShape(14.dp))
-                            .testTag("vpn_guard_connect_button")
-                    } else {
-                        Modifier
-                            .weight(1f)
-                            .testTag("vpn_guard_connect_button")
-                    }
-                    Button(
-                        onClick = { onConnect(selectedProfile) },
-                        colors = if (isFuturisticGlass) ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent) else ButtonDefaults.buttonColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = connectButtonModifier
-                    ) {
-                        Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Connect ${selectedProfile.name}")
-                    }
-                } else {
-                    val warpButtonModifier = if (isFuturisticGlass) {
-                        Modifier
-                            .weight(1f)
-                            .background(brush = ctaBrush, shape = RoundedCornerShape(14.dp))
-                            .testTag("vpn_guard_connect_button")
-                    } else {
-                        Modifier
-                            .weight(1f)
-                            .testTag("vpn_guard_connect_button")
-                    }
-                    Button(
-                        onClick = onQuickGenerateWarpAndConnect,
-                        enabled = !state.isGeneratingWarp,
-                        colors = if (isFuturisticGlass) ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent) else ButtonDefaults.buttonColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = warpButtonModifier
-                    ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("1-Tap Connect Cloudflare WARP")
-                    }
-                }
-            }
-
-            if (onOpenVpnLogs != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onOpenVpnLogs,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("vpn_guard_open_logs_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Terminal,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("View VPN & DPI Logs")
-                }
-            }
-        }
     }
 }
 

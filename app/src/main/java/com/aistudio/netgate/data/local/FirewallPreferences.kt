@@ -98,6 +98,7 @@ class FirewallPreferences(private val context: Context) {
         val HAPTIC_NAV_ENABLED = booleanPreferencesKey("haptic_nav_enabled")
         val HAPTIC_CONTROLS_ENABLED = booleanPreferencesKey("haptic_controls_enabled")
         val HAPTIC_ALERTS_ENABLED = booleanPreferencesKey("haptic_alerts_enabled")
+        val HAPTIC_CARD_TOUCH_ENABLED = booleanPreferencesKey("haptic_card_touch_enabled")
         val HOTSPOT_PROXY_ENABLED = booleanPreferencesKey("hotspot_proxy_enabled")
         val HOTSPOT_PROXY_PORT = intPreferencesKey("hotspot_proxy_port")
         val HOTSPOT_APPLY_NETGATE_FILTERS = booleanPreferencesKey("hotspot_apply_netgate_filters")
@@ -233,6 +234,7 @@ class FirewallPreferences(private val context: Context) {
             hapticNavEnabled = prefs[Keys.HAPTIC_NAV_ENABLED] ?: true,
             hapticControlsEnabled = prefs[Keys.HAPTIC_CONTROLS_ENABLED] ?: true,
             hapticAlertsEnabled = prefs[Keys.HAPTIC_ALERTS_ENABLED] ?: true,
+            hapticCardTouchEnabled = prefs[Keys.HAPTIC_CARD_TOUCH_ENABLED] ?: true,
             hotspotProxyEnabled = prefs[Keys.HOTSPOT_PROXY_ENABLED] ?: false,
             hotspotProxyPort = (prefs[Keys.HOTSPOT_PROXY_PORT] ?: 8890).coerceIn(1024, 65535),
             hotspotApplyNetGateFilters = prefs[Keys.HOTSPOT_APPLY_NETGATE_FILTERS] ?: true,
@@ -568,6 +570,10 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun setHapticAlertsEnabled(enabled: Boolean) {
         context.firewallDataStore.edit { it[Keys.HAPTIC_ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticCardTouchEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.HAPTIC_CARD_TOUCH_ENABLED] = enabled }
     }
 
     suspend fun setHotspotProxyEnabled(enabled: Boolean) {

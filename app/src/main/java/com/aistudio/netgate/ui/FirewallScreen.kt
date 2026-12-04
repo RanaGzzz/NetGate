@@ -1464,6 +1464,7 @@ fun FirewallScreen(
             onToggleNavHaptics = viewModel::setHapticNavEnabled,
             onToggleControlsHaptics = viewModel::setHapticControlsEnabled,
             onToggleAlertsHaptics = viewModel::setHapticAlertsEnabled,
+            onToggleCardTouchHaptics = viewModel::setHapticCardTouchEnabled,
             onReplayStartupAnimation = {
                 viewModel.closeSettings()
                 onReplayStartupAnimation()

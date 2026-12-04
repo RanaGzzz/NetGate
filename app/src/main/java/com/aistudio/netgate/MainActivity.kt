@@ -98,7 +98,8 @@ class MainActivity : ComponentActivity() {
                     strength = uiState.preferences.hapticFeedbackStrength,
                     navEnabled = uiState.preferences.hapticNavEnabled,
                     controlsEnabled = uiState.preferences.hapticControlsEnabled,
-                    alertsEnabled = uiState.preferences.hapticAlertsEnabled
+                    alertsEnabled = uiState.preferences.hapticAlertsEnabled,
+                    cardTouchEnabled = uiState.preferences.hapticCardTouchEnabled
                 )
             ) {
                 CompositionLocalProvider(

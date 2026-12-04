@@ -35,6 +35,7 @@ enum class NetGateHapticCue(
     TOGGLE_ON(NetGateHapticCategory.CONTROLS, "Toggle Enabled"),
     TOGGLE_OFF(NetGateHapticCategory.CONTROLS, "Toggle Disabled"),
     SLIDER_STEP(NetGateHapticCategory.CONTROLS, "Slider Tick"),
+    CARD_TOUCH(NetGateHapticCategory.CONTROLS, "Card Touch"),
     REORDER_STEP(NetGateHapticCategory.CONTROLS, "Reorder Detent"),
     FIREWALL_POWER(NetGateHapticCategory.CONTROLS, "Firewall Power Pulse"),
     SUCCESS(NetGateHapticCategory.ALERTS, "Success Confirmation"),
@@ -47,10 +48,12 @@ data class NetGateHapticConfig(
     val strength: HapticFeedbackStrength = HapticFeedbackStrength.CRISP,
     val navEnabled: Boolean = true,
     val controlsEnabled: Boolean = true,
-    val alertsEnabled: Boolean = true
+    val alertsEnabled: Boolean = true,
+    val cardTouchEnabled: Boolean = true
 ) {
     fun isCueAllowed(cue: NetGateHapticCue): Boolean {
         if (!enabled || strength == HapticFeedbackStrength.OFF) return false
+        if (cue == NetGateHapticCue.CARD_TOUCH && !cardTouchEnabled) return false
         return when (cue.category) {
             NetGateHapticCategory.NAVIGATION -> navEnabled
             NetGateHapticCategory.CONTROLS -> controlsEnabled
@@ -121,7 +124,7 @@ class NetGateHapticsController(
             val scale = strength.amplitudeScale.coerceAtLeast(0f)
             fun amp(base: Int): Int {
                 if (scale <= 0f) return 0
-                return (base * scale).roundToInt().coerceIn(18, 255)
+                return (base * scale).roundToInt().coerceIn(40, 255)
             }
             fun dur(baseMs: Long): Long =
                 (baseMs * if (strength == HapticFeedbackStrength.DYNAMIC) 1.12f else 1f)
@@ -150,6 +153,10 @@ class NetGateHapticsController(
                     timingsMs = longArrayOf(0L, dur(6L)),
                     amplitudes = intArrayOf(0, amp(78))
                 )
+                NetGateHapticCue.CARD_TOUCH -> HapticWaveformSpec(
+                    timingsMs = longArrayOf(0L, dur(10L)),
+                    amplitudes = intArrayOf(0, amp(120))
+                )
                 NetGateHapticCue.REORDER_STEP -> HapticWaveformSpec(
                     timingsMs = longArrayOf(0L, dur(10L)),
                     amplitudes = intArrayOf(0, amp(128))
@@ -172,6 +179,13 @@ class NetGateHapticsController(
 }
 
 val LocalNetGateHaptics = staticCompositionLocalOf { NetGateHapticsController.NoOp }
+
+fun triggerCardTouchHaptic(
+    controller: NetGateHapticsController,
+    enabled: Boolean = true
+): Boolean {
+    return if (enabled) controller.perform(NetGateHapticCue.CARD_TOUCH) else false
+}
 
 @Composable
 fun rememberNetGateHaptics(config: NetGateHapticConfig): NetGateHapticsController {
@@ -291,6 +305,9 @@ private fun buildCompositionEffect(
             }
             listOf(Triple(prim, amp(0.44f), 0))
         }
+        NetGateHapticCue.CARD_TOUCH -> listOf(
+            Triple(VibrationEffect.Composition.PRIMITIVE_CLICK, amp(0.70f), 0)
+        )
         NetGateHapticCue.REORDER_STEP -> listOf(
             Triple(VibrationEffect.Composition.PRIMITIVE_TICK, amp(0.68f), 0)
         )

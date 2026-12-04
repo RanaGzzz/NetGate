@@ -39,6 +39,7 @@ fun HapticSettingsAccordionBody(
     onToggleNavHaptics: (Boolean) -> Unit,
     onToggleControlsHaptics: (Boolean) -> Unit,
     onToggleAlertsHaptics: (Boolean) -> Unit,
+    onToggleCardTouchHaptics: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalNetGateHaptics.current
@@ -183,6 +184,17 @@ fun HapticSettingsAccordionBody(
             icon = Icons.Rounded.NotificationsActive,
             onCheckedChange = onToggleAlertsHaptics,
             testTag = "settings_haptics_alerts_switch"
+        )
+
+        SettingsCardDivider()
+
+        CompactSwitchRow(
+            title = "Card Touch Haptics",
+            summary = "Tactile feedback when pressing interactive cards",
+            checked = preferences.hapticCardTouchEnabled,
+            icon = Icons.Rounded.TouchApp,
+            onCheckedChange = onToggleCardTouchHaptics,
+            testTag = "settings_haptics_card_touch_switch"
         )
     }
 }

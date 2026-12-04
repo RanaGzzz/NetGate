@@ -106,6 +106,7 @@ fun FirewallSettingsSheet(
     onToggleNavHaptics: (Boolean) -> Unit = {},
     onToggleControlsHaptics: (Boolean) -> Unit = {},
     onToggleAlertsHaptics: (Boolean) -> Unit = {},
+    onToggleCardTouchHaptics: (Boolean) -> Unit = {},
     onReplayStartupAnimation: () -> Unit = {},
     onToggleShowSystemApps: (Boolean) -> Unit,
     onToggleShowOfflineApps: (Boolean) -> Unit,
@@ -284,7 +285,8 @@ fun FirewallSettingsSheet(
                         onStrengthChange = onHapticStrengthChange,
                         onToggleNavHaptics = onToggleNavHaptics,
                         onToggleControlsHaptics = onToggleControlsHaptics,
-                        onToggleAlertsHaptics = onToggleAlertsHaptics
+                        onToggleAlertsHaptics = onToggleAlertsHaptics,
+                        onToggleCardTouchHaptics = onToggleCardTouchHaptics
                     )
                 }
 
