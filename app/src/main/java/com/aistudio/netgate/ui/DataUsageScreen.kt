@@ -93,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AppUsageBreakdownItem
+import com.aistudio.netgate.data.model.DataSpikeAlertState
 import com.aistudio.netgate.data.model.DataUsageLimitPeriod
 import com.aistudio.netgate.data.model.DataUsageLimitState
 import com.aistudio.netgate.data.model.DataUsageSubTab
@@ -104,6 +105,7 @@ import com.aistudio.netgate.data.model.UsageChartMode
 import com.aistudio.netgate.data.model.UsageFilterCategory
 import com.aistudio.netgate.data.model.UsageTimeRange
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.data.model.WifiProfile
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.ui.components.BlockedVsAllowedBarChart
 import com.aistudio.netgate.ui.components.GlassTabItem
@@ -136,6 +138,11 @@ fun DataUsageContent(
     onToggleDataUsageLimit: (Boolean) -> Unit = {},
     onSelectDataUsageLimitPeriod: (DataUsageLimitPeriod) -> Unit = {},
     onSetDataUsageLimitBytes: (Long) -> Unit = {},
+    dataSpikeAlert: DataSpikeAlertState = DataSpikeAlertState(),
+    onToggleDataSpikeAlerts: (Boolean) -> Unit = {},
+    onSetDataSpikeThresholdMb: (Int) -> Unit = {},
+    wifiProfiles: List<WifiProfile> = emptyList(),
+    onSetWifiProfile: (ssid: String, blockWifi: Boolean) -> Unit = { _, _ -> },
     loadIcon: suspend (String) -> ImageBitmap?,
     onSelectSubTab: (DataUsageSubTab) -> Unit,
     onTimeRangeChange: (UsageTimeRange) -> Unit,
@@ -238,6 +245,8 @@ fun DataUsageContent(
                             state = state.wifiDiagnostics,
                             onRefreshWifi = onRefreshWifi,
                             onClearObservedHistory = onClearObservedWifi,
+                            wifiProfiles = wifiProfiles,
+                            onSetWifiProfile = onSetWifiProfile,
                             bottomPadding = if (isWide) 24.dp else portraitBottomPadding,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -363,6 +372,13 @@ fun DataUsageContent(
                             onToggle = onToggleDataUsageLimit,
                             onPeriodChange = onSelectDataUsageLimitPeriod,
                             onSetLimitBytes = onSetDataUsageLimitBytes
+                        )
+                    }
+                    item(key = "data_spike_alert") {
+                        DataSpikeAlertCard(
+                            settings = dataSpikeAlert,
+                            onToggle = onToggleDataSpikeAlerts,
+                            onThresholdChange = onSetDataSpikeThresholdMb
                         )
                     }
                     item(key = "sent_received_card") {
@@ -503,6 +519,13 @@ fun DataUsageContent(
                             onToggle = onToggleDataUsageLimit,
                             onPeriodChange = onSelectDataUsageLimitPeriod,
                             onSetLimitBytes = onSetDataUsageLimitBytes
+                        )
+                    }
+                    item(key = "data_spike_alert") {
+                        DataSpikeAlertCard(
+                            settings = dataSpikeAlert,
+                            onToggle = onToggleDataSpikeAlerts,
+                            onThresholdChange = onSetDataSpikeThresholdMb
                         )
                     }
                     item(key = "sent_received_card") {
@@ -1257,6 +1280,68 @@ private fun DataUsageLimitCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DataSpikeAlertCard(
+    settings: DataSpikeAlertState,
+    onToggle: (Boolean) -> Unit,
+    onThresholdChange: (Int) -> Unit
+) {
+    var thresholdText by remember(settings.thresholdMb) {
+        mutableStateOf(settings.thresholdMb.toString())
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("data_spike_alert_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Data spike alerts",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Alerts when traffic bursts inside one minute",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.isEnabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("data_spike_alert_switch")
+                )
+            }
+            OutlinedTextField(
+                value = thresholdText,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(6)
+                    thresholdText = digits
+                    digits.toIntOrNull()?.let(onThresholdChange)
+                },
+                label = { Text("Spike threshold (MB per minute)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("data_spike_threshold_field")
+            )
         }
     }
 }

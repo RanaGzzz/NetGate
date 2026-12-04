@@ -69,6 +69,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AppCountdownTimer
+import com.aistudio.netgate.data.model.AppUsageBreakdownItem
+import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.TimerTargetNetwork
 import com.aistudio.netgate.data.model.formatCountdownTimer
@@ -87,6 +89,7 @@ fun AppDetailBottomSheet(
     activeNetworkType: ActiveNetworkType,
     isFirewallActive: Boolean,
     nowMillis: Long,
+    usage: AppUsageBreakdownItem? = null,
     loadIcon: suspend (String) -> ImageBitmap?,
     onUpdateRule: (blockWifi: Boolean, blockMobileData: Boolean) -> Unit,
     onScheduleTimer: (durationMinutes: Int, target: TimerTargetNetwork) -> Unit,
@@ -178,6 +181,11 @@ fun AppDetailBottomSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
+            }
+
+            if (usage != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                AppUsageSummaryCard(usage)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -520,6 +528,61 @@ private fun RuleToggleCard(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 modifier = Modifier.testTag(testTag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppUsageSummaryCard(usage: AppUsageBreakdownItem) {
+    FrostedSurface(
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("app_detail_usage_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Measured data usage",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Wi-Fi",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "↓ ${formatDataBytes(usage.wifiRxBytes)}  ↑ ${formatDataBytes(usage.wifiTxBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Mobile",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "↓ ${formatDataBytes(usage.mobileRxBytes)}  ↑ ${formatDataBytes(usage.mobileTxBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Text(
+                text = "Android reports per-UID totals through NetworkStatsManager. Apps sharing a UID are counted once, and traffic carried inside a VPN tunnel may be attributed to the VPN rather than the app.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

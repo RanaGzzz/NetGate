@@ -935,6 +935,13 @@ class NetGateVpnService : VpnService() {
         currentNetworkType = nextType
         syncUnderlyingNetworks(nextType)
         serviceScope.launch {
+            // Saved Wi-Fi profiles and the network-aware automation follow the network, not the
+            // other way round: each only ever adds or releases its own lock, so manual locks,
+            // profiles and timers stay untouched. Profiles run first because they own the lock.
+            WifiAutomationManager.applyWifiProfileForNetwork(applicationContext, nextType)
+            WifiAutomationManager.applyNetworkAutomationForNetwork(applicationContext, nextType)
+        }
+        serviceScope.launch {
             rebuildTunnel(forceRebuild = false)
         }
     }

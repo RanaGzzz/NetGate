@@ -51,8 +51,13 @@
     <string name="vpn_guard_channel_description">Keeps built-in OpenVPN, WireGuard, WARP, or VPNGate tunnels active with per-app or system routing</string>
     <string name="widget_name">NetGate Quick Shield</string>
     <string name="widget_description">Toggle Firewall VPN, DPI Bypass, Ad Blocker, and Hotspot Proxy directly from your home screen</string>
+    <string name="quick_settings_tile_label">NetGate Firewall</string>
+    <string name="quick_settings_tile_active">Protection on</string>
+    <string name="quick_settings_tile_inactive">Protection off</string>
     <string name="data_usage_limit_channel_name">Data usage alerts</string>
     <string name="data_usage_limit_channel_description">Notifies once per period when a configured data limit is reached.</string>
     <string name="data_usage_limit_title">Data usage limit reached</string>
     <string name="data_usage_limit_message">Your %1$s limit was reached: %2$s used of %3$s.</string>
+    <string name="data_spike_title">Unusual data spike detected</string>
+    <string name="data_spike_message">More than %1$d MB moved in a short window. Open Data Usage to inspect per-app traffic.</string>
 </resources>

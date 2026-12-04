@@ -87,6 +87,8 @@ import com.aistudio.netgate.data.model.WifiDiagnosticsUiState
 import com.aistudio.netgate.data.model.WifiSavedAccessStatus
 import com.aistudio.netgate.data.model.WifiSignalQuality
 import com.aistudio.netgate.data.model.isGoodWifiSignal
+import com.aistudio.netgate.data.model.WifiProfile
+import com.aistudio.netgate.data.model.WifiProfilePolicy
 import com.aistudio.netgate.data.model.rssiToSignalPercent
 import com.aistudio.netgate.data.network.WifiConnector
 import com.aistudio.netgate.ui.theme.BlockedRed
@@ -96,12 +98,15 @@ import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Switch
 
 @Composable
 fun WifiAnalysisContent(
     state: WifiDiagnosticsUiState,
     onRefreshWifi: () -> Unit,
     onClearObservedHistory: () -> Unit,
+    wifiProfiles: List<WifiProfile> = emptyList(),
+    onSetWifiProfile: (ssid: String, blockWifi: Boolean) -> Unit = { _, _ -> },
     bottomPadding: Dp = rememberBottomNavClearancePadding(),
     modifier: Modifier = Modifier
 ) {
@@ -210,6 +215,8 @@ fun WifiAnalysisContent(
                 WifiNetworkTelemetryCard(
                     network = network,
                     isConnecting = connectingSsid == network.ssid,
+                    profile = WifiProfilePolicy.resolve(wifiProfiles, network.ssid),
+                    onToggleProfile = { block -> onSetWifiProfile(network.ssid, block) },
                     onConnect = { requestConnect(network) },
                     modifier = Modifier.testTag("saved_wifi_card_${network.ssid.lowercase().replace(" ", "_")}")
                 )
@@ -890,6 +897,8 @@ private fun EmptyWifiListCard(
 private fun WifiNetworkTelemetryCard(
     network: SavedWifiNetworkInfo,
     isConnecting: Boolean = false,
+    profile: WifiProfile? = null,
+    onToggleProfile: (Boolean) -> Unit = {},
     onConnect: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1026,6 +1035,31 @@ private fun WifiNetworkTelemetryCard(
                         onClick = onConnect
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Block Wi-Fi on this network",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Applies only while connected to this SSID",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = profile?.blockWifi == true,
+                    onCheckedChange = onToggleProfile,
+                    modifier = Modifier.testTag("wifi_profile_switch_${network.ssid.lowercase().replace(" ", "_")}")
+                )
             }
         }
     }

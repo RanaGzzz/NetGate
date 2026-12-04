@@ -225,6 +225,27 @@ class HotspotAndWifiTest {
 
         assertTrue(state.globalWifiBlocked)
         assertEquals(1_800_000_000_000L, state.globalWifiTimerExpiresAtMillis)
+
+        prefs.setWifiProfileLockSsid("Home")
+        assertEquals("Home", prefs.preferencesFlow.first().wifiProfileLockSsid)
+        prefs.setWifiProfileLockSsid("")
+        assertEquals("", prefs.preferencesFlow.first().wifiProfileLockSsid)
+
+        prefs.setWifiProfileSuppressedSsid("Home")
+        assertEquals("Home", prefs.preferencesFlow.first().wifiProfileSuppressedSsid)
+        prefs.setWifiProfileSuppressedSsid("")
+        assertEquals("", prefs.preferencesFlow.first().wifiProfileSuppressedSsid)
+
+        prefs.setAutoBlockWifiOnWifi(true)
+        prefs.setWifiAutomationLockActive(true)
+        val automation = prefs.preferencesFlow.first()
+        assertTrue(automation.autoBlockWifiOnWifiEnabled)
+        assertTrue(automation.wifiAutomationLockActive)
+        prefs.setAutoBlockWifiOnWifi(false)
+        prefs.setWifiAutomationLockActive(false)
+        val automationOff = prefs.preferencesFlow.first()
+        assertFalse(automationOff.autoBlockWifiOnWifiEnabled)
+        assertFalse(automationOff.wifiAutomationLockActive)
         assertEquals(900_000L, state.globalWifiTimerDurationMillis)
         assertTrue(state.autoBlockWifiOnIdleEnabled)
         assertEquals(15, state.autoBlockWifiIdleMinutes)
@@ -329,6 +350,7 @@ class HotspotAndWifiTest {
                     onScheduleWifiTimer = { minutes -> scheduledMinutes = minutes },
                     onCancelWifiTimer = {},
                     onToggleAutoIdleLock = { enabled -> toggledIdleLock = enabled },
+                    onToggleAutoBlockOnWifi = {},
                     onSelectIdleMinutes = {},
                     onToggleOpenPanelNotify = {}
                 )
@@ -355,6 +377,9 @@ class HotspotAndWifiTest {
 
         composeRule.onNodeWithTag("wifi_timer_preset_15").performScrollTo().performClick()
         assertEquals(15, scheduledMinutes)
+
+        composeRule.onNodeWithTag("wifi_network_automation_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("wifi_network_auto_switch").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("wifi_idle_auto_switch").performScrollTo().performClick()
         assertNotNull(toggledIdleLock)

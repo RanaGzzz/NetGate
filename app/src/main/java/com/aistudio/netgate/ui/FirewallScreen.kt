@@ -734,6 +734,11 @@ fun FirewallScreen(
                                         onToggleDataUsageLimit = viewModel::setDataUsageLimitEnabled,
                                         onSelectDataUsageLimitPeriod = viewModel::setDataUsageLimitPeriod,
                                         onSetDataUsageLimitBytes = viewModel::setDataUsageLimitBytes,
+                                        dataSpikeAlert = uiState.preferences.dataSpikeAlert,
+                                        onToggleDataSpikeAlerts = viewModel::setDataSpikeAlertsEnabled,
+                                        onSetDataSpikeThresholdMb = viewModel::setDataSpikeThresholdMb,
+                                        wifiProfiles = uiState.preferences.wifiProfiles,
+                                        onSetWifiProfile = viewModel::setWifiProfile,
                                         loadIcon = viewModel::getAppIconBitmap,
                                         onSelectSubTab = viewModel::selectDataUsageSubTab,
                                         onTimeRangeChange = viewModel::setUsageTimeRange,
@@ -910,6 +915,12 @@ fun FirewallScreen(
                                         onCancelWifiTimer = viewModel::cancelGlobalWifiTimer,
                                         onToggleAutoIdleLock = { enabled ->
                                             viewModel.setAutoBlockWifiOnIdle(enabled)
+                                            if (enabled && VpnService.prepare(context) != null) {
+                                                onRequestEnableFirewall()
+                                            }
+                                        },
+                                        onToggleAutoBlockOnWifi = { enabled ->
+                                            viewModel.setAutoBlockWifiOnWifi(enabled)
                                             if (enabled && VpnService.prepare(context) != null) {
                                                 onRequestEnableFirewall()
                                             }
@@ -1339,6 +1350,9 @@ fun FirewallScreen(
             activeNetworkType = uiState.effectiveNetworkType,
             isFirewallActive = isFirewallActive,
             nowMillis = uiState.nowMillis,
+            usage = uiState.dataUsageState.appItems.firstOrNull {
+                it.packageName == inspected.packageName
+            },
             loadIcon = viewModel::getAppIconBitmap,
             onUpdateRule = { blockWifi, blockData ->
                 viewModel.setAppRules(inspected.packageName, blockWifi, blockData)

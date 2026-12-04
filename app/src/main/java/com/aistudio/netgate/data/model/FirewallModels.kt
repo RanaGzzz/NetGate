@@ -897,7 +897,22 @@ data class FirewallPreferencesState(
     /** Remember successful upstream DNS answers for their TTL; off by default. */
     val dnsResponseCacheEnabled: Boolean = false,
     /** User-configured traffic cap with its daily/monthly period and last warned bucket. */
-    val dataUsageLimit: DataUsageLimitState = DataUsageLimitState()
+    val dataUsageLimit: DataUsageLimitState = DataUsageLimitState(),
+    /** Configurable burst alert; detection reuses the existing monitoring samples. */
+    val dataSpikeAlert: DataSpikeAlertState = DataSpikeAlertState(),
+    /** Per-SSID behavior, keyed only by SSID (never BSSID). */
+    val wifiProfiles: List<WifiProfile> = emptyList(),
+    /**
+     * SSID whose profile currently holds the global Wi-Fi lock. Empty when the lock (if any) was
+     * requested by the user, a timer or idle automation, so profile handling never releases those.
+     */
+    val wifiProfileLockSsid: String = "",
+    /** SSID the user restored by hand; its blocking profile waits until the device leaves. */
+    val wifiProfileSuppressedSsid: String = "",
+    /** Automatically block Wi-Fi app traffic whenever the active network is Wi-Fi. */
+    val autoBlockWifiOnWifiEnabled: Boolean = false,
+    /** True when [NetworkAutomationPolicy], not the user, timer or a profile, owns the lock. */
+    val wifiAutomationLockActive: Boolean = false
 ) {
     fun resolvedDohUrl(): String {
         return if (selectedUpstreamDns == UpstreamDnsServer.CUSTOM_DNS) {
@@ -1190,6 +1205,13 @@ data class DataUsageLimitState(
     val lastNotifiedPeriodKey: String = ""
 ) {
     val isConfigured: Boolean get() = isEnabled && limitBytes > 0L
+}
+
+data class DataSpikeAlertState(
+    val isEnabled: Boolean = false,
+    val thresholdMb: Int = 100
+) {
+    val thresholdBytes: Long get() = thresholdMb.coerceAtLeast(1).toLong() * 1024L * 1024L
 }
 
 data class DataUsageSummary(
@@ -1673,6 +1695,174 @@ enum class WifiSavedAccessStatus {
     FULL_OS_LIST,
     SCOPED_ANDROID_10_PLUS,
     PERMISSION_NEEDED
+}
+
+/**
+ * User-approved behavior for one Wi-Fi network. Only the SSID is stored: BSSIDs identify individual
+ * access points and are not needed to decide a per-network rule.
+ */
+data class WifiProfile(
+    val ssid: String,
+    val blockWifi: Boolean,
+    val updatedAtMs: Long = 0L
+)
+
+object WifiProfilePolicy {
+    /**
+     * Cleans an SSID reported by Android. `"\"Home\""` becomes `Home`, while an empty value or the
+     * `<unknown ssid>` placeholder (returned with no location permission or mid-association) counts
+     * as "no network" so it can never match a saved profile or keep a lock alive.
+     */
+    fun normalizeSsid(ssid: String?): String? {
+        val clean = ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")?.trim()
+        if (clean.isNullOrEmpty()) return null
+        if (clean.equals("<unknown ssid>", ignoreCase = true)) return null
+        return clean
+    }
+
+    /**
+     * Android reports `<unknown ssid>` while associated but without location permission, or mid
+     * handover. The network is still the same one, so this is "cannot tell", not "not connected".
+     */
+    fun isUnknownSsid(ssid: String?): Boolean {
+        val clean = ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")?.trim()
+        return clean.equals("<unknown ssid>", ignoreCase = true)
+    }
+
+    /** Case-insensitive lookup so Android's SSID casing differences do not lose a profile. */
+    fun resolve(profiles: List<WifiProfile>, connectedSsid: String?): WifiProfile? {
+        val key = normalizeSsid(connectedSsid)?.lowercase() ?: return null
+        return profiles.firstOrNull { normalizeSsid(it.ssid)?.lowercase() == key }
+    }
+
+    /**
+     * Resolves the profile decision for the current network change.
+     *
+     * Precedence is deliberate: a pending timer and a lock the user set by hand are never taken
+     * over, and only a lock this policy applied earlier ([appliedProfileSsid]) is ever released.
+     * [suppressedProfileSsid] is the SSID the user manually restored on: a profile must not fight
+     * that decision by re-locking until the device leaves the network.
+     */
+    fun decide(
+        profiles: List<WifiProfile>,
+        connectedSsid: String?,
+        isGlobalWifiLocked: Boolean,
+        hasActiveTimer: Boolean,
+        appliedProfileSsid: String?,
+        suppressedProfileSsid: String? = null
+    ): WifiProfileLockAction {
+        val key = normalizeSsid(connectedSsid)
+        val applied = normalizeSsid(appliedProfileSsid)
+        val suppressed = normalizeSsid(suppressedProfileSsid)
+
+        // A countdown timer owns the lock until it fires: it must not be cleared from here.
+        if (hasActiveTimer) return WifiProfileLockAction.NONE
+
+        // The SSID is unreadable right now (no location permission, mid handover). The lock state
+        // is kept as-is instead of being released and re-applied on every capability callback.
+        if (isUnknownSsid(connectedSsid)) return WifiProfileLockAction.NONE
+
+        val profile = resolve(profiles, key)
+        val profileBlocksWifi = profile?.blockWifi == true
+
+        if (profileBlocksWifi) {
+            // The user restored Wi-Fi on this network by hand; respect that until they leave.
+            if (suppressed != null && suppressed.equals(key, ignoreCase = true)) {
+                return WifiProfileLockAction.NONE
+            }
+            val alreadyApplied = applied != null &&
+                applied.equals(profile?.ssid, ignoreCase = true)
+            if (alreadyApplied) return WifiProfileLockAction.NONE
+            // A lock already in force belongs to the user (or idle automation); don't claim it.
+            if (isGlobalWifiLocked) return WifiProfileLockAction.NONE
+            return WifiProfileLockAction.APPLY
+        }
+
+        // Leaving the profiled network (or the profile no longer blocks) releases only our lock.
+        if (applied != null) return WifiProfileLockAction.RELEASE
+        return WifiProfileLockAction.NONE
+    }
+}
+
+enum class WifiProfileLockAction {
+    /** Lock Wi-Fi and remember the profile that did it. */
+    APPLY,
+
+    /** Release the lock this policy applied and forget it. */
+    RELEASE,
+
+    /** Nothing to do: no matching profile, a manual lock, or an active timer. */
+    NONE
+}
+
+enum class NetworkAutomationAction {
+    /** Block Wi-Fi app traffic because the active network is Wi-Fi. */
+    LOCK_WIFI,
+
+    /** Restore Wi-Fi app traffic and give back only the automation's own lock. */
+    UNLOCK_WIFI,
+
+    /** Nothing to do: rule off, still on Wi-Fi, or an owner with higher precedence. */
+    NONE
+}
+
+/**
+ * Pure network-aware automation: block Wi-Fi app traffic while the device is on Wi-Fi.
+ *
+ * The rule sits behind every other owner. An active countdown timer, a lock a profile applied and
+ * a lock the user set by hand all win, and an unlock only ever happens for a lock this rule took
+ * itself ([lockAppliedByAutomation]). A manual restore on the current SSID also keeps the rule
+ * dormant until the device leaves the network, and an unreadable SSID is treated as "cannot tell"
+ * rather than as a change of network.
+ */
+object NetworkAutomationPolicy {
+
+    fun decide(
+        enabled: Boolean,
+        networkType: ActiveNetworkType,
+        isGlobalWifiLocked: Boolean,
+        lockAppliedByAutomation: Boolean,
+        hasActiveTimer: Boolean,
+        profileOwnsLock: Boolean,
+        suppressedSsid: String?,
+        connectedSsid: String?
+    ): NetworkAutomationAction {
+        if (!enabled) {
+            // Turning the rule off gives back only the lock the rule itself applied.
+            return if (lockAppliedByAutomation) {
+                NetworkAutomationAction.UNLOCK_WIFI
+            } else {
+                NetworkAutomationAction.NONE
+            }
+        }
+
+        return when (networkType) {
+            ActiveNetworkType.WIFI -> {
+                // Higher-precedence owners keep the lock until they are done with it.
+                if (hasActiveTimer || profileOwnsLock) return NetworkAutomationAction.NONE
+                if (WifiProfilePolicy.isUnknownSsid(connectedSsid)) {
+                    return NetworkAutomationAction.NONE
+                }
+                val key = WifiProfilePolicy.normalizeSsid(connectedSsid)
+                val suppressed = WifiProfilePolicy.normalizeSsid(suppressedSsid)
+                if (key == null || (suppressed != null && suppressed.equals(key, ignoreCase = true))) {
+                    return NetworkAutomationAction.NONE
+                }
+                // Already locked: either by this rule or by the user; never re-claim it.
+                if (isGlobalWifiLocked) NetworkAutomationAction.NONE
+                else NetworkAutomationAction.LOCK_WIFI
+            }
+
+            // Leaving Wi-Fi restores the rule's own lock; mobile data is never touched otherwise.
+            ActiveNetworkType.MOBILE_DATA, ActiveNetworkType.OTHER -> {
+                if (lockAppliedByAutomation) NetworkAutomationAction.UNLOCK_WIFI
+                else NetworkAutomationAction.NONE
+            }
+
+            // No active network (or a transient gap): keep the current state.
+            ActiveNetworkType.NONE -> NetworkAutomationAction.NONE
+        }
+    }
 }
 
 data class SavedWifiNetworkInfo(

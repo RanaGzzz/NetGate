@@ -125,6 +125,7 @@ fun HotspotAndWifiContent(
     onScheduleWifiTimer: (minutes: Int) -> Unit,
     onCancelWifiTimer: () -> Unit,
     onToggleAutoIdleLock: (Boolean) -> Unit,
+    onToggleAutoBlockOnWifi: (Boolean) -> Unit,
     onSelectIdleMinutes: (Int) -> Unit,
     onToggleOpenPanelNotify: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -212,6 +213,7 @@ fun HotspotAndWifiContent(
                         onOpenCustomTimerDialog = { showCustomTimerDialog = true },
                         onCancelWifiTimer = onCancelWifiTimer,
                         onToggleAutoIdleLock = onToggleAutoIdleLock,
+                        onToggleAutoBlockOnWifi = onToggleAutoBlockOnWifi,
                         onSelectIdleMinutes = onSelectIdleMinutes,
                         onToggleOpenPanelNotify = onToggleOpenPanelNotify
                     )
@@ -276,6 +278,7 @@ fun HotspotAndWifiContent(
                         onOpenCustomTimerDialog = { showCustomTimerDialog = true },
                         onCancelWifiTimer = onCancelWifiTimer,
                         onToggleAutoIdleLock = onToggleAutoIdleLock,
+                        onToggleAutoBlockOnWifi = onToggleAutoBlockOnWifi,
                         onSelectIdleMinutes = onSelectIdleMinutes,
                         onToggleOpenPanelNotify = onToggleOpenPanelNotify
                     )
@@ -934,6 +937,7 @@ private fun WifiAutomationCard(
     onOpenCustomTimerDialog: () -> Unit,
     onCancelWifiTimer: () -> Unit,
     onToggleAutoIdleLock: (Boolean) -> Unit,
+    onToggleAutoBlockOnWifi: (Boolean) -> Unit,
     onSelectIdleMinutes: (Int) -> Unit,
     onToggleOpenPanelNotify: (Boolean) -> Unit
 ) {
@@ -1122,6 +1126,62 @@ private fun WifiAutomationCard(
                             }
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Network-Aware Automation
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("wifi_network_automation_card")
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Wifi,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Block Wi-Fi on Any Wi-Fi Network",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Pauses app Wi-Fi traffic while connected to Wi-Fi; mobile data is never touched",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = preferences.autoBlockWifiOnWifiEnabled,
+                            onCheckedChange = onToggleAutoBlockOnWifi,
+                            modifier = Modifier.testTag("wifi_network_auto_switch")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "A manual lock, a saved-network profile, or a running timer always takes priority. Restoring Wi-Fi by hand keeps this rule off until you leave that network.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

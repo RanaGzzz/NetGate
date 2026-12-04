@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The captive-portal probe has to use cleartext HTTP: a portal only reveals itself by intercepting
+    that request (an HTTPS probe would just fail its handshake). Android blocks cleartext by default
+    for apps targeting Android 9+, so only the dedicated probe endpoint is exempt - every other
+    request stays HTTPS-only.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">connectivitycheck.gstatic.com</domain>
+    </domain-config>
+</network-security-config>

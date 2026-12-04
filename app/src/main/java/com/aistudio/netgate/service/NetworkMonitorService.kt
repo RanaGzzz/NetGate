@@ -18,6 +18,7 @@ import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.DataUsageLimitPeriod
+import com.aistudio.netgate.data.model.DataSpikeDetector
 import com.aistudio.netgate.data.model.DataUsageLimitPolicy
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
@@ -59,6 +60,9 @@ class NetworkMonitorService : Service() {
 
     /** Battery saver, doze and thermal edge signals; only the sampling cadence reads it. */
     private var deviceState: DeviceStateSource? = null
+
+    private val dataSpikeDetector = DataSpikeDetector()
+    private var lastSessionBytes = 0L
 
     /**
      * Screen-interactive gate, shared by the sampling cadence and the notification repaint.
@@ -158,6 +162,7 @@ class NetworkMonitorService : Service() {
                 }
                 postNotification(telemetry)
                 evaluateUsageLimit(telemetry)
+                evaluateDataSpike(telemetry)
             }
         }
     }
@@ -220,6 +225,46 @@ class NetworkMonitorService : Service() {
         serviceScope.launch {
             preferences.setDataUsageLimitNotifiedPeriod(evaluation.periodKey)
         }
+    }
+
+    private fun evaluateDataSpike(telemetry: LiveNetworkTelemetry) {
+        val settings = latestPrefs.dataSpikeAlert
+        if (!settings.isEnabled) {
+            lastSessionBytes = telemetry.sessionTotalBytes
+            return
+        }
+        val delta = (telemetry.sessionTotalBytes - lastSessionBytes).coerceAtLeast(0L)
+        lastSessionBytes = telemetry.sessionTotalBytes
+        val now = System.currentTimeMillis()
+        dataSpikeDetector.record(now, delta)
+        if (!dataSpikeDetector.shouldAlert(now, settings.thresholdBytes)) return
+
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        ensureUsageAlertChannel(manager)
+        val intent = PendingIntent.getActivity(
+            this,
+            105,
+            Intent(this, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_DESTINATION, AppDestination.DATA_USAGE.name)
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, USAGE_ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_gate_img)
+            .setContentTitle(getString(R.string.data_spike_title))
+            .setContentText(
+                getString(
+                    R.string.data_spike_message,
+                    settings.thresholdMb
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(intent)
+            .build()
+        runCatching { manager.notify(SPIKE_ALERT_NOTIFICATION_ID, notification) }
     }
 
     private fun ensureUsageAlertChannel(manager: NotificationManager) {
@@ -362,6 +407,7 @@ class NetworkMonitorService : Service() {
         const val USAGE_ALERT_CHANNEL_ID = "netgate_usage_alert_channel"
         private const val NOTIFICATION_ID = 4042
         private const val USAGE_ALERT_NOTIFICATION_ID = 4043
+        private const val SPIKE_ALERT_NOTIFICATION_ID = 4044
 
         /**
          * Creates or upgrades the silent-sound IMPORTANCE_DEFAULT channel required on Android 15–17

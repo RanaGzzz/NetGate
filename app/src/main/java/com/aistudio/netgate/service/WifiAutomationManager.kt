@@ -6,8 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
+import android.net.wifi.WifiManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.aistudio.netgate.MainActivity
@@ -16,11 +19,23 @@ import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.NetworkAutomationAction
+import com.aistudio.netgate.data.model.NetworkAutomationPolicy
 import com.aistudio.netgate.data.model.WifiIdleStatus
+import com.aistudio.netgate.data.model.WifiProfileLockAction
+import com.aistudio.netgate.data.model.WifiProfilePolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Who is holding the global Wi-Fi lock. Only a [PROFILE] lock is released on an SSID change and
+ * only an [AUTOMATION] lock is released when the network type changes; anything else is the user.
+ */
+enum class WifiLockOrigin { USER, PROFILE, AUTOMATION }
 
 data class WifiIdleTickResult(
     val idleElapsedMillis: Long,
@@ -148,6 +163,7 @@ object WifiAutomationManager {
     private const val NOTIFICATION_ID = 4099
 
     private val idleLock = Any()
+    private val profileLockMutex = Mutex()
     private val idleStateMachine = WifiIdleStateMachine()
     private var lastIdleCheckMs: Long = 0L
 
@@ -171,15 +187,39 @@ object WifiAutomationManager {
         cancelAlarm(appContext)
     }
 
+    /**
+     * Enables or releases the global Wi-Fi lock.
+     *
+     * [origin] records who asked, and [profileSsid] is set only by [applyWifiProfileForNetwork].
+     * Ownership is deliberately explicit: a profile lock is released only on an SSID change, the
+     * network-aware rule releases only its own lock, and any other restore is the user's decision
+     * for the current network, so it keeps saved profiles and the rule dormant there.
+     */
     suspend fun setGlobalWifiLocked(
         context: Context,
         locked: Boolean,
         triggerReasonTitle: String? = null,
-        triggerReasonBody: String? = null
+        triggerReasonBody: String? = null,
+        origin: WifiLockOrigin = WifiLockOrigin.USER,
+        profileSsid: String? = null
     ) {
         val appContext = context.applicationContext
         val prefs = FirewallPreferences(appContext)
+        val before = prefs.preferencesFlow.first()
         prefs.setGlobalWifiBlocked(locked)
+        prefs.setWifiProfileLockSsid(
+            if (locked && origin == WifiLockOrigin.PROFILE) profileSsid.orEmpty() else ""
+        )
+        val ownedByAutomation = locked && origin == WifiLockOrigin.AUTOMATION
+        if (before.wifiAutomationLockActive != ownedByAutomation) {
+            // Any lock taken (or released) by the user, a timer or a profile transfers ownership.
+            prefs.setWifiAutomationLockActive(ownedByAutomation)
+        }
+        when {
+            locked -> prefs.setWifiProfileSuppressedSsid("")
+            origin == WifiLockOrigin.USER ->
+                prefs.setWifiProfileSuppressedSsid(currentSsid(appContext).orEmpty())
+        }
         if (!locked) {
             synchronized(idleLock) {
                 idleStateMachine.reset()
@@ -187,8 +227,7 @@ object WifiAutomationManager {
             }
             dismissNotification(appContext)
         } else if (triggerReasonTitle != null && triggerReasonBody != null) {
-            val currentPrefs = prefs.preferencesFlow.first()
-            if (currentPrefs.autoBlockWifiOpenPanelNotify) {
+            if (before.autoBlockWifiOpenPanelNotify) {
                 postWifiLockedNotification(appContext, triggerReasonTitle, triggerReasonBody)
             }
         }
@@ -202,6 +241,153 @@ object WifiAutomationManager {
                 NetGateVpnService.startOrReload(appContext)
             }
         }
+    }
+
+    /**
+     * Applies (or restores) the saved Wi-Fi profile that matches the network we just moved to.
+     *
+     * Safe by construction: a manual lock or a pending timer is never taken over, and a release only
+     * happens when this policy itself applied the current lock, so leaving a profiled SSID cannot
+     * silently undo something the user asked for.
+     */
+    suspend fun applyWifiProfileForNetwork(
+        context: Context,
+        networkType: ActiveNetworkType,
+        connectedSsid: String? = null
+    ) = profileLockMutex.withLock {
+        val appContext = context.applicationContext
+        val prefs = FirewallPreferences(appContext)
+        val state = prefs.preferencesFlow.first()
+        val ssid = connectedSsidFor(appContext, networkType, connectedSsid)
+        val hasActiveTimer = state.globalWifiTimerExpiresAtMillis > System.currentTimeMillis()
+        val suppressed = WifiProfilePolicy.normalizeSsid(state.wifiProfileSuppressedSsid)
+        if (suppressed != null &&
+            ssid != null &&
+            !WifiProfilePolicy.isUnknownSsid(ssid) &&
+            !suppressed.equals(ssid, ignoreCase = true)
+        ) {
+            // Leaving the network the user restored on re-arms its profile for the next join.
+            prefs.setWifiProfileSuppressedSsid("")
+        }
+
+        when (
+            WifiProfilePolicy.decide(
+                profiles = state.wifiProfiles,
+                connectedSsid = ssid,
+                isGlobalWifiLocked = state.globalWifiBlocked,
+                hasActiveTimer = hasActiveTimer,
+                appliedProfileSsid = state.wifiProfileLockSsid,
+                suppressedProfileSsid = suppressed
+            )
+        ) {
+            WifiProfileLockAction.APPLY -> {
+                val profile = WifiProfilePolicy.resolve(state.wifiProfiles, ssid)
+                if (profile?.blockWifi == true) {
+                    setGlobalWifiLocked(
+                        context = appContext,
+                        locked = true,
+                        triggerReasonTitle = "Wi-Fi Profile Lock",
+                        triggerReasonBody = "\"${profile.ssid}\" is set to block Wi-Fi in NetGate. Tap to restore access.",
+                        origin = WifiLockOrigin.PROFILE,
+                        profileSsid = profile.ssid
+                    )
+                }
+            }
+
+            WifiProfileLockAction.RELEASE -> setGlobalWifiLocked(
+                context = appContext,
+                locked = false,
+                origin = WifiLockOrigin.PROFILE
+            )
+
+            WifiProfileLockAction.NONE -> Unit
+        }
+    }
+
+    /**
+     * Network-aware automation: block Wi-Fi app traffic while the device stays on Wi-Fi.
+     *
+     * Safe by construction, like the profile handling above: a manual lock, a profile lock and an
+     * active timer all take precedence, only the rule's own lock is ever released, and a manual
+     * restore on the current network keeps it dormant until the device leaves.
+     */
+    suspend fun applyNetworkAutomationForNetwork(
+        context: Context,
+        networkType: ActiveNetworkType,
+        connectedSsid: String? = null
+    ) = profileLockMutex.withLock {
+        val appContext = context.applicationContext
+        val prefs = FirewallPreferences(appContext)
+        val state = prefs.preferencesFlow.first()
+        val ssid = connectedSsidFor(appContext, networkType, connectedSsid)
+
+        when (
+            NetworkAutomationPolicy.decide(
+                enabled = state.autoBlockWifiOnWifiEnabled,
+                networkType = networkType,
+                isGlobalWifiLocked = state.globalWifiBlocked,
+                lockAppliedByAutomation = state.wifiAutomationLockActive,
+                hasActiveTimer = state.globalWifiTimerExpiresAtMillis > System.currentTimeMillis(),
+                profileOwnsLock = WifiProfilePolicy.normalizeSsid(state.wifiProfileLockSsid) != null,
+                suppressedSsid = state.wifiProfileSuppressedSsid,
+                connectedSsid = ssid
+            )
+        ) {
+            NetworkAutomationAction.LOCK_WIFI -> setGlobalWifiLocked(
+                context = appContext,
+                locked = true,
+                triggerReasonTitle = "Wi-Fi Automation Active",
+                triggerReasonBody = "App Wi-Fi traffic is paused while you stay on this network. Tap to restore access.",
+                origin = WifiLockOrigin.AUTOMATION
+            )
+
+            NetworkAutomationAction.UNLOCK_WIFI -> setGlobalWifiLocked(
+                context = appContext,
+                locked = false,
+                origin = WifiLockOrigin.AUTOMATION
+            )
+
+            NetworkAutomationAction.NONE -> Unit
+        }
+    }
+
+    /** SSID that matters for the current network: only a live Wi-Fi connection has one. */
+    private fun connectedSsidFor(
+        context: Context,
+        networkType: ActiveNetworkType,
+        connectedSsid: String?
+    ): String? = if (networkType != ActiveNetworkType.WIFI) {
+        null
+    } else {
+        connectedSsid?.trim()?.takeIf { it.isNotEmpty() } ?: currentSsid(context)
+    }
+
+    /** Connectivity-based network type for callers that are not the VPN service's own callback. */
+    fun currentNetworkType(context: Context): ActiveNetworkType {
+        val cm = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return ActiveNetworkType.NONE
+        val caps = runCatching {
+            cm.getNetworkCapabilities(cm.activeNetwork ?: return ActiveNetworkType.NONE)
+        }.getOrNull() ?: return ActiveNetworkType.NONE
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return ActiveNetworkType.NONE
+        }
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> ActiveNetworkType.WIFI
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> ActiveNetworkType.MOBILE_DATA
+            else -> ActiveNetworkType.OTHER
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentSsid(context: Context): String? {
+        val wifiManager = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+        val raw = runCatching { wifiManager.connectionInfo?.ssid }.getOrNull() ?: return null
+        val clean = raw.trim().removePrefix("\"").removeSuffix("\"")
+        if (clean.isEmpty() || clean.equals("<unknown ssid>", ignoreCase = true)) return null
+        return clean
     }
 
     suspend fun processDueWifiTimer(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {

@@ -48,6 +48,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher_netgate"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_netgate"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
@@ -148,6 +149,19 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs local HTTP/HTTPS proxy on Hotspot interface to share connection rules and enforce per-client caps" />
+        </service>
+
+        <!-- Quick Settings tile: one tap starts/stops the firewall VPN. The system binds it with
+             BIND_QUICK_SETTINGS_TILE, so it must be exported for the tile to appear. -->
+        <service
+            android:name=".service.NetGateQuickSettingsTile"
+            android:exported="true"
+            android:icon="@drawable/ic_quick_settings_tile"
+            android:label="@string/quick_settings_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
         </service>
 
         <service

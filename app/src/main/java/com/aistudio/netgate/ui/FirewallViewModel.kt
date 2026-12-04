@@ -2422,6 +2422,41 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setDataSpikeAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setDataSpikeAlertsEnabled(enabled)
+        }
+    }
+
+    fun setDataSpikeThresholdMb(thresholdMb: Int) {
+        viewModelScope.launch {
+            preferences.setDataSpikeThresholdMb(thresholdMb)
+        }
+    }
+
+    fun setWifiProfile(ssid: String, blockWifi: Boolean) {
+        viewModelScope.launch {
+            preferences.setWifiProfile(ssid, blockWifi)
+            // Turning a profile on is an explicit request, so it clears any earlier manual restore.
+            if (blockWifi) preferences.setWifiProfileSuppressedSsid("")
+            // Apply immediately when the toggled network is the one we are on right now.
+            WifiAutomationManager.applyWifiProfileForNetwork(
+                getApplication(),
+                WifiAutomationManager.currentNetworkType(getApplication())
+            )
+        }
+    }
+
+    fun removeWifiProfile(ssid: String) {
+        viewModelScope.launch {
+            preferences.removeWifiProfile(ssid)
+            WifiAutomationManager.applyWifiProfileForNetwork(
+                getApplication(),
+                WifiAutomationManager.currentNetworkType(getApplication())
+            )
+        }
+    }
+
     fun setDpiIdleKeepAliveEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setDpiIdleKeepAliveEnabled(enabled)
@@ -2863,6 +2898,22 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             _snackbarMessages.trySend(
                 if (enabled) "Auto-lock Wi-Fi when idle enabled"
                 else "Auto-lock Wi-Fi when idle turned off"
+            )
+        }
+    }
+
+    fun setAutoBlockWifiOnWifi(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAutoBlockWifiOnWifi(enabled)
+            // Apply or hand the lock back immediately for the network the device is on right now.
+            val app = getApplication<android.app.Application>()
+            WifiAutomationManager.applyNetworkAutomationForNetwork(
+                app,
+                WifiAutomationManager.currentNetworkType(app)
+            )
+            _snackbarMessages.trySend(
+                if (enabled) "Wi-Fi automation enabled — app Wi-Fi traffic pauses on Wi-Fi networks"
+                else "Wi-Fi automation turned off"
             )
         }
     }

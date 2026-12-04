@@ -16,6 +16,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
+import com.aistudio.netgate.data.model.DataSpikeAlertState
 import com.aistudio.netgate.data.model.DataUsageLimitPeriod
 import com.aistudio.netgate.data.model.DataUsageLimitState
 import com.aistudio.netgate.data.model.DnsTransportMode
@@ -33,6 +34,7 @@ import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.WifiSignalQuality
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.data.model.SavedWifiNetworkInfo
+import com.aistudio.netgate.data.model.WifiProfile
 import com.aistudio.netgate.data.model.classifyWifiSignalQuality
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -108,6 +110,8 @@ class FirewallPreferences(private val context: Context) {
         val AUTO_BLOCK_WIFI_ON_IDLE = booleanPreferencesKey("auto_block_wifi_on_idle")
         val AUTO_BLOCK_WIFI_IDLE_MINUTES = intPreferencesKey("auto_block_wifi_idle_minutes")
         val AUTO_BLOCK_WIFI_PANEL_NOTIFY = booleanPreferencesKey("auto_block_wifi_panel_notify")
+        val AUTO_BLOCK_WIFI_ON_WIFI = booleanPreferencesKey("auto_block_wifi_on_wifi")
+        val NETWORK_AUTOMATION_LOCK_ACTIVE = booleanPreferencesKey("network_automation_lock_active")
         val DPI_BYPASS_MODE = stringPreferencesKey("dpi_bypass_mode")
         val DPI_FRAGMENT_CHUNK_SIZE = intPreferencesKey("dpi_fragment_chunk_size")
         val DPI_FRAGMENT_DELAY_MS = intPreferencesKey("dpi_fragment_delay_ms")
@@ -120,6 +124,11 @@ class FirewallPreferences(private val context: Context) {
         val DATA_USAGE_LIMIT_PERIOD = stringPreferencesKey("data_usage_limit_period")
         val DATA_USAGE_LIMIT_BYTES = longPreferencesKey("data_usage_limit_bytes")
         val DATA_USAGE_LIMIT_LAST_NOTIFIED = stringPreferencesKey("data_usage_limit_last_notified")
+        val DATA_SPIKE_ALERTS_ENABLED = booleanPreferencesKey("data_spike_alerts_enabled")
+        val DATA_SPIKE_THRESHOLD_MB = intPreferencesKey("data_spike_threshold_mb")
+        val WIFI_PROFILES = stringSetPreferencesKey("wifi_profiles")
+        val WIFI_PROFILE_LOCK_SSID = stringPreferencesKey("wifi_profile_lock_ssid")
+        val WIFI_PROFILE_SUPPRESSED_SSID = stringPreferencesKey("wifi_profile_suppressed_ssid")
         val EXCLUDE_FROM_RECENTS = booleanPreferencesKey("exclude_from_recents")
         val LOW_POWER_MODE = booleanPreferencesKey("low_power_mode")
         val INCLUDE_BETA_UPDATES = booleanPreferencesKey("include_beta_updates")
@@ -236,6 +245,8 @@ class FirewallPreferences(private val context: Context) {
             autoBlockWifiOnIdleEnabled = prefs[Keys.AUTO_BLOCK_WIFI_ON_IDLE] ?: false,
             autoBlockWifiIdleMinutes = (prefs[Keys.AUTO_BLOCK_WIFI_IDLE_MINUTES] ?: 10).coerceIn(1, 240),
             autoBlockWifiOpenPanelNotify = prefs[Keys.AUTO_BLOCK_WIFI_PANEL_NOTIFY] ?: true,
+            autoBlockWifiOnWifiEnabled = prefs[Keys.AUTO_BLOCK_WIFI_ON_WIFI] ?: false,
+            wifiAutomationLockActive = prefs[Keys.NETWORK_AUTOMATION_LOCK_ACTIVE] ?: false,
             dpiBypassMode = dpiMode,
             dpiFragmentChunkSize = (prefs[Keys.DPI_FRAGMENT_CHUNK_SIZE] ?: 4).coerceIn(1, 32),
             dpiFragmentDelayMs = (prefs[Keys.DPI_FRAGMENT_DELAY_MS] ?: 1).coerceIn(0, 15),
@@ -252,7 +263,14 @@ class FirewallPreferences(private val context: Context) {
                     ?: DataUsageLimitPeriod.DAILY,
                 limitBytes = (prefs[Keys.DATA_USAGE_LIMIT_BYTES] ?: 0L).coerceAtLeast(0L),
                 lastNotifiedPeriodKey = prefs[Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED] ?: ""
-            )
+            ),
+            dataSpikeAlert = DataSpikeAlertState(
+                isEnabled = prefs[Keys.DATA_SPIKE_ALERTS_ENABLED] ?: false,
+                thresholdMb = (prefs[Keys.DATA_SPIKE_THRESHOLD_MB] ?: 100).coerceIn(1, 100_000)
+            ),
+            wifiProfiles = parseWifiProfiles(prefs[Keys.WIFI_PROFILES]),
+            wifiProfileLockSsid = prefs[Keys.WIFI_PROFILE_LOCK_SSID] ?: "",
+            wifiProfileSuppressedSsid = prefs[Keys.WIFI_PROFILE_SUPPRESSED_SSID] ?: ""
         )
     }
 
@@ -638,6 +656,15 @@ class FirewallPreferences(private val context: Context) {
         context.firewallDataStore.edit { it[Keys.AUTO_BLOCK_WIFI_PANEL_NOTIFY] = enabled }
     }
 
+    suspend fun setAutoBlockWifiOnWifi(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.AUTO_BLOCK_WIFI_ON_WIFI] = enabled }
+    }
+
+    /** Records whether the network-aware automation currently owns the Wi-Fi lock. */
+    suspend fun setWifiAutomationLockActive(active: Boolean) {
+        context.firewallDataStore.edit { it[Keys.NETWORK_AUTOMATION_LOCK_ACTIVE] = active }
+    }
+
     suspend fun setDpiBypassMode(mode: DpiBypassMode) {
         context.firewallDataStore.edit { prefs ->
             prefs[Keys.DPI_BYPASS_MODE] = mode.name
@@ -685,6 +712,95 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun setDataUsageLimitNotifiedPeriod(periodKey: String) {
         context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED] = periodKey }
+    }
+
+    suspend fun setDataSpikeAlertsEnabled(enabled: Boolean) {
+        context.firewallDataStore.edit { it[Keys.DATA_SPIKE_ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun setDataSpikeThresholdMb(thresholdMb: Int) {
+        context.firewallDataStore.edit {
+            it[Keys.DATA_SPIKE_THRESHOLD_MB] = thresholdMb.coerceIn(1, 100_000)
+        }
+    }
+
+    /** Saves one SSID profile; the SSID is stored, the BSSID is deliberately not. */
+    suspend fun setWifiProfile(ssid: String, blockWifi: Boolean) {
+        val clean = ssid.trim()
+        if (clean.isEmpty()) return
+        context.firewallDataStore.edit { prefs ->
+            val others = parseWifiProfiles(prefs[Keys.WIFI_PROFILES])
+                .filterNot { it.ssid.equals(clean, ignoreCase = true) }
+            val next = others + WifiProfile(
+                ssid = clean,
+                blockWifi = blockWifi,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            prefs[Keys.WIFI_PROFILES] = next.mapNotNull { profile ->
+                runCatching {
+                    JSONObject().apply {
+                        put("ssid", profile.ssid)
+                        put("blockWifi", profile.blockWifi)
+                        put("updatedAt", profile.updatedAtMs)
+                    }.toString()
+                }.getOrNull()
+            }.toSet()
+        }
+    }
+
+    /** Records which SSID's profile owns the current global Wi-Fi lock (empty = not profile-owned). */
+    suspend fun setWifiProfileLockSsid(ssid: String) {
+        val clean = ssid.trim()
+        context.firewallDataStore.edit { prefs ->
+            if (clean.isEmpty()) prefs.remove(Keys.WIFI_PROFILE_LOCK_SSID)
+            else prefs[Keys.WIFI_PROFILE_LOCK_SSID] = clean
+        }
+    }
+
+    /**
+     * SSID on which the user manually restored Wi-Fi, so its blocking profile stays dormant until
+     * the device leaves that network.
+     */
+    suspend fun setWifiProfileSuppressedSsid(ssid: String) {
+        val clean = ssid.trim()
+        context.firewallDataStore.edit { prefs ->
+            if (clean.isEmpty()) prefs.remove(Keys.WIFI_PROFILE_SUPPRESSED_SSID)
+            else prefs[Keys.WIFI_PROFILE_SUPPRESSED_SSID] = clean
+        }
+    }
+
+    suspend fun removeWifiProfile(ssid: String) {
+        val clean = ssid.trim()
+        if (clean.isEmpty()) return
+        context.firewallDataStore.edit { prefs ->
+            val remaining = parseWifiProfiles(prefs[Keys.WIFI_PROFILES])
+                .filterNot { it.ssid.equals(clean, ignoreCase = true) }
+            prefs[Keys.WIFI_PROFILES] = remaining.mapNotNull { profile ->
+                runCatching {
+                    JSONObject().apply {
+                        put("ssid", profile.ssid)
+                        put("blockWifi", profile.blockWifi)
+                        put("updatedAt", profile.updatedAtMs)
+                    }.toString()
+                }.getOrNull()
+            }.toSet()
+        }
+    }
+
+    private fun parseWifiProfiles(raw: Set<String>?): List<WifiProfile> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        return raw.mapNotNull { line ->
+            runCatching {
+                val obj = JSONObject(line)
+                val ssid = obj.optString("ssid", "").trim()
+                if (ssid.isEmpty()) return@mapNotNull null
+                WifiProfile(
+                    ssid = ssid,
+                    blockWifi = obj.optBoolean("blockWifi", false),
+                    updatedAtMs = obj.optLong("updatedAt", 0L)
+                )
+            }.getOrNull()
+        }.sortedByDescending { it.updatedAtMs }
     }
 
     suspend fun setDnsTransportMode(mode: DnsTransportMode) {
