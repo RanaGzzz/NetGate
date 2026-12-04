@@ -1,0 +1,104 @@
+package com.aistudio.netgate.security
+
+
+/** Biometric lock availability and gating policy (pure; no biometric data is stored). */
+object BiometricLockPolicy {
+    fun isAvailable(hardwarePresent: Boolean, enrolled: Boolean): Boolean =
+        hardwarePresent && enrolled
+
+    fun shouldRequireUnlock(
+        enabled: Boolean,
+        areaProtected: Boolean,
+        available: Boolean
+    ): Boolean = enabled && areaProtected && available
+}
+
+/** Wi-Fi safety assessment based only on information Android actually exposes. */
+object WifiSafetyChecker {
+    enum class Level { OPEN, WEAK, WPA2, WPA3, UNKNOWN }
+
+    data class Result(val level: Level, val reason: String)
+
+    fun evaluate(securityLabel: String?, isOpenNetwork: Boolean, captivePortal: Boolean): Result {
+        if (isOpenNetwork) {
+            return Result(Level.OPEN, "The network is open; traffic can be read or modified by anyone nearby.")
+        }
+        return when (securityLabel?.uppercase()) {
+            "WPA3", "WPA3-SAE", "WPA3 ENTERPRISE" ->
+                Result(Level.WPA3, "WPA3 is the strongest commonly available Wi-Fi protection.")
+            "WPA2", "WPA2-PSK", "WPA2 ENTERPRISE" ->
+                Result(Level.WPA2, "WPA2 is acceptable but older; prefer WPA3 where available.")
+            "WEP", "WPA" ->
+                Result(Level.WEAK, "The network uses a deprecated cipher and should be avoided.")
+            null -> Result(
+                Level.UNKNOWN,
+                "Android did not report the security type, so safety cannot be confirmed."
+            )
+            else -> Result(
+                Level.UNKNOWN,
+                "Unrecognized security type; safety cannot be confirmed."
+            )
+        }.let { base ->
+            if (captivePortal && base.level != Level.OPEN) {
+                Result(base.level, base.reason + " A captive portal was detected; verify its certificate.")
+            } else {
+                base
+            }
+        }
+    }
+}
+
+/** Capped, in-memory security event log with redaction-friendly storage. */
+object SecurityEventLog {
+    private const val CAP = 200
+    private val events = ArrayDeque<SecurityEvent>()
+
+    @Synchronized
+    fun record(type: String, detail: String, timestampMs: Long = System.currentTimeMillis()) {
+        if (events.size >= CAP) events.removeFirst()
+        events.addLast(SecurityEvent(timestampMs, type, detail))
+    }
+
+    @Synchronized
+    fun snapshot(): List<SecurityEvent> = events.toList()
+
+    @Synchronized
+    fun clear() = events.clear()
+
+    @Synchronized
+    fun size(): Int = events.size
+}
+
+data class SecurityEvent(val timestampMs: Long, val type: String, val detail: String)
+
+/** Validates imported configuration payloads before they are applied. */
+object SettingsImportValidator {
+    fun validate(raw: String): Result<Unit> = runCatching {
+        require(raw.isNotBlank()) { "Import payload is empty" }
+        // Lightweight structural check: a valid import must contain at least one known top-level key.
+        // Full JSON parsing is performed by SettingsTransferCodec.decode before anything is applied.
+        val hasKnownKey = raw.contains("\"preferences\"") || raw.contains("\"appRules\"") || raw.contains("\"websiteRules\"")
+        require(hasKnownKey) { "Import payload is missing preferences or rules" }
+        require(raw.trim().startsWith("{") && raw.trim().endsWith("}")) { "Import payload is not a JSON object" }
+    }
+}
+
+/** Validates update sources so unverified packages are never downloaded. */
+object UpdateSourceValidator {
+    private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
+
+    fun validate(url: String, expectedSha256: String): Result<Unit> = runCatching {
+        require(url.startsWith("https://", ignoreCase = true)) { "Update URL must use HTTPS" }
+        require(url.substringAfter("://").substringBefore('/').isNotBlank()) { "Update URL host is missing" }
+        require(!url.contains("..")) { "Update URL contains path traversal" }
+        require(SHA256.matches(expectedSha256)) { "A 64-character SHA-256 checksum is required" }
+    }
+}
+
+/** DNS privacy helpers: only HTTPS DoH counts as private, and exports must be redacted. */
+object DnsPrivacyPolicy {
+    fun isPrivateTransport(dohUrl: String, dohEnabled: Boolean): Boolean =
+        dohEnabled && dohUrl.startsWith("https://", ignoreCase = true)
+
+    fun redactForExport(text: String): String = com.aistudio.netgate.selftest.SelfTestReport.redact(text)
+}

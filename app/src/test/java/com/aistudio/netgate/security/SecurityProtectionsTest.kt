@@ -1,0 +1,58 @@
+package com.aistudio.netgate.security
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SecurityProtectionsTest {
+
+    @Test
+    fun biometricAvailabilityAndGating() {
+        assertFalse(BiometricLockPolicy.isAvailable(false, true))
+        assertTrue(BiometricLockPolicy.isAvailable(true, true))
+        assertFalse(BiometricLockPolicy.shouldRequireUnlock(true, true, false))
+        assertTrue(BiometricLockPolicy.shouldRequireUnlock(true, true, true))
+        assertFalse(BiometricLockPolicy.shouldRequireUnlock(false, true, true))
+    }
+
+    @Test
+    fun wifiSafetyCheckerLevels() {
+        assertEquals(WifiSafetyChecker.Level.OPEN, WifiSafetyChecker.evaluate(null, true, false).level)
+        assertEquals(WifiSafetyChecker.Level.WPA3, WifiSafetyChecker.evaluate("WPA3-SAE", false, false).level)
+        assertEquals(WifiSafetyChecker.Level.WEAK, WifiSafetyChecker.evaluate("WEP", false, false).level)
+        assertEquals(WifiSafetyChecker.Level.UNKNOWN, WifiSafetyChecker.evaluate(null, false, false).level)
+    }
+
+    @Test
+    fun securityEventLogCapsAndClears() {
+        SecurityEventLog.clear()
+        repeat(205) { SecurityEventLog.record("TEST", "detail-$it") }
+        assertEquals(200, SecurityEventLog.size())
+        SecurityEventLog.clear()
+        assertEquals(0, SecurityEventLog.size())
+    }
+
+    @Test
+    fun settingsImportValidator() {
+        assertTrue(SettingsImportValidator.validate("""{"preferences":{}}""").isSuccess)
+        assertTrue(SettingsImportValidator.validate("""{"appRules":[]}""").isSuccess)
+        assertTrue(SettingsImportValidator.validate("   ").isFailure)
+        assertTrue(SettingsImportValidator.validate("""{"foo":1}""").isFailure)
+    }
+
+    @Test
+    fun updateSourceValidatorRequiresHttpsAndChecksum() {
+        val good = UpdateSourceValidator.validate("https://example.com/app.apk", "a".repeat(64))
+        assertTrue(good.isSuccess)
+        assertTrue(UpdateSourceValidator.validate("http://example.com/app.apk", "a".repeat(64)).isFailure)
+        assertTrue(UpdateSourceValidator.validate("https://example.com/app.apk", "short").isFailure)
+    }
+
+    @Test
+    fun dnsPrivacyPolicy() {
+        assertTrue(DnsPrivacyPolicy.isPrivateTransport("https://dns.example/dns-query", true))
+        assertFalse(DnsPrivacyPolicy.isPrivateTransport("https://dns.example/dns-query", false))
+        assertEquals("secret-token", DnsPrivacyPolicy.redactForExport("secret-token"))
+    }
+}
