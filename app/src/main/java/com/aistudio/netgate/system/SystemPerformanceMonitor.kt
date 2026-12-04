@@ -65,7 +65,8 @@ data class DeviceInfo(
     val processCpuTimeMs: Long,
     val appUptimeMs: Long,
     val threadCount: Int = 0,
-    val openFileDescriptorCount: Int = 0
+    val openFileDescriptorCount: Int = 0,
+    val memoryInfoAvailable: Boolean = false
 )
 
 data class SystemHistorySample(
@@ -299,7 +300,7 @@ class SystemPerformanceMonitor(private val context: Context) {
         // Memory
         val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
         val memInfo = android.app.ActivityManager.MemoryInfo()
-        try { am?.getMemoryInfo(memInfo) } catch (_: Exception) { }
+        val memoryInfoAvailable = if (am == null) false else runCatching { am.getMemoryInfo(memInfo) }.isSuccess
         val pids = intArrayOf(Process.myPid())
         val procMem = try { am?.getProcessMemoryInfo(pids)?.firstOrNull() } catch (_: Exception) { null }
         val processPss = (procMem?.totalPss ?: 0) * 1024L
@@ -332,7 +333,8 @@ class SystemPerformanceMonitor(private val context: Context) {
             processCpuTimeMs = Process.getElapsedCpuTime(),
             appUptimeMs = SystemClock.elapsedRealtime() - appStartMs,
             threadCount = threadCount,
-            openFileDescriptorCount = fdCount
+            openFileDescriptorCount = fdCount,
+            memoryInfoAvailable = memoryInfoAvailable
         )
 
         // History

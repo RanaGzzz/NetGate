@@ -361,7 +361,8 @@ private fun DeviceHeroCard(
 
     val batteryColor = batteryAccentColor(battery)
     val ramFraction = deviceInfo?.let {
-        ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
+        if (!it.memoryInfoAvailable) null
+        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
             it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
     }
     val ramColor = perfLoadColor(ramFraction)
@@ -642,7 +643,8 @@ private fun AppMemoryCard(
     onClick: () -> Unit
 ) {
     val ramFraction = deviceInfo?.let {
-        ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
+        if (!it.memoryInfoAvailable) null
+        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
             it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
     }
     val accent = perfLoadColor(ramFraction)
@@ -698,7 +700,7 @@ private fun AppMemoryCard(
                 accent = accent
             )
             Text(
-                text = "Total: ${formatBytes(deviceInfo.totalRamBytes)} / Avail: ${formatBytes(deviceInfo.availableRamBytes)}",
+                text = if (deviceInfo.memoryInfoAvailable) "Total: ${formatBytes(deviceInfo.totalRamBytes)} / Avail: ${formatBytes(deviceInfo.availableRamBytes)}" else "System RAM: Unavailable",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

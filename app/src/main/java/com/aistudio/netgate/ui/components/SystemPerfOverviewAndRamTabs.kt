@@ -51,7 +51,8 @@ internal fun AppAndRamTabContent(
 ) {
     val d = perfState.deviceInfo
     val deviceRamFraction = d?.let {
-        ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
+        if (!it.memoryInfoAvailable) null
+        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
             it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
     }
     Column(
@@ -92,7 +93,7 @@ internal fun AppAndRamTabContent(
                     SysPerfInfoRow("NetGate process memory", formatBytes(d.processMemoryBytes), showDivider = true)
                     SysPerfInfoRow("Java heap used", formatBytes(d.javaHeapUsedBytes), showDivider = true)
                     SysPerfInfoRow("Native heap used", formatBytes(d.nativeHeapUsedBytes), showDivider = true)
-                    SysPerfInfoRow("Total RAM / Available RAM", "${formatBytes(d.totalRamBytes)} / ${formatBytes(d.availableRamBytes)}", showDivider = true)
+                    SysPerfInfoRow("Total RAM / Available RAM", if (d.memoryInfoAvailable) "${formatBytes(d.totalRamBytes)} / ${formatBytes(d.availableRamBytes)}" else "Unavailable", showDivider = true)
                     SysPerfInfoRow("Process CPU time", "${d.processCpuTimeMs} ms (estimate)", showDivider = true)
                     SysPerfInfoRow("App threads / Open FDs", "${d.threadCount} threads • ${d.openFileDescriptorCount} FDs", showDivider = true)
                     SysPerfInfoRow("App uptime", formatDuration(d.appUptimeMs))
@@ -131,8 +132,8 @@ internal fun AppAndRamTabContent(
                     SysPerfInfoRow("NetGate process memory", formatBytes(d.processMemoryBytes), showDivider = true)
                     SysPerfInfoRow("Java heap used", formatBytes(d.javaHeapUsedBytes), showDivider = true)
                     SysPerfInfoRow("Native heap used", formatBytes(d.nativeHeapUsedBytes), showDivider = true)
-                    SysPerfInfoRow("Available system RAM", formatBytes(d.availableRamBytes), showDivider = true)
-                    SysPerfInfoRow("Total RAM", formatBytes(d.totalRamBytes))
+                    SysPerfInfoRow("Available system RAM", if (d.memoryInfoAvailable) formatBytes(d.availableRamBytes) else "Unavailable", showDivider = true)
+                    SysPerfInfoRow("Total RAM", if (d.memoryInfoAvailable) formatBytes(d.totalRamBytes) else "Unavailable")
                 }
             }
         }
@@ -298,8 +299,10 @@ private fun MemorySegmentedBars(deviceInfo: DeviceInfo) {
     val javaFrac = (deviceInfo.javaHeapUsedBytes / process).coerceIn(0f, 1f)
     val nativeFrac = (deviceInfo.nativeHeapUsedBytes / process).coerceIn(0f, (1f - javaFrac).coerceAtLeast(0f))
     val otherFrac = (1f - javaFrac - nativeFrac).coerceAtLeast(0f)
-    val sysTotal = deviceInfo.totalRamBytes.coerceAtLeast(1L).toFloat()
-    val sysUsedFrac = ((deviceInfo.totalRamBytes - deviceInfo.availableRamBytes).coerceAtLeast(0L) / sysTotal).coerceIn(0f, 1f)
+    val sysUsedFrac: Float? = if (deviceInfo.memoryInfoAvailable) {
+        val sysTotal = deviceInfo.totalRamBytes.coerceAtLeast(1L).toFloat()
+        ((deviceInfo.totalRamBytes - deviceInfo.availableRamBytes).coerceAtLeast(0L) / sysTotal).coerceIn(0f, 1f)
+    } else null
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PerfStackedBar(
@@ -321,7 +324,7 @@ private fun MemorySegmentedBars(deviceInfo: DeviceInfo) {
         }
         PerfMeterBar(
             label = "System RAM in use",
-            valueText = "${(sysUsedFrac * 100).toInt()}%",
+            valueText = sysUsedFrac?.let { "${(it * 100).toInt()}%" } ?: "Unavailable",
             fraction = sysUsedFrac,
             accent = perfLoadColor(sysUsedFrac)
         )
