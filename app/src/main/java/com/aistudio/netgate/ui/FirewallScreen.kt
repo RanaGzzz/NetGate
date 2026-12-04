@@ -204,6 +204,7 @@ fun FirewallScreen(
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
     var showAdvancedProtection by rememberSaveable { mutableStateOf(false) }
     var showSelfTest by rememberSaveable { mutableStateOf(false) }
+    var selfTestInitialGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val selfTestViewModel: com.aistudio.netgate.selftest.SelfTestViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel()
     var isSniDpiSelected by rememberSaveable { mutableStateOf(false) }
@@ -1007,8 +1008,10 @@ fun FirewallScreen(
                                                     isSniDpiSelected = true
                                                 com.aistudio.netgate.health.HealthActionKind.VPN_GUARD ->
                                                     selectAppDestination(AppDestination.VPN_GUARD)
-                                                com.aistudio.netgate.health.HealthActionKind.SELF_TEST ->
+                                                                                                com.aistudio.netgate.health.HealthActionKind.SELF_TEST -> {
+                                                    selfTestInitialGroup = action.target
                                                     showSelfTest = true
+                                                }
                                             }
                                         },
                                         modifier = Modifier.fillMaxSize()
@@ -1502,8 +1505,9 @@ fun FirewallScreen(
         com.aistudio.netgate.ui.components.SelfTestSheet(
             viewModel = selfTestViewModel,
             speedTestInProgress = uiState.speedTestState.isRunning,
-            onOpenLogs = { viewModel.openVpnDpiLogs() },
-            onDismiss = { showSelfTest = false }
+            initialGroup = selfTestInitialGroup,
+            onOpenLogs = { category -> viewModel.openVpnDpiLogs(category) },
+            onDismiss = { selfTestInitialGroup = null; showSelfTest = false }
         )
     }
 

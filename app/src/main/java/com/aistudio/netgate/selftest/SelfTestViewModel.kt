@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aistudio.netgate.health.HealthSummaryHolder
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.system.TrendStore
 import kotlinx.coroutines.Job
@@ -139,14 +140,16 @@ class SelfTestViewModel(application: Application) : AndroidViewModel(application
         metadata = SelfTestReportMetadata.current(context = getApplication()),
         results = _results.value,
         logLines = recentLogLines(),
-        liveMonitorSnapshot = trendSnapshot()
+        liveMonitorSnapshot = trendSnapshot(),
+        healthSummary = HealthSummaryHolder.summaryText()
     )
 
     fun buildJsonReport(): String = SelfTestReport.json(
         metadata = SelfTestReportMetadata.current(context = getApplication()),
         results = _results.value,
         logLines = recentLogLines(),
-        liveMonitorSnapshot = trendSnapshot()
+        liveMonitorSnapshot = trendSnapshot(),
+        healthSummary = HealthSummaryHolder.summaryText()
     )
 
     private fun trendSnapshot(): String {

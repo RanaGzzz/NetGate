@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.net.TrafficStats
 import android.os.Process
 import android.os.SystemClock
+import com.aistudio.netgate.service.ServiceEventLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -197,7 +198,8 @@ class SystemPerformanceMonitor(private val context: Context) {
                 processMemoryBytes = device.processMemoryBytes,
                 processCpuTimeMs = device.processCpuTimeMs,
                 trafficRxBytes = rx,
-                trafficTxBytes = tx
+                trafficTxBytes = tx,
+                restartCount = ServiceEventLog.counters.value.recoveries
             )
         )
         _trendSamples.value = trendStore.read()

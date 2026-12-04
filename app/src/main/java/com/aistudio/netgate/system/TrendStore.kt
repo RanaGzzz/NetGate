@@ -16,7 +16,8 @@ data class TrendSample(
     val processMemoryBytes: Long,
     val processCpuTimeMs: Long,
     val trafficRxBytes: Long?,
-    val trafficTxBytes: Long?
+    val trafficTxBytes: Long?,
+    val restartCount: Int = 0
 )
 
 /**
@@ -43,6 +44,7 @@ class TrendStore(context: Context) {
                 .put("processCpuTimeMs", sample.processCpuTimeMs)
                 .put("trafficRxBytes", sample.trafficRxBytes ?: JSONObject.NULL)
                 .put("trafficTxBytes", sample.trafficTxBytes ?: JSONObject.NULL)
+                .put("restartCount", sample.restartCount)
         )
         prefs.edit().putString(KEY_SAMPLES, next.toString()).apply()
     }
@@ -58,7 +60,8 @@ class TrendStore(context: Context) {
                         processMemoryBytes = item.optLong("processMemoryBytes"),
                         processCpuTimeMs = item.optLong("processCpuTimeMs"),
                         trafficRxBytes = if (item.isNull("trafficRxBytes")) null else item.optLong("trafficRxBytes"),
-                        trafficTxBytes = if (item.isNull("trafficTxBytes")) null else item.optLong("trafficTxBytes")
+                        trafficTxBytes = if (item.isNull("trafficTxBytes")) null else item.optLong("trafficTxBytes"),
+                        restartCount = item.optInt("restartCount")
                     )
                 )
             }

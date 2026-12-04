@@ -63,6 +63,7 @@ import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.service.LiveServiceId
 import com.aistudio.netgate.health.HealthCheckCollector
 import com.aistudio.netgate.health.HealthReport
+import com.aistudio.netgate.health.HealthSummaryHolder
 import com.aistudio.netgate.service.ServiceEventLog
 import com.aistudio.netgate.system.CpuEstimate
 import com.aistudio.netgate.system.NetGateResourceSnapshot
@@ -161,6 +162,7 @@ internal fun ServicesTabContent(
     ) {
         value = HealthCheckCollector(context).collect(uiState, advancedPreferences)
     }
+    androidx.compose.runtime.LaunchedEffect(healthReport) { HealthSummaryHolder.update(healthReport) }
     val healthyCount = runtimeRows.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
     val matrixAccent = when {
         healthyCount == runtimeRows.size -> EmeraldPrimary

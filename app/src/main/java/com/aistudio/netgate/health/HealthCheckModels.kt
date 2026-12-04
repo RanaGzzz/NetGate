@@ -23,7 +23,7 @@ enum class HealthActionKind {
     SELF_TEST
 }
 
-data class HealthAction(val kind: HealthActionKind, val label: String)
+data class HealthAction(val kind: HealthActionKind, val label: String, val target: String? = null)
 
 /**
  * One evaluated check.

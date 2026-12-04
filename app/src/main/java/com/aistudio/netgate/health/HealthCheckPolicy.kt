@@ -193,7 +193,7 @@ object HealthCheckPolicy {
             title = "Ad & tracker filtering",
             severity = severity,
             explanation = explanation,
-            action = if (severity.isProblem) HealthAction(HealthActionKind.SELF_TEST, "Run tests") else null
+            action = if (severity.isProblem) HealthAction(HealthActionKind.SELF_TEST, "Run tests", "Ad lists") else null
         )
     }
 
@@ -305,7 +305,7 @@ object HealthCheckPolicy {
             severity = severity,
             explanation = explanation,
             action = if (snapshot.databaseReadable == false) {
-                HealthAction(HealthActionKind.SELF_TEST, "Run tests")
+                HealthAction(HealthActionKind.SELF_TEST, "Run tests", "Database")
             } else {
                 null
             }

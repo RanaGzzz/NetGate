@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,7 +79,8 @@ import com.aistudio.netgate.selftest.TestSummary
 fun SelfTestSheet(
     viewModel: SelfTestViewModel,
     speedTestInProgress: Boolean,
-    onOpenLogs: () -> Unit = {},
+    initialGroup: String? = null,
+    onOpenLogs: (com.aistudio.netgate.data.model.VpnDpiLogCategory) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -90,6 +92,18 @@ fun SelfTestSheet(
     val includeActive by viewModel.includeActive.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val summary = remember(results) { TestSummary.of(results) }
+    LaunchedEffect(initialGroup) {
+        if (initialGroup != null && results.isEmpty()) {
+            viewModel.runGroup(initialGroup, speedTestInProgress)
+        }
+    }
+    val firstFailingGroup = remember(results) { results.firstOrNull { it.isFailing }?.group }
+    val logCategory = when (firstFailingGroup) {
+        "DPI bypass" -> com.aistudio.netgate.data.model.VpnDpiLogCategory.DPI_BYPASS
+        "VPN Guard" -> com.aistudio.netgate.data.model.VpnDpiLogCategory.VPN_GUARD
+        "Service & network", "Firewall" -> com.aistudio.netgate.data.model.VpnDpiLogCategory.VPN_TUNNEL
+        else -> com.aistudio.netgate.data.model.VpnDpiLogCategory.ALL
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -244,7 +258,7 @@ fun SelfTestSheet(
                 if (results.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
-                        onClick = onOpenLogs,
+                        onClick = { onOpenLogs(logCategory) },
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier

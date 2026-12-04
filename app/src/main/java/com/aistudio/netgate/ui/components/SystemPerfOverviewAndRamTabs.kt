@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeveloperBoard
@@ -189,7 +190,17 @@ internal fun AppAndRamTabContent(
                     SysPerfNoteText("Collecting persisted trend samples (one per minute)…")
                 } else {
                     val mems = trendSamples.map { it.processMemoryBytes.toFloat() }
+                    val cpuDeltas = trendSamples.zipWithNext { a, b ->
+                        (b.processCpuTimeMs - a.processCpuTimeMs).coerceAtLeast(0L).toFloat()
+                    }
                     val rxs = trendSamples.map { it.trafficRxBytes?.toFloat() }
+                    val txs = trendSamples.map { it.trafficTxBytes?.toFloat() }
+                    val restarts = trendSamples.map { it.restartCount.toFloat() }
+                    Text(
+                        text = "Memory & CPU (cumulative process CPU delta per sample)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     PerfAreaChart(
                         height = 118.dp,
                         series = listOf(
@@ -200,9 +211,36 @@ internal fun AppAndRamTabContent(
                                 filled = true
                             ),
                             PerfSeries(
-                                label = "NetGate RX bytes",
+                                label = "CPU delta",
                                 color = EmeraldPrimary,
-                                values = rxs
+                                values = cpuDeltas
+                            )
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Traffic & restarts (restarts from watchdog recoveries)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PerfAreaChart(
+                        height = 118.dp,
+                        series = listOf(
+                            PerfSeries(
+                                label = "RX bytes",
+                                color = EmeraldPrimary,
+                                values = rxs,
+                                filled = true
+                            ),
+                            PerfSeries(
+                                label = "TX bytes",
+                                color = WifiAccent,
+                                values = txs
+                            ),
+                            PerfSeries(
+                                label = "Restarts",
+                                color = WarningAmber,
+                                values = restarts
                             )
                         )
                     )
