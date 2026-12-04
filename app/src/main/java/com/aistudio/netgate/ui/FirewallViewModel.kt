@@ -1690,7 +1690,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             _snackbarMessages.trySend("This update has no APK download link")
             return
         }
-        val sourceCheck = com.aistudio.netgate.security.UpdateSourceValidator.validate(build.apkUrl, build.sha256)
+        val sourceCheck = com.aistudio.netgate.security.UpdateSourceValidator.validate(
+            build.apkUrl,
+            build.sha256,
+            currentVersionCode = com.aistudio.netgate.BuildConfig.VERSION_CODE,
+            targetVersionCode = build.versionCode
+        )
         if (sourceCheck.isFailure) {
             SecurityEventLog.record("UPDATE_SOURCE_REJECTED", sourceCheck.exceptionOrNull()?.message ?: "invalid source")
             _snackbarMessages.trySend(sourceCheck.exceptionOrNull()?.message ?: "Update source rejected")

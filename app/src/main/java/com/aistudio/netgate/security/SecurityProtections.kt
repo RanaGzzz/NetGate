@@ -130,7 +130,11 @@ object SettingsImportValidator {
         require(!raw.contains('\u0000')) { "Import payload contains invalid bytes" }
         val trimmed = raw.trim()
         require(trimmed.startsWith("{") && trimmed.endsWith("}")) { "Import payload is not a JSON object" }
-        val hasKnownKey = raw.contains("\"preferences\"") || raw.contains("\"appRules\"") || raw.contains("\"websiteRules\"")
+                require(raw.contains("\"netgate_settings\"")) {
+            "Import payload is not a NetGate settings export"
+        }
+        require(raw.contains("\"schemaVersion\"")) { "Import payload is missing schema version" }
+        val hasKnownKey = raw.contains("\"preferences\"") || raw.contains("\"appRules\"") || raw.contains("\"websiteRules\"") || raw.contains("\"adFilterLists\"")
         require(hasKnownKey) { "Import payload is missing preferences or rules" }
         require(!raw.contains("<script", ignoreCase = true) && !raw.contains("javascript:", ignoreCase = true)) {
             "Import payload contains unsafe content"
@@ -142,7 +146,7 @@ object SettingsImportValidator {
 object UpdateSourceValidator {
     private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
 
-    fun validate(url: String, expectedSha256: String): Result<Unit> = runCatching {
+    fun validate(url: String, expectedSha256: String, currentVersionCode: Int = 0, targetVersionCode: Int = 0): Result<Unit> = runCatching {
                 require(url.startsWith("https://", ignoreCase = true)) { "Update URL must use HTTPS" }
         require(url.length <= 2048) { "Update URL is too long" }
         val host = url.substringAfter("://").substringBefore('/')
@@ -150,6 +154,9 @@ object UpdateSourceValidator {
         require(!host.equals("localhost", ignoreCase = true) && host != "127.0.0.1") { "Update host is not allowed" }
         require(!url.contains("..")) { "Update URL contains path traversal" }
         require(SHA256.matches(expectedSha256)) { "A 64-character SHA-256 checksum is required" }
+        if (currentVersionCode > 0 && targetVersionCode > 0) {
+            require(targetVersionCode >= currentVersionCode) { "Update version is older than installed version" }
+        }
     }
 }
 

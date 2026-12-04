@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.AppUpdateUiState
 import com.aistudio.netgate.data.model.BackupUiState
+import com.aistudio.netgate.security.BiometricAreaSettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,7 +88,12 @@ fun AdvancedProtectionSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    BiometricAreaSettings.init(context)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var biometricSettingsImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "settings_import")) }
+    var biometricBackupExport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "backup_export")) }
+    var biometricBackupImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "backup_import")) }
 
     var password by remember { mutableStateOf("") }
     var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
@@ -377,6 +383,39 @@ fun AdvancedProtectionSheet(
                     Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Biometric-protected areas", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(6.dp))
+                SwitchRow(
+                    title = "Settings import",
+                    subtitle = "Require biometric/device credential before applying imported settings",
+                    checked = biometricSettingsImport,
+                    onCheckedChange = { value ->
+                        biometricSettingsImport = value
+                        BiometricAreaSettings.setProtected(context, "settings_import", value)
+                    },
+                    testTag = "biometric_area_settings_import"
+                )
+                SwitchRow(
+                    title = "Backup export",
+                    subtitle = "Require biometric/device credential before exporting backups",
+                    checked = biometricBackupExport,
+                    onCheckedChange = { value ->
+                        biometricBackupExport = value
+                        BiometricAreaSettings.setProtected(context, "backup_export", value)
+                    },
+                    testTag = "biometric_area_backup_export"
+                )
+                SwitchRow(
+                    title = "Backup import",
+                    subtitle = "Require biometric/device credential before importing backups",
+                    checked = biometricBackupImport,
+                    onCheckedChange = { value ->
+                        biometricBackupImport = value
+                        BiometricAreaSettings.setProtected(context, "backup_import", value)
+                    },
+                    testTag = "biometric_area_backup_import"
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onOpenSecurityAudit,

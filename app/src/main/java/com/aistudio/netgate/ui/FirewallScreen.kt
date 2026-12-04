@@ -1493,7 +1493,7 @@ fun FirewallScreen(
                         val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
                         val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
                             enabled = true,
-                            areaProtected = true,
+                            areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "settings_import"),
                             available = available
                         )
                         if (needsLock && activity != null) {
@@ -1557,7 +1557,7 @@ fun FirewallScreen(
                 val activity = context as? androidx.fragment.app.FragmentActivity
                 val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
                 val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
-                    enabled = true, areaProtected = true, available = available
+                    enabled = true, areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "backup_export"), available = available
                 )
                 if (needsLock && activity != null) {
                     com.aistudio.netgate.security.BiometricLockController.authenticate(
@@ -1576,7 +1576,7 @@ fun FirewallScreen(
                 val activity = context as? androidx.fragment.app.FragmentActivity
                 val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
                 val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
-                    enabled = true, areaProtected = true, available = available
+                    enabled = true, areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "backup_import"), available = available
                 )
                 if (needsLock && activity != null) {
                     com.aistudio.netgate.security.BiometricLockController.authenticate(

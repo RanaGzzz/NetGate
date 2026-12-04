@@ -53,8 +53,8 @@ class SecurityProtectionsTest {
 
     @Test
     fun settingsImportValidator() {
-        assertTrue(SettingsImportValidator.validate("""{"preferences":{}}""").isSuccess)
-        assertTrue(SettingsImportValidator.validate("""{"appRules":[]}""").isSuccess)
+                assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{}}""").isSuccess)
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"appRules":[]}""").isSuccess)
         assertTrue(SettingsImportValidator.validate("   ").isFailure)
         assertTrue(SettingsImportValidator.validate("""{"foo":1}""").isFailure)
     }
