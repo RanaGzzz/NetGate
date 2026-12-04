@@ -34,6 +34,15 @@ class SecurityProtectionsTest {
     }
 
     @Test
+    fun securityEventLogRecordsTypedEvents() {
+        SecurityEventLog.clear()
+        SecurityEventLog.record("BIOMETRIC_AUTH_FAILED", "settings import")
+        assertEquals(1, SecurityEventLog.size())
+        assertEquals("BIOMETRIC_AUTH_FAILED", SecurityEventLog.snapshot().first().type)
+        SecurityEventLog.clear()
+    }
+
+    @Test
     fun securityEventLogTrimTo() {
         SecurityEventLog.clear()
         repeat(10) { SecurityEventLog.record("TEST", "detail-$it") }
