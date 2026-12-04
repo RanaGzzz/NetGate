@@ -65,6 +65,7 @@ class SettingsTransferCodecTest {
         root.put("futureSection", "ignored")
         root.getJSONArray("appRules").getJSONObject(0).put("wireguardKey", "never imported")
         root.getJSONObject("preferences").put("hotspot_client_labels_set", "ss:10.0.0.2=Phone")
+        root.remove("integrity")
 
         val payload = SettingsTransferCodec.decode(root.toString()).getOrThrow()
 

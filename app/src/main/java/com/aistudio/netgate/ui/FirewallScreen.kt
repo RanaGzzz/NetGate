@@ -97,6 +97,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -201,6 +203,22 @@ fun FirewallScreen(
     val appLogsCount by AppLogCollector.count.collectAsStateWithLifecycle()
     val settingsImportPending by viewModel.settingsImportPending.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+    val appLockAreaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
+    val biometricAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+    LaunchedEffect(Unit) {
+        if (appLockAreaProtected && biometricAvailable) viewModel.lockApp()
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && appLockAreaProtected && biometricAvailable) {
+                viewModel.lockApp()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
     var showAdvancedProtection by rememberSaveable { mutableStateOf(false) }
     var showSelfTest by rememberSaveable { mutableStateOf(false) }
@@ -219,6 +237,9 @@ fun FirewallScreen(
     var exportRulesPayload by rememberSaveable { mutableStateOf("") }
     var exportBackupPayload by rememberSaveable { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
+    LaunchedEffect(appLockAreaProtected) {
+        if (!appLockAreaProtected) viewModel.unlockApp()
+    }
 
     val selectAppDestination: (AppDestination) -> Unit = { dest ->
         isSniDpiSelected = false
@@ -2037,6 +2058,44 @@ private fun AppsCollectionContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppLockOverlay(
+    isAppLocked: Boolean,
+    context: android.content.Context,
+    viewModel: com.aistudio.netgate.ui.FirewallViewModel
+) {
+    if (!isAppLocked) return
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxSize().zIndex(10f),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+    ) {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("NetGate is locked", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(12.dp))
+            androidx.compose.material3.Button(onClick = {
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                if (activity != null) {
+                    com.aistudio.netgate.security.BiometricLockController.authenticate(
+                        activity,
+                        "Unlock NetGate",
+                        onResult = { success ->
+                            if (success) viewModel.unlockApp()
+                            else com.aistudio.netgate.security.SecurityEventLog.record("APP_LOCK_FAILED", "unlock failed")
+                        }
+                    )
+                } else {
+                    viewModel.unlockApp()
+                }
+            }) { Text("Unlock") }
+        }
+    AppLockOverlay(isAppLocked = isAppLocked, context = context, viewModel = viewModel)
     }
 }
 

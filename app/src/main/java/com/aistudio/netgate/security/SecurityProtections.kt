@@ -160,6 +160,28 @@ object UpdateSourceValidator {
     }
 }
 
+/** VPN, proxy and DNS-exposure safety checks for the active connection. */
+object NetworkExposureChecker {
+    enum class Level { SAFE, CAUTION, RISK }
+    data class Result(val level: Level, val reason: String)
+
+    fun evaluate(vpnActive: Boolean, proxyConfigured: Boolean, privateDnsActive: Boolean): Result {
+        if (proxyConfigured) {
+            return Result(Level.RISK, "A system proxy is configured; traffic may be intercepted.")
+        }
+        if (!vpnActive && !privateDnsActive) {
+            return Result(Level.CAUTION, "No VPN or private DNS is active; DNS and traffic may be exposed.")
+        }
+        if (vpnActive && privateDnsActive) {
+            return Result(Level.SAFE, "VPN and private DNS are active.")
+        }
+        if (vpnActive) {
+            return Result(Level.SAFE, "VPN is active, but private DNS is not.")
+        }
+        return Result(Level.CAUTION, "Private DNS is active, but no VPN is in use.")
+    }
+}
+
 /** DNS privacy helpers: only HTTPS DoH counts as private, and exports must be redacted. */
 object DnsPrivacyPolicy {
     fun isPrivateTransport(dohUrl: String, dohEnabled: Boolean): Boolean =

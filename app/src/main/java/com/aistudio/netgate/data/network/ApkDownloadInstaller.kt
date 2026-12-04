@@ -105,8 +105,11 @@ object ApkDownloadInstaller {
         // A checksum from a release page only proves the bytes we expected arrived. The signing
         // certificate is what actually stops a foreign-signer APK from replacing NetGate, so it is
         // required here for both the OTA and GitHub download paths.
-        if (!isSignedBySameCertificate(context, apkFile)) {
+                if (!isSignedBySameCertificate(context, apkFile)) {
             throw IllegalArgumentException("Update signature does not match the installed app")
+        }
+        if (!isCompatiblePackageUpdate(context, apkFile)) {
+            throw IllegalArgumentException("Update package or version is not allowed")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val installer = context.packageManager.packageInstaller
@@ -186,6 +189,21 @@ object ApkDownloadInstaller {
             }
             .toSet()
     }
+
+    /** Rejects foreign packages and older/equal-version rollback attempts. */
+    internal fun isCompatiblePackageUpdate(context: Context, apkFile: File): Boolean = runCatching {
+        val pm = context.packageManager
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, 0) ?: return false
+        val installedInfo = pm.getPackageInfo(context.packageName, 0)
+        val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
+        com.aistudio.netgate.security.UpdateCompatibilityChecker.isCompatible(
+            installedPackageName = installedInfo.packageName,
+            archivePackageName = archiveInfo.packageName,
+            installedVersionCode = installedVersion,
+            archiveVersionCode = archiveVersion
+        )
+    }.getOrDefault(false)
 
     private fun launchSystemInstaller(context: Context, apkFile: File) {
         val uri = FileProvider.getUriForFile(

@@ -349,6 +349,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val selectedPackagesFlow = MutableStateFlow<Set<String>>(emptySet())
     private val inspectedPackageFlow = MutableStateFlow<String?>(null)
     private val isSettingsOpenFlow = MutableStateFlow(false)
+    private val isAppLockedFlow = MutableStateFlow(false)
+    val isAppLocked: StateFlow<Boolean> = isAppLockedFlow.asStateFlow()
+    fun lockApp() { isAppLockedFlow.value = true }
+    fun unlockApp() { isAppLockedFlow.value = false }
     private val isConnectionInfoOpenFlow = MutableStateFlow(false)
     private val isDnsProtectionOpenFlow = MutableStateFlow(false)
     private val dnsProbeStateFlow = MutableStateFlow(DnsProbeState())

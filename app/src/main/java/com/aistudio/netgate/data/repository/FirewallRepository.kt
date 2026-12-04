@@ -911,12 +911,20 @@ class FirewallRepository(
         val securityLabel = resolveWifiSecurityLabel(wifiInfo)
         val wifiCaptivePortal = wifiCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
         val wifiSafety = WifiSafetyChecker.evaluate(securityLabel, securityLabel == "Open", wifiCaptivePortal)
-
         val privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             linkProps?.isPrivateDnsActive == true
         } else {
             false
         }
+        val vpnActive = runCatching {
+            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        }.getOrDefault(false)
+        val proxyConfigured = runCatching { android.net.Proxy.getDefaultHost()?.isNotBlank() == true }.getOrDefault(false)
+        val networkExposure = com.aistudio.netgate.security.NetworkExposureChecker.evaluate(
+            vpnActive = vpnActive,
+            proxyConfigured = proxyConfigured,
+            privateDnsActive = privateDnsActive
+        )
         val privateDnsServer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             linkProps?.privateDnsServerName
         } else {
@@ -961,8 +969,10 @@ class FirewallRepository(
                 wifiBandLabel = bandLabel,
                 wifiStandardLabel = wifiStandardLabel,
                 wifiSecurityLabel = securityLabel,
-                wifiSafetyLevel = wifiSafety.level.name,
+                                wifiSafetyLevel = wifiSafety.level.name,
                 wifiSafetyReason = wifiSafety.reason,
+                networkExposureLevel = networkExposure.level.name,
+                networkExposureReason = networkExposure.reason,
                 allInterfaces = enumerateNetworkInterfaces()
             ),
             isWifiRadioOn = isWifiRadioOn,

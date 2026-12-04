@@ -8,7 +8,8 @@ object BiometricAreaSettings {
         "settings_import" to true,
         "backup_export" to true,
         "backup_import" to true,
-        "security_audit" to false
+        "security_audit" to false,
+        "app_lock" to false
     )
 
     fun isProtected(context: Context, area: String): Boolean =

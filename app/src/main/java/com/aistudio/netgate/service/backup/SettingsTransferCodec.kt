@@ -96,12 +96,19 @@ object SettingsTransferCodec {
         }
         root.put("preferences", prefsObj)
 
+        val integrity = com.aistudio.netgate.security.SettingsIntegrityChecker.compute(root.toString())
+        root.put("integrity", integrity)
         return root.toString(2)
     }
 
     fun decode(rawJson: String): Result<SettingsTransferPayload> = runCatching {
-        val root = JSONObject(rawJson.trim())
-        val format = root.optString("format", "")
+                val root = JSONObject(rawJson.trim())
+        val providedIntegrity = org.json.JSONObject(rawJson.trim()).optString("integrity", "")
+        val computedIntegrity = com.aistudio.netgate.security.SettingsIntegrityChecker.compute(rawJson.trim())
+        require(providedIntegrity.isBlank() || computedIntegrity.equals(providedIntegrity, ignoreCase = true)) {
+            "Settings export integrity check failed: computed=$computedIntegrity provided=$providedIntegrity"
+        }
+        val format = root.optString("format", "")
         require(format == FORMAT) { "This file is not a NetGate settings export." }
         val version = root.optInt("schemaVersion", -1)
         require(version in 1..SCHEMA_VERSION) {

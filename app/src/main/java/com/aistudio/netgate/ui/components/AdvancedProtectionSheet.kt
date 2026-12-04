@@ -93,6 +93,7 @@ fun AdvancedProtectionSheet(
     var biometricSettingsImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "settings_import")) }
     var biometricBackupExport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "backup_export")) }
     var biometricBackupImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "backup_import")) }
+    var biometricAppLock by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "app_lock")) }
 
     var password by remember { mutableStateOf("") }
     var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
@@ -414,6 +415,16 @@ fun AdvancedProtectionSheet(
                         BiometricAreaSettings.setProtected(context, "backup_import", value)
                     },
                     testTag = "biometric_area_backup_import"
+                )
+                SwitchRow(
+                    title = "App lock",
+                    subtitle = "Require biometric/device credential to use NetGate after launch or resume",
+                    checked = biometricAppLock,
+                    onCheckedChange = { value ->
+                        biometricAppLock = value
+                        BiometricAreaSettings.setProtected(context, "app_lock", value)
+                    },
+                    testTag = "biometric_area_app_lock"
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(

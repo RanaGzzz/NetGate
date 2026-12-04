@@ -160,6 +160,9 @@ fun ConnectionInfoSheet(
                         details.wifiSafetyLevel?.let { level ->
                             InfoRow("Wi-Fi safety", "$level: ${details.wifiSafetyReason ?: ""}")
                         }
+                        details.networkExposureLevel?.let { level ->
+                            InfoRow("Network exposure", "$level: ${details.networkExposureReason ?: ""}")
+                        }
                         details.wifiBandLabel?.let { band ->
                             val freqText = details.wifiFrequencyMhz?.let { "$band ($it MHz)" } ?: band
                             InfoRow("Frequency Band", freqText)

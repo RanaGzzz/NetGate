@@ -68,6 +68,29 @@ class SecurityProtectionsTest {
     }
 
     @Test
+    fun updateCompatibilityChecker() {
+        assertTrue(UpdateCompatibilityChecker.isCompatible("com.example.app", "com.example.app", 1, 2))
+        assertTrue(UpdateCompatibilityChecker.isCompatible("com.example.app", "com.example.app", 2, 2))
+        assertFalse(UpdateCompatibilityChecker.isCompatible("com.example.app", "com.other.app", 1, 2))
+        assertFalse(UpdateCompatibilityChecker.isCompatible("com.example.app", "com.example.app", 2, 1))
+    }
+
+    @Test
+    fun networkExposureChecker() {
+        assertEquals(NetworkExposureChecker.Level.RISK, NetworkExposureChecker.evaluate(false, true, false).level)
+        assertEquals(NetworkExposureChecker.Level.SAFE, NetworkExposureChecker.evaluate(true, false, true).level)
+        assertEquals(NetworkExposureChecker.Level.CAUTION, NetworkExposureChecker.evaluate(false, false, true).level)
+    }
+
+    @Test
+    fun settingsIntegrityChecker() {
+        val json = "{\"a\":1}"
+        val hash = SettingsIntegrityChecker.compute(json)
+        assertTrue(hash.length == 64)
+        assertFalse(SettingsIntegrityChecker.verify("{\"a\":1,\"integrity\":\"bad\"}"))
+    }
+
+    @Test
     fun dnsPrivacyPolicy() {
         assertTrue(DnsPrivacyPolicy.isPrivateTransport("https://dns.example/dns-query", true))
         assertFalse(DnsPrivacyPolicy.isPrivateTransport("https://dns.example/dns-query", false))
