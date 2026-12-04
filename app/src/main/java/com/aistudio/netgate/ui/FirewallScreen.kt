@@ -175,6 +175,7 @@ import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.websiteManagementItems
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
+import com.aistudio.netgate.ui.visual.engine.nativeBackdropContentModifier
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
@@ -687,17 +688,11 @@ fun FirewallScreen(
                                 )
                                 .then(
                                     if (nativeContentLayer != null) {
-                                        Modifier
-                                            .onGloballyPositioned { coords -> nativeContentOriginState.value = coords.positionInWindow() }
-                                            .drawWithContent {
-                                                nativeContentLayer.record(
-                                                    nativeContentDensity,
-                                                    layoutDirection,
-                                                    IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
-                                                ) { this@drawWithContent.drawContent() }
-                                                nativeBackdropHolder?.let { it.currentContentFrameId += 1 }
-                                                this@drawWithContent.drawContent()
-                                            }
+                                        Modifier.nativeBackdropContentModifier(
+                                            layer = nativeContentLayer,
+                                            originState = nativeContentOriginState,
+                                            holder = nativeBackdropHolder
+                                        )
                                     } else Modifier
                                 )
                         ) { targetTab ->

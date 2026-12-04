@@ -253,7 +253,8 @@ internal fun GlassContainerSurface(
         blur.isDark
     val isFuturisticGlassDock = !isMenu &&
         navOverride == null &&
-        rawThemeStyle.isFuturisticGlass
+        rawThemeStyle.isFuturisticGlass &&
+        (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS || blur.blurStyle == BlurEngineStyle.OFF)
     val glassTokens = remember(rawThemeStyle, blur.isDark) { glassTokensFor(rawThemeStyle, blur.isDark) }
     val bgColor = if (isMenu) blur.menuColor else blur.containerColor
     val borderColor = if (isMenu) blur.menuBorderColor else blur.containerBorderColor
@@ -382,24 +383,24 @@ internal fun GlassContainerSurface(
                 0.03f
             } else {
                 (blur.blurStyle.highlightStrength * (if (blur.isDark) {
-                    if (isLiquidGlass) 0.10f else 0.14f
+                    if (isLiquidGlass) 0.08f else 0.10f
                 } else {
-                    if (isLiquidGlass) 0.24f else 0.34f
-                })).coerceIn(0.03f, 0.42f)
+                    if (isLiquidGlass) 0.20f else 0.26f
+                })).coerceIn(0.03f, 0.34f)
             }
             val veilAlpha = if (blur.isBlurActive && !isMenu) {
                 (blur.blurStyle.frostVeilStrength * (if (blur.isDark) {
-                    if (isLiquidGlass) 0.10f else 0.18f
+                    if (isLiquidGlass) 0.06f else 0.12f
                 } else {
-                    if (isLiquidGlass) 0.16f else 0.28f
-                })).coerceIn(0f, 0.22f)
+                    if (isLiquidGlass) 0.12f else 0.20f
+                })).coerceIn(0f, 0.16f)
             } else {
                 0f
             }
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = (alpha + veilAlpha).coerceAtMost(0.48f)),
-                    Color.White.copy(alpha = veilAlpha * 0.45f),
+                    Color.White.copy(alpha = (alpha + veilAlpha).coerceAtMost(0.38f)),
+                    Color.White.copy(alpha = veilAlpha * 0.35f),
                     Color.Transparent
                 )
             )
@@ -562,13 +563,13 @@ internal fun GlassContainerSurface(
                 // far too faint on a thin bar (Frosted's grain was ~0.5% alpha), so Soft, Ultra Frost
                 // and Frosted only differed by blur radius. Each gets an overlay that reads on the bar.
                 BlurEngineStyle.SOFT_GLASS -> {
-                    // Airy, light, nearly clear: a bright veil that fades down plus a thin top highlight.
+                    // Airy, light, nearly clear: ultra-sheer top shimmer and thin specular highlight
+                    // so the lightly blurred live backdrop remains clear and legible underneath.
                     Canvas(modifier = Modifier.matchParentSize()) {
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (blur.isDark) 0.16f else 0.30f),
-                                    Color.White.copy(alpha = if (blur.isDark) 0.05f else 0.10f),
+                                    Color.White.copy(alpha = if (blur.isDark) 0.06f else 0.14f),
                                     Color.Transparent
                                 )
                             )
@@ -577,7 +578,7 @@ internal fun GlassContainerSurface(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = if (blur.isDark) 0.40f else 0.60f),
+                                    Color.White.copy(alpha = if (blur.isDark) 0.34f else 0.54f),
                                     Color.Transparent
                                 )
                             ),
@@ -588,34 +589,34 @@ internal fun GlassContainerSurface(
                     }
                 }
                 BlurEngineStyle.ULTRA_FROST -> {
-                    // Dense, milky and cool: a uniform white veil, a brighter top sheen and a pale blue base.
+                    // Dense, milky and cool: a heavy icy veil, brighter top sheen and cool frost base.
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = if (blur.isDark) 0.30f else 0.42f),
-                                        Color.White.copy(alpha = if (blur.isDark) 0.20f else 0.30f),
-                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.18f else 0.26f)
+                                        Color.White.copy(alpha = if (blur.isDark) 0.22f else 0.34f),
+                                        Color.White.copy(alpha = if (blur.isDark) 0.13f else 0.22f),
+                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.14f else 0.22f)
                                     )
                                 )
                             )
                     )
                 }
                 BlurEngineStyle.FROSTED_GLASS -> {
-                    // Visible fine grain over a light diffusion veil (the old noise tile was ~3% alpha).
+                    // Visible fine grain over a light matte diffusion veil.
                     val speckles = remember {
                         val rng = kotlin.random.Random(0xF205)
                         List(360) { Offset(rng.nextFloat(), rng.nextFloat()) }
                     }
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.07f else 0.12f))
+                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.05f else 0.09f))
                         val points = speckles.map { Offset(it.x * size.width, it.y * size.height) }
                         drawPoints(
                             points = points,
                             pointMode = PointMode.Points,
-                            color = Color.White.copy(alpha = if (blur.isDark) 0.28f else 0.40f),
+                            color = Color.White.copy(alpha = if (blur.isDark) 0.26f else 0.36f),
                             strokeWidth = 1.2.dp.toPx(),
                             cap = StrokeCap.Round
                         )

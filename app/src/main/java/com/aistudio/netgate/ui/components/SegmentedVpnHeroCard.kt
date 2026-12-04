@@ -24,13 +24,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.isFuturisticGlass
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
-import com.aistudio.netgate.ui.theme.glassCard
 import com.aistudio.netgate.ui.theme.glassPill
 import com.aistudio.netgate.ui.theme.glassTokensFor
 import com.aistudio.netgate.ui.theme.rememberGlassCtaBrush
@@ -54,8 +55,9 @@ fun SegmentedVpnHeroCard(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val tokens = glassTokensFor(style, darkTheme)
-    val ctaBrush = rememberGlassCtaBrush(style, darkTheme)
+    val isFuturisticGlass = style.isFuturisticGlass
+    val tokens = remember(style, darkTheme) { glassTokensFor(style, darkTheme) }
+    val glassCtaBrush = rememberGlassCtaBrush(style, darkTheme)
     val haptics = LocalNetGateHaptics.current
 
     val statusTitle = if (isConnected) {
@@ -71,201 +73,273 @@ fun SegmentedVpnHeroCard(
         VpnEngineTab.VPNGATE -> "Browse and connect directly to community VPNGate relays."
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .glassCard(style = style, darkTheme = darkTheme, cornerRadius = 24.dp, elevated = true)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Top Header: Shield Orb + Title/Subtitle + Compact Logs Pill
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Glowing Shield Badge
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .shadow(
-                        elevation = 10.dp,
-                        shape = CircleShape,
-                        ambientColor = colorScheme.primary.copy(alpha = 0.4f),
-                        spotColor = colorScheme.primary.copy(alpha = 0.4f)
-                    )
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                colorScheme.primary.copy(alpha = 0.35f),
-                                tokens.glassFillTop
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = colorScheme.primary.copy(alpha = 0.55f),
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shield,
-                    contentDescription = null,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+    val orbInnerColor = if (isFuturisticGlass) {
+        tokens.glassFillTop
+    } else {
+        colorScheme.primaryContainer.copy(alpha = if (darkTheme) 0.65f else 0.85f)
+    }
 
-            // Title & Description
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = statusTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = statusSubtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+    val logsBg = if (isFuturisticGlass) {
+        tokens.glassFillBottom.copy(alpha = 0.70f)
+    } else {
+        colorScheme.surfaceVariant.copy(alpha = if (darkTheme) 0.55f else 0.78f)
+    }
+    val logsBorder = if (isFuturisticGlass) {
+        tokens.borderTop.copy(alpha = 0.25f)
+    } else {
+        colorScheme.outlineVariant.copy(alpha = 0.65f)
+    }
 
-            // Compact Top-Right Logs Pill
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tokens.glassFillBottom.copy(alpha = 0.7f))
-                    .border(
-                        width = 1.dp,
-                        color = tokens.borderTop.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable(onClick = {
-                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
-                        onOpenLogsClick()
-                    })
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Terminal,
-                    contentDescription = "Logs",
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
+    val trackBg = colorScheme.surfaceContainerLowest.copy(alpha = if (darkTheme) 0.55f else 0.78f)
+    val trackBorder = if (isFuturisticGlass) {
+        tokens.borderBottom
+    } else {
+        colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
+
+    val effectiveCtaBrush = remember(isFuturisticGlass, glassCtaBrush, colorScheme.primary, colorScheme.primaryContainer) {
+        if (isFuturisticGlass) {
+            glassCtaBrush
+        } else {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    colorScheme.primary,
+                    lerp(colorScheme.primary, colorScheme.primaryContainer, 0.12f)
                 )
-                Text(
-                    text = "Logs",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            )
         }
+    }
+    val ctaShadowColor = if (isFuturisticGlass) {
+        tokens.ctaGradient.lastOrNull() ?: colorScheme.primary
+    } else {
+        colorScheme.primary
+    }
+    val ctaBorderColor = if (isFuturisticGlass) {
+        Color.White.copy(alpha = 0.35f)
+    } else {
+        colorScheme.onPrimary.copy(alpha = 0.20f)
+    }
 
-        // Embedded 4-Engine Segmented Glass Switcher
-        Row(
+    FrostedSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        borderAccent = if (isConnected) colorScheme.primary.copy(alpha = 0.55f) else null,
+        glowAccent = if (isConnected) colorScheme.primary else null
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(CircleShape)
-                .background(colorScheme.surfaceContainerLowest.copy(alpha = 0.55f))
-                .border(
-                    width = 1.dp,
-                    color = tokens.borderBottom,
-                    shape = CircleShape
-                )
-                .horizontalScroll(rememberScrollState())
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            VpnEngineTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "tab_text_color"
-                )
-
+            // Top Header: Shield Orb + Title/Subtitle + Compact Logs Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Glowing Shield Badge
                 Box(
                     modifier = Modifier
-                        .then(
-                            if (isSelected) {
-                                Modifier.glassPill(
-                                    style = style,
-                                    darkTheme = darkTheme,
-                                    selected = true
-                                )
-                            } else {
-                                Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onSelectTab(tab) }
-                            }
+                        .size(48.dp)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = CircleShape,
+                            ambientColor = colorScheme.primary.copy(alpha = 0.4f),
+                            spotColor = colorScheme.primary.copy(alpha = 0.4f)
                         )
-                        .clickable { onSelectTab(tab) }
-                        .padding(horizontal = 13.dp, vertical = 8.dp),
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    colorScheme.primary.copy(alpha = 0.35f),
+                                    orbInnerColor
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = colorScheme.primary.copy(alpha = 0.55f),
+                            shape = CircleShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                // Title & Description
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = textColor,
-                        maxLines = 1
+                        text = statusTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = statusSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Compact Top-Right Logs Pill
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(logsBg)
+                        .border(
+                            width = 1.dp,
+                            color = logsBorder,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable(onClick = {
+                            haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                            onOpenLogsClick()
+                        })
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = "Logs",
+                        tint = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Logs",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
-        }
 
-        // Primary Full-Width Gradient CTA Pill
-        val buttonLabel = if (isConnected) "Disconnect ${selectedTab.label}" else selectedTab.ctaLabel
+            // Embedded 4-Engine Segmented Glass Switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(trackBg)
+                    .border(
+                        width = 1.dp,
+                        color = trackBorder,
+                        shape = CircleShape
+                    )
+                    .horizontalScroll(rememberScrollState())
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                VpnEngineTab.entries.forEach { tab ->
+                    val isSelected = tab == selectedTab
+                    val textColor by animateColorAsState(
+                        targetValue = when {
+                            !isSelected -> colorScheme.onSurfaceVariant
+                            isFuturisticGlass -> colorScheme.onSurface
+                            else -> colorScheme.onPrimaryContainer
+                        },
+                        animationSpec = tween(180),
+                        label = "tab_text_color"
+                    )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .shadow(
-                    elevation = 14.dp,
-                    shape = CircleShape,
-                    ambientColor = (tokens.ctaGradient.lastOrNull() ?: colorScheme.primary).copy(alpha = 0.55f),
-                    spotColor = (tokens.ctaGradient.lastOrNull() ?: colorScheme.primary).copy(alpha = 0.55f)
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                if (isSelected) {
+                                    if (isFuturisticGlass) {
+                                        Modifier.glassPill(
+                                            style = style,
+                                            darkTheme = darkTheme,
+                                            selected = true
+                                        )
+                                    } else {
+                                        Modifier
+                                            .background(colorScheme.primaryContainer, CircleShape)
+                                            .border(
+                                                width = 1.dp,
+                                                color = colorScheme.primary.copy(alpha = 0.45f),
+                                                shape = CircleShape
+                                            )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                                onSelectTab(tab)
+                            }
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Primary Full-Width Gradient CTA Pill
+            val buttonLabel = if (isConnected) "Disconnect ${selectedTab.label}" else selectedTab.ctaLabel
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = CircleShape,
+                        ambientColor = ctaShadowColor.copy(alpha = 0.55f),
+                        spotColor = ctaShadowColor.copy(alpha = 0.55f)
+                    )
+                    .clip(CircleShape)
+                    .background(effectiveCtaBrush)
+                    .border(
+                        width = 1.dp,
+                        color = ctaBorderColor,
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = {
+                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                        onPrimaryActionClick()
+                    })
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    tint = colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
-                .clip(CircleShape)
-                .background(ctaBrush)
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = 0.35f),
-                    shape = CircleShape
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = buttonLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                .clickable(onClick = onPrimaryActionClick)
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Bolt,
-                contentDescription = null,
-                tint = colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = buttonLabel,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = colorScheme.onPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            }
         }
     }
 }

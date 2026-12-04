@@ -2,6 +2,7 @@ package com.aistudio.netgate.ui.visual.engine
 
 import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -10,21 +11,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.rememberLiquidState
@@ -57,8 +68,59 @@ fun nativeBackdropSourceModifier(layer: GraphicsLayer?, holder: NativeBackdropBl
         layer.record(density, layoutDirection, IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))) {
             this@drawWithContent.drawContent()
         }
+        holder?.notifyBackdropUpdated()
         drawContent()
     }
+}
+
+@Composable
+fun Modifier.nativeBackdropContentModifier(
+    layer: GraphicsLayer?,
+    originState: MutableState<Offset>,
+    holder: NativeBackdropBlurHolder?
+): Modifier {
+    if (layer == null) return this
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val nestedScrollConnection = remember(holder) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available != Offset.Zero) {
+                    holder?.notifyContentNeedsRecapture()
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed != Offset.Zero) {
+                    holder?.notifyContentNeedsRecapture()
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (available != Velocity.Zero) {
+                    holder?.notifyContentNeedsRecapture()
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+    return this
+        .onGloballyPositioned { coords -> originState.value = coords.positionInWindow() }
+        .nestedScroll(nestedScrollConnection)
+        .then(
+            NativeContentCaptureElement(
+                layer = layer,
+                holder = holder,
+                density = density,
+                layoutDirection = layoutDirection
+            )
+        )
 }
 
 class NativeBackdropBlurHolder(
@@ -74,6 +136,11 @@ class NativeBackdropBlurHolder(
         val includeContent: Boolean
     )
 
+    private data class ConsumerRegistration(
+        val includeContent: Boolean,
+        val invalidate: () -> Unit
+    )
+
     val contentOriginState = mutableStateOf(Offset.Unspecified)
     var backdropOriginState: State<Offset> = mutableStateOf(Offset.Unspecified)
     private val maxBuckets = 16
@@ -81,10 +148,63 @@ class NativeBackdropBlurHolder(
     private val ownedBuckets = mutableSetOf<BucketKey>()
     private val effectsSet = mutableSetOf<BucketKey>()
     private val lastFrameToken = mutableMapOf<BucketKey, Long>()
+    private val consumerLock = Any()
+    private val surfaceConsumers = LinkedHashMap<Any, ConsumerRegistration>()
+    private val contentRecorders = LinkedHashMap<Any, () -> Unit>()
     @Volatile
     var currentFrameId: Long = 0L
     @Volatile
     var currentContentFrameId: Long = 0L
+
+    fun registerConsumer(key: Any, includeContent: Boolean, invalidate: () -> Unit) {
+        synchronized(consumerLock) {
+            surfaceConsumers[key] = ConsumerRegistration(includeContent, invalidate)
+        }
+    }
+
+    fun unregisterConsumer(key: Any) {
+        synchronized(consumerLock) {
+            surfaceConsumers.remove(key)
+        }
+    }
+
+    fun registerContentRecorder(key: Any, invalidate: () -> Unit) {
+        synchronized(consumerLock) {
+            contentRecorders[key] = invalidate
+        }
+    }
+
+    fun unregisterContentRecorder(key: Any) {
+        synchronized(consumerLock) {
+            contentRecorders.remove(key)
+        }
+    }
+
+    fun notifyBackdropUpdated() {
+        val targets = synchronized(consumerLock) {
+            surfaceConsumers.values.map { it.invalidate }
+        }
+        targets.forEach { it() }
+    }
+
+    fun notifyContentUpdated() {
+        val targets = synchronized(consumerLock) {
+            surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+        }
+        targets.forEach { it() }
+    }
+
+    fun notifyContentNeedsRecapture() {
+        currentContentFrameId += 1
+        val recorders: List<() -> Unit>
+        val consumers: List<() -> Unit>
+        synchronized(consumerLock) {
+            recorders = contentRecorders.values.toList()
+            consumers = surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+        }
+        recorders.forEach { it() }
+        consumers.forEach { it() }
+    }
 
     private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
 
@@ -157,10 +277,12 @@ class NativeBackdropBlurHolder(
             drawLayer(sourceLayer)
             if (includeContent) {
                 contentLayer?.let { cl ->
-                    val co = contentOrigin!!
-                    val dx = co.x - backdropOrigin.x
-                    val dy = co.y - backdropOrigin.y
-                    translate(dx, dy) { drawLayer(cl) }
+                    if (cl.size.width > 0 && cl.size.height > 0) {
+                        val co = contentOrigin!!
+                        val dx = co.x - backdropOrigin.x
+                        val dy = co.y - backdropOrigin.y
+                        translate(dx, dy) { drawLayer(cl) }
+                    }
                 }
             }
         }
@@ -173,7 +295,12 @@ class NativeBackdropBlurHolder(
             }
             effectsSet.add(key)
         }
-        lastFrameToken[key] = frameToken
+        val contentWaitingForFirstFrame = includeContent &&
+            contentLayer != null &&
+            (contentLayer.size.width <= 0 || contentLayer.size.height <= 0)
+        if (!contentWaitingForFirstFrame) {
+            lastFrameToken[key] = frameToken
+        }
     }
 
     fun release() {
@@ -187,6 +314,227 @@ class NativeBackdropBlurHolder(
         buckets.clear()
         effectsSet.clear()
         lastFrameToken.clear()
+        synchronized(consumerLock) {
+            surfaceConsumers.clear()
+            contentRecorders.clear()
+        }
+    }
+}
+
+private data class NativeContentCaptureElement(
+    val layer: GraphicsLayer,
+    val holder: NativeBackdropBlurHolder?,
+    val density: Density,
+    val layoutDirection: LayoutDirection
+) : ModifierNodeElement<NativeContentCaptureNode>() {
+    override fun create(): NativeContentCaptureNode = NativeContentCaptureNode(
+        layer = layer,
+        holder = holder,
+        composeDensity = density,
+        layoutDirection = layoutDirection
+    )
+
+    override fun update(node: NativeContentCaptureNode) {
+        node.updateState(layer, holder, density, layoutDirection)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "nativeContentCapture"
+    }
+}
+
+private class NativeContentCaptureNode(
+    private var layer: GraphicsLayer,
+    private var holder: NativeBackdropBlurHolder?,
+    private var composeDensity: Density,
+    private var layoutDirection: LayoutDirection
+) : Modifier.Node(), DrawModifierNode {
+
+    override fun onAttach() {
+        holder?.registerContentRecorder(this) { invalidateDraw() }
+    }
+
+    override fun onDetach() {
+        holder?.unregisterContentRecorder(this)
+    }
+
+    fun updateState(
+        newLayer: GraphicsLayer,
+        newHolder: NativeBackdropBlurHolder?,
+        newDensity: Density,
+        newLayoutDirection: LayoutDirection
+    ) {
+        if (holder !== newHolder) {
+            holder?.unregisterContentRecorder(this)
+            holder = newHolder
+            if (isAttached) {
+                holder?.registerContentRecorder(this) { invalidateDraw() }
+            }
+        }
+        layer = newLayer
+        composeDensity = newDensity
+        layoutDirection = newLayoutDirection
+    }
+
+    override fun ContentDrawScope.draw() {
+        val targetSize = IntSize(
+            size.width.toInt().coerceAtLeast(1),
+            size.height.toInt().coerceAtLeast(1)
+        )
+        layer.record(composeDensity, layoutDirection, targetSize) {
+            this@draw.drawContent()
+        }
+        holder?.let {
+            it.currentContentFrameId += 1
+            it.notifyContentUpdated()
+        }
+        drawContent()
+    }
+}
+
+private data class NativeBackdropBlurConsumerElement(
+    val holder: NativeBackdropBlurHolder,
+    val shape: androidx.compose.ui.graphics.Shape,
+    val surfaceOffsetState: State<Offset>,
+    val backdropOriginState: State<Offset>,
+    val radiusPx: Float,
+    val includeContent: Boolean,
+    val saturation: Float,
+    val fallbackLayer: GraphicsLayer?,
+    val density: Density,
+    val layoutDirection: LayoutDirection
+) : ModifierNodeElement<NativeBackdropBlurConsumerNode>() {
+    override fun create(): NativeBackdropBlurConsumerNode = NativeBackdropBlurConsumerNode(
+        holder = holder,
+        shape = shape,
+        surfaceOffsetState = surfaceOffsetState,
+        backdropOriginState = backdropOriginState,
+        radiusPx = radiusPx,
+        includeContent = includeContent,
+        saturation = saturation,
+        fallbackLayer = fallbackLayer,
+        composeDensity = density,
+        layoutDirection = layoutDirection
+    )
+
+    override fun update(node: NativeBackdropBlurConsumerNode) {
+        node.updateState(
+            newHolder = holder,
+            newShape = shape,
+            newSurfaceOffsetState = surfaceOffsetState,
+            newBackdropOriginState = backdropOriginState,
+            newRadiusPx = radiusPx,
+            newIncludeContent = includeContent,
+            newSaturation = saturation,
+            newFallbackLayer = fallbackLayer,
+            newDensity = density,
+            newLayoutDirection = layoutDirection
+        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "nativeBackdropBlurConsumer"
+    }
+}
+
+private class NativeBackdropBlurConsumerNode(
+    private var holder: NativeBackdropBlurHolder,
+    private var shape: androidx.compose.ui.graphics.Shape,
+    private var surfaceOffsetState: State<Offset>,
+    private var backdropOriginState: State<Offset>,
+    private var radiusPx: Float,
+    private var includeContent: Boolean,
+    private var saturation: Float,
+    private var fallbackLayer: GraphicsLayer?,
+    private var composeDensity: Density,
+    private var layoutDirection: LayoutDirection
+) : Modifier.Node(), DrawModifierNode {
+
+    override fun onAttach() {
+        holder.registerConsumer(this, includeContent) { invalidateDraw() }
+    }
+
+    override fun onDetach() {
+        holder.unregisterConsumer(this)
+    }
+
+    fun updateState(
+        newHolder: NativeBackdropBlurHolder,
+        newShape: androidx.compose.ui.graphics.Shape,
+        newSurfaceOffsetState: State<Offset>,
+        newBackdropOriginState: State<Offset>,
+        newRadiusPx: Float,
+        newIncludeContent: Boolean,
+        newSaturation: Float,
+        newFallbackLayer: GraphicsLayer?,
+        newDensity: Density,
+        newLayoutDirection: LayoutDirection
+    ) {
+        val registrationChanged = holder !== newHolder || includeContent != newIncludeContent
+        if (registrationChanged) {
+            holder.unregisterConsumer(this)
+        }
+        holder = newHolder
+        shape = newShape
+        surfaceOffsetState = newSurfaceOffsetState
+        backdropOriginState = newBackdropOriginState
+        radiusPx = newRadiusPx
+        includeContent = newIncludeContent
+        saturation = newSaturation
+        fallbackLayer = newFallbackLayer
+        composeDensity = newDensity
+        layoutDirection = newLayoutDirection
+        if (registrationChanged && isAttached) {
+            holder.registerConsumer(this, includeContent) { invalidateDraw() }
+        }
+        invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (size.width > 0f && size.height > 0f && radiusPx > 0f) {
+            val surfacePos = surfaceOffsetState.value
+            val backdropOrigin = backdropOriginState.value
+            val originsValid = surfacePos != Offset.Unspecified &&
+                backdropOrigin != Offset.Unspecified &&
+                (!includeContent || holder.contentOriginState.value != Offset.Unspecified)
+            if (originsValid) {
+                val w = size.width.toInt().coerceAtLeast(1)
+                val h = size.height.toInt().coerceAtLeast(1)
+                val offset = surfacePos - backdropOrigin
+                holder.ensureBucket(
+                    radiusPx = radiusPx,
+                    layer = fallbackLayer,
+                    includeContent = includeContent,
+                    saturation = saturation
+                )
+                holder.recordBucketIfNeeded(
+                    radiusPx = radiusPx,
+                    size = IntSize(w, h),
+                    includeContent = includeContent,
+                    saturation = saturation
+                )
+                val bucket = holder.bucketLayer(
+                    radiusPx = radiusPx,
+                    includeContent = includeContent,
+                    saturation = saturation
+                )
+                if (bucket != null) {
+                    val outline = shape.createOutline(size, layoutDirection, composeDensity)
+                    val path = when (outline) {
+                        is Outline.Generic -> outline.path
+                        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+                    }
+                    drawContext.canvas.save()
+                    drawContext.canvas.clipPath(path)
+                    translate(-offset.x, -offset.y) {
+                        drawLayer(bucket)
+                    }
+                    drawContext.canvas.restore()
+                }
+            }
+        }
+        drawContent()
     }
 }
 
@@ -227,43 +575,18 @@ fun Modifier.nativeBackdropBlur(
             onDispose { runCatching { graphicsContext.releaseGraphicsLayer(fallbackLayer) } }
         }
     }
-    this.drawBehind {
-        if (size.width <= 0f || size.height <= 0f || currentRadiusPx <= 0f) return@drawBehind
-        val surfacePos = surfaceOffsetState.value
-        val backdropOrigin = backdropOriginState.value
-        if (surfacePos == Offset.Unspecified || backdropOrigin == Offset.Unspecified) return@drawBehind
-        if (currentIncludeContent && currentHolder.contentOriginState.value == Offset.Unspecified) return@drawBehind
-        val w = size.width.toInt().coerceAtLeast(1)
-        val h = size.height.toInt().coerceAtLeast(1)
-        val offset = surfacePos - backdropOrigin
-        currentHolder.ensureBucket(
+    this.then(
+        NativeBackdropBlurConsumerElement(
+            holder = currentHolder,
+            shape = currentShape,
+            surfaceOffsetState = surfaceOffsetState,
+            backdropOriginState = backdropOriginState,
             radiusPx = currentRadiusPx,
-            layer = fallbackLayer,
             includeContent = currentIncludeContent,
-            saturation = currentSaturation
+            saturation = currentSaturation,
+            fallbackLayer = fallbackLayer,
+            density = density,
+            layoutDirection = layoutDirection
         )
-        currentHolder.recordBucketIfNeeded(
-            radiusPx = currentRadiusPx,
-            size = IntSize(w, h),
-            includeContent = currentIncludeContent,
-            saturation = currentSaturation
-        )
-        val bucket = currentHolder.bucketLayer(
-            radiusPx = currentRadiusPx,
-            includeContent = currentIncludeContent,
-            saturation = currentSaturation
-        ) ?: return@drawBehind
-        val outline = currentShape.createOutline(size, layoutDirection, density)
-        val path = when (outline) {
-            is Outline.Generic -> outline.path
-            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
-        }
-        drawContext.canvas.save()
-        drawContext.canvas.clipPath(path)
-        translate(-offset.x, -offset.y) {
-            drawLayer(bucket)
-        }
-        drawContext.canvas.restore()
-    }
+    )
 }

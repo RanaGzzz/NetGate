@@ -473,6 +473,7 @@ fun useBlurStyle(
 
     val isLiquidThemeDarkDock = useOverlayLiquid &&
         themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        effectiveStyle == BlurEngineStyle.LIQUID_GLASS &&
         isDark &&
         isBlurActive &&
         !isBatteryEfficiency
@@ -484,11 +485,11 @@ fun useBlurStyle(
         useOverlayLiquid && useFletchLiquid -> (basePresetAlpha * 0.42f).coerceIn(0.18f, 0.36f)
         useOverlayLiquid -> when (effectiveStyle) {
             BlurEngineStyle.OFF -> fallbackPresetAlpha
-            BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.22f else 0.32f
-            BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.26f else 0.36f
+            BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.14f else 0.24f
+            BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.22f else 0.32f
             BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.38f else 0.48f
-            BlurEngineStyle.FROSTED_GLASS -> if (isDark) 0.28f else 0.38f
-            BlurEngineStyle.MORPH -> if (isDark) 0.24f else 0.34f
+            BlurEngineStyle.FROSTED_GLASS -> if (isDark) 0.25f else 0.35f
+            BlurEngineStyle.MORPH -> if (isDark) 0.18f else 0.28f
             BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.20f else 0.30f
         }
         useFletchLiquid -> (basePresetAlpha * 0.78f).coerceIn(0.28f, 0.78f)
@@ -500,8 +501,17 @@ fun useBlurStyle(
     } else {
         0.dp
     }
+    val navRenderRadiusDp = when (effectiveStyle) {
+        BlurEngineStyle.OFF -> 0f
+        BlurEngineStyle.SOFT_GLASS -> 4.5f
+        BlurEngineStyle.ACRYLIC_PRO -> 9.0f
+        BlurEngineStyle.MORPH -> 11.5f
+        BlurEngineStyle.FROSTED_GLASS -> 13.5f
+        BlurEngineStyle.ULTRA_FROST -> 16.5f
+        BlurEngineStyle.LIQUID_GLASS -> 14.0f
+    }
     val targetNavBlur = if (isBlurActive) {
-        (effectiveStyle.navLiquidFrostDp(config.intensity).value * effectivePriority.blurRadiusScale * 1.65f).dp
+        (navRenderRadiusDp * config.intensity.coerceIn(0.4f, 1.5f) * effectivePriority.blurRadiusScale).dp
     } else {
         0.dp
     }
