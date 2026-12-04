@@ -130,7 +130,7 @@ object SettingsImportValidator {
         require(!raw.contains('\u0000')) { "Import payload contains invalid bytes" }
         val trimmed = raw.trim()
         require(trimmed.startsWith("{") && trimmed.endsWith("}")) { "Import payload is not a JSON object" }
-                require(raw.contains("\"netgate_settings\"")) {
+        require(raw.contains("\"netgate_settings\"")) {
             "Import payload is not a NetGate settings export"
         }
         require(raw.contains("\"schemaVersion\"")) { "Import payload is missing schema version" }
@@ -147,7 +147,7 @@ object UpdateSourceValidator {
     private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
 
     fun validate(url: String, expectedSha256: String, currentVersionCode: Int = 0, targetVersionCode: Int = 0): Result<Unit> = runCatching {
-                require(url.startsWith("https://", ignoreCase = true)) { "Update URL must use HTTPS" }
+        require(url.startsWith("https://", ignoreCase = true)) { "Update URL must use HTTPS" }
         require(url.length <= 2048) { "Update URL is too long" }
         val host = url.substringAfter("://").substringBefore('/')
         require(host.isNotBlank()) { "Update URL host is missing" }

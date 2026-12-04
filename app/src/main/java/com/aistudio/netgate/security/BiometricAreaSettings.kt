@@ -11,16 +11,6 @@ object BiometricAreaSettings {
         "security_audit" to false
     )
 
-    fun init(context: Context) {
-        // Ensure defaults exist without overwriting user choices.
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-        for ((key, value) in defaults) {
-            if (!prefs.contains(key)) editor.putBoolean(key, value)
-        }
-        editor.apply()
-    }
-
     fun isProtected(context: Context, area: String): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(area, defaults[area] ?: false)

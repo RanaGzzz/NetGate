@@ -88,7 +88,6 @@ fun AdvancedProtectionSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    BiometricAreaSettings.init(context)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var biometricSettingsImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "settings_import")) }
