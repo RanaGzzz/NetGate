@@ -206,7 +206,7 @@ class NativeBackdropBlurHolder(
         consumers.forEach { it() }
     }
 
-    private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
+    private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 2f).roundToInt().coerceAtLeast(1) * 2
 
     private fun toSaturationBucket(saturation: Float): Int = (saturation * 10f).roundToInt().coerceIn(2, 20)
 

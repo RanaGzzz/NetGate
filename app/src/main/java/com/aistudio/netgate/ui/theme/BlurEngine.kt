@@ -85,8 +85,8 @@ data class ExpressiveMotionSpec(
     val spatialDampingRatio: Float = themeStyle.springDampingRatio,
     val spatialStiffness: Float = themeStyle.springStiffness,
     val enableRefractionShader: Boolean = liquidGlassActive(themeStyle, blurStyle),
-    val enablePrismEdges: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS,
-    val enableCornerGlints: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS,
+    val enablePrismEdges: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS && blurStyle == BlurEngineStyle.LIQUID_GLASS,
+    val enableCornerGlints: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS && blurStyle == BlurEngineStyle.LIQUID_GLASS,
     val enableLiquidTouchPhysics: Boolean =
         themeStyle == NetGateThemeStyle.LIQUID_GLASS ||
             themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
@@ -485,11 +485,11 @@ fun useBlurStyle(
         useOverlayLiquid && useFletchLiquid -> (basePresetAlpha * 0.42f).coerceIn(0.18f, 0.36f)
         useOverlayLiquid -> when (effectiveStyle) {
             BlurEngineStyle.OFF -> fallbackPresetAlpha
-            BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.14f else 0.24f
-            BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.22f else 0.32f
-            BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.38f else 0.48f
-            BlurEngineStyle.FROSTED_GLASS -> if (isDark) 0.25f else 0.35f
-            BlurEngineStyle.MORPH -> if (isDark) 0.18f else 0.28f
+            BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.18f else 0.26f
+            BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.30f else 0.40f
+            BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.52f else 0.64f
+            BlurEngineStyle.FROSTED_GLASS -> if (isDark) 0.36f else 0.48f
+            BlurEngineStyle.MORPH -> if (isDark) 0.28f else 0.38f
             BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.20f else 0.30f
         }
         useFletchLiquid -> (basePresetAlpha * 0.78f).coerceIn(0.28f, 0.78f)
@@ -503,11 +503,11 @@ fun useBlurStyle(
     }
     val navRenderRadiusDp = when (effectiveStyle) {
         BlurEngineStyle.OFF -> 0f
-        BlurEngineStyle.SOFT_GLASS -> 4.5f
-        BlurEngineStyle.ACRYLIC_PRO -> 9.0f
-        BlurEngineStyle.MORPH -> 11.5f
-        BlurEngineStyle.FROSTED_GLASS -> 13.5f
-        BlurEngineStyle.ULTRA_FROST -> 16.5f
+        BlurEngineStyle.SOFT_GLASS -> 4.0f
+        BlurEngineStyle.ACRYLIC_PRO -> 8.5f
+        BlurEngineStyle.MORPH -> 12.0f
+        BlurEngineStyle.FROSTED_GLASS -> 15.0f
+        BlurEngineStyle.ULTRA_FROST -> 19.0f
         BlurEngineStyle.LIQUID_GLASS -> 14.0f
     }
     val targetNavBlur = if (isBlurActive) {
@@ -530,10 +530,18 @@ fun useBlurStyle(
     val tintWeight = (((effectiveStyle.saturationBoost - 1.0f) * 0.45f) +
         effectiveStyle.frostVeilStrength * 0.08f).coerceIn(0.03f, 0.20f)
     val baseContainerSurface = if (isDark) colorScheme.surfaceContainerHigh else colorScheme.surfaceContainerLow
-    val targetContainerBase = if (isLiquidThemeDarkDock && !hasExplicitStyleOverride) {
-        LiquidGlassDockTint
-    } else {
-        lerp(baseContainerSurface, colorScheme.primaryContainer, tintWeight)
+    val targetContainerBase = when {
+        isLiquidThemeDarkDock && !hasExplicitStyleOverride -> LiquidGlassDockTint
+        useOverlayLiquid -> when (effectiveStyle) {
+            BlurEngineStyle.OFF -> baseContainerSurface
+            BlurEngineStyle.SOFT_GLASS -> baseContainerSurface
+            BlurEngineStyle.ACRYLIC_PRO -> lerp(baseContainerSurface, colorScheme.surfaceVariant, 0.30f)
+            BlurEngineStyle.ULTRA_FROST -> lerp(baseContainerSurface, Color(0xFFBAE6FD), if (isDark) 0.24f else 0.36f)
+            BlurEngineStyle.FROSTED_GLASS -> lerp(baseContainerSurface, Color.White, if (isDark) 0.12f else 0.20f)
+            BlurEngineStyle.MORPH -> lerp(baseContainerSurface, lerp(colorScheme.primary, colorScheme.tertiary, 0.5f), if (isDark) 0.18f else 0.24f)
+            BlurEngineStyle.LIQUID_GLASS -> lerp(baseContainerSurface, Color(0xFF67E8F9), if (isDark) 0.12f else 0.18f)
+        }
+        else -> lerp(baseContainerSurface, colorScheme.primaryContainer, tintWeight)
     }
     val targetContainerColor = targetContainerBase.copy(alpha = targetContainerAlpha)
 

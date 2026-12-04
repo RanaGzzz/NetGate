@@ -44,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -114,6 +115,10 @@ fun AppearanceSettingsAccordionBody(
     var appIconExpanded by rememberSaveable { mutableStateOf(false) }
     var accessibilityExpanded by rememberSaveable { mutableStateOf(false) }
     var bottomNavExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val navConfig = LocalBottomNavConfig.current
+    val context = LocalContext.current
+    val haptics = LocalNetGateHaptics.current
 
     Column(
         modifier = modifier
@@ -268,6 +273,56 @@ fun AppearanceSettingsAccordionBody(
                                     if (rowStyles.size == 1) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    navConfig.blurStyleOverride?.let { activeNavOverride ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("blur_engine_nav_override_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Bottom nav is pinned to ${activeNavOverride.title}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                                            BottomNavConfigManager.setBlurStyleOverride(context, null)
+                                        }
+                                        .testTag("blur_engine_reset_nav_match_app")
+                                ) {
+                                    Text(
+                                        text = "Match App",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
                                 }
                             }
                         }
@@ -596,10 +651,6 @@ fun AppearanceSettingsAccordionBody(
                 )
             }
         }
-
-        val navConfig = LocalBottomNavConfig.current
-        val context = LocalContext.current
-        val haptics = LocalNetGateHaptics.current
 
         SettingsAccordionCard(
             title = "Bottom Navigation Bar",

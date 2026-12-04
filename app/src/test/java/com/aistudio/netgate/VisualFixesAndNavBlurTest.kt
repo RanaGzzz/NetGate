@@ -435,6 +435,116 @@ class VisualFixesAndNavBlurTest {
     }
 
     @Test
+    fun `Bottom nav Match App follows app blur style cleanly and separates Morph from Liquid Glass`() {
+        var activeTheme by mutableStateOf(NetGateThemeStyle.LIQUID_GLASS)
+        var appBlur by mutableStateOf(BlurEngineStyle.LIQUID_GLASS)
+        var navOverride by mutableStateOf<BlurEngineStyle?>(null)
+        var resolvedNav: GlassBlurStyle? = null
+        var resolvedApp: GlassBlurStyle? = null
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalBottomNavConfig provides com.aistudio.netgate.ui.components.BottomNavConfig(
+                    blurStyleOverride = navOverride
+                )
+            ) {
+                NetGateTheme(
+                    themeMode = ThemeMode.DARK,
+                    themeStyle = activeTheme,
+                    dynamicColor = false,
+                    blurEngineStyle = appBlur,
+                    blurAnimationEnabled = false
+                ) {
+                    FrostedBackdrop(isFirewallActive = true) {
+                        resolvedApp = useBlurStyle(useOverlayLiquid = false, styleOverride = null)
+                        resolvedNav = useBlurStyle(useOverlayLiquid = true, styleOverride = navOverride)
+                    }
+                }
+            }
+        }
+
+        // Match App on LIQUID_GLASS -> nav uses LIQUID_GLASS
+        composeRule.waitForIdle()
+        assertEquals(BlurEngineStyle.LIQUID_GLASS, resolvedNav!!.blurStyle)
+        assertTrue(resolvedNav!!.useFletchLiquid)
+
+        // Match App when user switches app blur to MORPH -> nav follows MORPH without Fletch Liquid
+        appBlur = BlurEngineStyle.MORPH
+        composeRule.waitForIdle()
+        assertEquals(BlurEngineStyle.MORPH, resolvedNav!!.blurStyle)
+        assertFalse(resolvedNav!!.useFletchLiquid)
+        assertEquals(BlurEngineStyle.MORPH, resolvedApp!!.blurStyle)
+        assertFalse(resolvedApp!!.useFletchLiquid)
+
+        // Match App when user switches app blur to OFF -> nav disables blur
+        appBlur = BlurEngineStyle.OFF
+        composeRule.waitForIdle()
+        assertEquals(BlurEngineStyle.OFF, resolvedNav!!.blurStyle)
+        assertFalse(resolvedNav!!.isBlurActive)
+
+        // Explicit nav override stays separate from app blur in both directions
+        activeTheme = NetGateThemeStyle.MIDNIGHT_GLASS
+        appBlur = BlurEngineStyle.LIQUID_GLASS
+        navOverride = BlurEngineStyle.MORPH
+        composeRule.waitForIdle()
+        assertEquals(BlurEngineStyle.LIQUID_GLASS, resolvedApp!!.blurStyle)
+        assertTrue(resolvedApp!!.useFletchLiquid)
+        assertEquals(BlurEngineStyle.MORPH, resolvedNav!!.blurStyle)
+        assertFalse(resolvedNav!!.useFletchLiquid)
+
+        // App on MORPH, nav explicitly set to LIQUID_GLASS -> only nav uses Fletch Liquid
+        appBlur = BlurEngineStyle.MORPH
+        navOverride = BlurEngineStyle.LIQUID_GLASS
+        composeRule.waitForIdle()
+        assertEquals(BlurEngineStyle.MORPH, resolvedApp!!.blurStyle)
+        assertFalse(resolvedApp!!.useFletchLiquid)
+        assertEquals(BlurEngineStyle.LIQUID_GLASS, resolvedNav!!.blurStyle)
+        assertTrue(resolvedNav!!.useFletchLiquid)
+    }
+
+    @Test
+    fun `Blur Engine section shows pinned nav override notice and one-tap Match App reset`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        BottomNavConfigManager.init(context)
+        BottomNavConfigManager.resetToDefaults(context)
+        BottomNavConfigManager.setBlurStyleOverride(context, BlurEngineStyle.LIQUID_GLASS)
+
+        composeRule.setContent {
+            val navConfig by BottomNavConfigManager.configFlow.collectAsState()
+            NetGateTheme(dynamicColor = false) {
+                CompositionLocalProvider(LocalBottomNavConfig provides navConfig) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        AppearanceSettingsAccordionBody(
+                            preferences = FirewallPreferencesState(blurEngineStyle = BlurEngineStyle.MORPH),
+                            onThemeModeChange = {},
+                            onThemeStyleChange = {},
+                            onToggleDynamicColor = {},
+                            onBlurStyleChange = {},
+                            onBlurIntensityChange = {},
+                            onToggleBlurAnimation = {},
+                            onAppIconChange = {},
+                            onOpenBackgroundAnimation = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_engine_accordion_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("blur_engine_nav_override_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("blur_engine_reset_nav_match_app").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertNull(BottomNavConfigManager.configFlow.value.blurStyleOverride)
+        composeRule.onNodeWithTag("blur_engine_nav_override_banner").assertDoesNotExist()
+
+        BottomNavConfigManager.resetToDefaults(context)
+    }
+
+    @Test
     fun `Liquid Glass dark theme uses Dark Obsidian Liquid Glass tokens and dock tint`() {
         var bg = Color.White
         var primary = Color.White

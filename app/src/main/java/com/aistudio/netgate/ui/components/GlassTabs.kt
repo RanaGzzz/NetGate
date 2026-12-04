@@ -134,8 +134,11 @@ import com.aistudio.netgate.ui.visual.materials.liquidGlassSurface
 import io.github.fletchmckee.liquid.liquid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class GlassTabVariant {
     TOP_SEGMENTED,
@@ -375,25 +378,16 @@ internal fun GlassContainerSurface(
     }
 
     val topSheenBrush = remember(blur.isDark, blur.blurStyle, blur.isBlurActive, isMenu, isLiquidObsidianDarkDock) {
-        if (isLiquidObsidianDarkDock) {
+        if (isLiquidObsidianDarkDock || blur.blurStyle == BlurEngineStyle.OFF) {
             Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
-        } else {
-            val isLiquidGlass = blur.blurStyle == BlurEngineStyle.LIQUID_GLASS
+        } else if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) {
             val alpha = if (!blur.isBlurActive) {
                 0.03f
             } else {
-                (blur.blurStyle.highlightStrength * (if (blur.isDark) {
-                    if (isLiquidGlass) 0.08f else 0.10f
-                } else {
-                    if (isLiquidGlass) 0.20f else 0.26f
-                })).coerceIn(0.03f, 0.34f)
+                (blur.blurStyle.highlightStrength * (if (blur.isDark) 0.08f else 0.20f)).coerceIn(0.03f, 0.34f)
             }
             val veilAlpha = if (blur.isBlurActive && !isMenu) {
-                (blur.blurStyle.frostVeilStrength * (if (blur.isDark) {
-                    if (isLiquidGlass) 0.06f else 0.12f
-                } else {
-                    if (isLiquidGlass) 0.12f else 0.20f
-                })).coerceIn(0f, 0.16f)
+                (blur.blurStyle.frostVeilStrength * (if (blur.isDark) 0.06f else 0.12f)).coerceIn(0f, 0.16f)
             } else {
                 0f
             }
@@ -404,6 +398,8 @@ internal fun GlassContainerSurface(
                     Color.Transparent
                 )
             )
+        } else {
+            Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         }
     }
 
@@ -432,16 +428,11 @@ internal fun GlassContainerSurface(
         when (blur.blurStyle) {
             BlurEngineStyle.OFF -> Modifier.border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (blur.isDark) 0.18f else 0.28f),
-                        Color.White.copy(alpha = if (blur.isDark) 0.06f else 0.12f)
-                    )
-                ),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (blur.isDark) 0.32f else 0.42f),
                 shape = shape
             )
             BlurEngineStyle.SOFT_GLASS -> Modifier.border(
-                width = 1.2.dp,
+                width = 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = if (blur.isDark) 0.35f else 0.45f),
@@ -544,41 +535,30 @@ internal fun GlassContainerSurface(
         // Distinctive optical signature overlay per blur preset
         if (!isMenu && !isLiquidObsidianDarkDock) {
             when (blur.blurStyle) {
+                BlurEngineStyle.OFF -> Unit
                 BlurEngineStyle.ACRYLIC_PRO -> {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         val streaks = 8
-                        val streakColor = Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.14f)
+                        val streakColor = Color.White.copy(alpha = if (blur.isDark) 0.14f else 0.22f)
                         for (i in 1..streaks) {
                             val y = size.height * (i.toFloat() / (streaks + 1))
                             drawLine(
                                 color = streakColor,
-                                start = Offset(size.width * 0.05f, y),
-                                end = Offset(size.width * 0.95f, y),
-                                strokeWidth = 1f
+                                start = Offset(size.width * 0.06f, y),
+                                end = Offset(size.width * 0.94f, y),
+                                strokeWidth = 1.2f
                             )
                         }
                     }
                 }
-                // Bottom-nav looks. The shared material signatures are tuned for large cards and are
-                // far too faint on a thin bar (Frosted's grain was ~0.5% alpha), so Soft, Ultra Frost
-                // and Frosted only differed by blur radius. Each gets an overlay that reads on the bar.
                 BlurEngineStyle.SOFT_GLASS -> {
-                    // Airy, light, nearly clear: ultra-sheer top shimmer and thin specular highlight
-                    // so the lightly blurred live backdrop remains clear and legible underneath.
+                    // Airy, sheer, nearly clear: crisp top specular hairline so the live backdrop stays clear
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (blur.isDark) 0.06f else 0.14f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
                         drawLine(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = if (blur.isDark) 0.34f else 0.54f),
+                                    Color.White.copy(alpha = if (blur.isDark) 0.35f else 0.55f),
                                     Color.Transparent
                                 )
                             ),
@@ -589,57 +569,97 @@ internal fun GlassContainerSurface(
                     }
                 }
                 BlurEngineStyle.ULTRA_FROST -> {
-                    // Dense, milky and cool: a heavy icy veil, brighter top sheen and cool frost base.
+                    // Dense, milky and cool: a visible icy frost diffusion veil with cool sky-blue base
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = if (blur.isDark) 0.22f else 0.34f),
-                                        Color.White.copy(alpha = if (blur.isDark) 0.13f else 0.22f),
-                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.14f else 0.22f)
+                                        Color.White.copy(alpha = if (blur.isDark) 0.34f else 0.46f),
+                                        Color.White.copy(alpha = if (blur.isDark) 0.20f else 0.30f),
+                                        Color(0xFFBAE6FD).copy(alpha = if (blur.isDark) 0.26f else 0.36f)
                                     )
                                 )
                             )
                     )
                 }
                 BlurEngineStyle.FROSTED_GLASS -> {
-                    // Visible fine grain over a light matte diffusion veil.
+                    // Visible fine grain over a light matte diffusion veil
                     val speckles = remember {
                         val rng = kotlin.random.Random(0xF205)
-                        List(360) { Offset(rng.nextFloat(), rng.nextFloat()) }
+                        List(380) { Offset(rng.nextFloat(), rng.nextFloat()) }
                     }
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.05f else 0.09f))
+                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.14f))
                         val points = speckles.map { Offset(it.x * size.width, it.y * size.height) }
                         drawPoints(
                             points = points,
                             pointMode = PointMode.Points,
-                            color = Color.White.copy(alpha = if (blur.isDark) 0.26f else 0.36f),
-                            strokeWidth = 1.2.dp.toPx(),
+                            color = Color.White.copy(alpha = if (blur.isDark) 0.36f else 0.48f),
+                            strokeWidth = 1.4.dp.toPx(),
                             cap = StrokeCap.Round
                         )
                     }
                 }
-                // Morph: its moving sweep is drawn once by glassMaterialSignature above. A second,
-                // stop-based sweep used to be layered here; its clamped stops collapsed into hard
-                // bright edges near the ends and recomposed the bar every animation frame.
-                BlurEngineStyle.MORPH -> Unit
+                BlurEngineStyle.MORPH -> {
+                    val primaryMorph = MaterialTheme.colorScheme.primary
+                    val tertiaryMorph = MaterialTheme.colorScheme.tertiary
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val phase = morphMotionProgress.value * 2f * PI.toFloat()
+                        val angleCos = cos(phase)
+                        val angleSin = sin(phase)
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val reach = size.width * 0.65f
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    primaryMorph.copy(alpha = if (blur.isDark) 0.24f else 0.22f),
+                                    Color.Transparent,
+                                    tertiaryMorph.copy(alpha = if (blur.isDark) 0.26f else 0.24f)
+                                ),
+                                start = Offset(cx - angleCos * reach, cy - angleSin * size.height),
+                                end = Offset(cx + angleCos * reach, cy + angleSin * size.height)
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = if (blur.isDark) 0.22f else 0.12f)
+                                ),
+                                startY = size.height * 0.48f,
+                                endY = size.height
+                            )
+                        )
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = if (blur.isDark) 0.48f else 0.70f),
+                                    Color.Transparent
+                                )
+                            ),
+                            start = Offset(size.width * 0.08f, 1.2.dp.toPx()),
+                            end = Offset(size.width * 0.92f, 1.2.dp.toPx()),
+                            strokeWidth = 1.2.dp.toPx()
+                        )
+                    }
+                }
                 BlurEngineStyle.LIQUID_GLASS -> {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         drawRect(
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    Color(0xFF67E8F9).copy(alpha = 0.09f),
+                                    Color(0xFF67E8F9).copy(alpha = if (blur.isDark) 0.16f else 0.22f),
                                     Color.Transparent,
-                                    Color(0xFFF472B6).copy(alpha = 0.07f)
+                                    Color(0xFFF472B6).copy(alpha = if (blur.isDark) 0.12f else 0.16f)
                                 )
                             )
                         )
                     }
                 }
-                else -> Unit
             }
         }
 
@@ -1121,29 +1141,136 @@ private fun GlassBottomNavTabs(
                         val orbDiameter = minOf(tabWidth, barHeight)
                         val orbOffsetX = indicatorOffset + (tabWidth - orbDiameter) / 2f
                         val orbStrength = if (blur.isBlurActive) 1f else 0.72f
-                        val orbTopTint = lerp(blur.accentColor, Color.White, if (blur.isDark) 0.34f else 0.45f)
-                            .copy(alpha = (if (blur.isDark) 0.32f else 0.38f) * orbStrength)
-                        val orbMidTint = blur.accentColor
-                            .copy(alpha = (if (blur.isDark) 0.24f else 0.20f) * orbStrength)
-                        val orbBottomTint = blur.accentColor
-                            .copy(alpha = (if (blur.isDark) 0.14f else 0.10f) * orbStrength)
-                        val orbBorderBrush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (blur.isDark) 0.62f else 0.88f),
-                                blur.accentColor.copy(alpha = if (blur.isDark) 0.38f else 0.34f),
-                                Color.White.copy(alpha = if (blur.isDark) 0.22f else 0.44f)
-                            )
-                        )
+                        val tertiaryMorphColor = MaterialTheme.colorScheme.tertiary
+                        val indicatorShape = when (blur.blurStyle) {
+                            BlurEngineStyle.LIQUID_GLASS -> CircleShape
+                            BlurEngineStyle.MORPH -> RoundedCornerShape(18.dp)
+                            BlurEngineStyle.SOFT_GLASS -> RoundedCornerShape(18.dp)
+                            BlurEngineStyle.OFF,
+                            BlurEngineStyle.ACRYLIC_PRO,
+                            BlurEngineStyle.FROSTED_GLASS,
+                            BlurEngineStyle.ULTRA_FROST -> RoundedCornerShape(16.dp)
+                        }
+                        val orbTopTint: Color
+                        val orbMidTint: Color
+                        val orbBottomTint: Color
+                        val indicatorBorderBrush: Brush?
+                        val indicatorBorderWidth: Dp
+                        val useIndicatorGlow: Boolean
+                        val indicatorGlowIntensity: Float
+
+                        when (blur.blurStyle) {
+                            BlurEngineStyle.LIQUID_GLASS -> {
+                                orbTopTint = lerp(blur.accentColor, Color.White, if (blur.isDark) 0.34f else 0.45f)
+                                    .copy(alpha = (if (blur.isDark) 0.32f else 0.38f) * orbStrength)
+                                orbMidTint = blur.accentColor
+                                    .copy(alpha = (if (blur.isDark) 0.24f else 0.20f) * orbStrength)
+                                orbBottomTint = blur.accentColor
+                                    .copy(alpha = (if (blur.isDark) 0.14f else 0.10f) * orbStrength)
+                                indicatorBorderBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (blur.isDark) 0.62f else 0.88f),
+                                        blur.accentColor.copy(alpha = if (blur.isDark) 0.38f else 0.34f),
+                                        Color.White.copy(alpha = if (blur.isDark) 0.22f else 0.44f)
+                                    )
+                                )
+                                indicatorBorderWidth = 1.15.dp
+                                useIndicatorGlow = true
+                                indicatorGlowIntensity = 0.85f
+                            }
+                            BlurEngineStyle.MORPH -> {
+                                orbTopTint = lerp(blur.accentColor, Color.White, if (blur.isDark) 0.18f else 0.28f)
+                                    .copy(alpha = if (blur.isDark) 0.42f else 0.36f)
+                                orbMidTint = lerp(blur.accentColor, tertiaryMorphColor, 0.42f)
+                                    .copy(alpha = if (blur.isDark) 0.36f else 0.30f)
+                                orbBottomTint = tertiaryMorphColor
+                                    .copy(alpha = if (blur.isDark) 0.28f else 0.22f)
+                                indicatorBorderBrush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (blur.isDark) 0.50f else 0.72f),
+                                        blur.accentColor.copy(alpha = 0.55f),
+                                        tertiaryMorphColor.copy(alpha = 0.45f)
+                                    )
+                                )
+                                indicatorBorderWidth = 1.2.dp
+                                useIndicatorGlow = false
+                                indicatorGlowIntensity = 0f
+                            }
+                            BlurEngineStyle.ULTRA_FROST,
+                            BlurEngineStyle.FROSTED_GLASS -> {
+                                val isUltra = blur.blurStyle == BlurEngineStyle.ULTRA_FROST
+                                val frostWhite = if (isUltra) Color(0xFFE0F2FE) else Color.White
+                                orbTopTint = lerp(blur.accentColor, frostWhite, if (blur.isDark) 0.36f else 0.56f)
+                                    .copy(alpha = if (isUltra) (if (blur.isDark) 0.38f else 0.52f) else (if (blur.isDark) 0.30f else 0.42f))
+                                orbMidTint = lerp(blur.accentColor, frostWhite, if (blur.isDark) 0.20f else 0.36f)
+                                    .copy(alpha = if (isUltra) 0.30f else 0.24f)
+                                orbBottomTint = blur.accentColor.copy(alpha = if (isUltra) 0.24f else 0.18f)
+                                indicatorBorderBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (blur.isDark) 0.44f else 0.72f),
+                                        frostWhite.copy(alpha = if (blur.isDark) 0.22f else 0.40f)
+                                    )
+                                )
+                                indicatorBorderWidth = 1.dp
+                                useIndicatorGlow = false
+                                indicatorGlowIntensity = 0f
+                            }
+                            BlurEngineStyle.ACRYLIC_PRO -> {
+                                orbTopTint = lerp(blur.accentColor, Color.White, 0.20f)
+                                    .copy(alpha = if (blur.isDark) 0.30f else 0.28f)
+                                orbMidTint = blur.accentColor.copy(alpha = if (blur.isDark) 0.24f else 0.22f)
+                                orbBottomTint = blur.accentColor.copy(alpha = if (blur.isDark) 0.16f else 0.14f)
+                                indicatorBorderBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (blur.isDark) 0.36f else 0.58f),
+                                        blur.accentColor.copy(alpha = 0.28f)
+                                    )
+                                )
+                                indicatorBorderWidth = 1.dp
+                                useIndicatorGlow = false
+                                indicatorGlowIntensity = 0f
+                            }
+                            BlurEngineStyle.SOFT_GLASS -> {
+                                orbTopTint = Color.White.copy(alpha = if (blur.isDark) 0.16f else 0.32f)
+                                orbMidTint = blur.accentColor.copy(alpha = if (blur.isDark) 0.16f else 0.14f)
+                                orbBottomTint = blur.accentColor.copy(alpha = if (blur.isDark) 0.08f else 0.08f)
+                                indicatorBorderBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (blur.isDark) 0.40f else 0.68f),
+                                        Color.White.copy(alpha = if (blur.isDark) 0.10f else 0.22f)
+                                    )
+                                )
+                                indicatorBorderWidth = 0.9.dp
+                                useIndicatorGlow = false
+                                indicatorGlowIntensity = 0f
+                            }
+                            BlurEngineStyle.OFF -> {
+                                val solidIndicator = blur.indicatorColor.copy(alpha = 0.92f)
+                                orbTopTint = solidIndicator
+                                orbMidTint = solidIndicator
+                                orbBottomTint = solidIndicator
+                                indicatorBorderBrush = null
+                                indicatorBorderWidth = 0.dp
+                                useIndicatorGlow = false
+                                indicatorGlowIntensity = 0f
+                            }
+                        }
                         val effectiveContainerBg = blur.containerColor.compositeOver(MaterialTheme.colorScheme.background)
                         val effectiveOrbBg = orbMidTint.compositeOver(effectiveContainerBg)
                         val activeOrbContentColor = resolveWcagAccessibleContentColor(
                             background = effectiveOrbBg,
-                            preferred = if (blur.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                            preferred = if (blur.blurStyle == BlurEngineStyle.OFF) {
+                                blur.activeContentColor
+                            } else if (blur.isDark) {
+                                Color.White
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             secondaryFallback = blur.activeContentColor,
                             minRatio = 4.5f
                         )
 
-                        // Previous translucent circular frosted glass orb indicator centered on active tab
+                        // Active tab indicator styled per active bottom-bar BlurEngineStyle
                         if (indicatorAlpha > 0.01f) {
                             Box(
                                 modifier = Modifier
@@ -1151,24 +1278,36 @@ private fun GlassBottomNavTabs(
                                     .size(orbDiameter)
                                     .align(Alignment.CenterStart)
                                     .graphicsLayer { alpha = indicatorAlpha }
-                                    .glassGlow(
-                                        color = blur.accentColor,
-                                        enabled = !isDimmed && hasSelection && blur.isBlurActive,
-                                        shape = CircleShape,
-                                        intensity = 0.85f,
-                                        blurRadius = 12.dp
+                                    .then(
+                                        if (useIndicatorGlow && !isDimmed && hasSelection && blur.isBlurActive) {
+                                            Modifier.glassGlow(
+                                                color = blur.accentColor,
+                                                enabled = true,
+                                                shape = indicatorShape,
+                                                intensity = indicatorGlowIntensity,
+                                                blurRadius = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) 12.dp else 7.dp
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
                                     )
-                                    .clip(CircleShape)
+                                    .clip(indicatorShape)
                                     .background(
                                         brush = Brush.verticalGradient(
                                             colors = listOf(orbTopTint, orbMidTint, orbBottomTint)
                                         ),
-                                        shape = CircleShape
+                                        shape = indicatorShape
                                     )
-                                    .border(
-                                        width = 1.15.dp,
-                                        brush = orbBorderBrush,
-                                        shape = CircleShape
+                                    .then(
+                                        if (indicatorBorderBrush != null && indicatorBorderWidth > 0.dp) {
+                                            Modifier.border(
+                                                width = indicatorBorderWidth,
+                                                brush = indicatorBorderBrush,
+                                                shape = indicatorShape
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
                                     )
                             )
                         }

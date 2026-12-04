@@ -571,7 +571,7 @@ private fun AuroraBackdropCanvas(
 ) {
     val effectivePriority = LocalEffectivePerformancePriority.current
     val reduceTransparency by rememberReduceTransparencyState()
-    val isMorph = blurStyle == BlurEngineStyle.MORPH || blurStyle == BlurEngineStyle.LIQUID_GLASS
+    val isMorph = blurStyle == BlurEngineStyle.MORPH
     val ditherBrush = sharedDitherNoiseBrush
 
     // Single source of truth: ambient backdrop diffusion uses the preset frost radii.
@@ -771,7 +771,7 @@ fun FrostedSurface(
         effectivePriority.allowRefraction &&
         liquidGlassActive(themeStyle, blurConfig.style) &&
         activeLiquidState != null
-    val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
+    val isMorph = blurConfig.style == BlurEngineStyle.MORPH
     val reducedMotion = LocalReducedMotion.current
     val motionActive by rememberMotionActive(blurConfig.animateMotion)
     val shouldAnimateDrift = motionActive && !reducedMotion &&
@@ -978,6 +978,7 @@ fun FrostedSurface(
         sheenStrength,
         outlineColor,
         themeStyle,
+        blurConfig.style,
         rawThemeStyle,
         isFuturisticGlass,
         glassTokens,
@@ -1014,7 +1015,9 @@ fun FrostedSurface(
                     )
                 )
             }
-            themeStyle == NetGateThemeStyle.LIQUID_GLASS && resolvedAccent == null -> {
+            themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+                blurConfig.style == BlurEngineStyle.LIQUID_GLASS &&
+                resolvedAccent == null -> {
                 Brush.linearGradient(
                     colors = LiquidGlassPrismStops.mapIndexed { idx, stop ->
                         val alpha = when {
@@ -1026,7 +1029,9 @@ fun FrostedSurface(
                     }
                 )
             }
-            themeStyle == NetGateThemeStyle.LIQUID_GLASS && resolvedAccent != null -> {
+            themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+                blurConfig.style == BlurEngineStyle.LIQUID_GLASS &&
+                resolvedAccent != null -> {
                 Brush.linearGradient(
                     colors = listOf(
                         Color.White.copy(alpha = if (isDark) 0.58f else 0.95f),
@@ -1206,7 +1211,7 @@ fun FrostedSurface(
 
     val borderWidth = if (reduceTransparency || isLiquidObsidianDark) {
         1.dp
-    } else if (themeStyle == NetGateThemeStyle.LIQUID_GLASS || isMorph) {
+    } else if ((themeStyle == NetGateThemeStyle.LIQUID_GLASS && blurConfig.style == BlurEngineStyle.LIQUID_GLASS) || isMorph) {
         (blurConfig.style.borderWidthDp * 1.05f).dp
     } else {
         blurConfig.style.borderWidthDp.dp
@@ -1400,7 +1405,7 @@ fun FrostedSheetContainer(
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val intensityScale = (blurConfig.intensity * effectivePriority.blurRadiusScale).coerceIn(0.32f, 1.55f)
-    val isMorph = blurConfig.style == BlurEngineStyle.MORPH || blurConfig.style == BlurEngineStyle.LIQUID_GLASS
+    val isMorph = blurConfig.style == BlurEngineStyle.MORPH
     val isBatteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
     val sheetMaterialProfile = GlassMaterialResolver
         .resolve(blurConfig.style, blurConfig.themeStyle).profile
@@ -1495,22 +1500,24 @@ fun FrostedSheetContainer(
                     intensityScale.coerceAtMost(1.20f) * (if (isBatteryEfficiency) 0.65f else 1f))
                     .coerceAtMost(0.22f)
             }
-            val isLiquidObsidianSheet = isDark && themeStyle == NetGateThemeStyle.LIQUID_GLASS
+            val sheetLiquidStyle = themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+                blurConfig.style == BlurEngineStyle.LIQUID_GLASS
+            val isLiquidObsidianSheet = isDark && sheetLiquidStyle
             val c1 = when {
                 isLiquidObsidianSheet -> LiquidGlassActiveGlowPrimary
-                isMorph && !useDynamicColor -> LiquidGlassAqua
-                themeStyle == NetGateThemeStyle.LIQUID_GLASS -> LiquidGlassCyan
+                isMorph -> primaryColor
+                sheetLiquidStyle -> LiquidGlassCyan
                 else -> primaryColor
             }
             val c2 = when {
                 isLiquidObsidianSheet -> LiquidGlassCyan
-                isMorph && !useDynamicColor -> LiquidGlassCyan
-                themeStyle == NetGateThemeStyle.LIQUID_GLASS -> LiquidGlassAqua
+                isMorph -> secondaryColor
+                sheetLiquidStyle -> LiquidGlassAqua
                 else -> secondaryColor
             }
             val c3 = when {
                 isLiquidObsidianSheet -> LiquidGlassTopLeftSheen
-                themeStyle == NetGateThemeStyle.LIQUID_GLASS -> com.aistudio.netgate.ui.theme.LiquidGlassPrismViolet
+                sheetLiquidStyle -> com.aistudio.netgate.ui.theme.LiquidGlassPrismViolet
                 else -> tertiaryColor
             }
 
