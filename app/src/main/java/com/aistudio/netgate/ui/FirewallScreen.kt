@@ -1485,7 +1485,7 @@ fun FirewallScreen(
                         "not affected."
                 )
             },
-            confirmButton = {
+                                confirmButton = {
                 TextButton(
                     onClick = viewModel::applyPendingSettingsImport,
                     modifier = Modifier.testTag("settings_import_apply_confirm")

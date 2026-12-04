@@ -94,6 +94,8 @@ import com.aistudio.netgate.data.network.SpeedTestPhase
 import com.aistudio.netgate.data.network.SpeedTestRunner
 import com.aistudio.netgate.data.network.SpeedTestState
 import com.aistudio.netgate.data.repository.FirewallRepository
+import com.aistudio.netgate.security.SecurityEventLog
+import com.aistudio.netgate.security.SettingsImportValidator
 import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.AdEnginePerfStats
@@ -1673,6 +1675,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             _snackbarMessages.trySend("This update has no APK download link")
             return
         }
+        val sourceCheck = com.aistudio.netgate.security.UpdateSourceValidator.validate(build.apkUrl, build.sha256)
+        if (sourceCheck.isFailure) {
+            SecurityEventLog.record("UPDATE_SOURCE_REJECTED", sourceCheck.exceptionOrNull()?.message ?: "invalid source")
+            _snackbarMessages.trySend(sourceCheck.exceptionOrNull()?.message ?: "Update source rejected")
+            return
+        }
         if (current.isDownloadingUpdate) return
         viewModelScope.launch {
             appUpdateStateFlow.value = current.copy(
@@ -1683,6 +1691,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             ApkDownloadInstaller.download(appContext, build.apkUrl, build.sha256) { progress ->
                 appUpdateStateFlow.value = appUpdateStateFlow.value.copy(downloadProgress = progress)
             }.onSuccess { file ->
+                SecurityEventLog.record("UPDATE_DOWNLOADED", build.apkUrl)
                 val install = ApkDownloadInstaller.install(appContext, file)
                 appUpdateStateFlow.value = appUpdateStateFlow.value.copy(
                     isDownloadingUpdate = false,
@@ -1697,6 +1706,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             }.onFailure { err ->
+                SecurityEventLog.record("UPDATE_DOWNLOAD_FAILED", err.message ?: "unknown")
                 appUpdateStateFlow.value = appUpdateStateFlow.value.copy(
                     isDownloadingUpdate = false,
                     errorMessage = err.message
@@ -2543,9 +2553,16 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 _snackbarMessages.trySend("The selected file could not be read")
                 return@launch
             }
-            // Validate before anything is written: nothing changes until the user confirms.
+                        // Validate before anything is written: nothing changes until the user confirms.
+            val policyCheck = SettingsImportValidator.validate(raw)
+            if (policyCheck.isFailure) {
+                SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", policyCheck.exceptionOrNull()?.message ?: "invalid payload")
+                _snackbarMessages.trySend(policyCheck.exceptionOrNull()?.message ?: "Settings import failed")
+                return@launch
+            }
             val decoded = SettingsTransferCodec.decode(raw)
             if (decoded.isFailure) {
+                SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", decoded.exceptionOrNull()?.message ?: "decode failed")
                 _snackbarMessages.trySend(
                     decoded.exceptionOrNull()?.message ?: "Settings import failed"
                 )
@@ -2566,6 +2583,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.importSettingsJson(raw)
                 .onSuccess { summary ->
+                    SecurityEventLog.record("SETTINGS_IMPORT_APPLIED", "app=${summary.appRules} web=${summary.websiteRules} filters=${summary.adFilterLists}")
                     pendingSettingsJson = null
                     _settingsImportPending.value = false
                     NetGateVpnService.flushDnsAndAutopilotCache(getApplication())

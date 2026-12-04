@@ -596,7 +596,9 @@ data class ConnectionDetails(
     val wifiChannel: Int? = null,
     val wifiBandLabel: String? = null,
     val wifiStandardLabel: String? = null,
-    val wifiSecurityLabel: String? = null
+    val wifiSecurityLabel: String? = null,
+    val wifiSafetyLevel: String? = null,
+    val wifiSafetyReason: String? = null
 ) {
     val isCloudflarePrivateDns: Boolean
         get() {

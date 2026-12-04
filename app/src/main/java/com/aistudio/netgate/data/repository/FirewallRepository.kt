@@ -43,6 +43,7 @@ import com.aistudio.netgate.data.model.AdFilterListItem
 import com.aistudio.netgate.data.model.AppCountdownTimer
 import com.aistudio.netgate.data.model.BatchAction
 import com.aistudio.netgate.data.model.ConnectionDetails
+import com.aistudio.netgate.security.WifiSafetyChecker
 import com.aistudio.netgate.data.model.DailyTrafficHistoryPoint
 import com.aistudio.netgate.data.model.DataUsageSummary
 import com.aistudio.netgate.data.model.DeviceSecurityAuditReport
@@ -908,6 +909,7 @@ class FirewallRepository(
             ?.takeIf { it.isNotBlank() && it != "02:00:00:00:00:00" }
         val channel = frequencyToWifiChannel(freq)
         val securityLabel = resolveWifiSecurityLabel(wifiInfo)
+        val wifiSafety = WifiSafetyChecker.evaluate(securityLabel, securityLabel == "Open", false)
 
         val privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             linkProps?.isPrivateDnsActive == true
@@ -958,6 +960,8 @@ class FirewallRepository(
                 wifiBandLabel = bandLabel,
                 wifiStandardLabel = wifiStandardLabel,
                 wifiSecurityLabel = securityLabel,
+                wifiSafetyLevel = wifiSafety.level.name,
+                wifiSafetyReason = wifiSafety.reason,
                 allInterfaces = enumerateNetworkInterfaces()
             ),
             isWifiRadioOn = isWifiRadioOn,
