@@ -174,6 +174,7 @@ import com.aistudio.netgate.ui.components.LocalBottomNavConfig
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.websiteManagementItems
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
+import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
@@ -679,6 +680,11 @@ fun FirewallScreen(
                             label = "destination_shared_axis",
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(
+                                    if (overlayLiquidState != null) {
+                                        Modifier.glassCaptureRoot(overlayLiquidState)
+                                    } else Modifier
+                                )
                                 .then(
                                     if (nativeContentLayer != null) {
                                         Modifier

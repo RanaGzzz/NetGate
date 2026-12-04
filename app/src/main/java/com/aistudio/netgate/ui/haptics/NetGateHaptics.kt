@@ -339,35 +339,8 @@ private fun buildCompositionEffect(
         }
     }
 
-    val supported = steps.asSequence().map { it.first }.distinct().all { primitiveId ->
-        runCatching {
-            when (primitiveId) {
-                VibrationEffect.Composition.PRIMITIVE_CLICK ->
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
-                VibrationEffect.Composition.PRIMITIVE_QUICK_RISE ->
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE)
-                VibrationEffect.Composition.PRIMITIVE_SLOW_RISE ->
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_SLOW_RISE)
-                VibrationEffect.Composition.PRIMITIVE_QUICK_FALL ->
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_QUICK_FALL)
-                VibrationEffect.Composition.PRIMITIVE_TICK ->
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
-                else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    when (primitiveId) {
-                        VibrationEffect.Composition.PRIMITIVE_THUD ->
-                            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)
-                        VibrationEffect.Composition.PRIMITIVE_SPIN ->
-                            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_SPIN)
-                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK ->
-                            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
-                        else -> false
-                    }
-                } else {
-                    false
-                }
-            }
-        }.getOrDefault(false)
-    }
+    val primitiveIds = steps.map { it.first }.distinct().toIntArray()
+    val supported = runCatching { vibrator.areAllPrimitivesSupported(*primitiveIds) }.getOrDefault(false)
     if (!supported) return null
 
     val composition = VibrationEffect.startComposition()

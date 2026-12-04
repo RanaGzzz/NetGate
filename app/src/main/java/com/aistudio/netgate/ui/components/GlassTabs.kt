@@ -99,14 +99,19 @@ import androidx.compose.ui.window.PopupProperties
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.data.model.isFuturisticGlass
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
+import com.aistudio.netgate.ui.theme.glassPill
+import com.aistudio.netgate.ui.theme.glassTokensFor
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
@@ -239,11 +244,16 @@ internal fun GlassContainerSurface(
     val isPerformanceMode = LocalPerformanceMode.current
     val reduceTransparency by rememberReduceTransparencyState()
     val blurConfig = LocalBlurEngineConfig.current
+    val rawThemeStyle = LocalRawThemeStyle.current
     val navOverride = if (!isMenu) LocalBottomNavConfig.current.blurStyleOverride else null
     val isLiquidObsidianDarkDock = !isMenu &&
         navOverride == null &&
         blur.themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
         blur.isDark
+    val isFuturisticGlassDock = !isMenu &&
+        navOverride == null &&
+        rawThemeStyle.isFuturisticGlass
+    val glassTokens = remember(rawThemeStyle, blur.isDark) { glassTokensFor(rawThemeStyle, blur.isDark) }
     val bgColor = if (isMenu) blur.menuColor else blur.containerColor
     val borderColor = if (isMenu) blur.menuBorderColor else blur.containerBorderColor
     val material = GlassMaterialResolver.resolve(blur.blurStyle, blur.themeStyle)
@@ -405,6 +415,14 @@ internal fun GlassContainerSurface(
                     Color.Black.copy(alpha = 0.90f),
                     Color.White.copy(alpha = 0.08f)
                 )
+            ),
+            shape = shape
+        )
+    } else if (isFuturisticGlassDock) {
+        Modifier.border(
+            width = 1.2.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(glassTokens.borderTop, glassTokens.borderBottom)
             ),
             shape = shape
         )
@@ -759,11 +777,14 @@ private fun GlassOptionChip(
     fillWidth: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
+    val rawThemeStyle = LocalRawThemeStyle.current
+    val isDark = LocalIsDarkTheme.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val haptics = LocalNetGateHaptics.current
     val hasAccentOverride = item.accentColor != null
+    val useFuturisticPill = rawThemeStyle.isFuturisticGlass && !hasAccentOverride
     val accent = item.accentColor ?: scheme.primary
-    val chipShape = RoundedCornerShape(20.dp)
+    val chipShape = if (useFuturisticPill) CircleShape else RoundedCornerShape(20.dp)
 
     val selectedBg = if (hasAccentOverride) accent.copy(alpha = 0.20f) else scheme.primaryContainer
     val selectedFg = if (hasAccentOverride) scheme.onSurface else scheme.onPrimaryContainer
@@ -776,7 +797,15 @@ private fun GlassOptionChip(
         isReducedMotion = blur.isReducedMotion
     )
     val bg by animateColorAsState(if (selected) selectedBg else unselectedBg, colorSpec, label = "glassChipBg")
-    val fg by animateColorAsState(if (selected) selectedFg else scheme.onSurface, colorSpec, label = "glassChipFg")
+    val fg by animateColorAsState(
+        if (selected) {
+            if (useFuturisticPill) scheme.onSurface else selectedFg
+        } else {
+            scheme.onSurface
+        },
+        colorSpec,
+        label = "glassChipFg"
+    )
     val border by animateColorAsState(
         if (selected) accent.copy(alpha = 0.65f) else unselectedBorder,
         colorSpec,
@@ -786,15 +815,25 @@ private fun GlassOptionChip(
 
     Surface(
         shape = chipShape,
-        color = bg,
-        border = BorderStroke(1.dp, border),
+        color = if (useFuturisticPill) Color.Transparent else bg,
+        border = if (useFuturisticPill) null else BorderStroke(1.dp, border),
         modifier = modifier
-            .glassGlow(
-                color = accent,
-                enabled = selected && blur.isBlurActive,
-                shape = chipShape,
-                intensity = 0.55f,
-                blurRadius = 10.dp
+            .then(
+                if (useFuturisticPill) {
+                    Modifier.glassPill(
+                        style = rawThemeStyle,
+                        darkTheme = isDark,
+                        selected = selected
+                    )
+                } else {
+                    Modifier.glassGlow(
+                        color = accent,
+                        enabled = selected && blur.isBlurActive,
+                        shape = chipShape,
+                        intensity = 0.55f,
+                        blurRadius = 10.dp
+                    )
+                }
             )
             .alpha(if (item.enabled) 1f else 0.5f)
             .clip(chipShape)

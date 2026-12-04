@@ -101,6 +101,7 @@ import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.glassGlow
+import com.aistudio.netgate.ui.theme.glassTokensFor
 import com.aistudio.netgate.ui.theme.liquidFrostDp
 import com.aistudio.netgate.ui.theme.liquidGlassActive
 import com.aistudio.netgate.ui.visual.engine.BlurPerformanceController
@@ -391,20 +392,19 @@ fun FrostedBackdrop(
             .background(baseColor)
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (overlayLiquidState != null) {
-                        Modifier.glassCaptureRoot(overlayLiquidState)
-                    } else {
-                        Modifier
-                    }
-                )
+            modifier = Modifier.fillMaxSize()
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(baseColor)
+                    .then(
+                        if (overlayLiquidState != null) {
+                            Modifier.glassCaptureRoot(overlayLiquidState)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .then(
                         if (backdropLiquidState != null) {
                             Modifier.glassCaptureRoot(backdropLiquidState)
@@ -752,6 +752,9 @@ fun FrostedSurface(
     val isDark = LocalIsDarkTheme.current
     val blurConfig = LocalBlurEngineConfig.current
     val themeStyle = LocalThemeStyle.current
+    val rawThemeStyle = LocalRawThemeStyle.current
+    val isFuturisticGlass = rawThemeStyle.isFuturisticGlass
+    val glassTokens = remember(rawThemeStyle, isDark) { glassTokensFor(rawThemeStyle, isDark) }
     val motionSpec = LocalExpressiveMotion.current
     val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
     val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
@@ -962,7 +965,11 @@ fun FrostedSurface(
 
     val outlineColor = MaterialTheme.colorScheme.outline
     val morphAccentPrimary = MaterialTheme.colorScheme.primary
-    val morphAccentSecondary = if (useDynamicColor) MaterialTheme.colorScheme.secondary else LiquidGlassCyan
+    val morphAccentSecondary = if (useDynamicColor || themeStyle == NetGateThemeStyle.NETGATE_DEFAULT) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        LiquidGlassCyan
+    }
     val borderBrush = borderBrushOverride ?: remember(
         isDark,
         resolvedAccent,
@@ -970,6 +977,9 @@ fun FrostedSurface(
         sheenStrength,
         outlineColor,
         themeStyle,
+        rawThemeStyle,
+        isFuturisticGlass,
+        glassTokens,
         isMorph,
         morphAccentPrimary,
         morphAccentSecondary,
@@ -1024,6 +1034,19 @@ fun FrostedSurface(
                     )
                 )
             }
+            isFuturisticGlass && resolvedAccent == null -> {
+                Brush.verticalGradient(
+                    colors = listOf(glassTokens.borderTop, glassTokens.borderBottom)
+                )
+            }
+            isFuturisticGlass && resolvedAccent != null -> {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        lerp(glassTokens.borderTop, resolvedAccent, 0.45f),
+                        lerp(glassTokens.borderBottom, resolvedAccent, 0.20f)
+                    )
+                )
+            }
             resolvedAccent != null -> {
                 Brush.linearGradient(
                     colors = listOf(
@@ -1069,25 +1092,44 @@ fun FrostedSurface(
         }
     }
 
-    val liquidObsidianBodyBrush = remember(isLiquidObsidianDark, isLiquidObsidianActive) {
-        if (!isLiquidObsidianDark) {
-            null
-        } else if (isLiquidObsidianActive) {
-            Brush.verticalGradient(
+    val liquidObsidianBodyBrush = remember(
+        isLiquidObsidianDark,
+        isLiquidObsidianActive,
+        isFuturisticGlass,
+        glassTokens,
+        washSource,
+        isDark,
+        useFletchLiquid
+    ) {
+        when {
+            isLiquidObsidianDark && isLiquidObsidianActive -> Brush.verticalGradient(
                 colors = listOf(
                     LiquidGlassActiveSurface.copy(alpha = 0.58f),
                     LiquidGlassActiveSurfaceMid.copy(alpha = 0.78f),
                     LiquidGlassActiveSurfaceBottom.copy(alpha = 0.92f)
                 )
             )
-        } else {
-            Brush.verticalGradient(
+            isLiquidObsidianDark -> Brush.verticalGradient(
                 colors = listOf(
                     LiquidGlassDarkSurface.copy(alpha = 0.64f),
                     LiquidGlassDarkSurfaceMid.copy(alpha = 0.84f),
                     LiquidGlassDarkBg.copy(alpha = 0.95f)
                 )
             )
+            isFuturisticGlass && !useFletchLiquid -> {
+                val tintTop = if (washSource != null) {
+                    washSource.copy(alpha = if (isDark) 0.14f else 0.10f).compositeOver(glassTokens.glassFillTop)
+                } else {
+                    glassTokens.glassFillTop
+                }
+                val tintBottom = if (washSource != null) {
+                    washSource.copy(alpha = if (isDark) 0.10f else 0.08f).compositeOver(glassTokens.glassFillBottom)
+                } else {
+                    glassTokens.glassFillBottom
+                }
+                Brush.verticalGradient(colors = listOf(tintTop, tintBottom))
+            }
+            else -> null
         }
     }
 
@@ -1187,10 +1229,15 @@ fun FrostedSurface(
             )
             .then(
                 if (useFletchLiquid) {
+                    val fletchTint = when {
+                        isLiquidObsidianDark -> liquidObsidianHazeTint.copy(alpha = 0.22f)
+                        isFuturisticGlass -> glassTokens.glassFillTop.copy(alpha = if (isDark) 0.52f else 0.68f)
+                        else -> glassFill
+                    }
                     Modifier.liquidGlassSurface(
                         state = activeLiquidState!!,
                         recipe = LiquidGlassMaterial.liquidRecipe(
-                            tint = if (isLiquidObsidianDark) liquidObsidianHazeTint.copy(alpha = 0.22f) else glassFill,
+                            tint = fletchTint,
                             intensityScale = intensityScale,
                             frostDp = cardFrostDp
                         ),
@@ -1216,7 +1263,7 @@ fun FrostedSurface(
                 surfaceOffsetState.value = coords.positionInWindow()
             },
         shape = shape,
-        color = if (useFletchLiquid || isLiquidObsidianDark) Color.Transparent else glassFill,
+        color = if (useFletchLiquid || isLiquidObsidianDark || isFuturisticGlass) Color.Transparent else glassFill,
         shadowElevation = elevation,
         border = BorderStroke(
             width = borderWidth,
