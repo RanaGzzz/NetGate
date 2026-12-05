@@ -228,4 +228,76 @@ class SystemPerformanceScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Unavailable").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `all vitals bento device card emits one card touch haptic when enabled`() {
+        val recorded = mutableListOf<com.aistudio.netgate.ui.haptics.NetGateHapticCue>()
+        val controller = com.aistudio.netgate.ui.haptics.NetGateHapticsController(
+            configProvider = {
+                com.aistudio.netgate.ui.haptics.NetGateHapticConfig(
+                    enabled = true,
+                    strength = com.aistudio.netgate.data.model.HapticFeedbackStrength.CRISP,
+                    cardTouchEnabled = true
+                )
+            },
+            dispatchCue = { cue, _ -> recorded += cue }
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.aistudio.netgate.ui.haptics.LocalNetGateHaptics provides controller
+                ) {
+                    SystemPerformanceContent(
+                        uiState = sampleUiState(),
+                        onOpenSelfTest = {},
+                        onToggleLowPowerMode = {},
+                        onToggleDeepMonitor = {},
+                        onResetNetworkStats = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("sysperf_device_overview_card").performClick()
+        composeRule.waitForIdle()
+
+        org.junit.Assert.assertEquals(1, recorded.count { it == com.aistudio.netgate.ui.haptics.NetGateHapticCue.CARD_TOUCH })
+    }
+
+    @Test
+    fun `disabled haptics do not emit card touch feedback from bento card`() {
+        val recorded = mutableListOf<com.aistudio.netgate.ui.haptics.NetGateHapticCue>()
+        val controller = com.aistudio.netgate.ui.haptics.NetGateHapticsController(
+            configProvider = {
+                com.aistudio.netgate.ui.haptics.NetGateHapticConfig(
+                    enabled = true,
+                    strength = com.aistudio.netgate.data.model.HapticFeedbackStrength.CRISP,
+                    cardTouchEnabled = false
+                )
+            },
+            dispatchCue = { cue, _ -> recorded += cue }
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.aistudio.netgate.ui.haptics.LocalNetGateHaptics provides controller
+                ) {
+                    SystemPerformanceContent(
+                        uiState = sampleUiState(),
+                        onOpenSelfTest = {},
+                        onToggleLowPowerMode = {},
+                        onToggleDeepMonitor = {},
+                        onResetNetworkStats = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("sysperf_device_overview_card").performClick()
+        composeRule.waitForIdle()
+
+        org.junit.Assert.assertFalse(recorded.contains(com.aistudio.netgate.ui.haptics.NetGateHapticCue.CARD_TOUCH))
+    }
 }

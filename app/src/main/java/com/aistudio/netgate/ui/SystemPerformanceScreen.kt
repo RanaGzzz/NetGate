@@ -126,12 +126,20 @@ fun SystemPerformanceContent(
                     .fillMaxWidth()
             ) {
                 val scrollState = rememberScrollState()
-                Column(
-                    modifier = Modifier
+                val contentModifier = if (selectedTab == SystemPerfTab.ALL_VITALS) {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = horizontalPadding)
+                        .padding(top = 8.dp)
+                } else {
+                    Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
                         .padding(horizontal = horizontalPadding)
-                        .padding(top = 8.dp, bottom = bottomClearance),
+                        .padding(top = 8.dp, bottom = bottomClearance)
+                }
+                Column(
+                    modifier = contentModifier,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(

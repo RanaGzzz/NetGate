@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -113,9 +114,8 @@ fun AllVitalsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = contentBottomPadding),
+                    .padding(top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 AllVitalsTabContent(
@@ -142,61 +142,128 @@ internal fun AllVitalsTabContent(
     onOpenSelfTest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val d = perfState.deviceInfo
     val b = perfState.battery
     val t = perfState.thermal
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val ramFraction = d?.let {
+        if (!it.memoryInfoAvailable) null
+        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
+            it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    }
+
+    val cpuDeltas = perfState.history.takeLast(30).let { samples ->
+        if (samples.size >= 2) {
+            samples.zipWithNext { a, b -> (b.cpuTimeMs - a.cpuTimeMs).coerceAtLeast(0L).toFloat() }
+        } else {
+            emptyList()
+        }
+    }
+
+    val entries = buildRuntimeStatusEntries(uiState)
+    val healthy = entries.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
+
+    val bentoState = com.aistudio.netgate.ui.vitals.AllVitalsBentoUiState(
+        deviceName = d?.let { "${it.manufacturer} ${it.model}".trim() } ?: "Android",
+        androidVersion = d?.let { "${it.androidVersion} (API ${it.apiLevel})" }
+            ?: "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+        appVersion = d?.let { "${it.appVersion} (${it.appVersionCode})" } ?: "—",
+        deviceUptime = d?.uptimeMs?.let { formatDuration(it) } ?: "—",
+        kernelVersion = d?.kernelVersion?.substringBefore("-")?.ifBlank { null } ?: "—",
+        kernelFull = d?.kernelVersion,
+        batteryPct = b.levelPercent ?: 0,
+        ramPct = ramFraction?.let { (it * 100).toInt() } ?: 0,
+        lightValue = t.headroom?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "—",
+        healthyCountText = "$healthy/${entries.size}",
+        services = entries.map { entry ->
+            com.aistudio.netgate.ui.vitals.RuntimeServiceItem(
+                title = entry.label,
+                statusText = entry.status,
+                active = entry.accent == EmeraldPrimary || entry.accent == WifiAccent,
+                accentColor = entry.accent
+            )
+        },
+        battery = com.aistudio.netgate.ui.vitals.BatteryTelemetryUi(
+            percentage = b.levelPercent ?: 0,
+            tempCelsius = b.temperatureCelsius ?: 0f,
+            statusLabel = b.chargingStatus.ifBlank { "Unavailable" },
+            voltageText = b.voltageMv?.let { "$it mV" } ?: "—",
+            currentText = b.currentMa?.let { "$it mA" } ?: "—",
+            powerDrawText = if (b.currentMa != null && b.voltageMv != null) {
+                String.format(java.util.Locale.US, "%.0f mW", (b.currentMa * b.voltageMv) / 1000f)
+            } else {
+                "—"
+            },
+            avgCurrentText = b.currentAvgMa?.let { "$it mA" } ?: "—",
+            health = b.health ?: "—",
+            technology = b.technology ?: "—",
+            attributionNote = "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available.",
+            sensorNote = "Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature."
+        ),
+        memory = com.aistudio.netgate.ui.vitals.MemoryTelemetryUi(
+            appFootprintText = d?.let { formatBytes(it.processMemoryBytes) } ?: "—",
+            javaMb = d?.let { it.javaHeapUsedBytes / (1024f * 1024f) } ?: 0f,
+            nativeMb = d?.let { it.nativeHeapUsedBytes / (1024f * 1024f) } ?: 0f,
+            otherMb = d?.let {
+                val process = it.processMemoryBytes.coerceAtLeast(1L).toFloat()
+                val java = it.javaHeapUsedBytes.toFloat()
+                val native = it.nativeHeapUsedBytes.toFloat()
+                ((process - java - native).coerceAtLeast(0f)) / (1024f * 1024f)
+            } ?: 0f,
+            systemRamPercent = ramFraction?.let { (it * 100).toInt() } ?: 0,
+            systemRamSummary = if (d?.memoryInfoAvailable == true) {
+                "Total: ${formatBytes(d.totalRamBytes)} / Avail: ${formatBytes(d.availableRamBytes)}"
+            } else {
+                "System RAM: Unavailable"
+            }
+        ),
+        thermals = com.aistudio.netgate.ui.vitals.ThermalTelemetryUi(
+            statusText = t.statusLabel.ifBlank { "Unavailable" },
+            headroomValue = t.headroom?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "Unavailable",
+            headroomProgress = t.headroom?.coerceIn(0f, 1f) ?: 0f,
+            cpuTempText = fmtTemp(t.cpuTemperatureCelsius),
+            cpuProgress = t.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } ?: 0f,
+            gpuTempText = fmtTemp(t.gpuTemperatureCelsius),
+            gpuProgress = t.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } ?: 0f,
+            skinTempText = fmtTemp(t.skinTemperatureCelsius),
+            skinProgress = t.skinTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } ?: 0f
+        ),
+        cpuRuntime = com.aistudio.netgate.ui.vitals.CpuRuntimeTelemetryUi(
+            latestStepMs = cpuDeltas.lastOrNull()?.toInt() ?: 0,
+            samplesMs = cpuDeltas,
+            minMs = cpuDeltas.minOrNull()?.toInt() ?: 0,
+            avgMs = if (cpuDeltas.isNotEmpty()) cpuDeltas.average().toInt() else 0,
+            maxMs = cpuDeltas.maxOrNull()?.toInt() ?: 0,
+            processCpuTime = d?.let { "${it.processCpuTimeMs} ms" } ?: "—",
+            appUptime = d?.let { formatDuration(it.appUptimeMs) } ?: "—",
+            appThreads = d?.threadCount?.toString() ?: "—",
+            openFds = d?.openFileDescriptorCount?.toString() ?: "—"
+        )
+    )
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_all_vitals_content")
     ) {
-        val isWide = maxWidth >= 600.dp
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            DeviceHeroCard(
-                deviceInfo = d,
-                battery = b,
-                thermal = t,
-                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) }
-            )
-
-            RuntimeStatusCard(
-                uiState = uiState,
-                onOpenServices = { onSelectTab(SystemPerfTab.SERVICES) }
-            )
-
-            BatteryMonitorCard(battery = b)
-
-            if (isWide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        AppMemoryCard(deviceInfo = d, onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) })
-                    }
-                    Box(modifier = Modifier.weight(1f)) {
-                        ThermalMonitorCard(thermal = t, onClick = { onSelectTab(SystemPerfTab.THERMALS) })
-                    }
-                }
-            } else {
-                AppMemoryCard(deviceInfo = d, onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) })
-                ThermalMonitorCard(thermal = t, onClick = { onSelectTab(SystemPerfTab.THERMALS) })
-            }
-
-            CpuRuntimeCard(
-                deviceInfo = d,
-                history = perfState.history,
-                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) }
-            )
-
-            AllVitalsActionButtons(
-                context = context,
-                onOpenSelfTest = onOpenSelfTest
-            )
+        val gridModifier = if (maxHeight.value.isFinite()) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.fillMaxWidth().heightIn(max = 10000.dp)
         }
+        com.aistudio.netgate.ui.vitals.AllVitalsBentoGrid(
+            state = bentoState,
+            onDiagnosticsClick = onOpenSelfTest,
+            onBatteryUsageClick = { openBatteryUsageSettings(context) },
+            onKernelClick = {},
+            onDeviceClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+            onServicesClick = { onSelectTab(SystemPerfTab.SERVICES) },
+            onMemoryClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+            onThermalsClick = { onSelectTab(SystemPerfTab.THERMALS) },
+            onCpuClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+            modifier = gridModifier
+        )
     }
 }
 

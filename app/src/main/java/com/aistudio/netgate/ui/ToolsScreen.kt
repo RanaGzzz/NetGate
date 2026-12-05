@@ -7,17 +7,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
+import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aistudio.netgate.ui.components.BufferbloatCard
 import com.aistudio.netgate.ui.components.CaptivePortalCard
@@ -47,6 +57,32 @@ private enum class ToolsTab(val label: String, val testTag: String, val hint: St
 fun ToolsContent(modifier: Modifier = Modifier) {
     var selectedTab by rememberSaveable { mutableStateOf(ToolsTab.TOOLS) }
     val bottomPadding = rememberBottomNavClearancePadding()
+    val reducedMotion = LocalReducedMotion.current
+    val cardVisibility = remember { List(4) { mutableStateOf(false) } }
+    LaunchedEffect(selectedTab, reducedMotion) {
+        if (reducedMotion) {
+            cardVisibility.forEach { it.value = true }
+        } else {
+            cardVisibility.forEach { it.value = false }
+            cardVisibility.forEachIndexed { index, state ->
+                delay(index * 45L)
+                state.value = true
+            }
+        }
+    }
+    val cardEnter = if (reducedMotion) {
+        EnterTransition.None
+    } else {
+        fadeIn(MotionTokens.cleanTween(120)) +
+            slideInVertically(
+                animationSpec = MotionTokens.emphasisSpring(
+                    damping = 0.82f,
+                    stiffness = 360f,
+                    isReducedMotion = reducedMotion
+                ),
+                initialOffsetY = { it / 12 }
+            )
+    }
 
     val tracerouteViewModel: TracerouteViewModel = viewModel()
     val pingViewModel: PingViewModel = viewModel()
@@ -82,7 +118,7 @@ fun ToolsContent(modifier: Modifier = Modifier) {
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp)
                     .padding(bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = selectedTab.hint,
@@ -93,17 +129,33 @@ fun ToolsContent(modifier: Modifier = Modifier) {
 
                 when (selectedTab) {
                     ToolsTab.TOOLS -> {
-                        TracerouteCard(viewModel = tracerouteViewModel)
-                        PingCard(viewModel = pingViewModel)
-                        PortCheckerCard(viewModel = portCheckerViewModel)
-                        ConnectivityDiagnosticsCard(viewModel = connectivityDiagnosticsViewModel)
+                        AnimatedVisibility(visible = cardVisibility[0].value, enter = cardEnter) {
+                            TracerouteCard(viewModel = tracerouteViewModel)
+                        }
+                        AnimatedVisibility(visible = cardVisibility[1].value, enter = cardEnter) {
+                            PingCard(viewModel = pingViewModel)
+                        }
+                        AnimatedVisibility(visible = cardVisibility[2].value, enter = cardEnter) {
+                            PortCheckerCard(viewModel = portCheckerViewModel)
+                        }
+                        AnimatedVisibility(visible = cardVisibility[3].value, enter = cardEnter) {
+                            ConnectivityDiagnosticsCard(viewModel = connectivityDiagnosticsViewModel)
+                        }
                     }
 
                     ToolsTab.DISCOVERY -> {
-                        LanScannerCard(viewModel = lanScannerViewModel)
-                        WakeOnLanCard(viewModel = wakeOnLanViewModel)
-                        CaptivePortalCard(viewModel = captivePortalViewModel)
-                        BufferbloatCard(viewModel = bufferbloatViewModel)
+                        AnimatedVisibility(visible = cardVisibility[0].value, enter = cardEnter) {
+                            LanScannerCard(viewModel = lanScannerViewModel)
+                        }
+                        AnimatedVisibility(visible = cardVisibility[1].value, enter = cardEnter) {
+                            WakeOnLanCard(viewModel = wakeOnLanViewModel)
+                        }
+                        AnimatedVisibility(visible = cardVisibility[2].value, enter = cardEnter) {
+                            CaptivePortalCard(viewModel = captivePortalViewModel)
+                        }
+                        AnimatedVisibility(visible = cardVisibility[3].value, enter = cardEnter) {
+                            BufferbloatCard(viewModel = bufferbloatViewModel)
+                        }
                     }
                 }
             }

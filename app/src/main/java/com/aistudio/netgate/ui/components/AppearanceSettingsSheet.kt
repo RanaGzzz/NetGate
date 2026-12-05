@@ -421,6 +421,7 @@ fun AppearanceSettingsAccordionBody(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val selectionHaptics = LocalNetGateHaptics.current
                 VisualPerformancePriority.entries.forEach { priority ->
                     val selected = savedPriority == priority
                     Surface(
@@ -441,7 +442,7 @@ fun AppearanceSettingsAccordionBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onVisualPerformancePriorityChange(priority) }
+                            .clickable { selectionHaptics.perform(NetGateHapticCue.CARD_TOUCH); onVisualPerformancePriorityChange(priority) }
                             .testTag("performance_priority_${priority.name.lowercase()}")
                     ) {
                         Row(
@@ -577,6 +578,7 @@ fun AppearanceSettingsAccordionBody(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val selectionHaptics = LocalNetGateHaptics.current
                 AppIconStyle.entries.forEach { style ->
                     val selected = preferences.appIconStyle == style
                     Surface(
@@ -589,7 +591,7 @@ fun AppearanceSettingsAccordionBody(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 76.dp)
-                            .clickable { onAppIconChange(style) }
+                            .clickable { selectionHaptics.perform(NetGateHapticCue.CARD_TOUCH); onAppIconChange(style) }
                             .testTag("app_icon_${style.name.lowercase()}")
                     ) {
                         Column(
