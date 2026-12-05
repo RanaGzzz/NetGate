@@ -107,13 +107,14 @@ class SystemPerformanceScreenTest {
         composeRule.onNodeWithTag("sysperf_bento_thermals_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_bento_cpu_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_bento_services_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("sysperf_battery_monitor_details_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_all_vitals_battery_info_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(
             "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available."
-        ).performScrollTo().assertIsDisplayed()
+        ).assertIsDisplayed()
         composeRule.onNodeWithText(
             "Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature."
-        ).performScrollTo().assertIsDisplayed()
+        ).assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_all_vitals_battery_usage_button").performScrollTo().assertIsDisplayed()
 
         // App & RAM tab

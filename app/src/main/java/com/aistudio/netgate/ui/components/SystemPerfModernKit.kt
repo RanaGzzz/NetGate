@@ -53,7 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -171,7 +173,7 @@ internal fun PerfRingGauge(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = centerText,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
@@ -242,8 +244,8 @@ internal fun PerfAreaChart(
                     val rawMin = s.min ?: indexed.minOf { it.second }
                     val rawMax = s.max ?: indexed.maxOf { it.second }
                     val range = (rawMax - rawMin).let { if (it < 1e-3f) 1f else it }
-                    val lo = if (s.min == null) rawMin - range * 0.12f else rawMin
-                    val hi = if (s.max == null) rawMax + range * 0.12f else rawMax
+                    val lo = if (s.min == null) rawMin - range * 0.15f else rawMin
+                    val hi = if (s.max == null) rawMax + range * 0.15f else rawMax
                     val span = (hi - lo).coerceAtLeast(1e-3f)
                     val n = s.values.size.coerceAtLeast(2)
                     val stepX = w / (n - 1)
@@ -278,7 +280,7 @@ internal fun PerfAreaChart(
                         drawPath(
                             path = fill,
                             brush = Brush.verticalGradient(
-                                colors = listOf(s.color.copy(alpha = 0.34f), s.color.copy(alpha = 0f)),
+                                colors = listOf(s.color.copy(alpha = 0.12f), s.color.copy(alpha = 0f)),
                                 startY = 0f,
                                 endY = h
                             )
@@ -287,7 +289,7 @@ internal fun PerfAreaChart(
                     drawPath(
                         path = line,
                         color = s.color,
-                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                     val last = indexed.last()
                     val lx = px(last.first)
@@ -332,10 +334,13 @@ internal fun PerfStackedBar(
         drawRoundRect(color = track, size = size, cornerRadius = CornerRadius(r, r))
         val gap = 3.dp.toPx()
         val visible = segments.filter { it.fraction > 0.002f }
-        val usable = (size.width - gap * (visible.size - 1).coerceAtLeast(0)).coerceAtLeast(1f)
+        val minSeg = 6.dp.toPx()
+        val totalMin = minSeg * visible.size + gap * (visible.size - 1).coerceAtLeast(0)
+        val usable = (size.width - totalMin).coerceAtLeast(0f)
+        val totalFraction = visible.sumOf { it.fraction.toDouble() }.toFloat().coerceAtLeast(0.001f)
         var x = 0f
         visible.forEach { seg ->
-            val segW = usable * seg.fraction.coerceIn(0f, 1f) * progress
+            val segW = (minSeg + usable * (seg.fraction / totalFraction)) * progress
             if (segW > 1f) {
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
@@ -360,7 +365,9 @@ internal fun PerfMeterBar(
     valueText: String,
     fraction: Float?,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    barHeight: Dp = 8.dp,
+    valueFontSize: TextUnit = 13.sp
 ) {
     val animated by animateFloatAsState(
         targetValue = (fraction ?: 0f).coerceIn(0f, 1f),
@@ -368,7 +375,7 @@ internal fun PerfMeterBar(
         label = "perfMeter"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -376,7 +383,7 @@ internal fun PerfMeterBar(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -385,7 +392,7 @@ internal fun PerfMeterBar(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = valueFontSize),
                 fontWeight = FontWeight.Bold,
                 color = if (fraction != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
@@ -394,7 +401,7 @@ internal fun PerfMeterBar(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
+                .height(barHeight)
         ) {
             val r = size.height / 2f
             drawRoundRect(color = track, size = size, cornerRadius = CornerRadius(r, r))
@@ -429,7 +436,7 @@ internal fun PerfMetricTile(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -446,18 +453,18 @@ internal fun PerfMetricTile(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Start
+                                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start
             )
         }
     }
@@ -477,34 +484,35 @@ internal fun PerfStatusChip(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
         modifier = modifier
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-            )
-            Spacer(modifier = Modifier.width(9.dp))
-            Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

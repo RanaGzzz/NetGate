@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,9 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.MiscellaneousServices
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Thermostat
@@ -53,6 +56,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +93,7 @@ fun AllVitalsScreen(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
-    val bottomNavPadding = rememberBottomNavClearancePadding()
+    val bottomNavPadding = rememberBottomNavClearancePadding(extraPadding = 16.dp)
     val contentBottomPadding = if (bottomNavPadding > 0.dp) bottomNavPadding else 110.dp
 
     Column(
@@ -162,107 +167,118 @@ internal fun AllVitalsTabContent(
         }
     }
 
-    val entries = buildRuntimeStatusEntries(uiState)
+    val entries = buildRuntimeStatusEntries(uiState, compact = true)
     val healthy = entries.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
 
-    val bentoState = com.aistudio.netgate.ui.vitals.AllVitalsBentoUiState(
-        deviceName = d?.let { "${it.manufacturer} ${it.model}".trim() } ?: "Android",
-        androidVersion = d?.let { "${it.androidVersion} (API ${it.apiLevel})" }
-            ?: "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
-        appVersion = d?.let { "${it.appVersion} (${it.appVersionCode})" } ?: "—",
-        deviceUptime = d?.uptimeMs?.let { formatDuration(it) } ?: "—",
-        kernelVersion = d?.kernelVersion?.substringBefore("-")?.ifBlank { null } ?: "—",
-        kernelFull = d?.kernelVersion,
-        batteryPct = b.levelPercent ?: 0,
-        ramPct = ramFraction?.let { (it * 100).toInt() } ?: 0,
-        lightValue = t.headroom?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "—",
-        healthyCountText = "$healthy/${entries.size}",
-        services = entries.map { entry ->
-            com.aistudio.netgate.ui.vitals.RuntimeServiceItem(
-                title = entry.label,
-                statusText = entry.status,
-                active = entry.accent == EmeraldPrimary || entry.accent == WifiAccent,
-                accentColor = entry.accent
-            )
-        },
-        battery = com.aistudio.netgate.ui.vitals.BatteryTelemetryUi(
-            percentage = b.levelPercent ?: 0,
-            tempCelsius = b.temperatureCelsius,
-            statusLabel = b.chargingStatus.ifBlank { "Unavailable" },
-            voltageText = b.voltageMv?.let { "$it mV" } ?: "—",
-            currentText = b.currentMa?.let { "$it mA" } ?: "—",
-            powerDrawText = if (b.currentMa != null && b.voltageMv != null) {
-                String.format(java.util.Locale.US, "%.0f mW", (b.currentMa * b.voltageMv) / 1000f)
-            } else {
-                "—"
-            },
-            avgCurrentText = b.currentAvgMa?.let { "$it mA" } ?: "—",
-            health = b.health ?: "—",
-            technology = b.technology ?: "—",
-            attributionNote = "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available.",
-            sensorNote = "Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature."
-        ),
-        memory = com.aistudio.netgate.ui.vitals.MemoryTelemetryUi(
-            appFootprintText = d?.let { formatBytes(it.processMemoryBytes) } ?: "—",
-            javaMb = d?.let { it.javaHeapUsedBytes / (1024f * 1024f) } ?: 0f,
-            nativeMb = d?.let { it.nativeHeapUsedBytes / (1024f * 1024f) } ?: 0f,
-            otherMb = d?.let {
-                val process = it.processMemoryBytes.coerceAtLeast(1L).toFloat()
-                val java = it.javaHeapUsedBytes.toFloat()
-                val native = it.nativeHeapUsedBytes.toFloat()
-                ((process - java - native).coerceAtLeast(0f)) / (1024f * 1024f)
-            } ?: 0f,
-            systemRamPercent = ramFraction?.let { (it * 100).toInt() } ?: 0,
-            systemRamSummary = if (d?.memoryInfoAvailable == true) {
-                "Total: ${formatBytes(d.totalRamBytes)} / Avail: ${formatBytes(d.availableRamBytes)}"
-            } else {
-                "System RAM: Unavailable"
-            }
-        ),
-        thermals = com.aistudio.netgate.ui.vitals.ThermalTelemetryUi(
-            statusText = t.statusLabel.ifBlank { "Unavailable" },
-            headroomValue = t.headroom?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "Unavailable",
-            headroomProgress = t.headroom?.coerceIn(0f, 1f) ?: 0f,
-            cpuTempText = fmtTemp(t.cpuTemperatureCelsius),
-            cpuProgress = t.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } ?: 0f,
-            gpuTempText = fmtTemp(t.gpuTemperatureCelsius),
-            gpuProgress = t.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } ?: 0f,
-            skinTempText = fmtTemp(t.skinTemperatureCelsius),
-            skinProgress = t.skinTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } ?: 0f
-        ),
-        cpuRuntime = com.aistudio.netgate.ui.vitals.CpuRuntimeTelemetryUi(
-            latestStepMs = cpuDeltas.lastOrNull()?.toInt() ?: 0,
-            samplesMs = cpuDeltas,
-            minMs = cpuDeltas.minOrNull()?.toInt() ?: 0,
-            avgMs = if (cpuDeltas.isNotEmpty()) cpuDeltas.average().toInt() else 0,
-            maxMs = cpuDeltas.maxOrNull()?.toInt() ?: 0,
-            processCpuTime = d?.let { "${it.processCpuTimeMs} ms" } ?: "—",
-            appUptime = d?.let { formatDuration(it.appUptimeMs) } ?: "—",
-            appThreads = d?.threadCount?.toString() ?: "—",
-            openFds = d?.openFileDescriptorCount?.toString() ?: "—"
-        )
-    )
+    var showBatteryInfo by remember { mutableStateOf(false) }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("sysperf_all_vitals_content")
+            .testTag("sysperf_all_vitals_content"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        com.aistudio.netgate.ui.vitals.AllVitalsBentoGrid(
-            state = bentoState,
-            onDiagnosticsClick = onOpenSelfTest,
-            onBatteryUsageClick = { openBatteryUsageSettings(context) },
-            onKernelClick = {},
-            onDeviceClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
-            onServicesClick = { onSelectTab(SystemPerfTab.SERVICES) },
-            onMemoryClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
-            onThermalsClick = { onSelectTab(SystemPerfTab.THERMALS) },
-            onCpuClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .defaultMinSize(minHeight = 192.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DeviceHeroCard(
+                deviceInfo = d,
+                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+                modifier = Modifier
+                    .weight(0.55f)
+                    .fillMaxHeight()
+            )
+            AllVitalsRingsCard(
+                battery = b,
+                thermal = t,
+                modifier = Modifier
+                    .weight(0.45f)
+                    .fillMaxHeight()
+            )
+        }
+
+        RuntimeStatusCard(
+            uiState = uiState,
+            onOpenServices = { onSelectTab(SystemPerfTab.SERVICES) },
             modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .defaultMinSize(minHeight = 220.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            BatteryMonitorCard(
+                battery = b,
+                onInfoClick = { showBatteryInfo = true },
+                modifier = Modifier
+                    .weight(0.5f)
+                    .fillMaxHeight()
+            )
+            AppMemoryCard(
+                deviceInfo = d,
+                ramFraction = ramFraction,
+                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+                modifier = Modifier
+                    .weight(0.5f)
+                    .fillMaxHeight()
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .defaultMinSize(minHeight = 202.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ThermalMonitorCard(
+                thermal = t,
+                onClick = { onSelectTab(SystemPerfTab.THERMALS) },
+                modifier = Modifier
+                    .weight(0.38f)
+                    .fillMaxHeight()
+            )
+            CpuRuntimeCard(
+                deviceInfo = d,
+                cpuDeltas = cpuDeltas,
+                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+                modifier = Modifier
+                    .weight(0.62f)
+                    .fillMaxHeight()
+            )
+        }
+
+        AllVitalsActionButtons(
+            context = context,
+            onOpenSelfTest = onOpenSelfTest
+        )
+    }
+
+    if (showBatteryInfo) {
+        FrostedAlertDialog(
+            onDismissRequest = { showBatteryInfo = false },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showBatteryInfo = false }) {
+                    Text("OK")
+                }
+            },
+            title = { Text("Battery monitor notes") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available.")
+                    Text("Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature.")
+                }
+            }
         )
     }
 }
-
 // -----------------------------------------------------------------------------
 // HEADER & PILL TABS
 // -----------------------------------------------------------------------------
@@ -292,7 +308,7 @@ private fun AllVitalsTopHeader(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().autoMarquee()
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
                 text = "Device, battery, thermal & runtime health",
@@ -301,7 +317,7 @@ private fun AllVitalsTopHeader(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().autoMarquee()
+                modifier = Modifier.fillMaxWidth()
             )
         }
         IconButton(
@@ -399,126 +415,183 @@ private fun fmtTemp(value: Float?): String =
 @Composable
 private fun DeviceHeroCard(
     deviceInfo: DeviceInfo?,
-    battery: BatteryMetrics,
-    thermal: ThermalMetrics,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var kernelExpanded by remember { mutableStateOf(false) }
-
     val manufacturer = deviceInfo?.manufacturer ?: android.os.Build.MANUFACTURER.orEmpty().ifBlank { "Android" }
     val model = deviceInfo?.model ?: android.os.Build.MODEL.orEmpty()
-    val androidText = deviceInfo?.let { "${it.androidVersion} (API ${it.apiLevel})" }
-        ?: "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+    val androidText = deviceInfo?.androidVersion ?: android.os.Build.VERSION.RELEASE
     val rawKernel = deviceInfo?.kernelVersion
     val shortKernel = rawKernel?.substringBefore("-")?.ifBlank { null } ?: "—"
-    val appVersion = deviceInfo?.let { "${it.appVersion} (${it.appVersionCode})" } ?: "—"
+    val appVersion = deviceInfo?.appVersion ?: "—"
     val uptime = deviceInfo?.uptimeMs?.let { formatDuration(it) } ?: "—"
 
     val brandLower = manufacturer.lowercase(Locale.US)
     val brandAccent = when {
-        brandLower.contains("pixel") || brandLower.contains("google") -> Color(0xFF4285F4)
-        brandLower.contains("oneplus") -> Color(0xFFEB0029)
-        brandLower.contains("samsung") -> Color(0xFF3D5AFE)
+        brandLower.contains("pixel") || brandLower.contains("google") -> MaterialTheme.colorScheme.primary
+        brandLower.contains("oneplus") -> MaterialTheme.colorScheme.primary
+        brandLower.contains("samsung") -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primary
     }
 
-    val batteryColor = batteryAccentColor(battery)
-    val ramFraction = deviceInfo?.let {
-        if (!it.memoryInfoAvailable) null
-        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
-            it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    val titleText = "$manufacturer $model".trim()
+    val titleSize = when {
+        titleText.length > 18 -> 11.sp
+        else -> 14.sp
     }
-    val ramColor = perfLoadColor(ramFraction)
-    val headroom = thermal.headroom?.coerceIn(0f, 1f)
-    val thermalColor = if (headroom != null) perfLoadColor(headroom) else thermalAccentColor(thermal)
 
     PerfSectionCard(
         accent = MaterialTheme.colorScheme.primary,
         testTag = "sysperf_device_overview_card",
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = CircleShape,
-                color = brandAccent.copy(alpha = 0.18f),
-                border = BorderStroke(1.dp, brandAccent.copy(alpha = 0.45f)),
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = manufacturer.take(1).uppercase(Locale.US),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = brandAccent
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "$manufacturer $model".trim(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().autoMarquee()
-                )
-                Text(
-                    text = "Device & Build Spec • live health",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        SysPerfCardHeader(
+            title = titleText,
+            subtitle = "Device & Build",
+            icon = Icons.Rounded.PhoneAndroid,
+            accent = MaterialTheme.colorScheme.primary,
+            titleFontSize = titleSize,
+            titleMaxLines = 1
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerfMetricTile(label = "Android", value = androidText, accent = brandAccent, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp))
+            PerfMetricTile(label = "App", value = appVersion, accent = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp))
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Top
-        ) {
-            HeroGauge(
-                fraction = battery.levelPercent?.let { it / 100f },
-                accent = batteryColor,
-                centerText = battery.levelPercent?.let { "$it%" } ?: "—",
-                caption = "Battery"
-            )
-            HeroGauge(
-                fraction = ramFraction,
-                accent = ramColor,
-                centerText = ramFraction?.let { "${(it * 100).toInt()}%" } ?: "—",
-                caption = "System RAM"
-            )
-            HeroGauge(
-                fraction = headroom,
-                accent = thermalColor,
-                centerText = headroom?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
-                caption = thermal.statusLabel.takeIf { it.isNotBlank() && it != "Unavailable" } ?: "Thermal"
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PerfMetricTile(label = "Android", value = androidText, accent = brandAccent, modifier = Modifier.weight(1f))
-            PerfMetricTile(label = "App version", value = appVersion, accent = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PerfMetricTile(label = "Device uptime", value = uptime, accent = WifiAccent, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerfMetricTile(label = "Uptime", value = uptime, accent = WifiAccent, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp))
             PerfMetricTile(
-                label = "Kernel (tap)",
+                label = "Kernel",
                 value = shortKernel,
                 accent = DataAccent,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { kernelExpanded = !kernelExpanded }
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clickable { }
             )
-        }
-        if (kernelExpanded && rawKernel != null) {
-            SysPerfNoteText(rawKernel)
         }
     }
 }
 
+@Composable
+private fun AllVitalsRingsCard(
+    battery: BatteryMetrics,
+    thermal: ThermalMetrics,
+    modifier: Modifier = Modifier
+) {
+    @Composable
+    fun tempColor(value: Float?): Color = when {
+        value == null -> MaterialTheme.colorScheme.outline
+        value < 45f -> EmeraldPrimary
+        value <= 65f -> WarningAmber
+        else -> BlockedRed
+    }
+
+    PerfSectionCard(
+        accent = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SysPerfCardHeader(
+                title = "Live vitals",
+                subtitle = null,
+                icon = null,
+                accent = MaterialTheme.colorScheme.primary,
+                titleFontSize = 14.sp
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                VitalMeterRow(
+                    icon = Icons.Rounded.DeveloperBoard,
+                    label = "CPU",
+                    value = thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—",
+                    fraction = thermal.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0f, 1f) },
+                    accent = tempColor(thermal.cpuTemperatureCelsius)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                VitalMeterRow(
+                    icon = Icons.Rounded.Memory,
+                    label = "GPU",
+                    value = thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—",
+                    fraction = thermal.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0f, 1f) },
+                    accent = tempColor(thermal.gpuTemperatureCelsius)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                VitalMeterRow(
+                    icon = Icons.Rounded.Thermostat,
+                    label = "Temp",
+                    value = battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—",
+                    fraction = battery.temperatureCelsius?.let { (it / 95f).coerceIn(0f, 1f) },
+                    accent = tempColor(battery.temperatureCelsius)
+                )
+            }
+        }
+    }
+}
+}
+
+@Composable
+private fun VitalMeterRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    fraction: Float?,
+    accent: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Text(text = value, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+        }
+        val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+        Canvas(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+            val r = size.height / 2f
+            drawRoundRect(color = trackColor, size = size, cornerRadius = CornerRadius(r, r))
+            val frac = (fraction ?: 0f).coerceIn(0f, 1f)
+            if (frac > 0.004f) {
+                val fillW = (size.width * frac).coerceAtLeast(size.height)
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(colors = listOf(accent.copy(alpha = 0.55f), accent), endX = fillW),
+                    size = Size(fillW, size.height),
+                    cornerRadius = CornerRadius(r, r)
+                )
+            }
+        }
+    }
+}
 @Composable
 private fun HeroGauge(
     fraction: Float?,
@@ -543,9 +616,10 @@ private fun HeroGauge(
 @Composable
 private fun RuntimeStatusCard(
     uiState: FirewallUiState,
-    onOpenServices: () -> Unit
+    onOpenServices: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val entries = buildRuntimeStatusEntries(uiState)
+    val entries = buildRuntimeStatusEntries(uiState, compact = true)
     val healthy = entries.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
     val headline = when {
         healthy == entries.size -> EmeraldPrimary
@@ -556,7 +630,8 @@ private fun RuntimeStatusCard(
     PerfSectionCard(
         accent = headline,
         testTag = "sysperf_bento_services_card",
-        onClick = onOpenServices
+        onClick = onOpenServices,
+        modifier = modifier
     ) {
         SysPerfCardHeader(
             title = "NetGate Runtime Status",
@@ -566,35 +641,19 @@ private fun RuntimeStatusCard(
             trailing = { SysPerfStatusPill(label = "$healthy/${entries.size}", accent = headline) }
         )
 
-        // One segment per service, coloured by its state.
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-        ) {
-            val gap = 4.dp.toPx()
-            val segW = (size.width - gap * (entries.size - 1)) / entries.size
-            entries.forEachIndexed { i, e ->
-                drawRoundRect(
-                    color = e.accent,
-                    topLeft = Offset(i * (segW + gap), 0f),
-                    size = Size(segW, size.height),
-                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                )
-            }
-        }
-
-        entries.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { e ->
+        entries.chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { e ->
                     PerfStatusChip(
                         title = e.label,
                         value = e.status,
                         accent = e.accent,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(56.dp)
                     )
                 }
-                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                repeat(4 - row.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -605,93 +664,134 @@ private fun RuntimeStatusCard(
 // -----------------------------------------------------------------------------
 
 @Composable
-private fun BatteryMonitorCard(battery: BatteryMetrics) {
+private fun BatteryMonitorCard(
+    battery: BatteryMetrics,
+    onInfoClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val accent = batteryAccentColor(battery)
-    val power = if (battery.currentMa != null && battery.voltageMv != null) {
-        String.format(Locale.US, "%.0f mW", (battery.currentMa * battery.voltageMv) / 1000f)
+    val statusText = if (battery.chargingStatus == "Charging" && battery.chargingSource != null) {
+        "Charging (${battery.chargingSource})"
     } else {
-        "—"
+        battery.chargingStatus.ifBlank { "Unavailable" }
     }
 
     PerfSectionCard(
         accent = accent,
-        testTag = "sysperf_bento_battery_card"
+        testTag = "sysperf_bento_battery_card",
+        modifier = modifier
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_battery_monitor_details_card"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SysPerfCardHeader(
-                title = "Battery Monitor",
-                subtitle = "System-level power & sensor telemetry",
-                icon = Icons.Rounded.BatteryChargingFull,
-                accent = accent,
-                trailing = {
-                    SysPerfStatusPill(
-                        label = battery.chargingStatus.ifBlank { "Unavailable" },
-                        accent = accent
-                    )
+        SysPerfCardHeader(
+            title = "Battery Monitor",
+            subtitle = "Power & sensors",
+            icon = null,
+            accent = accent,
+            titleFontSize = 14.sp,
+            trailing = {
+                IconButton(onClick = onInfoClick, modifier = Modifier.size(20.dp).testTag("sysperf_all_vitals_battery_info_button")) {
+                    Icon(imageVector = Icons.Rounded.Info, contentDescription = "Info", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
-            )
+            }
+        )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Row(
+            modifier = Modifier
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(84.dp)
+                    .wrapContentHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 PerfRingGauge(
                     fraction = battery.levelPercent?.let { it / 100f },
                     accent = accent,
                     centerText = battery.levelPercent?.let { "$it%" } ?: "—",
                     caption = fmtTemp(battery.temperatureCelsius),
-                    size = 108.dp
+                    size = 84.dp,
+                    strokeWidth = 8.dp
                 )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PerfMetricTile(
-                        label = "Voltage",
-                        value = battery.voltageMv?.let { "$it mV" } ?: "—",
-                        accent = WifiAccent,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    PerfMetricTile(
-                        label = "Current",
-                        value = battery.currentMa?.let { "$it mA" } ?: "—",
-                        accent = DataAccent,
-                        modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .wrapContentHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BatteryInfoTile(
+                    label = "Voltage",
+                    value = battery.voltageMv?.toString() ?: "—",
+                    unit = if (battery.voltageMv != null) "mV" else null,
+                    accent = WifiAccent
+                )
+                BatteryInfoTile(
+                    label = "Health",
+                    value = battery.health ?: "—",
+                    unit = null,
+                    accent = DataAccent
+                )
+                BatteryInfoTile(
+                    label = "Source",
+                    value = battery.chargingSource ?: "Battery",
+                    unit = null,
+                    accent = EmeraldPrimary
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun BatteryInfoTile(
+    label: String,
+    value: String,
+    unit: String?,
+    accent: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                if (unit != null) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PerfMetricTile(
-                    label = "Temperature",
-                    value = fmtTemp(battery.temperatureCelsius),
-                    accent = WarningAmber,
-                    modifier = Modifier.weight(1f)
-                )
-                PerfMetricTile(
-                    label = "Est. power draw",
-                    value = power,
-                    accent = accent,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            SysPerfInfoRow("Charging source", battery.chargingSource ?: "—", showDivider = true)
-            SysPerfInfoRow("Health", battery.health ?: "—", showDivider = true)
-            SysPerfInfoRow("Technology", battery.technology ?: "—", showDivider = true)
-            SysPerfInfoRow("Current (avg)", battery.currentAvgMa?.let { "$it mA" } ?: "—")
-
-            SysPerfNoteText(
-                "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available."
-            )
-            SysPerfNoteText(
-                "Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature."
-            )
         }
     }
 }
@@ -703,117 +803,172 @@ private fun BatteryMonitorCard(battery: BatteryMetrics) {
 @Composable
 private fun AppMemoryCard(
     deviceInfo: DeviceInfo?,
-    onClick: () -> Unit
+    ramFraction: Float?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val ramFraction = deviceInfo?.let {
-        if (!it.memoryInfoAvailable) null
-        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
-            it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-    }
-    val accent = perfLoadColor(ramFraction)
-    val javaColor = MaterialTheme.colorScheme.primary
-    val nativeColor = WarningAmber
-    val otherColor = WifiAccent
+    val accent = WarningAmber
+    val ramColor = perfLoadColor(ramFraction)
 
     PerfSectionCard(
         accent = accent,
         testTag = "sysperf_bento_memory_card",
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier
     ) {
-        SysPerfCardHeader(
-            title = "NetGate App Memory",
-            subtitle = "Process footprint, heaps & system RAM",
-            icon = Icons.Rounded.Memory,
-            accent = accent
-        )
-        if (deviceInfo == null) {
-            Text(
-                text = "Loading…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(
+            modifier = Modifier.fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            SysPerfCardHeader(
+                title = "App Memory",
+                subtitle = null,
+                icon = Icons.Rounded.Memory,
+                accent = accent,
+                titleFontSize = 14.sp
             )
-        } else {
-            val process = deviceInfo.processMemoryBytes.coerceAtLeast(1L).toFloat()
-            val javaFrac = (deviceInfo.javaHeapUsedBytes / process).coerceIn(0f, 1f)
-            val nativeFrac = (deviceInfo.nativeHeapUsedBytes / process).coerceIn(0f, (1f - javaFrac).coerceAtLeast(0f))
-            val otherFrac = (1f - javaFrac - nativeFrac).coerceAtLeast(0f)
-
-            Text(
-                text = formatBytes(deviceInfo.processMemoryBytes),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = accent
-            )
-            PerfStackedBar(
-                segments = listOf(
-                    PerfSegment("Java", javaFrac, javaColor),
-                    PerfSegment("Native", nativeFrac, nativeColor),
-                    PerfSegment("Other", otherFrac, otherColor)
+            if (deviceInfo == null) {
+                Text(
+                    text = "Loading…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ChartLegendItem("Java ${formatBytes(deviceInfo.javaHeapUsedBytes)}", javaColor)
-                ChartLegendItem("Native ${formatBytes(deviceInfo.nativeHeapUsedBytes)}", nativeColor)
-                ChartLegendItem("Other", otherColor)
+            } else {
+                val process = deviceInfo.processMemoryBytes.coerceAtLeast(1L).toFloat()
+                val javaFrac = (deviceInfo.javaHeapUsedBytes / process).coerceIn(0f, 1f)
+                val nativeFrac = (deviceInfo.nativeHeapUsedBytes / process).coerceIn(0f, (1f - javaFrac).coerceAtLeast(0f))
+                val otherFrac = (1f - javaFrac - nativeFrac).coerceAtLeast(0f)
+
+                Text(
+                    text = formatBytes(deviceInfo.processMemoryBytes),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = accent
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChartLegendItem("Java", MaterialTheme.colorScheme.primary)
+                        ChartLegendItem("Native", WarningAmber)
+                        ChartLegendItem("Other", WifiAccent)
+                    }
+                    PerfStackedBar(
+                        segments = listOf(
+                            PerfSegment("Java", javaFrac, MaterialTheme.colorScheme.primary),
+                            PerfSegment("Native", nativeFrac, WarningAmber),
+                            PerfSegment("Other", otherFrac, WifiAccent)
+                        ),
+                        barHeight = 8.dp
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PerfMeterBar(
+                        label = "System RAM",
+                        valueText = ramFraction?.let { "${(it * 100).toInt()}%" } ?: "—",
+                        fraction = ramFraction,
+                        accent = ramColor
+                    )
+                    Text(
+                        text = if (deviceInfo.memoryInfoAvailable) "Total: ${formatBytes(deviceInfo.totalRamBytes)} / Avail: ${formatBytes(deviceInfo.availableRamBytes)}" else "System RAM: Unavailable",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
-            PerfMeterBar(
-                label = "System RAM in use",
-                valueText = ramFraction?.let { "${(it * 100).toInt()}%" } ?: "—",
-                fraction = ramFraction,
-                accent = accent
-            )
-            Text(
-                text = if (deviceInfo.memoryInfoAvailable) "Total: ${formatBytes(deviceInfo.totalRamBytes)} / Avail: ${formatBytes(deviceInfo.availableRamBytes)}" else "System RAM: Unavailable",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
 
-// -----------------------------------------------------------------------------
-// 5. THERMAL MONITOR
-// -----------------------------------------------------------------------------
-
 @Composable
 private fun ThermalMonitorCard(
     thermal: ThermalMetrics,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val accent = thermalAccentColor(thermal)
-    val headroom = thermal.headroom
-    val headroomText = headroom?.let { String.format(Locale.US, "%.2f", it) } ?: "Unavailable"
-    val statusText = thermal.statusLabel.ifBlank { "Unavailable" }
+    val statusLabel = thermal.statusLabel.ifBlank { "Unavailable" }
+    val statusText = if (statusLabel == "None") "Not available" else statusLabel
+    val hasData = thermal.cpuTemperatureCelsius != null || thermal.gpuTemperatureCelsius != null || thermal.skinTemperatureCelsius != null
 
     PerfSectionCard(
         accent = accent,
         testTag = "sysperf_bento_thermals_card",
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier
     ) {
-        SysPerfCardHeader(
-            title = "Device Thermal Monitor",
-            subtitle = "Thermal headroom: $headroomText (Status: $statusText)",
-            icon = Icons.Rounded.Thermostat,
-            accent = accent,
-            trailing = { SysPerfStatusPill(label = statusText, accent = accent) }
-        )
-        PerfMeterBar(
-            label = "Headroom",
-            valueText = headroomText,
-            fraction = headroom?.coerceIn(0f, 1f),
-            accent = if (headroom != null) perfLoadColor(headroom.coerceIn(0f, 1f)) else accent
-        )
-        listOf(
-            Triple("CPU", thermal.cpuTemperatureCelsius, BlockedRed),
-            Triple("GPU", thermal.gpuTemperatureCelsius, WarningAmber),
-            Triple("Skin", thermal.skinTemperatureCelsius, WifiAccent)
-        ).forEach { (label, temp, color) ->
-            PerfMeterBar(
-                label = label,
-                valueText = fmtTemp(temp),
-                fraction = temp?.let { (it / 95f).coerceIn(0.03f, 1f) },
-                accent = color
-            )
+        Column(
+            modifier = Modifier.fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Device Thermal",
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    PerfMeterBar(
+                        label = "CPU",
+                        valueText = if (hasData) fmtTemp(thermal.cpuTemperatureCelsius) else "—",
+                        fraction = if (hasData) thermal.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
+                        accent = BlockedRed,
+                        barHeight = 6.dp,
+                        valueFontSize = 12.sp
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    PerfMeterBar(
+                        label = "GPU",
+                        valueText = if (hasData) fmtTemp(thermal.gpuTemperatureCelsius) else "—",
+                        fraction = if (hasData) thermal.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
+                        accent = WarningAmber,
+                        barHeight = 6.dp,
+                        valueFontSize = 12.sp
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    PerfMeterBar(
+                        label = "Surface",
+                        valueText = if (hasData) fmtTemp(thermal.skinTemperatureCelsius) else "—",
+                        fraction = if (hasData) thermal.skinTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
+                        accent = WifiAccent,
+                        barHeight = 6.dp,
+                        valueFontSize = 12.sp
+                    )
+                }
+            }
         }
     }
 }
@@ -825,81 +980,95 @@ private fun ThermalMonitorCard(
 @Composable
 private fun CpuRuntimeCard(
     deviceInfo: DeviceInfo?,
-    history: List<SystemHistorySample>,
-    onClick: () -> Unit
+    cpuDeltas: List<Float>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val accent = WifiAccent
-    val samples = history.takeLast(30)
-    val deltas = if (samples.size >= 2) {
-        samples.zipWithNext { a, b -> (b.cpuTimeMs - a.cpuTimeMs).coerceAtLeast(0L).toFloat() }
-    } else {
-        emptyList()
-    }
 
     PerfSectionCard(
         accent = accent,
         testTag = "sysperf_bento_cpu_card",
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier
     ) {
         SysPerfCardHeader(
             title = "CPU & App Runtime",
-            subtitle = "Process CPU step per 2 s (estimate)",
+            subtitle = "Process CPU step per 2 s",
             icon = Icons.Rounded.DeveloperBoard,
             accent = accent,
-            trailing = {
-                deltas.lastOrNull()?.let {
-                    SysPerfStatusPill(label = "${it.toInt()} ms", accent = accent)
+            titleFontSize = 14.sp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(0.55f)
+                    .wrapContentHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (cpuDeltas.size >= 2) {
+                    PerfAreaChart(
+                        series = listOf(
+                            PerfSeries(
+                                label = "",
+                                color = accent,
+                                values = cpuDeltas,
+                                filled = true
+                            )
+                        ),
+                        height = 76.dp,
+                        showLegend = false,
+                        modifier = Modifier.defaultMinSize(minHeight = 76.dp)
+                    )
+                    val avgMs = cpuDeltas.average()
+                    val minMs = cpuDeltas.min()
+                    val maxMs = cpuDeltas.max()
+                    fun fmtSec(ms: Double): String = String.format(Locale.US, "%.1f s", ms / 1000.0)
+                    Text(
+                        text = "Avg ${fmtSec(avgMs)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Min ${fmtSec(minMs.toDouble())} · Max ${fmtSec(maxMs.toDouble())}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                } else {
+                    SysPerfNoteText("Collecting CPU samples (updates every 2s)…")
                 }
             }
-        )
-        if (deltas.size >= 2) {
-            PerfAreaChart(
-                series = listOf(
-                    PerfSeries(
-                        label = "CPU step (ms / 2 s)",
-                        color = accent,
-                        values = deltas,
-                        min = 0f,
-                        filled = true
-                    )
-                ),
-                height = 104.dp
-            )
-            Text(
-                text = "Min ${deltas.min().toInt()} • Avg ${deltas.average().toInt()} • Max ${deltas.max().toInt()} ms",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            SysPerfNoteText("Collecting CPU samples (updates every 2s)…")
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PerfMetricTile(
-                label = "Process CPU time",
-                value = deviceInfo?.let { "${it.processCpuTimeMs} ms" } ?: "—",
-                accent = accent,
-                modifier = Modifier.weight(1f)
-            )
-            PerfMetricTile(
-                label = "App uptime",
-                value = deviceInfo?.let { formatDuration(it.appUptimeMs) } ?: "—",
-                accent = EmeraldPrimary,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PerfMetricTile(
-                label = "App threads",
-                value = deviceInfo?.threadCount?.toString() ?: "—",
-                accent = DataAccent,
-                modifier = Modifier.weight(1f)
-            )
-            PerfMetricTile(
-                label = "Open FDs",
-                value = deviceInfo?.openFileDescriptorCount?.toString() ?: "—",
-                accent = WarningAmber,
-                modifier = Modifier.weight(1f)
-            )
+            Column(
+                modifier = Modifier
+                    .weight(0.45f)
+                    .wrapContentHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PerfMetricTile(
+                    label = "App uptime",
+                    value = deviceInfo?.let { formatDuration(it.appUptimeMs) } ?: "—",
+                    accent = EmeraldPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                )
+                PerfMetricTile(
+                    label = "Open FDs",
+                    value = deviceInfo?.openFileDescriptorCount?.toString() ?: "—",
+                    accent = WarningAmber,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                )
+            }
         }
     }
 }

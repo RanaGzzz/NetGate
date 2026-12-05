@@ -56,6 +56,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.system.BatteryMetrics
 import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.ui.theme.BlockedRed
@@ -74,6 +76,8 @@ internal fun SysPerfCardHeader(
     subtitle: String? = null,
     icon: ImageVector? = null,
     accent: Color = MaterialTheme.colorScheme.primary,
+    titleFontSize: TextUnit = 14.sp,
+    titleMaxLines: Int = 1,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
@@ -90,35 +94,35 @@ internal fun SysPerfCardHeader(
                     shape = CircleShape,
                     color = accent.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
             }
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = titleFontSize),
                     fontWeight = FontWeight.SemiBold,
                     color = if (icon != null) accent else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().autoMarquee()
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

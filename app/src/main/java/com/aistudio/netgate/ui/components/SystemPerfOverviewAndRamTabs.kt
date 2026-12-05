@@ -395,7 +395,7 @@ internal data class RuntimeStatusEntry(
 )
 
 @Composable
-internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeStatusEntry> {
+internal fun buildRuntimeStatusEntries(uiState: FirewallUiState, compact: Boolean = false): List<RuntimeStatusEntry> {
     val vpnRunning = uiState.vpnRuntimeState.isServiceRunning
     val fwEnabled = uiState.preferences.isFirewallEnabled
     val monRunning = uiState.liveTelemetry.isMonitorServiceRunning
@@ -409,7 +409,7 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
         RuntimeStatusEntry(
             number = 1,
             id = LiveServiceId.VPN_SERVICE,
-            label = "VPN service",
+            label = if (compact) "VPN" else "VPN service",
             status = if (vpnRunning) "Running" else "Stopped",
             accent = if (vpnRunning) EmeraldPrimary else BlockedRed,
             actionLabel = if (vpnRunning) "Manage" else "Connect"
@@ -425,45 +425,45 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState): List<RuntimeSt
         RuntimeStatusEntry(
             number = 3,
             id = LiveServiceId.NETWORK_MONITOR,
-            label = "Network monitoring",
+            label = if (compact) "Network" else "Network monitoring",
             status = if (monRunning) "Running" else "Stopped",
             accent = if (monRunning) EmeraldPrimary else BlockedRed
         ),
         RuntimeStatusEntry(
             number = 4,
             id = LiveServiceId.HOTSPOT,
-            label = "Hotspot proxy",
+            label = if (compact) "Hotspot" else "Hotspot proxy",
             status = if (hsRunning) "Running" else "Stopped",
             accent = if (hsRunning) EmeraldPrimary else BlockedRed
         ),
         RuntimeStatusEntry(
             number = 5,
             id = LiveServiceId.DNS,
-            label = "DNS protection",
-            status = if (dohEnabled) "DoH enabled" else "Standard",
+            label = if (compact) "DNS" else "DNS protection",
+            status = if (compact) { if (dohEnabled) "DoH on" else "DoH off" } else if (dohEnabled) "DoH enabled" else "Standard",
             accent = if (dohEnabled) EmeraldPrimary else WarningAmber,
             actionLabel = "Configure"
         ),
         RuntimeStatusEntry(
             number = 6,
             id = LiveServiceId.DPI,
-            label = "DPI engine",
-            status = dpiMode,
+            label = if (compact) "DPI" else "DPI engine",
+            status = if (compact) { if (dpiActive) "On" else "Off" } else dpiMode,
             accent = if (dpiActive) WifiAccent else MaterialTheme.colorScheme.outline,
             actionLabel = "Configure"
         ),
         RuntimeStatusEntry(
             number = 7,
             id = LiveServiceId.NETWORK_MONITOR,
-            label = "Connection monitoring",
+            label = if (compact) "Conn mon" else "Connection monitoring",
             status = if (connSupported) "Supported" else "Unsupported",
             accent = if (connSupported) EmeraldPrimary else BlockedRed
         ),
         RuntimeStatusEntry(
             number = 8,
             id = LiveServiceId.AUTOMATION,
-            label = "Active monitoring tasks",
-            status = "${uiState.allManagedApps.size} apps tracked",
+            label = if (compact) "Tracked" else "Active monitoring tasks",
+            status = if (compact) "${uiState.allManagedApps.size} apps" else "${uiState.allManagedApps.size} apps tracked",
             accent = WifiAccent
         )
     )
