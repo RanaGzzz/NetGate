@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
@@ -136,6 +137,8 @@ fun FirewallSettingsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
+    val appLockProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
+    val appLockBiometricAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(BackgroundPowerHelper.isIgnoringBatteryOptimizations(context))
     }
@@ -151,6 +154,7 @@ fun FirewallSettingsSheet(
     var architectureExpanded by rememberSaveable { mutableStateOf(false) }
     var logsExpanded by rememberSaveable { mutableStateOf(false) }
     var protectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var appLockExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable {
         mutableStateOf(appUpdateState.status == AppUpdateStatus.UPDATE_AVAILABLE)
     }
@@ -614,6 +618,61 @@ fun FirewallSettingsSheet(
                                     }
                                 }
                             }
+
+                            SettingsAccordionCard(
+                                title = "App Lock",
+                                summary = "Require biometric or device credential to open NetGate",
+                                icon = Icons.Rounded.Lock,
+                                iconAccent = MaterialTheme.colorScheme.primary,
+                                statusLabel = if (appLockProtected) "Enabled" else "Disabled",
+                                statusAccent = if (appLockProtected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                expanded = appLockExpanded,
+                                onToggleExpand = { appLockExpanded = !appLockExpanded },
+                                modifier = Modifier.testTag("settings_app_lock"),
+                                headerModifier = Modifier
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Status: ${if (appLockProtected) "Enabled" else "Disabled"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("settings_app_lock_status")
+                                    )
+                                    Text(
+                                        text = "Biometric/device credential: ${if (appLockBiometricAvailable) "Available" else "Unavailable"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FilledTonalButton(
+                                        onClick = onOpenAdvancedProtection,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Open App Lock Settings",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             Spacer(modifier = Modifier.height(12.dp))
 

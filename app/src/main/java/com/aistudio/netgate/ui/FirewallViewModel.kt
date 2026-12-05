@@ -296,6 +296,8 @@ data class FirewallUiState(
 
 class FirewallViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val startupEnrollmentChanged = com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)
+
     init {
         com.aistudio.netgate.security.SecurityEventLog.init(application)
         val prefs = application.getSharedPreferences("netgate_biometric", android.content.Context.MODE_PRIVATE)
@@ -307,7 +309,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 "available=$nowAvailable"
             )
         }
-        if (nowAvailable && com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)) {
+        if (nowAvailable && startupEnrollmentChanged) {
             com.aistudio.netgate.security.SecurityEventLog.record(
                 "BIOMETRIC_ENROLLMENT_CHANGED",
                 "biometric enrollment changed"
@@ -349,8 +351,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val selectedPackagesFlow = MutableStateFlow<Set<String>>(emptySet())
     private val inspectedPackageFlow = MutableStateFlow<String?>(null)
     private val isSettingsOpenFlow = MutableStateFlow(false)
-    private val isAppLockedFlow = MutableStateFlow(false)
+    private val isAppLockedFlow = MutableStateFlow(
+        com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")
+    )
     val isAppLocked: StateFlow<Boolean> = isAppLockedFlow.asStateFlow()
+    init {
+        if (startupEnrollmentChanged && com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")) {
+            lockApp()
+        }
+    }
     fun lockApp() { isAppLockedFlow.value = true }
     fun unlockApp() { isAppLockedFlow.value = false }
     private val isConnectionInfoOpenFlow = MutableStateFlow(false)

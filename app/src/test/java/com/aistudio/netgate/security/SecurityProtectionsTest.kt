@@ -96,4 +96,13 @@ class SecurityProtectionsTest {
         assertFalse(DnsPrivacyPolicy.isPrivateTransport("https://dns.example/dns-query", false))
         assertEquals("secret-token", DnsPrivacyPolicy.redactForExport("secret-token"))
     }
+
+    
+    @Test
+    fun appLockProtectedActionsRequireSuccessfulAuthentication() {
+        assertTrue(BiometricLockPolicy.shouldRequireUnlock(true, true, true))
+        assertFalse(BiometricLockPolicy.shouldRequireUnlock(true, true, false))
+        assertFalse(BiometricLockPolicy.shouldRequireUnlock(true, false, true))
+        assertFalse(BiometricLockPolicy.shouldRequireUnlock(false, true, true))
+    }
 }

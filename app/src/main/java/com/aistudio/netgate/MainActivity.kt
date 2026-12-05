@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -49,7 +49,7 @@ import com.aistudio.netgate.ui.components.LocalBottomNavConfig
 import com.aistudio.netgate.ui.components.StartupSplashOverlay
 import com.aistudio.netgate.ui.theme.NetGateTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private var pendingDestination by mutableStateOf<AppDestination?>(null)
     private var pendingVpnConsentRequest by mutableStateOf(false)

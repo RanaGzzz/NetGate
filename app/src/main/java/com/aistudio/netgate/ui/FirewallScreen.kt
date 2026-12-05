@@ -208,13 +208,19 @@ fun FirewallScreen(
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
     val appLockAreaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
     val biometricAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
-    LaunchedEffect(Unit) {
-        if (appLockAreaProtected && biometricAvailable) viewModel.lockApp()
+    LaunchedEffect(appLockAreaProtected, biometricAvailable) {
+        if (appLockAreaProtected) viewModel.lockApp()
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, appLockAreaProtected, biometricAvailable) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && appLockAreaProtected && biometricAvailable) {
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && appLockAreaProtected) {
+                if (com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(context)) {
+                    com.aistudio.netgate.security.SecurityEventLog.record(
+                        "BIOMETRIC_ENROLLMENT_CHANGED",
+                        "biometric enrollment changed"
+                    )
+                }
                 viewModel.lockApp()
             }
         }
@@ -2081,7 +2087,8 @@ private fun AppLockOverlay(
         ) {
             Text("NetGate is locked", style = MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(12.dp))
-            androidx.compose.material3.Button(onClick = {
+            androidx.compose.material3.Button(
+                onClick = {
                 val activity = context as? androidx.fragment.app.FragmentActivity
                 if (activity != null) {
                     com.aistudio.netgate.security.BiometricLockController.authenticate(
@@ -2093,9 +2100,12 @@ private fun AppLockOverlay(
                         }
                     )
                 } else {
-                    viewModel.unlockApp()
+                    com.aistudio.netgate.security.SecurityEventLog.record("APP_LOCK_FAILED", "activity unavailable")
                 }
-            }) { Text("Unlock") }
+            },
+                enabled = com.aistudio.netgate.security.BiometricLockController.isAvailable(context) &&
+                !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
+            ) { Text("Unlock") }
         }
     AppLockOverlay(isAppLocked = isAppLocked, context = context, viewModel = viewModel)
     }
