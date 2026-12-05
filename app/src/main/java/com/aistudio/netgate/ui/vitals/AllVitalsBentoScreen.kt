@@ -258,12 +258,7 @@ fun AllVitalsBentoGrid(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PerfMetricTile(
-                            label = "Device uptime",
-                            value = state.deviceUptime,
-                            accent = WifiAccent,
-                            modifier = Modifier.weight(1f)
-                        )
+                                                PerfMetricTile(label = "Uptime", value = state.deviceUptime, accent = WifiAccent, modifier = Modifier.weight(1f))
                         PerfMetricTile(
                             label = "Kernel (tap)",
                             value = state.kernelVersion,
@@ -488,7 +483,7 @@ fun AllVitalsBentoGrid(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SysPerfCardHeader(
-                            title = "NetGate App Memory",
+                            title = "App Memory",
                             subtitle = "Process footprint, heaps & system RAM",
                             icon = Icons.Rounded.Memory,
                             accent = WarningAmber

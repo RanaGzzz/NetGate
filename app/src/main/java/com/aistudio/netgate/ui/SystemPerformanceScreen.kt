@@ -78,7 +78,7 @@ fun SystemPerformanceContent(
     val monitor = remember { SystemPerformanceMonitor(context) }
     val perfState by monitor.state.collectAsStateWithLifecycle()
     val trendSamples by monitor.trendSamples.collectAsStateWithLifecycle()
-    val portraitBottomPadding = rememberBottomNavClearancePadding()
+    val portraitBottomPadding = rememberBottomNavClearancePadding(extraPadding = 16.dp)
     var selectedTab by rememberSaveable { mutableStateOf(SystemPerfTab.ALL_VITALS) }
 
     DisposableEffect(monitor) {
