@@ -114,8 +114,9 @@ fun AllVitalsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp),
+                    .padding(top = 8.dp, bottom = contentBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 AllVitalsTabContent(
@@ -186,7 +187,7 @@ internal fun AllVitalsTabContent(
         },
         battery = com.aistudio.netgate.ui.vitals.BatteryTelemetryUi(
             percentage = b.levelPercent ?: 0,
-            tempCelsius = b.temperatureCelsius ?: 0f,
+            tempCelsius = b.temperatureCelsius,
             statusLabel = b.chargingStatus.ifBlank { "Unavailable" },
             voltageText = b.voltageMv?.let { "$it mV" } ?: "—",
             currentText = b.currentMa?.let { "$it mA" } ?: "—",
@@ -242,16 +243,11 @@ internal fun AllVitalsTabContent(
         )
     )
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_all_vitals_content")
     ) {
-        val gridModifier = if (maxHeight.value.isFinite()) {
-            Modifier.fillMaxSize()
-        } else {
-            Modifier.fillMaxWidth().heightIn(max = 10000.dp)
-        }
         com.aistudio.netgate.ui.vitals.AllVitalsBentoGrid(
             state = bentoState,
             onDiagnosticsClick = onOpenSelfTest,
@@ -262,7 +258,7 @@ internal fun AllVitalsTabContent(
             onMemoryClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
             onThermalsClick = { onSelectTab(SystemPerfTab.THERMALS) },
             onCpuClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
-            modifier = gridModifier
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

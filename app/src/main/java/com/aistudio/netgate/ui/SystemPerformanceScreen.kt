@@ -129,8 +129,9 @@ fun SystemPerformanceContent(
                 val contentModifier = if (selectedTab == SystemPerfTab.ALL_VITALS) {
                     Modifier
                         .fillMaxSize()
+                        .verticalScroll(scrollState)
                         .padding(horizontal = horizontalPadding)
-                        .padding(top = 8.dp)
+                        .padding(top = 8.dp, bottom = bottomClearance)
                 } else {
                     Modifier
                         .fillMaxSize()
