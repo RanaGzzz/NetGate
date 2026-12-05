@@ -52,6 +52,9 @@ subprojects {
 
         group == "org.apache.httpcomponents" && name == "httpclient" ->
           useVersion("4.5.14")
+
+        group == "com.squareup.wire" && name == "wire-runtime" ->
+          useVersion("6.4.5")
       }
     }
   }
