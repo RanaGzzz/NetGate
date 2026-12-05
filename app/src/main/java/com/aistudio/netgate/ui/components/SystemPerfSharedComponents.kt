@@ -55,8 +55,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.system.BatteryMetrics
 import com.aistudio.netgate.system.SystemHistorySample
@@ -78,6 +80,12 @@ internal fun SysPerfCardHeader(
     accent: Color = MaterialTheme.colorScheme.primary,
     titleFontSize: TextUnit = 14.sp,
     titleMaxLines: Int = 1,
+    titleSoftWrap: Boolean = true,
+    titleOverflow: TextOverflow = TextOverflow.Ellipsis,
+    titleAutoSize: TextAutoSize? = null,
+    subtitleSoftWrap: Boolean = true,
+    subtitleOverflow: TextOverflow = TextOverflow.Ellipsis,
+    subtitleAutoSize: TextAutoSize? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
@@ -114,7 +122,9 @@ internal fun SysPerfCardHeader(
                     fontWeight = FontWeight.SemiBold,
                     color = if (icon != null) accent else MaterialTheme.colorScheme.onSurface,
                     maxLines = titleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = titleSoftWrap,
+                    overflow = titleOverflow,
+                    autoSize = titleAutoSize,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -123,7 +133,9 @@ internal fun SysPerfCardHeader(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = subtitleSoftWrap,
+                        overflow = subtitleOverflow,
+                        autoSize = subtitleAutoSize
                     )
                 }
             }
@@ -500,20 +512,30 @@ internal fun MultiMetricTrendChart(
 @Composable
 internal fun ChartLegendItem(
     label: String,
-    color: Color
+    color: Color,
+    dotSize: Dp = 8.dp,
+    gap: Dp = 5.dp,
+    fontSize: TextUnit = 11.sp,
+    softWrap: Boolean = true,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+    autoSize: TextAutoSize? = null
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(dotSize)
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(gap))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = softWrap,
+            overflow = overflow,
+            autoSize = autoSize
         )
     }
 }

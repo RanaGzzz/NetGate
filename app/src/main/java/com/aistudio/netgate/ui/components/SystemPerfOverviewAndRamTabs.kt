@@ -455,7 +455,7 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState, compact: Boolea
         RuntimeStatusEntry(
             number = 7,
             id = LiveServiceId.NETWORK_MONITOR,
-            label = if (compact) "Conn mon" else "Connection monitoring",
+            label = if (compact) "Conn" else "Connection monitoring",
             status = if (connSupported) "Supported" else "Unsupported",
             accent = if (connSupported) EmeraldPrimary else BlockedRed
         ),

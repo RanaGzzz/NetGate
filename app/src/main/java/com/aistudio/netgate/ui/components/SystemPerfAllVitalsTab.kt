@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.system.BatteryMetrics
@@ -846,10 +847,10 @@ private fun AppMemoryCard(
                     color = accent
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChartLegendItem("Java", MaterialTheme.colorScheme.primary)
-                        ChartLegendItem("Native", WarningAmber)
-                        ChartLegendItem("Other", WifiAccent)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChartLegendItem("Java", MaterialTheme.colorScheme.primary, dotSize = 5.dp, gap = 3.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
+                        ChartLegendItem("Native", WarningAmber, dotSize = 5.dp, gap = 3.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
+                        ChartLegendItem("Other", WifiAccent, dotSize = 5.dp, gap = 3.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
                     }
                     PerfStackedBar(
                         segments = listOf(
@@ -867,12 +868,37 @@ private fun AppMemoryCard(
                         fraction = ramFraction,
                         accent = ramColor
                     )
-                    Text(
-                        text = if (deviceInfo.memoryInfoAvailable) "Total: ${formatBytes(deviceInfo.totalRamBytes)} / Avail: ${formatBytes(deviceInfo.availableRamBytes)}" else "System RAM: Unavailable",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    if (deviceInfo.memoryInfoAvailable) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Total ${formatBytes(deviceInfo.totalRamBytes)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
+                            )
+                            Text(
+                                text = "Available ${formatBytes(deviceInfo.availableRamBytes)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "System RAM: Unavailable",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip
+                        )
+                    }
                 }
             }
         }
@@ -906,15 +932,19 @@ private fun ThermalMonitorCard(
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Clip,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 1.sp)
                 )
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
                 )
             }
             Column(
@@ -931,11 +961,11 @@ private fun ThermalMonitorCard(
                 ) {
                     PerfMeterBar(
                         label = "CPU",
-                        valueText = if (hasData) fmtTemp(thermal.cpuTemperatureCelsius) else "—",
+                        valueText = if (hasData) thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
                         fraction = if (hasData) thermal.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
                         accent = BlockedRed,
                         barHeight = 6.dp,
-                        valueFontSize = 12.sp
+                        valueFontSize = 11.sp
                     )
                 }
                 Column(
@@ -946,11 +976,11 @@ private fun ThermalMonitorCard(
                 ) {
                     PerfMeterBar(
                         label = "GPU",
-                        valueText = if (hasData) fmtTemp(thermal.gpuTemperatureCelsius) else "—",
+                        valueText = if (hasData) thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
                         fraction = if (hasData) thermal.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
                         accent = WarningAmber,
                         barHeight = 6.dp,
-                        valueFontSize = 12.sp
+                        valueFontSize = 11.sp
                     )
                 }
                 Column(
@@ -961,11 +991,11 @@ private fun ThermalMonitorCard(
                 ) {
                     PerfMeterBar(
                         label = "Surface",
-                        valueText = if (hasData) fmtTemp(thermal.skinTemperatureCelsius) else "—",
+                        valueText = if (hasData) thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
                         fraction = if (hasData) thermal.skinTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
                         accent = WifiAccent,
                         barHeight = 6.dp,
-                        valueFontSize = 12.sp
+                        valueFontSize = 11.sp
                     )
                 }
             }
@@ -994,10 +1024,17 @@ private fun CpuRuntimeCard(
     ) {
         SysPerfCardHeader(
             title = "CPU & App Runtime",
-            subtitle = "Process CPU step per 2 s",
+            subtitle = "CPU step per 2 s",
             icon = Icons.Rounded.DeveloperBoard,
             accent = accent,
-            titleFontSize = 14.sp
+            titleFontSize = 13.sp,
+            titleMaxLines = 1,
+            titleSoftWrap = false,
+            titleOverflow = TextOverflow.Clip,
+            titleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+            subtitleSoftWrap = false,
+            subtitleOverflow = TextOverflow.Clip,
+            subtitleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
         )
         Row(
             modifier = Modifier
@@ -1008,7 +1045,7 @@ private fun CpuRuntimeCard(
         ) {
             Column(
                 modifier = Modifier
-                    .weight(0.55f)
+                    .weight(1f)
                     .wrapContentHeight(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1037,10 +1074,13 @@ private fun CpuRuntimeCard(
                         maxLines = 1
                     )
                     Text(
-                        text = "Min ${fmtSec(minMs.toDouble())} · Max ${fmtSec(maxMs.toDouble())}",
+                        text = "${String.format(Locale.US, "%.1f", minMs / 1000.0)}–${String.format(Locale.US, "%.1f", maxMs / 1000.0)} s",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
                     )
                 } else {
                     SysPerfNoteText("Collecting CPU samples (updates every 2s)…")
@@ -1048,14 +1088,21 @@ private fun CpuRuntimeCard(
             }
             Column(
                 modifier = Modifier
-                    .weight(0.45f)
+                    .width(72.dp)
                     .wrapContentHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PerfMetricTile(
-                    label = "App uptime",
+                    label = "Uptime",
                     value = deviceInfo?.let { formatDuration(it.appUptimeMs) } ?: "—",
                     accent = EmeraldPrimary,
+                    horizontalPadding = 8.dp,
+                    labelSoftWrap = false,
+                    labelOverflow = TextOverflow.Clip,
+                    labelAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp),
+                    valueSoftWrap = false,
+                    valueOverflow = TextOverflow.Clip,
+                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)
@@ -1064,6 +1111,13 @@ private fun CpuRuntimeCard(
                     label = "Open FDs",
                     value = deviceInfo?.openFileDescriptorCount?.toString() ?: "—",
                     accent = WarningAmber,
+                    horizontalPadding = 8.dp,
+                    labelSoftWrap = false,
+                    labelOverflow = TextOverflow.Clip,
+                    labelAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp),
+                    valueSoftWrap = false,
+                    valueOverflow = TextOverflow.Clip,
+                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)

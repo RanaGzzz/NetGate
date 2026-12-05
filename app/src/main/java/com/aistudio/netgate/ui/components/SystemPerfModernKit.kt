@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -386,8 +387,9 @@ internal fun PerfMeterBar(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -395,7 +397,12 @@ internal fun PerfMeterBar(
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = valueFontSize),
                 fontWeight = FontWeight.Bold,
                 color = if (fraction != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = valueFontSize, stepSize = 1.sp),
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
             )
         }
         Canvas(
@@ -427,7 +434,14 @@ internal fun PerfMetricTile(
     value: String,
     accent: Color,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    horizontalPadding: Dp = 12.dp,
+    labelSoftWrap: Boolean = true,
+    labelOverflow: TextOverflow = TextOverflow.Ellipsis,
+    labelAutoSize: TextAutoSize? = null,
+    valueSoftWrap: Boolean = true,
+    valueOverflow: TextOverflow = TextOverflow.Ellipsis,
+    valueAutoSize: TextAutoSize? = null
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -436,7 +450,7 @@ internal fun PerfMetricTile(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -454,16 +468,20 @@ internal fun PerfMetricTile(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = labelSoftWrap,
+                    overflow = labelOverflow,
+                    autoSize = labelAutoSize
                 )
             }
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                            Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = valueSoftWrap,
+                    overflow = valueOverflow,
+                    autoSize = valueAutoSize,
                     textAlign = TextAlign.Start
             )
         }
@@ -485,7 +503,7 @@ internal fun PerfStatusChip(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -495,13 +513,15 @@ internal fun PerfStatusChip(
                         .clip(CircleShape)
                         .background(accent)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 10.sp, stepSize = 1.sp),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -511,7 +531,10 @@ internal fun PerfStatusChip(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 1.sp),
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
