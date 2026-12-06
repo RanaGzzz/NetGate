@@ -17,7 +17,9 @@ data class TrendSample(
     val processCpuTimeMs: Long,
     val trafficRxBytes: Long?,
     val trafficTxBytes: Long?,
-    val restartCount: Int = 0
+    val restartCount: Int = 0,
+    val batteryPercent: Int? = null,
+    val batteryTempC: Float? = null
 )
 
 /**
@@ -45,6 +47,8 @@ class TrendStore(context: Context) {
                 .put("trafficRxBytes", sample.trafficRxBytes ?: JSONObject.NULL)
                 .put("trafficTxBytes", sample.trafficTxBytes ?: JSONObject.NULL)
                 .put("restartCount", sample.restartCount)
+                .put("batteryPercent", sample.batteryPercent ?: JSONObject.NULL)
+                .put("batteryTempC", sample.batteryTempC ?: JSONObject.NULL)
         )
         prefs.edit().putString(KEY_SAMPLES, next.toString()).apply()
     }
@@ -61,7 +65,9 @@ class TrendStore(context: Context) {
                         processCpuTimeMs = item.optLong("processCpuTimeMs"),
                         trafficRxBytes = if (item.isNull("trafficRxBytes")) null else item.optLong("trafficRxBytes"),
                         trafficTxBytes = if (item.isNull("trafficTxBytes")) null else item.optLong("trafficTxBytes"),
-                        restartCount = item.optInt("restartCount")
+                        restartCount = item.optInt("restartCount"),
+                        batteryPercent = if (item.isNull("batteryPercent")) null else item.optInt("batteryPercent"),
+                        batteryTempC = if (item.isNull("batteryTempC")) null else item.optDouble("batteryTempC").toFloat()
                     )
                 )
             }

@@ -1,393 +1,1194 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.aistudio.netgate.ui.components
 
+import android.content.Context
+import android.content.Intent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.aistudio.netgate.service.LiveServiceId
+import androidx.compose.ui.unit.sp
+import com.aistudio.netgate.service.ServiceEvent
+import com.aistudio.netgate.service.ServiceEventLog
 import com.aistudio.netgate.system.DeviceInfo
-import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
-import com.aistudio.netgate.ui.FirewallUiState
+import com.aistudio.netgate.system.TrendSample
+import com.aistudio.netgate.system.HourlyRollup
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+private data class ChartSeries(
+    val label: String,
+    val color: Color,
+    val values: List<Float?>,
+    val axis: ChartAxis = ChartAxis.LEFT,
+    val minFixed: Float? = null,
+    val maxFixed: Float? = null,
+    val filled: Boolean = false,
+    val unit: String? = null
+)
+
+private enum class ChartAxis { LEFT, RIGHT, HIDDEN }
 
 @Composable
 internal fun AppAndRamTabContent(
     perfState: SystemPerformanceState,
-    trendSamples: List<com.aistudio.netgate.system.TrendSample> = emptyList(),
+    trendSamples: List<TrendSample> = emptyList(),
+    hourlyRollups: List<HourlyRollup> = emptyList(),
+    events: List<com.aistudio.netgate.service.ServiceEvent>? = null,
     onClearHistory: () -> Unit,
     onOpenSelfTest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val d = perfState.deviceInfo
-    val deviceRamFraction = d?.let {
-        if (!it.memoryInfoAvailable) null
-        else ((it.totalRamBytes - it.availableRamBytes).coerceAtLeast(0L).toFloat() /
-            it.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-    }
+    val context = LocalContext.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_app_ram_content"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. CPU & App Runtime Summary Card (matching reference design)
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = DataAccent.copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_cpu_app_runtime_card")
+        CpuProcessHealthCard(perfState = perfState, trendSamples = trendSamples)
+        HistoricalAnalyticsCard(trendSamples = trendSamples, hourlyRollups = hourlyRollups)
+        DeviceHealthTimelineCard(
+            perfState = perfState,
+            trendSamples = trendSamples,
+            events = events,
+            onClearHistory = onClearHistory,
+            onOpenSelfTest = onOpenSelfTest,
+            context = context
+        )
+    }
+}
+
+@Composable
+private fun CpuProcessHealthCard(
+    perfState: SystemPerformanceState,
+    trendSamples: List<TrendSample>
+) {
+    val d = perfState.deviceInfo
+    FrostedSurface(
+        shape = RoundedCornerShape(24.dp),
+        borderAccent = DataAccent.copy(alpha = 0.50f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sysperf_cpu_process_health_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                SysPerfCardHeader(
-                    title = "CPU & App Runtime",
-                    subtitle = "Process memory, CPU & runtime breakdown",
-                    icon = Icons.Rounded.DeveloperBoard,
-                    accent = DataAccent,
-                    trailing = {
-                        if (d != null) {
-                            SysPerfStatusPill(
-                                label = "${d.processCpuTimeMs} ms",
-                                accent = DataAccent
+                Surface(
+                    shape = CircleShape,
+                    color = DataAccent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, DataAccent.copy(alpha = 0.40f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = DataAccent, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "CPU & Process Health",
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = DataAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "Process & runtime",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                LivePillAndUpdated(perfState = perfState)
+            }
+
+            if (d == null) {
+                Text("Loading…", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiTile(
+                        label = "CPU Time (est.)",
+                        value = String.format(Locale.US, "%,d ms", d.processCpuTimeMs),
+                        icon = Icons.Rounded.Speed,
+                        accent = DataAccent,
+                        modifier = Modifier.width(144.dp)
+                    )
+                    KpiTile(
+                        label = "Process RAM",
+                        value = formatBytes(d.processMemoryBytes),
+                        icon = Icons.Rounded.Memory,
+                        accent = WifiAccent,
+                        modifier = Modifier.width(144.dp)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiTile(
+                        label = "Threads",
+                        value = String.format(Locale.US, "%,d", d.threadCount),
+                        icon = Icons.Rounded.Layers,
+                        accent = EmeraldPrimary,
+                        modifier = Modifier.width(144.dp)
+                    )
+                    KpiTile(
+                        label = "Open FDs",
+                        value = String.format(Locale.US, "%,d", d.openFileDescriptorCount),
+                        icon = Icons.Rounded.Description,
+                        accent = WarningAmber,
+                        modifier = Modifier.width(144.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("CPU & Memory Trend", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Last 2 minutes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val samples = perfState.history.takeLast(60)
+                        val cpuVals: List<Float?> = buildList {
+                            add(null)
+                            for (i in 1 until samples.size) {
+                                val delta = (samples[i].cpuTimeMs - samples[i - 1].cpuTimeMs).coerceAtLeast(0L).toFloat()
+                                add(delta)
+                            }
+                        }
+                        val memVals: List<Float?> = samples.map { it.processMemoryBytes.toFloat() / 1048576f }
+                        if (samples.size < 2) {
+                            SysPerfNoteText("Collecting data…")
+                        } else {
+                            NetChart(
+                                height = 118.dp,
+                                series = listOf(
+                                    ChartSeries("CPU delta", EmeraldPrimary, cpuVals, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "ms/2s"),
+                                    ChartSeries("Process RAM", WifiAccent, memVals, ChartAxis.RIGHT, minFixed = 0f, unit = "MB")
+                                ),
+                                leftUnit = "ms/2s",
+                                rightUnit = "MB",
+                                xLabels = listOf("−120s", "−90s", "−60s", "−30s", "now")
+                            )
+                        }
+                        ChartLegend(listOf("CPU delta (ms/2s)" to EmeraldPrimary, "Process RAM (MB)" to WifiAccent))
+                    }
+                }
+
+                SectionHeader(icon = Icons.Rounded.DonutLarge, title = "Memory Breakdown", accent = WifiAccent)
+                MemoryBreakdownTile(d = d)
+                SectionHeader(icon = Icons.Rounded.Memory, title = "System RAM", accent = DataAccent)
+                SystemRamTile(d = d)
+                SectionHeader(icon = Icons.Rounded.Schedule, title = "Runtime Information", accent = EmeraldPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PerfMetricTile(
+                        label = "App Uptime",
+                        value = formatDuration(d.appUptimeMs),
+                        accent = EmeraldPrimary,
+                        modifier = Modifier.width(144.dp).height(52.dp)
+                    )
+                    PerfMetricTile(
+                        label = "Device Uptime",
+                        value = formatDuration(d.uptimeMs),
+                        accent = WifiAccent,
+                        modifier = Modifier.width(144.dp).height(52.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LivePillAndUpdated(perfState: SystemPerformanceState) {
+    val reduced = LocalReducedMotion.current
+    val infinite = rememberInfiniteTransition(label = "livePill")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "livePulse"
+    )
+    val dotAlpha = if (reduced) 1f else pulse
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val last = perfState.history.lastOrNull()?.timestampMs
+    val ago = if (last == null) 0 else ((now - last) / 1000L).coerceAtLeast(0L)
+    Column(horizontalAlignment = Alignment.End) {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = EmeraldPrimary.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.40f)),
+            modifier = Modifier
+                .width(62.dp)
+                .height(22.dp)
+                .testTag("sysperf_live_pill")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(EmeraldPrimary.copy(alpha = dotAlpha)))
+                Spacer(Modifier.width(4.dp))
+                Text("Live", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text(
+            text = "Updated ${ago}s ago",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("sysperf_updated_ago")
+        )
+    }
+}
+
+@Composable
+private fun KpiTile(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = modifier.height(56.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = CircleShape, color = accent.copy(alpha = 0.15f), border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)), modifier = Modifier.size(36.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                        minFontSize = 10.sp,
+                        maxFontSize = 14.sp,
+                        stepSize = 1.sp
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoryBreakdownTile(d: DeviceInfo) {
+    val process = d.processMemoryBytes.coerceAtLeast(1L).toFloat()
+    val java = d.javaHeapUsedBytes.toFloat().coerceIn(0f, process)
+    val native = d.nativeHeapUsedBytes.toFloat().coerceIn(0f, (process - java).coerceAtLeast(0f))
+    val other = (process - java - native).coerceAtLeast(0f)
+    val totalMb = process / (1024f * 1024f)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.matchParentSize()) {
+                    val stroke = 14.dp.toPx()
+                    val sizePx = Size(this.size.width - stroke, this.size.height - stroke)
+                    val topLeft = Offset(stroke / 2f, stroke / 2f)
+                    var start = -90f
+                    val segments = listOf(
+                        Triple(java / process, EmeraldPrimary, "Java Heap"),
+                        Triple(native / process, WarningAmber, "Native Heap"),
+                        Triple(other / process, WifiAccent, "Other")
+                    )
+                    segments.forEach { (frac, color, _) ->
+                        if (frac > 0f) {
+                            drawArc(color = color, startAngle = start, sweepAngle = frac * 360f, useCenter = false, topLeft = topLeft, size = sizePx, style = Stroke(width = stroke, cap = StrokeCap.Round))
+                            start += frac * 360f
+                        }
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(String.format(Locale.US, "%.1f", totalMb), style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), fontWeight = FontWeight.Bold)
+                    Text("MB", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MemoryBreakdownRow("Java Heap", java, process, EmeraldPrimary)
+                MemoryBreakdownRow("Native Heap", native, process, WarningAmber)
+                MemoryBreakdownRow("Other", other, process, WifiAccent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoryBreakdownRow(label: String, value: Float, total: Float, color: Color) {
+    val pct = if (total > 0f) (value / total * 100f) else 0f
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), maxLines = 1)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(formatBytes(value.toLong()), style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), fontWeight = FontWeight.SemiBold)
+            Text(String.format(Locale.US, "%.0f%%", pct), style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = color, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SystemRamTile(d: DeviceInfo) {
+    val frac = if (d.memoryInfoAvailable) {
+        ((d.totalRamBytes - d.availableRamBytes).coerceAtLeast(0L).toFloat() / d.totalRamBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    } else null
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = DataAccent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("System RAM", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Text(frac?.let { "${(it * 100).toInt()}% used" } ?: "Unavailable", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+            val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            Box(Modifier.fillMaxWidth().height(8.dp)) {
+                Canvas(Modifier.matchParentSize()) {
+                    val r = 4.dp.toPx()
+                    drawRoundRect(color = trackColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+                    if (frac != null) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(listOf(DataAccent, WifiAccent)),
+                            size = Size(size.width * frac, size.height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "${formatBytes(d.totalRamBytes)} total · ${formatBytes(d.availableRamBytes)} free",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollups: List<HourlyRollup>) {
+    var range by remember { mutableStateOf("1H") }
+    var metric by remember { mutableStateOf("CPU") }
+    val ranges = listOf("1H", "6H", "24H", "7D")
+    val metrics = listOf("CPU", "Memory", "Traffic", "Restarts")
+    val metricIcons = mapOf(
+        "CPU" to Icons.Rounded.Memory,
+        "Memory" to Icons.Rounded.Storage,
+        "Traffic" to Icons.Rounded.SwapVert,
+        "Restarts" to Icons.Rounded.Refresh
+    )
+    val metricAccents = mapOf(
+        "CPU" to EmeraldPrimary,
+        "Memory" to DataAccent,
+        "Traffic" to EmeraldPrimary,
+        "Restarts" to WarningAmber
+    )
+    val is7D = range == "7D"
+    val samples = when (range) {
+        "1H" -> trendSamples.takeLast(60)
+        "6H" -> trendSamples.takeLast(360)
+        "24H" -> trendSamples.takeLast(1440)
+        else -> emptyList()
+    }
+    val cpuValues: List<Float?> = if (is7D) {
+        hourlyRollups.map { it.avgCpuMs?.let { v -> v / 30f } }
+    } else {
+        buildList {
+            add(null)
+            for (i in 1 until samples.size) {
+                val delta = (samples[i].processCpuTimeMs - samples[i - 1].processCpuTimeMs).coerceAtLeast(0L).toFloat()
+                add(delta / 30f)
+            }
+        }
+    }
+    val memValues: List<Float?> = if (is7D) {
+        hourlyRollups.map { it.lastMemoryBytes.toFloat() / 1048576f }
+    } else {
+        samples.map { it.processMemoryBytes.toFloat() / 1048576f }
+    }
+    val rxValues: List<Float?> = if (is7D) {
+        hourlyRollups.map { it.rxBytes?.toFloat()?.let { v -> v / 1048576f } }
+    } else {
+        buildList {
+            add(null)
+            for (i in 1 until samples.size) {
+                val delta = (samples[i].trafficRxBytes ?: 0L) - (samples[i - 1].trafficRxBytes ?: 0L)
+                add(if (delta < 0) 0f else delta.toFloat() / 1048576f)
+            }
+        }
+    }
+    val txValues: List<Float?> = if (is7D) {
+        hourlyRollups.map { it.txBytes?.toFloat()?.let { v -> v / 1048576f } }
+    } else {
+        buildList {
+            add(null)
+            for (i in 1 until samples.size) {
+                val delta = (samples[i].trafficTxBytes ?: 0L) - (samples[i - 1].trafficTxBytes ?: 0L)
+                add(if (delta < 0) 0f else delta.toFloat() / 1048576f)
+            }
+        }
+    }
+    val restartValues: List<Float?> = if (is7D) {
+        hourlyRollups.map { it.restarts.toFloat() }
+    } else {
+        buildList {
+            add(null)
+            for (i in 1 until samples.size) {
+                val delta = samples[i].restartCount - samples[i - 1].restartCount
+                add(delta.coerceAtLeast(0).toFloat())
+            }
+        }
+    }
+    val avgCpu = cpuValues.filterNotNull().let { if (it.isEmpty()) null else it.average().toFloat() }
+    val peakCpu = cpuValues.filterNotNull().maxOrNull()
+    val totalRxBytes = if (is7D) {
+        hourlyRollups.mapNotNull { it.rxBytes }.sum()
+    } else {
+        var s = 0L
+        for (i in 1 until samples.size) {
+            val delta = (samples[i].trafficRxBytes ?: 0L) - (samples[i - 1].trafficRxBytes ?: 0L)
+            if (delta > 0) s += delta
+        }
+        s
+    }
+    val totalTxBytes = if (is7D) {
+        hourlyRollups.mapNotNull { it.txBytes }.sum()
+    } else {
+        var s = 0L
+        for (i in 1 until samples.size) {
+            val delta = (samples[i].trafficTxBytes ?: 0L) - (samples[i - 1].trafficTxBytes ?: 0L)
+            if (delta > 0) s += delta
+        }
+        s
+    }
+    val trafficAvailable = trendSamples.any { it.trafficRxBytes != null || it.trafficTxBytes != null } || hourlyRollups.any { it.rxBytes != null }
+
+    val chartSeries = when (metric) {
+        "CPU" -> listOf(ChartSeries("CPU delta", EmeraldPrimary, cpuValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "ms/2s"))
+        "Memory" -> listOf(ChartSeries("Process RAM", DataAccent, memValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "MB"))
+        "Traffic" -> listOf(
+            ChartSeries("RX", EmeraldPrimary, rxValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "MB"),
+            ChartSeries("TX", WifiAccent, txValues, ChartAxis.LEFT, minFixed = 0f, unit = "MB")
+        )
+        else -> listOf(ChartSeries("Restarts", WarningAmber, restartValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "count"))
+    }
+    val unit = when (metric) {
+        "CPU" -> "ms/2s"
+        "Memory" -> "MB"
+        "Traffic" -> "MB"
+        else -> "count"
+    }
+    val xLabels = when (range) {
+        "1H" -> listOf("-60m", "-45m", "-30m", "-15m", "now")
+        "6H" -> listOf("-6h", "-4.5h", "-3h", "-1.5h", "now")
+        "24H" -> listOf("00:00", "06:00", "12:00", "18:00", "now")
+        else -> listOf("Mon", "Tue", "Wed", "Thu", "Sun")
+    }
+
+    FrostedSurface(
+        shape = RoundedCornerShape(24.dp),
+        borderAccent = WifiAccent.copy(alpha = 0.50f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sysperf_historical_analytics_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SysPerfCardHeader(title = "Historical Analytics", subtitle = "Long-term trends", icon = Icons.Rounded.BarChart, accent = WifiAccent)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ranges.forEach { r ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (r == range) WifiAccent.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.4f),
+                        border = BorderStroke(1.dp, if (r == range) WifiAccent else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.weight(1f).height(32.dp).clickable { range = r }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(r, style = MaterialTheme.typography.labelSmall, fontWeight = if (r == range) FontWeight.Bold else FontWeight.Normal, color = if (r == range) WifiAccent else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                metrics.forEach { m ->
+                    val mAccent = metricAccents[m]!!
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (m == metric) mAccent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.4f),
+                        border = BorderStroke(1.dp, if (m == metric) mAccent else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.weight(1f).height(36.dp).clickable { metric = m }
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(metricIcons[m]!!, contentDescription = null, tint = mAccent, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                m,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                fontWeight = if (m == metric) FontWeight.Bold else FontWeight.Normal,
+                                color = if (m == metric) mAccent else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                                autoSize = if (m == "Restarts") androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp) else null
                             )
                         }
                     }
-                )
-                if (d == null) {
-                    Text("Loading…", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    SysPerfInfoRow("NetGate process memory", formatBytes(d.processMemoryBytes), showDivider = true)
-                    SysPerfInfoRow("Java heap used", formatBytes(d.javaHeapUsedBytes), showDivider = true)
-                    SysPerfInfoRow("Native heap used", formatBytes(d.nativeHeapUsedBytes), showDivider = true)
-                    SysPerfInfoRow("Total RAM / Available RAM", if (d.memoryInfoAvailable) "${formatBytes(d.totalRamBytes)} / ${formatBytes(d.availableRamBytes)}" else "Unavailable", showDivider = true)
-                    SysPerfInfoRow("Process CPU time", "${d.processCpuTimeMs} ms (estimate)", showDivider = true)
-                    SysPerfInfoRow("App threads / Open FDs", "${d.threadCount} threads • ${d.openFileDescriptorCount} FDs", showDivider = true)
-                    SysPerfInfoRow("App uptime", formatDuration(d.appUptimeMs))
                 }
             }
-        }
-
-        // 2. NetGate Memory Detail Card
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = perfLoadColor(deviceRamFraction).copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_memory_detail_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SysPerfCardHeader(
-                    title = "NetGate Memory Detail",
-                    subtitle = "Process footprint, Java/Native heap & system RAM",
-                    icon = Icons.Rounded.Memory,
-                    accent = EmeraldPrimary
+            if (chartSeries.first().values.filterNotNull().isEmpty()) {
+                SysPerfNoteText("Collecting data…")
+            } else {
+                NetChart(
+                    height = 150.dp,
+                    series = chartSeries,
+                    leftUnit = unit,
+                    xLabels = xLabels,
+                    bubble = true
                 )
-                if (d == null) {
-                    Text("Loading…", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text(
-                        text = formatBytes(d.processMemoryBytes),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = perfLoadColor(deviceRamFraction)
-                    )
-                    MemorySegmentedBars(deviceInfo = d)
-                    SysPerfInfoRow("NetGate process memory", formatBytes(d.processMemoryBytes), showDivider = true)
-                    SysPerfInfoRow("Java heap used", formatBytes(d.javaHeapUsedBytes), showDivider = true)
-                    SysPerfInfoRow("Native heap used", formatBytes(d.nativeHeapUsedBytes), showDivider = true)
-                    SysPerfInfoRow("Available system RAM", if (d.memoryInfoAvailable) formatBytes(d.availableRamBytes) else "Unavailable", showDivider = true)
-                    SysPerfInfoRow("Total RAM", if (d.memoryInfoAvailable) formatBytes(d.totalRamBytes) else "Unavailable")
-                }
+            }
+            when (metric) {
+                "CPU" -> ChartLegend(listOf("CPU delta (ms/2s)" to EmeraldPrimary))
+                "Memory" -> ChartLegend(listOf("Process RAM (MB)" to DataAccent))
+                "Traffic" -> ChartLegend(listOf("RX (MB)" to EmeraldPrimary, "TX (MB)" to WifiAccent))
+                else -> ChartLegend(listOf("Restarts (count)" to WarningAmber))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KpiTile(label = "Avg CPU", value = avgCpu?.let { String.format(Locale.US, "%,.0f ms", it) } ?: "—", icon = Icons.Rounded.Speed, accent = EmeraldPrimary, modifier = Modifier.width(144.dp))
+                KpiTile(label = "Peak CPU", value = peakCpu?.let { String.format(Locale.US, "%,.0f ms", it) } ?: "—", icon = Icons.Rounded.BarChart, accent = DataAccent, modifier = Modifier.width(144.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KpiTile(label = "Total RX", value = if (trafficAvailable) formatBytes(totalRxBytes) else "Not available", icon = Icons.Rounded.ArrowDownward, accent = EmeraldPrimary, modifier = Modifier.width(144.dp))
+                KpiTile(label = "Total TX", value = if (trafficAvailable) formatBytes(totalTxBytes) else "Not available", icon = Icons.Rounded.ArrowUpward, accent = WifiAccent, modifier = Modifier.width(144.dp))
             }
         }
+    }
+}
 
-        // 2. CPU & Thread Detail Card
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = WifiAccent.copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_cpu_thread_detail_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SysPerfCardHeader(
-                    title = "CPU & Thread Detail",
-                    subtitle = "Process CPU estimate, threads & descriptor load",
-                    icon = Icons.Rounded.DeveloperBoard,
-                    accent = WifiAccent
-                )
-                CpuAndMemoryTrendChart(history = perfState.history)
-                if (d == null) {
-                    Text("Loading…", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    SysPerfInfoRow("Process CPU time", "${d.processCpuTimeMs} ms (estimate)", showDivider = true)
-                    SysPerfInfoRow("App threads", "${d.threadCount}", showDivider = true)
-                    SysPerfInfoRow("Open file descriptors", "${d.openFileDescriptorCount}", showDivider = true)
-                    SysPerfInfoRow("Application uptime", formatDuration(d.appUptimeMs), showDivider = true)
-                    SysPerfInfoRow("Device uptime", formatDuration(d.uptimeMs))
-                }
+@Composable
+private fun DeviceHealthTimelineCard(
+    perfState: SystemPerformanceState,
+    trendSamples: List<TrendSample>,
+    events: List<com.aistudio.netgate.service.ServiceEvent>? = null,
+    onClearHistory: () -> Unit,
+    onOpenSelfTest: () -> Unit,
+    context: Context
+) {
+    val d = perfState.deviceInfo
+    val battery = perfState.battery
+    val collectedEvents by ServiceEventLog.events.collectAsStateWithLifecycle()
+    val resolvedEvents = events ?: collectedEvents
+    var showAllEvents by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState()
+
+    val trendPoints = trendSamples.map {
+        HealthPoint(it.timestampMs, it.batteryPercent?.toFloat(), it.batteryTempC, it.processMemoryBytes.toFloat() / 1048576f)
+    }
+    val lastTrend = trendPoints.lastOrNull()?.t ?: 0L
+    val recentPoints = perfState.history
+        .filter { it.timestampMs > lastTrend }
+        .map { HealthPoint(it.timestampMs, it.batteryPercent?.toFloat(), it.batteryTempC, it.processMemoryBytes.toFloat() / 1048576f) }
+    val points = (trendPoints + recentPoints).sortedBy { it.t }
+    val batteryVals = points.map { it.battery }
+    val tempVals = points.map { it.temp }
+    val memVals = points.map { it.mem }
+    val hasEnough = points.size >= 2
+
+    FrostedSurface(
+        shape = RoundedCornerShape(24.dp),
+        borderAccent = EmeraldPrimary.copy(alpha = 0.50f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sysperf_device_health_timeline_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SysPerfCardHeader(title = "Device Health Timeline", subtitle = "Battery, temperature & memory", icon = Icons.Rounded.Favorite, accent = EmeraldPrimary)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HealthTile(label = "Battery %", value = battery.levelPercent?.let { "$it%" } ?: "—", icon = Icons.Rounded.BatteryFull, accent = EmeraldPrimary, modifier = Modifier.width(93.dp).height(52.dp))
+                HealthTile(label = "Temp", value = battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—", icon = Icons.Rounded.Thermostat, accent = WarningAmber, modifier = Modifier.width(93.dp).height(52.dp))
+                HealthTile(label = "Status", value = battery.chargingStatus, icon = Icons.Rounded.Bolt, accent = DataAccent, modifier = Modifier.width(93.dp).height(52.dp), valueSize = 12.sp)
             }
-        }
 
-        // 3. Persisted long-term trend (low-frequency, survives sessions)
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = DataAccent.copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_persisted_trend_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SysPerfCardHeader(
-                    title = "Persisted trend",
-                    subtitle = "Low-frequency samples (1/min, capped)",
-                    icon = Icons.Rounded.DeveloperBoard,
-                    accent = DataAccent
+            if (!hasEnough) {
+                SysPerfNoteText("Collecting data…")
+            } else {
+                val memMax = memVals.filterNotNull().maxOrNull() ?: 0f
+                val memMin = memVals.filterNotNull().minOrNull() ?: 0f
+                val memRangeFrac = if (memMax > 0f) (memMax - memMin) / memMax else 0f
+                val memMaxFixed = (memMax * 1.15f).coerceAtLeast(1f)
+                val memMinFixed = if (memRangeFrac < 0.02f) memMax * 0.85f else 0f
+                NetChart(
+                    height = 150.dp,
+                    series = listOf(
+                        ChartSeries("Battery %", EmeraldPrimary, batteryVals, ChartAxis.LEFT, minFixed = 0f, maxFixed = 100f, filled = true, unit = "%"),
+                        ChartSeries("Temperature", WarningAmber, tempVals, ChartAxis.RIGHT, minFixed = 0f, maxFixed = 60f, unit = "°C"),
+                        ChartSeries("Process memory", WifiAccent, memVals, ChartAxis.HIDDEN, minFixed = memMinFixed, maxFixed = memMaxFixed, unit = "MB")
+                    ),
+                    leftUnit = "%",
+                    rightUnit = "°C",
+                    xLabels = buildHealthXLabels(points),
+                    bubble = true
                 )
-                if (trendSamples.size < 2) {
-                    SysPerfNoteText("Collecting persisted trend samples (one per minute)…")
-                } else {
-                    val mems = trendSamples.map { it.processMemoryBytes.toFloat() }
-                    val cpuDeltas = trendSamples.zipWithNext { a, b ->
-                        (b.processCpuTimeMs - a.processCpuTimeMs).coerceAtLeast(0L).toFloat()
+                ChartLegend(listOf("Battery %" to EmeraldPrimary, "Temperature" to WarningAmber, "Process memory (MB)" to WifiAccent))
+            }
+            if (points.size in 2..9) {
+                Text("History builds up every minute", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent Events", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("View all", style = MaterialTheme.typography.labelSmall, color = DataAccent, modifier = Modifier.clickable { showAllEvents = true })
+            }
+            if (resolvedEvents.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    resolvedEvents.takeLast(3).reversed().forEachIndexed { index, e ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(28.dp)) {
+                            val color = when (e.kind) {
+                                com.aistudio.netgate.service.ServiceEventKind.ERROR -> BlockedRed
+                                com.aistudio.netgate.service.ServiceEventKind.RECOVERY -> WarningAmber
+                                else -> DataAccent
+                            }
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                            Spacer(Modifier.width(8.dp))
+                            Text(SimpleDateFormat("HH:mm", Locale.US).format(Date(e.timestampMs)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            Text(e.message, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        if (index < 2) {
+                            Box(Modifier.padding(start = 3.dp).width(2.dp).height(4.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
+                        }
                     }
-                    val rxs = trendSamples.map { it.trafficRxBytes?.toFloat() }
-                    val txs = trendSamples.map { it.trafficTxBytes?.toFloat() }
-                    val restarts = trendSamples.map { it.restartCount.toFloat() }
-                    Text(
-                        text = "Memory & CPU (cumulative process CPU delta per sample)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    PerfAreaChart(
-                        height = 118.dp,
-                        series = listOf(
-                            PerfSeries(
-                                label = "Process RAM",
-                                color = WifiAccent,
-                                values = mems,
-                                filled = true
-                            ),
-                            PerfSeries(
-                                label = "CPU delta",
-                                color = EmeraldPrimary,
-                                values = cpuDeltas
-                            )
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Traffic & restarts (restarts from watchdog recoveries)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    PerfAreaChart(
-                        height = 118.dp,
-                        series = listOf(
-                            PerfSeries(
-                                label = "RX bytes",
-                                color = EmeraldPrimary,
-                                values = rxs,
-                                filled = true
-                            ),
-                            PerfSeries(
-                                label = "TX bytes",
-                                color = WifiAccent,
-                                values = txs
-                            ),
-                            PerfSeries(
-                                label = "Restarts",
-                                color = WarningAmber,
-                                values = restarts
-                            )
-                        )
-                    )
                 }
+            } else {
+                SysPerfNoteText("No events yet")
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ActionTile(label = "Diagnostics", icon = Icons.Rounded.Shield, accent = WarningAmber, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_diagnostics_button"), onClick = onOpenSelfTest)
+                ActionTile(label = "Export Report", icon = Icons.Rounded.Description, accent = DataAccent, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_export_report_button"), onClick = {
+                    val report = buildString {
+                        appendLine("NetGate Diagnostics Report")
+                        appendLine("Device: ${d?.manufacturer} ${d?.model}")
+                        appendLine("Android: ${d?.androidVersion} (API ${d?.apiLevel})")
+                        appendLine("Process RAM: ${d?.let { formatBytes(it.processMemoryBytes) } ?: "—"}")
+                        appendLine("CPU time: ${d?.let { String.format(Locale.US, "%,d", it.processCpuTimeMs) } ?: 0} ms")
+                        appendLine("Threads: ${d?.threadCount ?: 0}")
+                        appendLine("Open FDs: ${d?.openFileDescriptorCount ?: 0}")
+                        appendLine("Last 3 events:")
+                        resolvedEvents.takeLast(3).forEach { appendLine("  ${it.message}") }
+                    }
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Export Report"))
+                })
+                ActionTile(label = "Clear History", icon = Icons.Rounded.DeleteSweep, accent = BlockedRed, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_app_ram_history_clear_button"), onClick = { showClearDialog = true })
             }
         }
+    }
 
-        // 4. Hardware & Runtime Spec Card
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_device_spec_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SysPerfCardHeader(
-                    title = "Device & Build Spec",
-                    icon = Icons.Rounded.PhoneAndroid,
-                    accent = MaterialTheme.colorScheme.primary
-                )
-                if (d == null) {
-                    Text("Loading…", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    SysPerfInfoRow("Manufacturer", d.manufacturer, showDivider = true)
-                    SysPerfInfoRow("Model", d.model, showDivider = true)
-                    SysPerfInfoRow("Android", "${d.androidVersion} (API ${d.apiLevel})", showDivider = true)
-                    SysPerfInfoRow("Kernel", d.kernelVersion ?: "Unavailable", showDivider = true)
-                    SysPerfInfoRow("App version", "${d.appVersion} (${d.appVersionCode})")
-                }
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Clear history?") },
+            text = { Text("This will clear persisted trend history.") },
+            confirmButton = {
+                TextButton(onClick = { showClearDialog = false; onClearHistory() }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Cancel") }
             }
-        }
-
-        // 4. Uptime & Session History Card
-        BatteryAndMultiMetricHistoryCard(
-            samples = perfState.history,
-            onClearHistory = onClearHistory,
-            onOpenSelfTest = onOpenSelfTest,
-            title = "Uptime & Session History",
-            testTagPrefix = "sysperf_app_ram_history"
         )
+    }
+
+    if (showAllEvents) {
+        ModalBottomSheet(onDismissRequest = { showAllEvents = false }, sheetState = sheetState) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("All Events", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                resolvedEvents.takeLast(100).reversed().forEach { e ->
+                    Text("${SimpleDateFormat("HH:mm", Locale.US).format(Date(e.timestampMs))} ${e.message}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun MemorySegmentedBars(deviceInfo: DeviceInfo) {
-    val javaColor = MaterialTheme.colorScheme.primary
-    val nativeColor = WarningAmber
-    val otherColor = WifiAccent
-
-    val process = deviceInfo.processMemoryBytes.coerceAtLeast(1L).toFloat()
-    val javaFrac = (deviceInfo.javaHeapUsedBytes / process).coerceIn(0f, 1f)
-    val nativeFrac = (deviceInfo.nativeHeapUsedBytes / process).coerceIn(0f, (1f - javaFrac).coerceAtLeast(0f))
-    val otherFrac = (1f - javaFrac - nativeFrac).coerceAtLeast(0f)
-    val sysUsedFrac: Float? = if (deviceInfo.memoryInfoAvailable) {
-        val sysTotal = deviceInfo.totalRamBytes.coerceAtLeast(1L).toFloat()
-        ((deviceInfo.totalRamBytes - deviceInfo.availableRamBytes).coerceAtLeast(0L) / sysTotal).coerceIn(0f, 1f)
-    } else null
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PerfStackedBar(
-            segments = listOf(
-                PerfSegment("Java", javaFrac, javaColor),
-                PerfSegment("Native", nativeFrac, nativeColor),
-                PerfSegment("Other", otherFrac, otherColor)
-            ),
-            barHeight = 18.dp
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+private fun ActionTile(label: String, icon: ImageVector, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            ChartLegendItem("Java ${formatBytes(deviceInfo.javaHeapUsedBytes)}", javaColor)
-            ChartLegendItem("Native ${formatBytes(deviceInfo.nativeHeapUsedBytes)}", nativeColor)
-            ChartLegendItem("Other", otherColor)
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Clip, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp))
         }
-        PerfMeterBar(
-            label = "System RAM in use",
-            valueText = sysUsedFrac?.let { "${(it * 100).toInt()}%" } ?: "Unavailable",
-            fraction = sysUsedFrac,
-            accent = perfLoadColor(sysUsedFrac)
-        )
     }
 }
 
 @Composable
-private fun CpuAndMemoryTrendChart(history: List<SystemHistorySample>) {
-    val samples = history.takeLast(30)
-    if (samples.size < 2) {
-        SysPerfNoteText("Collecting CPU & memory trend samples (updates every 2s)…")
+private fun SectionHeader(icon: ImageVector, title: String, accent: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), fontWeight = FontWeight.SemiBold, color = accent)
+    }
+}
+
+@Composable
+private fun HealthTile(label: String, value: String, icon: ImageVector, accent: Color, modifier: Modifier, valueSize: androidx.compose.ui.unit.TextUnit = 13.sp) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = modifier.height(52.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Text(value, style = MaterialTheme.typography.titleSmall.copy(fontSize = valueSize), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Clip, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = valueSize, stepSize = 1.sp))
+        }
+    }
+}
+
+private data class HealthPoint(val t: Long, val battery: Float?, val temp: Float?, val mem: Float)
+
+private fun buildHealthXLabels(points: List<HealthPoint>): List<String> {
+    if (points.isEmpty()) return listOf("00:00", "06:00", "12:00", "18:00", "now")
+    val fmt = SimpleDateFormat("HH:mm", Locale.US)
+    val first = points.first().t
+    val last = points.last().t
+    return listOf(
+        fmt.format(Date(first)),
+        fmt.format(Date(first + (last - first) / 4)),
+        fmt.format(Date(first + (last - first) / 2)),
+        fmt.format(Date(first + (last - first) * 3 / 4)),
+        "now"
+    )
+}
+
+@Composable
+private fun ChartLegend(items: List<Pair<String, Color>>) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { (label, color) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetChart(
+    height: Dp,
+    series: List<ChartSeries>,
+    leftUnit: String? = null,
+    rightUnit: String? = null,
+    xLabels: List<String>,
+    bubble: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val colorScheme = MaterialTheme.colorScheme
+    var scrub by remember { mutableStateOf<Int?>(null) }
+    val hasData = series.any { it.values.any { v -> v != null } }
+    val n = (series.maxOfOrNull { it.values.size } ?: 0).coerceAtLeast(2)
+
+    if (!hasData) {
+        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+            Text("Collecting data…", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+        }
         return
     }
-    val cpuDeltas = samples.zipWithNext { a, b -> (b.cpuTimeMs - a.cpuTimeMs).coerceAtLeast(0L).toFloat() }
-    val maxCpu = (cpuDeltas.maxOrNull() ?: 1f).coerceAtLeast(10f)
-    val minCpu = cpuDeltas.minOrNull() ?: 0f
-    val avgCpu = if (cpuDeltas.isNotEmpty()) cpuDeltas.average().toFloat() else 0f
-    val mems = samples.map { it.processMemoryBytes.toFloat() }
-    val minM = mems.minOrNull() ?: 0f
-    val maxM = mems.maxOrNull() ?: 1f
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "CPU step (ms/2s) & Memory trend",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Min ${minCpu.toInt()} • Avg ${avgCpu.toInt()} • Max ${maxCpu.toInt()} ms",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    // axis ranges
+    fun rangeFor(axis: ChartAxis): Pair<Float, Float> {
+        val relevant = series.filter { it.axis == axis }
+        val fixedMin = relevant.mapNotNull { it.minFixed }.firstOrNull()
+        val fixedMax = relevant.mapNotNull { it.maxFixed }.firstOrNull()
+        val vals = relevant.flatMap { it.values }.filterNotNull()
+        val rawMin = fixedMin ?: (vals.minOrNull() ?: 0f)
+        val rawMax = fixedMax ?: (vals.maxOrNull() ?: 0f)
+        val minV = fixedMin ?: if (vals.all { it == vals.firstOrNull() } && vals.isNotEmpty()) {
+            vals.first() - 1f
+        } else rawMin
+        val maxV = fixedMax ?: if (vals.all { it == vals.firstOrNull() } && vals.isNotEmpty()) {
+            vals.first() + 1f
+        } else niceCeil((rawMax * 1.15f).coerceAtLeast(rawMin + 1f))
+        val lo = if (fixedMin != null) (fixedMin) else minV.coerceAtMost(maxV - 0.001f)
+        val hi = maxV.coerceAtLeast(lo + 0.001f)
+        return lo to hi
+    }
+    val leftRange = rangeFor(ChartAxis.LEFT)
+    val rightRange = rangeFor(ChartAxis.RIGHT)
+
+    fun mapY(v: Float, axis: ChartAxis): Float {
+        val (lo, hi) = if (axis == ChartAxis.RIGHT) rightRange else leftRange
+        val span = (hi - lo).coerceAtLeast(1e-3f)
+        return ((v - lo) / span).coerceIn(0f, 1f)
+    }
+
+    val firstDataIndex = (0 until n).firstOrNull { i -> series.any { s -> s.values.getOrElse(i) { null } != null } } ?: 0
+    val lastDataIndex = (n - 1 downTo 0).firstOrNull { i -> series.any { s -> s.values.getOrElse(i) { null } != null } } ?: (n - 1)
+    val dataSpan = (lastDataIndex - firstDataIndex).coerceAtLeast(1)
+
+    Column(Modifier.fillMaxWidth()) {
+        if (leftUnit != null || rightUnit != null) {
+            Row(Modifier.fillMaxWidth().height(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                if (leftUnit != null) Text(leftUnit, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                if (rightUnit != null && series.any { it.axis == ChartAxis.RIGHT }) Text(rightUnit, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+            }
         }
-        PerfAreaChart(
-            height = 118.dp,
-            series = listOf(
-                PerfSeries(
-                    label = "CPU delta",
-                    color = EmeraldPrimary,
-                    values = cpuDeltas,
-                    min = 0f,
-                    max = maxCpu,
-                    filled = true
-                ),
-                PerfSeries(
-                    label = "Process RAM",
-                    color = WifiAccent,
-                    values = mems,
-                    min = minM,
-                    max = (maxM).coerceAtLeast(minM + 1024f)
-                )
-            )
-        )
+        if (scrub != null) {
+            val idx = scrub!!
+            val parts = series.map { s ->
+                val v = s.values.getOrElse(idx) { null }
+                "${s.label}: ${v?.let { formatChartValue(it) } ?: "—"}"
+            }
+            Text(parts.joinToString("   "), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface)
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .pointerInput(n) {
+                    detectDragGestures(
+                        onDragStart = { scrub = indexFromX(it.x, n, size.width) },
+                        onDrag = { change, _ -> scrub = indexFromX(change.position.x, n, size.width) },
+                        onDragEnd = { scrub = null },
+                        onDragCancel = { scrub = null }
+                    )
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            val leftPad = 28.dp.toPx()
+            val rightPad = 36.dp.toPx()
+            val topPad = 16.dp.toPx()
+            val bottomPad = 16.dp.toPx()
+            val plotW = (w - leftPad - rightPad).coerceAtLeast(1f)
+            val plotH = (h - topPad - bottomPad).coerceAtLeast(1f)
+            fun x(i: Int): Float {
+                if (n <= 1) return leftPad
+                val rel = ((i - firstDataIndex).coerceIn(0, dataSpan)).toFloat() / dataSpan.toFloat()
+                return leftPad + rel * plotW
+            }
+            fun y(v: Float, axis: ChartAxis) = topPad + plotH * (1f - mapY(v, axis))
+
+            // grid
+            for (k in 0..2) {
+                val gy = topPad + plotH * (k / 2f)
+                drawLine(color = colorScheme.outlineVariant.copy(alpha = 0.08f), start = Offset(leftPad, gy), end = Offset(w - rightPad, gy), strokeWidth = 1.dp.toPx())
+            }
+            // left axis labels
+            val (lLo, lHi) = leftRange
+            listOf(lLo, (lLo + lHi) / 2f, lHi).forEach { v ->
+                val ty = y(v, ChartAxis.LEFT)
+                val txt = formatChartValue(v)
+                val res = textMeasurer.measure(txt, style = TextStyle(fontSize = 10.sp, color = colorScheme.onSurfaceVariant))
+                drawText(res, topLeft = Offset(2.dp.toPx(), ty - res.size.height / 2f))
+            }
+
+            // right axis labels
+            val hasRight = series.any { it.axis == ChartAxis.RIGHT }
+            if (hasRight) {
+                val (rLo, rHi) = rightRange
+                listOf(rLo, (rLo + rHi) / 2f, rHi).forEach { v ->
+                    val ty = y(v, ChartAxis.RIGHT)
+                    val txt = formatChartValue(v)
+                    val res = textMeasurer.measure(txt, style = TextStyle(fontSize = 10.sp, color = colorScheme.onSurfaceVariant))
+                    drawText(res, topLeft = Offset(w - rightPad + 4.dp.toPx(), ty - res.size.height / 2f))
+                }
+
+            }
+            // x labels
+            val labelCount = xLabels.size.coerceAtLeast(2)
+            xLabels.forEachIndexed { li, lab ->
+                val dataIdx = firstDataIndex + (li.toFloat() / (labelCount - 1) * dataSpan).toInt().coerceIn(0, dataSpan)
+                val tx = x(dataIdx)
+                val res = textMeasurer.measure(lab, style = TextStyle(fontSize = 10.sp, color = colorScheme.onSurfaceVariant))
+                drawText(res, topLeft = Offset(tx - res.size.width / 2f, h - bottomPad + 2.dp.toPx()))
+            }
+
+            // series
+            series.forEach { s ->
+                val pts = s.values.mapIndexedNotNull { i, v -> v?.let { i to it } }
+                if (pts.size < 2) return@forEach
+                val xy = pts.map { (i, v) -> Offset(x(i), y(v, s.axis)) }
+                val path = monotoneCubicPath(xy)
+                if (s.filled) {
+                    val fill = Path().apply {
+                        addPath(path)
+                        lineTo(xy.last().x, topPad + plotH)
+                        lineTo(xy.first().x, topPad + plotH)
+                        close()
+                    }
+                    val lineTopY = xy.minOf { it.y }
+                    drawPath(fill, brush = Brush.verticalGradient(colors = listOf(s.color.copy(alpha = 0.18f), s.color.copy(alpha = 0f)), startY = lineTopY, endY = topPad + plotH))
+                }
+                drawPath(path, color = s.color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                val last = xy.last()
+                drawCircle(color = s.color.copy(alpha = 0.25f), radius = 7.dp.toPx(), center = last)
+                drawCircle(color = s.color, radius = 3.6.dp.toPx(), center = last)
+                drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 1.4.dp.toPx(), center = last)
+                if (bubble) {
+                    val v = pts.last().second
+                    val bubbleUnit = s.unit ?: (if (s.axis == ChartAxis.RIGHT) (rightUnit ?: "") else (leftUnit ?: ""))
+                    val bubbleText = formatChartValue(v) + " " + bubbleUnit.trim()
+                    val res = textMeasurer.measure(bubbleText, style = TextStyle(fontSize = 10.sp, color = s.color, fontWeight = FontWeight.Bold))
+                    // Keep the tooltip clear of the left axis labels: when the peak sits on the
+                    // left side, place the tooltip to the right of the point instead of
+                    // centering it over the axis labels.
+                    val desiredBx = last.x - res.size.width / 2f
+                    val bx = if (desiredBx < leftPad + 4.dp.toPx()) {
+                        (last.x + 4.dp.toPx()).coerceIn(leftPad, w - rightPad - res.size.width)
+                    } else {
+                        desiredBx.coerceAtMost(w - rightPad - res.size.width)
+                    }
+                    val by = (last.y - res.size.height - 6.dp.toPx()).coerceIn(topPad, topPad + plotH - res.size.height)
+                    drawRoundRect(color = colorScheme.surface.copy(alpha = 0.9f), topLeft = Offset(bx - 4.dp.toPx(), by - 2.dp.toPx()), size = Size(res.size.width + 8.dp.toPx(), res.size.height + 4.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()))
+                    drawText(res, topLeft = Offset(bx, by))
+                }
+            }
+
+            // scrub vertical line
+            scrub?.let { idx ->
+                val sx = x(idx.coerceIn(0, n - 1))
+                drawLine(color = colorScheme.onSurface.copy(alpha = 0.3f), start = Offset(sx, topPad), end = Offset(sx, topPad + plotH), strokeWidth = 1.dp.toPx())
+            }
+        }
+    }
+}
+
+private fun indexFromX(x: Float, n: Int, width: Int): Int {
+    val leftPad = 28.dp.value * 3f // approximate
+    val plotW = width - (leftPad + 36.dp.value * 3f)
+    val rel = ((x - leftPad) / plotW).coerceIn(0f, 1f)
+    return (rel * (n - 1)).toInt().coerceIn(0, n - 1)
+}
+
+private fun monotoneCubicPath(points: List<Offset>): Path {
+    val path = Path()
+    if (points.size < 2) return path
+    if (points.size < 4) {
+        path.moveTo(points.first().x, points.first().y)
+        points.drop(1).forEach { path.lineTo(it.x, it.y) }
+        return path
+    }
+    val xs = points.map { it.x }
+    val ys = points.map { it.y }
+    val n = points.size
+    val dx = (0 until n - 1).map { xs[it + 1] - xs[it] }
+    val dy = (0 until n - 1).map { ys[it + 1] - ys[it] }
+    val m = (0 until n - 1).map { if (dx[it] != 0f) dy[it] / dx[it] else 0f }
+    val tangents = FloatArray(n)
+    for (i in 1 until n - 1) {
+        tangents[i] = if (m[i - 1] == 0f || m[i] == 0f || (m[i - 1] > 0) != (m[i] > 0)) 0f else (m[i - 1] + m[i]) / 2f
+    }
+    tangents[0] = m[0]
+    tangents[n - 1] = m[n - 2]
+    for (i in 0 until n - 1) {
+        if (m[i] == 0f) {
+            tangents[i] = 0f
+            tangents[i + 1] = 0f
+        } else {
+            val a = tangents[i] / m[i]
+            val b = tangents[i + 1] / m[i]
+            val s = a * a + b * b
+            if (s > 9f) {
+                val t = 3f / sqrt(s)
+                tangents[i] = t * a * m[i]
+                tangents[i + 1] = t * b * m[i]
+            }
+        }
+    }
+    path.moveTo(xs[0], ys[0])
+    for (i in 0 until n - 1) {
+        val h = dx[i]
+        val cp1x = xs[i] + h / 3f
+        val cp1y = ys[i] + tangents[i] * h / 3f
+        val cp2x = xs[i + 1] - h / 3f
+        val cp2y = ys[i + 1] - tangents[i + 1] * h / 3f
+        path.cubicTo(cp1x, cp1y, cp2x, cp2y, xs[i + 1], ys[i + 1])
+    }
+    return path
+}
+
+private fun niceCeil(value: Float): Float {
+    if (value <= 0f) return 1f
+    val exp = floor(log10(value.toDouble())).toFloat()
+    val frac = value / 10f.pow(exp)
+    val nice = when {
+        frac <= 1f -> 1f
+        frac <= 2f -> 2f
+        frac <= 2.5f -> 2.5f
+        frac <= 5f -> 5f
+        else -> 10f
+    }
+    return nice * 10f.pow(exp)
+}
+
+private fun formatChartValue(v: Float): String {
+    val av = kotlin.math.abs(v)
+    return when {
+        av >= 1000f -> {
+            val k = v / 1000f
+            if (k == k.toInt().toFloat()) String.format(Locale.US, "%dK", k.toInt()) else String.format(Locale.US, "%.1fK", k)
+        }
+        v == v.toInt().toFloat() -> String.format(Locale.US, "%d", v.toInt())
+        else -> String.format(Locale.US, "%.1f", v)
     }
 }
 
 internal data class RuntimeStatusEntry(
     val number: Int,
-    val id: LiveServiceId,
+    val id: com.aistudio.netgate.service.LiveServiceId,
     val label: String,
     val status: String,
     val accent: Color,
@@ -395,7 +1196,7 @@ internal data class RuntimeStatusEntry(
 )
 
 @Composable
-internal fun buildRuntimeStatusEntries(uiState: FirewallUiState, compact: Boolean = false): List<RuntimeStatusEntry> {
+internal fun buildRuntimeStatusEntries(uiState: com.aistudio.netgate.ui.FirewallUiState, compact: Boolean = false): List<RuntimeStatusEntry> {
     val vpnRunning = uiState.vpnRuntimeState.isServiceRunning
     val fwEnabled = uiState.preferences.isFirewallEnabled
     val monRunning = uiState.liveTelemetry.isMonitorServiceRunning
@@ -406,65 +1207,13 @@ internal fun buildRuntimeStatusEntries(uiState: FirewallUiState, compact: Boolea
     val connSupported = uiState.liveTelemetry.isTrafficStatsSupported
 
     return listOf(
-        RuntimeStatusEntry(
-            number = 1,
-            id = LiveServiceId.VPN_SERVICE,
-            label = if (compact) "VPN" else "VPN service",
-            status = if (vpnRunning) "Running" else "Stopped",
-            accent = if (vpnRunning) EmeraldPrimary else BlockedRed,
-            actionLabel = if (vpnRunning) "Manage" else "Connect"
-        ),
-        RuntimeStatusEntry(
-            number = 2,
-            id = LiveServiceId.FIREWALL,
-            label = "Firewall",
-            status = if (fwEnabled) "Enabled" else "Disabled",
-            accent = if (fwEnabled) EmeraldPrimary else MaterialTheme.colorScheme.outline,
-            actionLabel = if (fwEnabled) "Pause" else "Enable"
-        ),
-        RuntimeStatusEntry(
-            number = 3,
-            id = LiveServiceId.NETWORK_MONITOR,
-            label = if (compact) "Network" else "Network monitoring",
-            status = if (monRunning) "Running" else "Stopped",
-            accent = if (monRunning) EmeraldPrimary else BlockedRed
-        ),
-        RuntimeStatusEntry(
-            number = 4,
-            id = LiveServiceId.HOTSPOT,
-            label = if (compact) "Hotspot" else "Hotspot proxy",
-            status = if (hsRunning) "Running" else "Stopped",
-            accent = if (hsRunning) EmeraldPrimary else BlockedRed
-        ),
-        RuntimeStatusEntry(
-            number = 5,
-            id = LiveServiceId.DNS,
-            label = if (compact) "DNS" else "DNS protection",
-            status = if (compact) { if (dohEnabled) "DoH on" else "DoH off" } else if (dohEnabled) "DoH enabled" else "Standard",
-            accent = if (dohEnabled) EmeraldPrimary else WarningAmber,
-            actionLabel = "Configure"
-        ),
-        RuntimeStatusEntry(
-            number = 6,
-            id = LiveServiceId.DPI,
-            label = if (compact) "DPI" else "DPI engine",
-            status = if (compact) { if (dpiActive) "On" else "Off" } else dpiMode,
-            accent = if (dpiActive) WifiAccent else MaterialTheme.colorScheme.outline,
-            actionLabel = "Configure"
-        ),
-        RuntimeStatusEntry(
-            number = 7,
-            id = LiveServiceId.NETWORK_MONITOR,
-            label = if (compact) "Conn" else "Connection monitoring",
-            status = if (connSupported) "Supported" else "Unsupported",
-            accent = if (connSupported) EmeraldPrimary else BlockedRed
-        ),
-        RuntimeStatusEntry(
-            number = 8,
-            id = LiveServiceId.AUTOMATION,
-            label = if (compact) "Tracked" else "Active monitoring tasks",
-            status = if (compact) "${uiState.allManagedApps.size} apps" else "${uiState.allManagedApps.size} apps tracked",
-            accent = WifiAccent
-        )
+        RuntimeStatusEntry(1, com.aistudio.netgate.service.LiveServiceId.VPN_SERVICE, if (compact) "VPN" else "VPN service", if (vpnRunning) "Running" else "Stopped", if (vpnRunning) EmeraldPrimary else BlockedRed, if (vpnRunning) "Manage" else "Connect"),
+        RuntimeStatusEntry(2, com.aistudio.netgate.service.LiveServiceId.FIREWALL, "Firewall", if (fwEnabled) "Enabled" else "Disabled", if (fwEnabled) EmeraldPrimary else MaterialTheme.colorScheme.outline, if (fwEnabled) "Pause" else "Enable"),
+        RuntimeStatusEntry(3, com.aistudio.netgate.service.LiveServiceId.NETWORK_MONITOR, if (compact) "Network" else "Network monitoring", if (monRunning) "Running" else "Stopped", if (monRunning) EmeraldPrimary else BlockedRed),
+        RuntimeStatusEntry(4, com.aistudio.netgate.service.LiveServiceId.HOTSPOT, if (compact) "Hotspot" else "Hotspot proxy", if (hsRunning) "Running" else "Stopped", if (hsRunning) EmeraldPrimary else BlockedRed),
+        RuntimeStatusEntry(5, com.aistudio.netgate.service.LiveServiceId.DNS, if (compact) "DNS" else "DNS protection", if (compact) { if (dohEnabled) "DoH on" else "DoH off" } else if (dohEnabled) "DoH enabled" else "Standard", if (dohEnabled) EmeraldPrimary else WarningAmber, "Configure"),
+        RuntimeStatusEntry(6, com.aistudio.netgate.service.LiveServiceId.DPI, if (compact) "DPI" else "DPI engine", if (compact) { if (dpiActive) "On" else "Off" } else dpiMode, if (dpiActive) WifiAccent else MaterialTheme.colorScheme.outline, "Configure"),
+        RuntimeStatusEntry(7, com.aistudio.netgate.service.LiveServiceId.NETWORK_MONITOR, if (compact) "Conn" else "Connection monitoring", if (connSupported) "Supported" else "Unsupported", if (connSupported) EmeraldPrimary else BlockedRed),
+        RuntimeStatusEntry(8, com.aistudio.netgate.service.LiveServiceId.AUTOMATION, if (compact) "Tracked" else "Active monitoring tasks", if (compact) "${uiState.allManagedApps.size} apps" else "${uiState.allManagedApps.size} apps tracked", WifiAccent)
     )
 }

@@ -77,7 +77,7 @@ class SystemPerformanceMemoryUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Total RAM / Available RAM").assertExists()
+        org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("System RAM").fetchSemanticsNodes().isNotEmpty())
         org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("Unavailable").fetchSemanticsNodes().isNotEmpty())
     }
 
@@ -107,6 +107,6 @@ class SystemPerformanceMemoryUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("1000 B / 400 B").assertIsDisplayed()
+        composeRule.onNodeWithText("1000 B total · 400 B free").assertExists()
     }
 }

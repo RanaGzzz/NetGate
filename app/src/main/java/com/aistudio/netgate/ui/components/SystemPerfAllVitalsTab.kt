@@ -1,6 +1,8 @@
 package com.aistudio.netgate.ui.components
 
 import android.content.Context
+import android.os.SystemClock
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,9 +46,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,10 +65,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +84,8 @@ import com.aistudio.netgate.system.SystemPerformanceState
 import com.aistudio.netgate.system.ThermalMetrics
 import com.aistudio.netgate.ui.FirewallUiState
 import com.aistudio.netgate.ui.SystemPerfTab
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -419,27 +432,33 @@ private fun DeviceHeroCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val haptics = LocalNetGateHaptics.current
+    val copyToClipboard: (String) -> Unit = { text ->
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        if (cm != null) {
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("NetGate", text))
+            android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            android.widget.Toast.makeText(context, "Clipboard unavailable", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val manufacturer = deviceInfo?.manufacturer ?: android.os.Build.MANUFACTURER.orEmpty().ifBlank { "Android" }
     val model = deviceInfo?.model ?: android.os.Build.MODEL.orEmpty()
     val androidText = deviceInfo?.androidVersion ?: android.os.Build.VERSION.RELEASE
-    val rawKernel = deviceInfo?.kernelVersion
+    val rawKernel = deviceInfo?.kernelVersion ?: System.getProperty("os.version")
     val shortKernel = rawKernel?.substringBefore("-")?.ifBlank { null } ?: "—"
     val appVersion = deviceInfo?.appVersion ?: "—"
-    val uptime = deviceInfo?.uptimeMs?.let { formatDuration(it) } ?: "—"
+    val uptimeMs = deviceInfo?.uptimeMs ?: SystemClock.elapsedRealtime()
+    val uptimeShort = formatUptimeShort(uptimeMs)
+    val totalHoursText = formatUptimeHours(uptimeMs)
 
-    val brandLower = manufacturer.lowercase(Locale.US)
-    val brandAccent = when {
-        brandLower.contains("pixel") || brandLower.contains("google") -> MaterialTheme.colorScheme.primary
-        brandLower.contains("oneplus") -> MaterialTheme.colorScheme.primary
-        brandLower.contains("samsung") -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val brandAccent = MaterialTheme.colorScheme.primary
 
     val titleText = "$manufacturer $model".trim()
-    val titleSize = when {
-        titleText.length > 18 -> 11.sp
-        else -> 14.sp
-    }
+
+    var showKernelDialog by remember { mutableStateOf(false) }
+    var showUptimeDialog by remember { mutableStateOf(false) }
 
     PerfSectionCard(
         accent = MaterialTheme.colorScheme.primary,
@@ -452,28 +471,245 @@ private fun DeviceHeroCard(
             subtitle = "Device & Build",
             icon = Icons.Rounded.PhoneAndroid,
             accent = MaterialTheme.colorScheme.primary,
-            titleFontSize = titleSize,
-            titleMaxLines = 1
+            titleFontSize = 14.sp,
+            titleMaxLines = 2,
+            titleSoftWrap = true,
+            titleOverflow = TextOverflow.Clip,
+            titleAutoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 14.sp, stepSize = 1.sp)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PerfMetricTile(label = "Android", value = androidText, accent = brandAccent, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp))
-            PerfMetricTile(label = "App", value = appVersion, accent = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp))
+            PerfMetricTile(
+                label = "Android",
+                value = androidText,
+                accent = brandAccent,
+                horizontalPadding = 8.dp,
+                valueSoftWrap = false,
+                valueOverflow = TextOverflow.Clip,
+                valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                labelSoftWrap = false,
+                labelOverflow = TextOverflow.Clip,
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
+            )
+            PerfMetricTile(
+                label = "App",
+                value = appVersion,
+                accent = MaterialTheme.colorScheme.primary,
+                horizontalPadding = 8.dp,
+                valueSoftWrap = false,
+                valueOverflow = TextOverflow.Clip,
+                valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                labelSoftWrap = false,
+                labelOverflow = TextOverflow.Clip,
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PerfMetricTile(label = "Uptime", value = uptime, accent = WifiAccent, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp))
-            PerfMetricTile(
-                label = "Kernel",
-                value = shortKernel,
-                accent = DataAccent,
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 52.dp)
-                    .clickable { }
-            )
+                    .clickable {
+                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                        showUptimeDialog = true
+                    }
+                    .semantics { contentDescription = "Uptime tile: $uptimeShort. Tap for details." }
+                    .testTag("sysperf_device_uptime_tile")
+            ) {
+                PerfMetricTile(
+                    label = "Uptime",
+                    value = uptimeShort,
+                    accent = WifiAccent,
+                    horizontalPadding = 8.dp,
+                    valueSoftWrap = false,
+                    valueOverflow = TextOverflow.Clip,
+                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                    labelSoftWrap = false,
+                    labelOverflow = TextOverflow.Clip,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Uptime details",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(12.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clickable {
+                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                        showKernelDialog = true
+                    }
+                    .semantics { contentDescription = "Kernel tile: $shortKernel. Tap for details." }
+                    .testTag("sysperf_device_kernel_tile")
+            ) {
+                PerfMetricTile(
+                    label = "Kernel",
+                    value = shortKernel,
+                    accent = DataAccent,
+                    horizontalPadding = 8.dp,
+                    valueSoftWrap = false,
+                    valueOverflow = TextOverflow.Clip,
+                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                    labelSoftWrap = false,
+                    labelOverflow = TextOverflow.Clip,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Kernel details",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(12.dp)
+                )
+            }
         }
+    }
+
+
+    if (showKernelDialog) {
+        val kernelVersion = System.getProperty("os.version").orEmpty()
+        val arch = System.getProperty("os.arch").orEmpty()
+        val fullKernel = remember(showKernelDialog) { runCatching { java.io.File("/proc/version").readText().trim() }.getOrNull().orEmpty() }
+        val abiList = android.os.Build.SUPPORTED_ABIS?.joinToString(", ").orEmpty()
+        val rows = mutableListOf<Pair<String, String>>()
+        if (kernelVersion.isNotBlank()) rows += "Kernel version" to kernelVersion
+        if (arch.isNotBlank()) rows += "Architecture" to arch
+        if (fullKernel.isNotBlank()) rows += "Full kernel string" to fullKernel
+        rows += "Android version + API level" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+        val secPatch = android.os.Build.VERSION.SECURITY_PATCH
+        if (!secPatch.isNullOrBlank()) rows += "Security patch" to secPatch
+        val fp = android.os.Build.FINGERPRINT
+        if (!fp.isNullOrBlank()) rows += "Build fingerprint" to fp
+        if (abiList.isNotBlank()) rows += "Supported ABIs" to abiList
+        val copyText = rows.joinToString("\n") { "${it.first}: ${it.second}" }
+
+        FrostedAlertDialog(
+            onDismissRequest = { showKernelDialog = false },
+            confirmButton = {
+                TextButton(onClick = { copyToClipboard(copyText) }) { Text("Copy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showKernelDialog = false }) { Text("Close") }
+            },
+            title = { Text("Kernel details") },
+            text = {
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rows.forEach { (label, value) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(text = value, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.testTag("sysperf_kernel_dialog")
+        )
+    }
+
+    if (showUptimeDialog) {
+        val uptimeNow by produceState(initialValue = SystemClock.elapsedRealtime(), showUptimeDialog) {
+            while (isActive) {
+                kotlinx.coroutines.delay(1000)
+                value = SystemClock.elapsedRealtime()
+            }
+        }
+        val now = System.currentTimeMillis()
+        val elapsed = uptimeNow
+        val awake = SystemClock.uptimeMillis()
+        val deepSleep = (elapsed - awake).coerceAtLeast(0L)
+        val awakePct = if (uptimeNow > 0) awake.toDouble() / uptimeNow.toDouble() * 100.0 else 0.0
+        val deepPct = if (uptimeNow > 0) deepSleep.toDouble() / uptimeNow.toDouble() * 100.0 else 0.0
+        val bootTime = now - elapsed
+        val bootText = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM, Locale.getDefault()).format(java.util.Date(bootTime))
+
+        val rowsText = buildString {
+            append("Device uptime: ${formatUptimeFull(uptimeNow)}\n")
+            append("Total: ${formatUptimeHours(uptimeNow)}\n")
+            append("Last boot: $bootText\n")
+            append("Awake time: ${formatUptimeFull(awake)} (${String.format(Locale.US, "%.1f", awakePct)}%)\n")
+            append("Deep sleep: ${formatUptimeFull(deepSleep)} (${String.format(Locale.US, "%.1f", deepPct)}%)")
+        }
+
+        FrostedAlertDialog(
+            onDismissRequest = { showUptimeDialog = false },
+            confirmButton = {
+                TextButton(onClick = { copyToClipboard(rowsText) }) { Text("Copy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUptimeDialog = false }) { Text("Close") }
+            },
+            title = { Text("Uptime details") },
+            text = {
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(text = "Device uptime", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(text = formatUptimeFull(uptimeNow), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                            Text(text = totalHoursText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(text = "Last boot", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(text = bootText, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(text = "Awake time", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(text = "${formatUptimeFull(awake)} (${String.format(Locale.US, "%.1f", awakePct)}%)", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(text = "Deep sleep", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(text = "${formatUptimeFull(deepSleep)} (${String.format(Locale.US, "%.1f", deepPct)}%)", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.testTag("sysperf_uptime_dialog")
+        )
     }
 }
 
+private fun formatUptimeShort(ms: Long): String {
+    val totalSec = ms / 1000
+    val days = totalSec / 86400
+    val hours = (totalSec % 86400) / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    return when {
+        days >= 1 -> "${days}d ${hours}h"
+        hours >= 1 -> "${hours}h ${minutes}m"
+        else -> "${minutes}m ${seconds}s"
+    }
+}
+
+private fun formatUptimeFull(ms: Long): String {
+    val totalSec = ms / 1000
+    val days = totalSec / 86400
+    val hours = (totalSec % 86400) / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    val parts = mutableListOf<String>()
+    if (days > 0) parts += "${days}d"
+    if (hours > 0 || days > 0) parts += "${hours}h"
+    if (minutes > 0 || hours > 0 || days > 0) parts += "${minutes}m"
+    parts += "${seconds}s"
+    return parts.joinToString(" ")
+}
+
+private fun formatUptimeHours(ms: Long): String {
+    val totalSec = ms / 1000
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    return "${hours}h ${minutes}m"
+}
 @Composable
 private fun AllVitalsRingsCard(
     battery: BatteryMetrics,
@@ -677,81 +913,211 @@ private fun BatteryMonitorCard(
         battery.chargingStatus.ifBlank { "Unavailable" }
     }
 
-    PerfSectionCard(
-        accent = accent,
-        testTag = "sysperf_bento_battery_card",
-        modifier = modifier
-    ) {
-        SysPerfCardHeader(
-            title = "Battery Monitor",
-            subtitle = "Power & sensors",
-            icon = null,
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    var widthPx by remember { mutableStateOf(0) }
+    Box(modifier = modifier.onSizeChanged { widthPx = it.width }) {
+        val innerWidthDp = with(density) { (widthPx - 32.dp.roundToPx()).coerceAtLeast(0).toDp() }
+        val stacked = fontScale >= 1.3f || (widthPx > 0 && innerWidthDp < 150.dp)
+        PerfSectionCard(
             accent = accent,
-            titleFontSize = 14.sp,
-            trailing = {
-                IconButton(onClick = onInfoClick, modifier = Modifier.size(20.dp).testTag("sysperf_all_vitals_battery_info_button")) {
-                    Icon(imageVector = Icons.Rounded.Info, contentDescription = "Info", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                }
-            }
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            testTag = "sysperf_bento_battery_card",
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
+                if (stacked) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        SysPerfCardHeader(
+                            title = "Battery Monitor",
+                            subtitle = "Power & sensors",
+                            icon = null,
+                            accent = accent,
+                            titleFontSize = 14.sp,
+                            titleMaxLines = 1,
+                            titleSoftWrap = false,
+                            titleOverflow = TextOverflow.Clip,
+                            titleAutoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 14.sp, stepSize = 1.sp),
+                            subtitleSoftWrap = false,
+                            subtitleOverflow = TextOverflow.Clip
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                PerfRingGauge(
+                                    fraction = battery.levelPercent?.let { it / 100f },
+                                    accent = accent,
+                                    centerText = battery.levelPercent?.let { "$it%" } ?: "—",
+                                    caption = fmtTemp(battery.temperatureCelsius),
+                                    size = 84.dp,
+                                    strokeWidth = 8.dp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = accent,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BatteryStackedInfoRow(
+                                label = "Voltage",
+                                value = if (battery.voltageMv != null) "${battery.voltageMv} mV" else "—",
+                                accent = WifiAccent
+                            )
+                            BatteryStackedInfoRow(
+                                label = "Health",
+                                value = battery.health ?: "—",
+                                accent = DataAccent
+                            )
+                            BatteryStackedInfoRow(
+                                label = "Source",
+                                value = battery.chargingSource ?: "Battery",
+                                accent = EmeraldPrimary
+                            )
+                        }
+                    }
+                } else {
+                    SysPerfCardHeader(
+                        title = "Battery Monitor",
+                        subtitle = "Power & sensors",
+                        icon = null,
+                        accent = accent,
+                        titleFontSize = 14.sp,
+                        trailing = {
+                            IconButton(onClick = onInfoClick, modifier = Modifier.size(20.dp).testTag("sysperf_all_vitals_battery_info_button")) {
+                                Icon(imageVector = Icons.Rounded.Info, contentDescription = "Info", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .wrapContentHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PerfRingGauge(
+                                fraction = battery.levelPercent?.let { it / 100f },
+                                accent = accent,
+                                centerText = battery.levelPercent?.let { "$it%" } ?: "—",
+                                caption = fmtTemp(battery.temperatureCelsius),
+                                size = 84.dp,
+                                strokeWidth = 8.dp
+                            )
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .wrapContentHeight(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BatteryInfoTile(
+                                label = "Voltage",
+                                value = battery.voltageMv?.toString() ?: "—",
+                                unit = if (battery.voltageMv != null) "mV" else null,
+                                accent = WifiAccent
+                            )
+                            BatteryInfoTile(
+                                label = "Health",
+                                value = battery.health ?: "—",
+                                unit = null,
+                                accent = DataAccent
+                            )
+                            BatteryInfoTile(
+                                label = "Source",
+                                value = battery.chargingSource ?: "Battery",
+                                unit = null,
+                                accent = EmeraldPrimary
+                            )
+                        }
+                    }
+                }
+        }
+        if (stacked) {
+            IconButton(
+                onClick = onInfoClick,
                 modifier = Modifier
-                    .width(84.dp)
-                    .wrapContentHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(24.dp)
+                    .testTag("sysperf_all_vitals_battery_info_button")
             ) {
-                PerfRingGauge(
-                    fraction = battery.levelPercent?.let { it / 100f },
-                    accent = accent,
-                    centerText = battery.levelPercent?.let { "$it%" } ?: "—",
-                    caption = fmtTemp(battery.temperatureCelsius),
-                    size = 84.dp,
-                    strokeWidth = 8.dp
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .wrapContentHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BatteryInfoTile(
-                    label = "Voltage",
-                    value = battery.voltageMv?.toString() ?: "—",
-                    unit = if (battery.voltageMv != null) "mV" else null,
-                    accent = WifiAccent
-                )
-                BatteryInfoTile(
-                    label = "Health",
-                    value = battery.health ?: "—",
-                    unit = null,
-                    accent = DataAccent
-                )
-                BatteryInfoTile(
-                    label = "Source",
-                    value = battery.chargingSource ?: "Battery",
-                    unit = null,
-                    accent = EmeraldPrimary
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Info",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
     }
 }
+
+@Composable
+private fun BatteryStackedInfoRow(
+    label: String,
+    value: String,
+    accent: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
+            )
+        }
+    }
+}
+
 @Composable
 private fun BatteryInfoTile(
     label: String,
@@ -810,6 +1176,9 @@ private fun AppMemoryCard(
 ) {
     val accent = WarningAmber
     val ramColor = perfLoadColor(ramFraction)
+    val javaColor = EmeraldPrimary
+    val nativeColor = WarningAmber
+    val otherColor = WifiAccent
 
     PerfSectionCard(
         accent = accent,
@@ -847,16 +1216,16 @@ private fun AppMemoryCard(
                     color = accent
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ChartLegendItem("Java", MaterialTheme.colorScheme.primary, dotSize = 5.dp, gap = 3.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
-                        ChartLegendItem("Native", WarningAmber, dotSize = 5.dp, gap = 3.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
-                        ChartLegendItem("Other", WifiAccent, dotSize = 5.dp, gap = 3.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChartLegendItem("Java", javaColor, dotSize = 8.dp, gap = 4.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
+                        ChartLegendItem("Native", nativeColor, dotSize = 8.dp, gap = 4.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
+                        ChartLegendItem("Other", otherColor, dotSize = 8.dp, gap = 4.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
                     }
                     PerfStackedBar(
                         segments = listOf(
-                            PerfSegment("Java", javaFrac, MaterialTheme.colorScheme.primary),
-                            PerfSegment("Native", nativeFrac, WarningAmber),
-                            PerfSegment("Other", otherFrac, WifiAccent)
+                            PerfSegment("Java", javaFrac, javaColor),
+                            PerfSegment("Native", nativeFrac, nativeColor),
+                            PerfSegment("Other", otherFrac, otherColor)
                         ),
                         barHeight = 8.dp
                     )

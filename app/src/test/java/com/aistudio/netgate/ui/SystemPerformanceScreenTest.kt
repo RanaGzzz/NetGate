@@ -1,12 +1,15 @@
 package com.aistudio.netgate.ui
 
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
@@ -21,6 +24,7 @@ import com.aistudio.netgate.ui.components.ThermalsTabContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -120,9 +124,9 @@ class SystemPerformanceScreenTest {
         // App & RAM tab
         composeRule.onNodeWithTag("sysperf_tab_app_ram").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("sysperf_cpu_app_runtime_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("sysperf_memory_detail_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("sysperf_cpu_thread_detail_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_cpu_process_health_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_historical_analytics_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_device_health_timeline_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_app_ram_history_clear_button").performScrollTo().assertIsDisplayed()
 
         // Services tab
@@ -301,4 +305,110 @@ class SystemPerformanceScreenTest {
 
         org.junit.Assert.assertFalse(recorded.contains(com.aistudio.netgate.ui.haptics.NetGateHapticCue.CARD_TOUCH))
     }
+    @Test
+    fun `device card kernel and uptime tiles open details dialogs`() {
+        composeRule.setContent {
+            NetGateTheme {
+                SystemPerformanceContent(
+                    uiState = sampleUiState(),
+                    onOpenSelfTest = {},
+                    onToggleLowPowerMode = {},
+                    onToggleDeepMonitor = {},
+                    onResetNetworkStats = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sysperf_tab_all_vitals").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("sysperf_device_kernel_tile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_kernel_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Copy").assertExists()
+        composeRule.onNodeWithText("Close").assertExists()
+        composeRule.onNodeWithText("Copy").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val kernelClip = ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        org.junit.Assert.assertTrue(kernelClip.primaryClip?.getItemAt(0)?.text?.toString()?.contains("Kernel version") == true)
+        composeRule.onNodeWithTag("sysperf_kernel_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("sysperf_device_uptime_tile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_uptime_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Copy").assertExists()
+        composeRule.onNodeWithText("Close").assertExists()
+        composeRule.onNodeWithText("Copy").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val uptimeClip = ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        org.junit.Assert.assertTrue(uptimeClip.primaryClip?.getItemAt(0)?.text?.toString()?.contains("Device uptime") == true)
+        composeRule.onNodeWithTag("sysperf_uptime_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `uptime dialog ticker cancels when closed`() {
+        composeRule.setContent {
+            NetGateTheme {
+                SystemPerformanceContent(
+                    uiState = sampleUiState(),
+                    onOpenSelfTest = {},
+                    onToggleLowPowerMode = {},
+                    onToggleDeepMonitor = {},
+                    onResetNetworkStats = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sysperf_tab_all_vitals").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("sysperf_device_uptime_tile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_uptime_dialog").assertExists()
+
+        composeRule.mainClock.advanceTimeBy(1_200)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Close").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        // Reopen to ensure the dialog can be created again after cancellation.
+        composeRule.onNodeWithTag("sysperf_device_uptime_tile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sysperf_uptime_dialog").assertExists()
+        composeRule.onNodeWithText("Close").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `all vitals battery and memory cards display legend labels`() {
+        composeRule.setContent {
+            NetGateTheme {
+                SystemPerformanceContent(
+                    uiState = sampleUiState(),
+                    onOpenSelfTest = {},
+                    onToggleLowPowerMode = {},
+                    onToggleDeepMonitor = {},
+                    onResetNetworkStats = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sysperf_tab_all_vitals").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("sysperf_bento_battery_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sysperf_bento_memory_card").performScrollTo().assertIsDisplayed()
+        composeRule.waitUntil(5000) { composeRule.onAllNodesWithText("Java").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Java").assertExists()
+        composeRule.onNodeWithText("Native").assertExists()
+        composeRule.onNodeWithText("Other").assertExists()
+        composeRule.onNodeWithText("Native").assertExists()
+        composeRule.onNodeWithText("Other").assertExists()
+    }
+
 }

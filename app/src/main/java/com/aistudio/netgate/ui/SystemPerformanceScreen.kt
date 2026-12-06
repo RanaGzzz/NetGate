@@ -36,6 +36,7 @@ import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.system.SystemPerformanceMonitor
 import com.aistudio.netgate.ui.components.AllVitalsTabContent
 import com.aistudio.netgate.ui.components.AppAndRamTabContent
+import com.aistudio.netgate.service.ServiceEventLog
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
@@ -52,7 +53,7 @@ enum class SystemPerfTab(
     val testTag: String
 ) {
     ALL_VITALS("All Vitals", "sysperf_tab_all_vitals"),
-    APP_AND_RAM("App & RAM", "sysperf_tab_app_ram"),
+    APP_AND_RAM("CPU & RAM", "sysperf_tab_app_ram"),
     SERVICES("Services", "sysperf_tab_services"),
     THERMALS("Thermals", "sysperf_tab_thermals"),
     NETWORK("Network", "sysperf_tab_network")
@@ -78,6 +79,8 @@ fun SystemPerformanceContent(
     val monitor = remember { SystemPerformanceMonitor(context) }
     val perfState by monitor.state.collectAsStateWithLifecycle()
     val trendSamples by monitor.trendSamples.collectAsStateWithLifecycle()
+    val hourlyRollups by monitor.hourlyRollups.collectAsStateWithLifecycle()
+    val serviceEvents by ServiceEventLog.events.collectAsStateWithLifecycle()
     val portraitBottomPadding = rememberBottomNavClearancePadding(extraPadding = 16.dp)
     var selectedTab by rememberSaveable { mutableStateOf(SystemPerfTab.ALL_VITALS) }
 
@@ -175,6 +178,8 @@ fun SystemPerformanceContent(
                                 SystemPerfTab.APP_AND_RAM -> AppAndRamTabContent(
                                     perfState = perfState,
                                     trendSamples = trendSamples,
+                                    hourlyRollups = hourlyRollups,
+                                    events = serviceEvents,
                                     onClearHistory = { monitor.clearHistory(); monitor.clearTrends() },
                                     onOpenSelfTest = onOpenSelfTest
                                 )

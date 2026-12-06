@@ -11,6 +11,8 @@ import android.net.TrafficStats
 import android.os.Process
 import android.os.SystemClock
 import com.aistudio.netgate.service.ServiceEventLog
+import com.aistudio.netgate.service.LiveServiceId
+import com.aistudio.netgate.service.ServiceEventKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
+import java.util.Locale
 import java.io.File
 import java.io.FileReader
 
@@ -108,8 +111,12 @@ class SystemPerformanceMonitor(private val context: Context) {
     @Volatile private var historyGeneration = 0L
     @Volatile private var skipNextHistorySample = false
     private val trendStore = TrendStore(appContext)
+    private val hourlyRollupStore = HourlyRollupStore(appContext)
     private val _trendSamples = MutableStateFlow(trendStore.read())
     val trendSamples: StateFlow<List<TrendSample>> = _trendSamples.asStateFlow()
+    private val _hourlyRollups = MutableStateFlow(hourlyRollupStore.read())
+    val hourlyRollups: StateFlow<List<HourlyRollup>> = _hourlyRollups.asStateFlow()
+    private var lastRollupHour: Long = -1L
     private val appStartMs = SystemClock.elapsedRealtime()
 
     fun start() {
@@ -142,9 +149,13 @@ class SystemPerformanceMonitor(private val context: Context) {
         }
         if (trendJob == null || trendJob?.isActive != true) {
             trendJob = scope.launch {
+                while (isActive && _state.value.deviceInfo == null) {
+                    delay(500L)
+                }
+                appendTrendSample()
                 while (isActive) {
-                    appendTrendSample()
                     delay(60_000L)
+                    appendTrendSample()
                 }
             }
         }
@@ -188,11 +199,15 @@ class SystemPerformanceMonitor(private val context: Context) {
         historyGeneration++
         skipNextHistorySample = true
         _state.update { it.copy(history = emptyList()) }
+        hourlyRollupStore.clear()
+        _hourlyRollups.value = emptyList()
     }
 
     fun clearTrends() {
         trendStore.clear()
+        hourlyRollupStore.clear()
         _trendSamples.value = emptyList()
+        _hourlyRollups.value = emptyList()
     }
 
     private fun appendTrendSample() {
@@ -201,17 +216,52 @@ class SystemPerformanceMonitor(private val context: Context) {
         val uid = Process.myUid()
         val rx = TrafficStats.getUidRxBytes(uid).takeIf { it >= 0L }
         val tx = TrafficStats.getUidTxBytes(uid).takeIf { it >= 0L }
+        val now = System.currentTimeMillis()
         trendStore.append(
             TrendSample(
-                timestampMs = System.currentTimeMillis(),
+                timestampMs = now,
                 processMemoryBytes = device.processMemoryBytes,
                 processCpuTimeMs = device.processCpuTimeMs,
                 trafficRxBytes = rx,
                 trafficTxBytes = tx,
-                restartCount = ServiceEventLog.counters.value.recoveries
+                restartCount = ServiceEventLog.counters.value.recoveries,
+                batteryPercent = _state.value.battery.levelPercent,
+                batteryTempC = _state.value.battery.temperatureCelsius
             )
         )
         _trendSamples.value = trendStore.read()
+
+        val hour = now / 3_600_000L
+        if (hour != lastRollupHour) {
+            lastRollupHour = hour
+            runCatching {
+                ServiceEventLog.record(
+                    LiveServiceId.NETWORK_MONITOR,
+                    ServiceEventKind.INFO,
+                    "Health sample: battery ${_state.value.battery.levelPercent ?: "—"}% • ${
+                        _state.value.battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
+                    }°C • ${device.processMemoryBytes / 1048576} MB",
+                    timestampMs = now
+                )
+            }
+            val cpuDelta = _trendSamples.value.takeLast(2).let { s ->
+                if (s.size < 2) null else (s.last().processCpuTimeMs - s[s.size - 2].processCpuTimeMs).coerceAtLeast(0L).toFloat()
+            }
+            hourlyRollupStore.append(
+                HourlyRollup(
+                    hourStartMs = hour * 3_600_000L,
+                    avgCpuMs = cpuDelta,
+                    peakCpuMs = cpuDelta,
+                    lastMemoryBytes = device.processMemoryBytes,
+                    rxBytes = rx,
+                    txBytes = tx,
+                    restarts = ServiceEventLog.counters.value.recoveries,
+                    avgBatteryPercent = _state.value.battery.levelPercent?.toFloat(),
+                    avgTempC = _state.value.battery.temperatureCelsius
+                )
+            )
+            _hourlyRollups.value = hourlyRollupStore.read()
+        }
     }
 
     private fun updateBattery(intent: Intent) {
