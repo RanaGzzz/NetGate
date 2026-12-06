@@ -45,4 +45,16 @@ class SystemPerformanceParsersTest {
         assertEquals("Shutdown", SystemPerformanceParsers.thermalStatusLabel(6))
         assertEquals("Unavailable", SystemPerformanceParsers.thermalStatusLabel(-1))
     }
+
+    @Test
+    fun otherThermalZoneLabelsCategorizeExtraSensorsAndExcludeCoreZones() {
+        assertNull(SystemPerformanceParsers.otherThermalZoneLabel("cpu-0"))
+        assertNull(SystemPerformanceParsers.otherThermalZoneLabel("gpu"))
+        assertNull(SystemPerformanceParsers.otherThermalZoneLabel("skin"))
+        assertNull(SystemPerformanceParsers.otherThermalZoneLabel("battery"))
+        assertEquals("PMIC", SystemPerformanceParsers.otherThermalZoneLabel("pm8350_tz"))
+        assertEquals("Modem / RF", SystemPerformanceParsers.otherThermalZoneLabel("modem_pa0"))
+        assertEquals("Charger IC", SystemPerformanceParsers.otherThermalZoneLabel("smb1396_chg"))
+        assertEquals("Wi-Fi", SystemPerformanceParsers.otherThermalZoneLabel("wlan_therm"))
+    }
 }

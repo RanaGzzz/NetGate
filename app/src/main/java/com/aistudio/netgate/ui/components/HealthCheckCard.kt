@@ -1,12 +1,22 @@
 package com.aistudio.netgate.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,25 +27,42 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.health.HealthCheckItem
 import com.aistudio.netgate.health.HealthReport
 import com.aistudio.netgate.health.HealthSeverity
+import com.aistudio.netgate.system.NetGateResourceSnapshot
+import com.aistudio.netgate.system.ResourceWarning
+import com.aistudio.netgate.system.ResourceWarningPolicy
+import com.aistudio.netgate.system.ResourceWarningSeverity
+import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.text.SimpleDateFormat
@@ -43,107 +70,194 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Health assessment card shown at the top of the Services tab.
- *
- * Shows the overall verdict, the timestamp of the last evaluation and one compact row per check
- * with its observed explanation and (where safe) a recommended action. Checks that are "not
- * checked" / "not supported" stay visible so the verdict is never over-read.
+ * Combined Card 1 on the Services tab: NetGate Health verdict, segmented health breakdown,
+ * live CPU & memory wave chart, complete Resource Warnings panel with threshold meters, and all
+ * visible NetGate Health check rows with inline actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HealthCheckCard(
     report: HealthReport?,
     onRecheck: () -> Unit,
     onAction: (HealthAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    resourceSnapshot: NetGateResourceSnapshot = NetGateResourceSnapshot(),
+    warnings: List<ResourceWarning> = emptyList(),
+    recoveries: Int = 0,
+    history: List<SystemHistorySample> = emptyList()
 ) {
     val overall = report?.overall ?: HealthSeverity.NOT_CHECKED
-    val accent = severityColor(overall)
-    val ordered = report?.items?.sortedBy { severityRank(it.severity) }
+    val baseAccent = severityColor(overall)
+    val cardAccent = when {
+        warnings.any { it.severity == ResourceWarningSeverity.CRITICAL } -> BlockedRed
+        overall == HealthSeverity.CRITICAL -> BlockedRed
+        warnings.isNotEmpty() || overall == HealthSeverity.WARNING -> WarningAmber
+        else -> baseAccent
+    }
+    val ordered = remember(report) {
+        report?.items?.sortedBy { severityRank(it.severity) }.orEmpty()
+    }
+    val reducedMotion = LocalReducedMotion.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val animatePulse = !reducedMotion && effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY
+
+    val infinite = rememberInfiniteTransition(label = "healthPulseTransition")
+    val pulseFraction by if (animatePulse) {
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "healthPulse"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
+    }
+    val heartScale = if (animatePulse && overall == HealthSeverity.HEALTHY) {
+        1f + (pulseFraction * 0.08f)
+    } else {
+        1f
+    }
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = accent.copy(alpha = 0.55f),
+        borderAccent = cardAccent.copy(alpha = 0.55f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_health_card")
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Top Header: Icon + Title + Action Summary + Verdict Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(
-                        imageVector = Icons.Rounded.FavoriteBorder,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = baseAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, baseAccent.copy(alpha = 0.42f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.FavoriteBorder,
+                                contentDescription = null,
+                                tint = baseAccent,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .scale(heartScale)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
                             text = "NetGate Health",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = when {
-                                report == null -> "Evaluating…"
-                                else -> "${report.actionRequiredCount} action(s) needed"
+                                report == null -> "Evaluating runtime checks…"
+                                else -> "${report.actionRequiredCount} action(s) needed • ${ordered.size} checks"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                SysPerfStatusPill(label = overall.label, accent = accent)
+                SysPerfStatusPill(label = overall.label, accent = baseAccent)
             }
 
-            if (report == null) {
-                Text(
-                    text = "Collecting runtime state, permissions and database access…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
+            // Segmented Health Breakdown Bar & Wrapping Legend
+            if (report != null) {
                 val healthy = report.count(HealthSeverity.HEALTHY)
-                val warnings = report.count(HealthSeverity.WARNING)
+                val warningCount = report.count(HealthSeverity.WARNING)
                 val critical = report.count(HealthSeverity.CRITICAL)
                 val unchecked = report.count(HealthSeverity.NOT_CHECKED)
                 val unsupported = report.count(HealthSeverity.NOT_SUPPORTED)
-                Text(
-                    text = "$healthy healthy • $warnings warning • $critical critical • " +
-                        "$unchecked not checked • $unsupported not supported",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val totalChecks = report.items.size.coerceAtLeast(1).toFloat()
+                val neutralColor = MaterialTheme.colorScheme.outline
 
-                ordered.orEmpty().forEach { item ->
-                    HealthRow(item = item, onAction = onAction)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PerfStackedBar(
+                        barHeight = 11.dp,
+                        segments = listOf(
+                            PerfSegment("Healthy", healthy / totalChecks, EmeraldPrimary),
+                            PerfSegment("Warning", warningCount / totalChecks, WarningAmber),
+                            PerfSegment("Critical", critical / totalChecks, BlockedRed),
+                            PerfSegment("Not checked", unchecked / totalChecks, WifiAccent),
+                            PerfSegment("Not supported", unsupported / totalChecks, neutralColor.copy(alpha = 0.7f))
+                        )
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ChartLegendItem("$healthy healthy", EmeraldPrimary)
+                        ChartLegendItem("$warningCount warning", WarningAmber)
+                        ChartLegendItem("$critical critical", BlockedRed)
+                        ChartLegendItem("$unchecked not checked", WifiAccent)
+                        ChartLegendItem("$unsupported not supported", neutralColor)
+                    }
                 }
             }
 
+            // Live CPU & Memory Telemetry Dual-Line Wave Chart (real measured samples only)
+            LiveResourceWavePanel(
+                snapshot = resourceSnapshot,
+                history = history
+            )
+
+            // Complete Resource Warnings Sub-Panel (always shows measured meters + full warning details)
+            IntegratedResourceWarningsPanel(
+                snapshot = resourceSnapshot,
+                warnings = warnings,
+                recoveries = recoveries
+            )
+
+            // Health Check Items Section Header + Re-check Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = report?.let {
-                        "Checked ${formatCheckedAt(it.checkedAtMs)}"
-                    } ?: "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = if (report == null) "All Health Checks" else "All Health Checks (${ordered.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (report != null) {
+                        Text(
+                            text = "Checked ${formatCheckedAt(report.checkedAtMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 TextButton(
                     onClick = onRecheck,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("sysperf_health_recheck")
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("sysperf_health_recheck")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -155,69 +269,474 @@ internal fun HealthCheckCard(
                 }
             }
 
-            Text(
-                text = "Healthy means a runtime signal was observed (tunnel active, engine counters " +
-                    "moving, proxy listening or database read). A preference being on is never counted.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            // All Health Check Options & Statuses (every check always visible)
+            if (report == null) {
+                Text(
+                    text = "Collecting runtime state, permissions and database access…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ordered.forEach { item ->
+                        HealthRow(
+                            item = item,
+                            pulseAlpha = if (animatePulse) 0.55f + (pulseFraction * 0.45f) else 1f,
+                            onAction = onAction
+                        )
+                    }
+                }
+            }
+
+            SysPerfNoteText(
+                "Healthy means a runtime signal was observed (tunnel active, engine counters " +
+                    "moving, proxy listening or database read). A preference being on is never counted."
             )
         }
     }
 }
 
 @Composable
-private fun HealthRow(item: HealthCheckItem, onAction: (HealthAction) -> Unit) {
-    Row(
+private fun LiveResourceWavePanel(
+    snapshot: NetGateResourceSnapshot,
+    history: List<SystemHistorySample>
+) {
+    val recent = remember(history) { history.takeLast(24) }
+    val chartData = remember(recent) {
+        if (recent.size < 2) {
+            emptyList<Float?>() to emptyList<Float?>()
+        } else {
+            val cpus = ArrayList<Float?>(recent.size - 1)
+            val mems = ArrayList<Float?>(recent.size - 1)
+            for (i in 1 until recent.size) {
+                val prev = recent[i - 1]
+                val curr = recent[i]
+                val dt = curr.timestampMs - prev.timestampMs
+                val dCpu = curr.cpuTimeMs - prev.cpuTimeMs
+                val cpu = if (dt > 0L && prev.cpuTimeMs > 0L && curr.cpuTimeMs > 0L && dCpu >= 0L) {
+                    (dCpu.toFloat() / dt.toFloat()) * 100f
+                } else {
+                    null
+                }
+                val memMb = if (curr.processMemoryBytes > 0L) {
+                    curr.processMemoryBytes.toFloat() / (1024f * 1024f)
+                } else {
+                    null
+                }
+                cpus += cpu
+                mems += memMb
+            }
+            cpus to mems
+        }
+    }
+    val cpuSeries = chartData.first
+    val memSeries = chartData.second
+    val hasChartPoints = cpuSeries.count { it != null } >= 2 || memSeries.count { it != null } >= 2
+
+    val cpuNow = snapshot.cpuEstimatePercent?.let { "${it.toInt()}%" } ?: "—"
+    val memNow = if (snapshot.processMemoryBytes > 0L) formatBytes(snapshot.processMemoryBytes) else "—"
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Live CPU & Memory",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChartLegendItem(label = "CPU $cpuNow", color = WarningAmber)
+                    ChartLegendItem(label = "Mem $memNow", color = WifiAccent)
+                }
+            }
+
+            if (hasChartPoints) {
+                val cpuMax = (cpuSeries.filterNotNull().maxOrNull() ?: 35f).coerceAtLeast(35f) * 1.15f
+                val memKnown = memSeries.filterNotNull()
+                val memMin = memKnown.minOrNull()?.let { (it * 0.85f).coerceAtLeast(0f) }
+                val memMax = memKnown.maxOrNull()?.let { (it * 1.15f).coerceAtLeast((memMin ?: 0f) + 32f) }
+                PerfAreaChart(
+                    height = 84.dp,
+                    showLegend = false,
+                    series = listOf(
+                        PerfSeries(
+                            label = "CPU %",
+                            color = WarningAmber,
+                            values = cpuSeries,
+                            min = 0f,
+                            max = cpuMax,
+                            filled = true
+                        ),
+                        PerfSeries(
+                            label = "Memory MB",
+                            color = WifiAccent,
+                            values = memSeries,
+                            min = memMin,
+                            max = memMax,
+                            filled = true
+                        )
+                    )
+                )
+            } else {
+                Text(
+                    text = "Collecting live CPU & memory samples… Current: Mem $memNow, CPU $cpuNow.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntegratedResourceWarningsPanel(
+    snapshot: NetGateResourceSnapshot,
+    warnings: List<ResourceWarning>,
+    recoveries: Int
+) {
+    val accent = when {
+        warnings.any { it.severity == ResourceWarningSeverity.CRITICAL } -> BlockedRed
+        warnings.isNotEmpty() -> WarningAmber
+        else -> EmeraldPrimary
+    }
+    val criticalCount = warnings.count { it.severity == ResourceWarningSeverity.CRITICAL }
+    val warningCount = warnings.count { it.severity == ResourceWarningSeverity.WARNING }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = accent.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("sysperf_health_item_${item.id}"),
-        verticalAlignment = Alignment.Top
+            .testTag("sysperf_resource_warnings_card")
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 5.dp)
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(severityColor(item.severity))
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = item.severity.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = severityColor(item.severity)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Resource warnings",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (warnings.isEmpty()) {
+                                "No unusual memory, CPU, descriptor or restart behaviour"
+                            } else {
+                                "$criticalCount critical, $warningCount warning"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                SysPerfStatusPill(
+                    label = when {
+                        criticalCount > 0 -> "Critical"
+                        warningCount > 0 -> "Warning"
+                        else -> "Nominal"
+                    },
+                    accent = accent
                 )
             }
-            Spacer(modifier = Modifier.height(1.dp))
-            Text(
-                text = item.explanation,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            // Live measured resource thresholds (never fabricated when unavailable)
+            val memBytes = snapshot.processMemoryBytes
+            val memValue = if (memBytes > 0L) formatBytes(memBytes) else "—"
+            val memFraction = if (memBytes > 0L) {
+                (memBytes.toFloat() / ResourceWarningPolicy.MEMORY_CRITICAL_BYTES.toFloat()).coerceIn(0.03f, 1f)
+            } else {
+                null
+            }
+            val memAccent = when {
+                memBytes >= ResourceWarningPolicy.MEMORY_CRITICAL_BYTES -> BlockedRed
+                memBytes >= ResourceWarningPolicy.MEMORY_WARNING_BYTES -> WarningAmber
+                else -> EmeraldPrimary
+            }
+
+            val cpuPct = snapshot.cpuEstimatePercent
+            val cpuValue = cpuPct?.let { "${it.toInt()}%" } ?: "—"
+            val cpuFraction = cpuPct?.let {
+                (it / ResourceWarningPolicy.CPU_CRITICAL_PERCENT).coerceIn(0.03f, 1f)
+            }
+            val cpuAccent = when {
+                cpuPct == null -> MaterialTheme.colorScheme.outline
+                cpuPct >= ResourceWarningPolicy.CPU_CRITICAL_PERCENT -> BlockedRed
+                cpuPct >= ResourceWarningPolicy.CPU_WARNING_PERCENT -> WarningAmber
+                else -> EmeraldPrimary
+            }
+
+            val fdCount = snapshot.openFileDescriptorCount
+            val fdValue = if (fdCount > 0) "$fdCount" else "—"
+            val fdFraction = if (fdCount > 0) {
+                (fdCount.toFloat() / ResourceWarningPolicy.FD_CRITICAL_COUNT.toFloat()).coerceIn(0.03f, 1f)
+            } else {
+                null
+            }
+            val fdAccent = when {
+                fdCount >= ResourceWarningPolicy.FD_CRITICAL_COUNT -> BlockedRed
+                fdCount >= ResourceWarningPolicy.FD_WARNING_COUNT -> WarningAmber
+                else -> EmeraldPrimary
+            }
+
+            val recFraction = if (recoveries > 0) {
+                (recoveries.toFloat() / ResourceWarningPolicy.RECOVERY_CRITICAL_COUNT.toFloat()).coerceIn(0.06f, 1f)
+            } else {
+                0f
+            }
+            val recAccent = when {
+                recoveries >= ResourceWarningPolicy.RECOVERY_CRITICAL_COUNT -> BlockedRed
+                recoveries >= ResourceWarningPolicy.RECOVERY_WARNING_COUNT -> WarningAmber
+                else -> EmeraldPrimary
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth >= 280.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            PerfMeterBar(
+                                label = "Memory (400/700M)",
+                                valueText = memValue,
+                                fraction = memFraction,
+                                accent = memAccent,
+                                barHeight = 6.dp,
+                                valueFontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PerfMeterBar(
+                                label = "CPU (35/70%)",
+                                valueText = cpuValue,
+                                fraction = cpuFraction,
+                                accent = cpuAccent,
+                                barHeight = 6.dp,
+                                valueFontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            PerfMeterBar(
+                                label = "Open FDs (700/950)",
+                                valueText = fdValue,
+                                fraction = fdFraction,
+                                accent = fdAccent,
+                                barHeight = 6.dp,
+                                valueFontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PerfMeterBar(
+                                label = "Recoveries (3/6)",
+                                valueText = "$recoveries",
+                                fraction = recFraction,
+                                accent = recAccent,
+                                barHeight = 6.dp,
+                                valueFontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PerfMeterBar("Memory (400/700M)", memValue, memFraction, memAccent, barHeight = 6.dp)
+                        PerfMeterBar("CPU (35/70%)", cpuValue, cpuFraction, cpuAccent, barHeight = 6.dp)
+                        PerfMeterBar("Open FDs (700/950)", fdValue, fdFraction, fdAccent, barHeight = 6.dp)
+                        PerfMeterBar("Recoveries (3/6)", "$recoveries", recFraction, recAccent, barHeight = 6.dp)
+                    }
+                }
+            }
+
+            if (warnings.isNotEmpty()) {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = accent.copy(alpha = 0.25f)
+                )
+                warnings.forEach { warning ->
+                    val color = if (warning.severity == ResourceWarningSeverity.CRITICAL) BlockedRed else WarningAmber
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = color.copy(alpha = 0.12f),
+                        border = BorderStroke(0.75.dp, color.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(color)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = warning.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Text(
+                                    text = if (warning.severity == ResourceWarningSeverity.CRITICAL) "Critical" else "Warning",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = color
+                                )
+                            }
+                            Text(
+                                text = warning.detail,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Thresholds are NetGate's own; a missing measurement never raises a warning.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthRow(
+    item: HealthCheckItem,
+    pulseAlpha: Float,
+    onAction: (HealthAction) -> Unit
+) {
+    val itemAccent = severityColor(item.severity)
+    val isAttention = item.severity == HealthSeverity.CRITICAL || item.severity == HealthSeverity.WARNING
+    val containerColor = if (isAttention) {
+        itemAccent.copy(alpha = 0.08f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f)
+    }
+    val borderColor = if (isAttention) {
+        itemAccent.copy(alpha = 0.32f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+    }
+    val dotAlpha = if (item.severity == HealthSeverity.CRITICAL || item.severity == HealthSeverity.WARNING || item.severity == HealthSeverity.HEALTHY) {
+        pulseAlpha
+    } else {
+        1f
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(0.75.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sysperf_health_item_${item.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 5.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(itemAccent.copy(alpha = dotAlpha))
             )
-            item.action?.let { action ->
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = { onAction(action) },
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("sysperf_health_action_${item.id}")
+            Spacer(modifier = Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(action.label, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Text(
+                        text = item.severity.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = itemAccent
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = item.explanation,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                item.action?.let { action ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { onAction(action) },
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, itemAccent.copy(alpha = 0.45f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("sysperf_health_action_${item.id}")
+                    ) {
+                        Text(
+                            text = action.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = itemAccent
+                        )
+                    }
                 }
             }
         }

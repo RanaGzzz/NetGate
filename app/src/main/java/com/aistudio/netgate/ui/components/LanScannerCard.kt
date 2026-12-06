@@ -1,30 +1,22 @@
 package com.aistudio.netgate.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lan
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,17 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.data.network.LanDevice
 import com.aistudio.netgate.data.network.LanScanResult
@@ -50,15 +38,10 @@ import com.aistudio.netgate.ui.LanScannerViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
-import com.aistudio.netgate.ui.theme.EmeraldPrimary
-import com.aistudio.netgate.ui.theme.WifiAccent
-import kotlin.math.sin
+import com.aistudio.netgate.ui.theme.WarningAmber
 
 /**
  * User-initiated local network discovery.
- *
- * The card shows the address it will sweep before anything runs, and the result lists only devices
- * that answered. Nothing is stored or sent anywhere.
  */
 @Composable
 fun LanScannerCard(
@@ -66,201 +49,93 @@ fun LanScannerCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val accent = if (state.statusMessage != null) BlockedRed else WifiAccent
+    val hasError = state.statusMessage != null
+    val accent = if (hasError) BlockedRed else ToolsNeonCyan
     val reducedMotion = LocalReducedMotion.current
 
-    val statusLabel = when {
-        state.statusMessage != null -> "Error"
-        state.isScanning -> "Scanning"
-        state.result != null -> "Completed"
-        else -> "Ready"
-    }
-    val statusColor = when {
-        state.statusMessage != null -> BlockedRed
-        state.isScanning -> accent
-        state.result != null -> EmeraldPrimary
-        else -> WifiAccent
-    }
-
-    FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
-        tintColor = accent.copy(alpha = 0.10f),
-        borderAccent = accent.copy(alpha = 0.55f),
-        glowAccent = if (state.isScanning) accent else null,
+    ToolsMockupCardShell(
+        title = "LAN Scanner",
+        description = "Discover active hosts on your local network",
+        accent = accent,
+        isActive = state.isScanning,
+        hasError = hasError,
+        cardTestTag = "lan_scanner_card",
         modifier = modifier
-            .fillMaxWidth()
-            .testTag("lan_scanner_card")
     ) {
-        Column(
-            modifier = Modifier
-                .padding(12.dp)
-                .animateContentSize(
-                    animationSpec = MotionTokens.emphasisSpring(isReducedMotion = reducedMotion)
-                ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        val localIp = state.network.localIp
+        val subnetLabel = if (localIp != null) {
+            "$localIp/${state.network.prefixLength} • GW " + (state.network.gatewayIp ?: "unknown")
+        } else {
+            "No local network address"
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Surface(
+                shape = CircleShape,
+                color = ToolsDarkPillFill.copy(alpha = 0.86f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = accent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lan,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "LAN Scanner",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Devices on this ${state.network.transportLabel.lowercase()} network",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = statusColor.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f))
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.padding(horizontal = 13.dp)
                 ) {
                     Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        text = subnetLabel,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-
-            val localIp = state.network.localIp
-            Text(
-                text = if (localIp != null) {
-                    "This device $localIp/${state.network.prefixLength} • Gateway " +
-                        (state.network.gatewayIp ?: "unknown")
-                } else {
-                    "No local network address"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ToolsVibrantActionPill(
+                label = if (state.isScanning) "Stop" else "Scan",
+                onClick = { if (state.isScanning) viewModel.cancel() else viewModel.scan() },
+                accent = if (state.isScanning) WarningAmber else ToolsNeonCyan,
+                modifier = Modifier.testTag("lan_scanner_action")
             )
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (state.isScanning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.dp,
-                        color = accent
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        progress = { 0f },
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.dp,
-                        color = accent.copy(alpha = 0.35f),
-                        trackColor = accent.copy(alpha = 0.10f)
-                    )
-                }
-                DottedWaveform(
-                    modifier = Modifier.weight(1f),
-                    accent = accent,
-                    active = state.isScanning,
-                    reducedMotion = reducedMotion
-                )
-                Button(
-                    onClick = { if (state.isScanning) viewModel.cancel() else viewModel.scan() },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.testTag("lan_scanner_action")
-                ) {
-                    Text(if (state.isScanning) "Stop" else "Scan network")
-                }
-            }
+        if (state.isScanning) {
+            val total = state.totalHosts.coerceAtLeast(1)
+            val progress = (state.scannedHosts.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = ToolsNeonCyan,
+                trackColor = ToolsNeonCyan.copy(alpha = 0.16f)
+            )
+        }
 
-            val statusText = when {
-                state.statusMessage != null -> state.statusMessage!!
-                state.isScanning -> "Scanned ${state.scannedHosts} / ${state.totalHosts}"
-                state.result != null -> "${state.result!!.reachableCount} device(s) found"
-                else -> "Ready"
-            }
+        if (state.isScanning || state.statusMessage != null) {
+            val statusText = state.statusMessage ?: "Scanned ${state.scannedHosts} / ${state.totalHosts}"
             Text(
                 text = statusText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (hasError) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("lan_scanner_status")
             )
-
-
-            AnimatedVisibility(
-                visible = state.result != null,
-                enter = fadeIn(MotionTokens.cleanTween(160, isReducedMotion = reducedMotion)) +
-                    expandVertically(MotionTokens.emphasisSpring(isReducedMotion = reducedMotion)),
-                exit = fadeOut(MotionTokens.cleanTween(100, isReducedMotion = reducedMotion)) +
-                    shrinkVertically(MotionTokens.emphasisSpring(isReducedMotion = reducedMotion))
-            ) {
-                state.result?.let { result -> LanScanResultBody(result) }
-            }
         }
-    }
-}
 
-@Composable
-private fun DottedWaveform(
-    modifier: Modifier,
-    accent: Color,
-    active: Boolean,
-    reducedMotion: Boolean
-) {
-    val transition = rememberInfiniteTransition(label = "lanWave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (reducedMotion || !active) 8000 else 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "lanWavePhase"
-    )
-    Canvas(modifier = modifier.height(32.dp)) {
-        val w = size.width
-        val h = size.height
-        val dots = 22
-        val step = if (dots > 1) w / (dots - 1) else w
-        val mid = h * 0.5f
-        val amp = h * 0.32f
-        val p = if (active && !reducedMotion) phase else 0f
-        for (i in 0 until dots) {
-            val x = i * step
-            val t = (i.toFloat() / dots.toFloat()) * (2f * Math.PI.toFloat()) + p * (2f * Math.PI.toFloat())
-            val y = mid + amp * sin(t.toDouble()).toFloat()
-            drawCircle(
-                color = accent.copy(alpha = if (active) 0.90f else 0.35f),
-                radius = 2.dp.toPx(),
-                center = Offset(x, y)
-            )
+        AnimatedVisibility(
+            visible = state.result != null,
+            enter = fadeIn(MotionTokens.cleanTween(160, isReducedMotion = reducedMotion)) +
+                expandVertically(MotionTokens.emphasisSpring(isReducedMotion = reducedMotion)),
+            exit = fadeOut(MotionTokens.cleanTween(100, isReducedMotion = reducedMotion)) +
+                shrinkVertically(MotionTokens.emphasisSpring(isReducedMotion = reducedMotion))
+        ) {
+            state.result?.let { result -> LanScanResultBody(result) }
         }
     }
 }
@@ -271,18 +146,48 @@ private fun LanScanResultBody(result: LanScanResult) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("lan_scanner_result"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text(
-            text = "${result.reachableCount} device(s) answered • " +
-                "${result.probedHosts} addresses probed • ${result.elapsedMs} ms",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (result.reachableCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        result.devices.forEach { device ->
-            LanDeviceRow(device)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        if (result.devices.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "IP",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.32f)
+                )
+                Text(
+                    text = "Status",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.24f)
+                )
+                Text(
+                    text = "Hostname",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.22f)
+                )
+                Text(
+                    text = "MAC",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(0.22f)
+                )
+            }
+            result.devices.forEach { device ->
+                LanDeviceTableRow(device)
+            }
+        } else {
+            Text(
+                text = "0 devices answered • ${result.probedHosts} probed",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         result.notes.forEach { note ->
@@ -296,49 +201,58 @@ private fun LanScanResultBody(result: LanScanResult) {
 }
 
 @Composable
-private fun LanDeviceRow(device: LanDevice) {
+private fun LanDeviceTableRow(device: LanDevice) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = device.ip,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.32f)
+        )
+        Box(modifier = Modifier.weight(0.24f)) {
+            val badgeText = if (device.isGateway) "GATEWAY" else if (device.reachable) "ONLINE" else "IDLE"
+            val badgeAccent = if (device.isGateway) ToolsNeonCyan else ToolsNeonEmerald
+            Surface(
+                shape = CircleShape,
+                color = badgeAccent.copy(alpha = 0.16f),
+                border = BorderStroke(0.75.dp, badgeAccent.copy(alpha = 0.45f))
+            ) {
                 Text(
-                    text = device.ip,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = badgeAccent,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
-                if (device.isGateway) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "gateway",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WifiAccent
-                    )
-                }
             }
-            Text(
-                text = device.hostname ?: "Unknown hostname",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = device.mac ?: "MAC unavailable",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = listOfNotNull(
-                    device.method,
-                    if (device.reachable) "reachable" else "no reply"
-                ).joinToString(" • "),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (device.reachable) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = device.hostname ?: "unknown",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.22f)
+        )
+        Text(
+            text = device.mac ?: "—",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.22f)
+        )
     }
 }

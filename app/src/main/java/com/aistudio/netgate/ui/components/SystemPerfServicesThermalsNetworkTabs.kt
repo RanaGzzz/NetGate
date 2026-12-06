@@ -1,11 +1,17 @@
 package com.aistudio.netgate.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,24 +22,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.MiscellaneousServices
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,11 +55,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.service.LiveServiceId
 import com.aistudio.netgate.health.HealthCheckCollector
@@ -69,17 +73,19 @@ import com.aistudio.netgate.system.CpuEstimate
 import com.aistudio.netgate.system.NetGateResourceSnapshot
 import com.aistudio.netgate.system.ResourceWarningInput
 import com.aistudio.netgate.system.ResourceWarningPolicy
-import com.aistudio.netgate.system.SystemHistorySample
 import com.aistudio.netgate.system.SystemPerformanceState
-import com.aistudio.netgate.system.ThermalMetrics
 import com.aistudio.netgate.ui.FirewallUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
-import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun ServicesTabContent(
     uiState: FirewallUiState,
@@ -91,7 +97,7 @@ internal fun ServicesTabContent(
     onToggleLowPowerMode: (Boolean) -> Unit,
     onToggleDeepMonitor: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
-    onOpenSelfTest: () -> Unit,
+    onOpenSelfTest: () -> Unit = {},
     advancedPreferences: AdvancedPreferencesState = AdvancedPreferencesState(),
     onHealthAction: (HealthAction) -> Unit = {},
     perfState: SystemPerformanceState = SystemPerformanceState(),
@@ -170,23 +176,55 @@ internal fun ServicesTabContent(
         else -> BlockedRed
     }
 
+    val reducedMotion = LocalReducedMotion.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val animateMotion = !reducedMotion && effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY
+    val infinite = rememberInfiniteTransition(label = "servicesMotion")
+    val wavePhase by if (animateMotion) {
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "serviceSparkWave"
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+    val ledPulse by if (animateMotion) {
+        infinite.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "serviceLedPulse"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_services_content"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. NetGate Health (positive runtime signals only)
+        // Card 1: NetGate Health, Live CPU/RAM Telemetry & Complete Resource Warnings
         HealthCheckCard(
             report = healthReport,
             onRecheck = { healthRecheckTick++ },
-            onAction = onHealthAction
+            onAction = onHealthAction,
+            resourceSnapshot = resourceSnapshot,
+            warnings = resourceWarnings,
+            recoveries = eventCounters.recoveries,
+            history = perfState.history
         )
 
-        // 0b. Unusually high resource use, from measured values only.
-        ResourceWarningCard(warnings = resourceWarnings)
-
-        // 1. NetGate Runtime Status Matrix (All 8 Rows)
+        // Card 2: Active Services Matrix (All 8 Rows with Activity Sparkbars)
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
             borderAccent = matrixAccent.copy(alpha = 0.50f),
@@ -196,13 +234,19 @@ internal fun ServicesTabContent(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SysPerfCardHeader(
-                    title = "NetGate Runtime Status Matrix",
+                    title = "Active Services Matrix",
                     subtitle = "Background engines, tunnel & active protection tasks",
                     icon = Icons.Rounded.MiscellaneousServices,
-                    accent = matrixAccent
+                    accent = matrixAccent,
+                    trailing = {
+                        SysPerfStatusPill(
+                            label = "$healthyCount/${runtimeRows.size} ok",
+                            accent = matrixAccent
+                        )
+                    }
                 )
 
                 PerfMeterBar(
@@ -212,28 +256,30 @@ internal fun ServicesTabContent(
                     accent = matrixAccent
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
-
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Service",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier.weight(1.35f)
                     )
                     Text(
                         text = "Status",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.95f)
                     )
                     Text(
                         text = "Action",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(78.dp)
                     )
                 }
                 HorizontalDivider(
@@ -249,34 +295,55 @@ internal fun ServicesTabContent(
                         6 -> onOpenSniDpi
                         else -> null
                     }
+                    val isServiceActive = row.accent == EmeraldPrimary || row.accent == WifiAccent
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { detailServiceId = row.id.name }
-                            .padding(vertical = 5.dp)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(vertical = 4.dp, horizontal = 2.dp)
                             .testTag("sysperf_service_row_${row.number}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "${row.number}. ${row.label}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1.3f)
-                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.35f)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(row.accent)
+                                    .background(
+                                        if (isServiceActive || row.accent == BlockedRed) {
+                                            row.accent.copy(alpha = ledPulse)
+                                        } else {
+                                            row.accent
+                                        }
+                                    )
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${row.number}. ${row.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(0.95f)
+                        ) {
+                            ServiceActivitySparkbar(
+                                isActive = isServiceActive,
+                                accent = row.accent,
+                                wavePhase = wavePhase + idx * 0.7f,
+                                animate = animateMotion
+                            )
                             Text(
                                 text = row.status,
                                 style = MaterialTheme.typography.bodySmall,
@@ -286,23 +353,38 @@ internal fun ServicesTabContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (row.actionLabel != null && onRowAction != null) {
-                            FilledTonalButton(
-                                onClick = onRowAction,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
-                                    .testTag("sysperf_service_action_${row.number}")
-                            ) {
-                                Text(
-                                    text = row.actionLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
+
+                        Box(
+                            modifier = Modifier.width(78.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            if (row.actionLabel != null && onRowAction != null) {
+                                FilledTonalButton(
+                                    onClick = onRowAction,
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 36.dp)
+                                        .widthIn(min = 72.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("sysperf_service_action_${row.number}")
+                                ) {
+                                    Text(
+                                        text = row.actionLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Inspect ${row.label}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                        } else {
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
                     }
                     if (idx < runtimeRows.lastIndex) {
@@ -315,7 +397,7 @@ internal fun ServicesTabContent(
             }
         }
 
-        // 2. Optimization & Efficiency Card
+        // Card 3: Optimization & Diagnostics (Responsive Controls + Clear History & Battery Usage)
         FrostedSurface(
             shape = RoundedCornerShape(22.dp),
             borderAccent = WarningAmber.copy(alpha = 0.50f),
@@ -325,124 +407,110 @@ internal fun ServicesTabContent(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SysPerfCardHeader(
-                    title = "Optimization & Efficiency",
-                    subtitle = "Adaptive telemetry pacing & power profile",
+                    title = "Optimization & Diagnostics",
+                    subtitle = "Adaptive telemetry pacing, power profile & logs",
                     icon = Icons.Rounded.Bolt,
                     accent = WarningAmber
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "Low power mode",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (uiState.preferences.lowPowerMode) "On" else "Off",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (uiState.preferences.lowPowerMode) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 290.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OptimizationSwitchTile(
+                                title = "Low power mode",
+                                checked = uiState.preferences.lowPowerMode,
+                                onCheckedChange = onToggleLowPowerMode,
+                                switchTag = "sysperf_low_power_switch",
+                                modifier = Modifier.weight(1f)
+                            )
+                            OptimizationSwitchTile(
+                                title = "Deep monitor",
+                                checked = uiState.preferences.isDeepMonitorEnabled,
+                                onCheckedChange = onToggleDeepMonitor,
+                                switchTag = "sysperf_deep_monitor_switch",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OptimizationSwitchTile(
+                                title = "Low power mode",
+                                checked = uiState.preferences.lowPowerMode,
+                                onCheckedChange = onToggleLowPowerMode,
+                                switchTag = "sysperf_low_power_switch",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OptimizationSwitchTile(
+                                title = "Deep monitor",
+                                checked = uiState.preferences.isDeepMonitorEnabled,
+                                onCheckedChange = onToggleDeepMonitor,
+                                switchTag = "sysperf_deep_monitor_switch",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
-                    Switch(
-                        checked = uiState.preferences.lowPowerMode,
-                        onCheckedChange = onToggleLowPowerMode,
-                        modifier = Modifier.testTag("sysperf_low_power_switch")
-                    )
                 }
 
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "Deep monitor",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (uiState.preferences.isDeepMonitorEnabled) "On" else "Off",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (uiState.preferences.isDeepMonitorEnabled) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = uiState.preferences.isDeepMonitorEnabled,
-                        onCheckedChange = onToggleDeepMonitor,
-                        modifier = Modifier.testTag("sysperf_deep_monitor_switch")
+                    PerfStatusChip(
+                        title = "Adaptive monitoring",
+                        value = if (perfState.monitoringActive) "Active" else "Inactive",
+                        accent = if (perfState.monitoringActive) EmeraldPrimary else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PerfStatusChip(
+                        title = "Background monitoring",
+                        value = "Foreground only",
+                        accent = WifiAccent,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                )
-
-                SysPerfInfoRow(
-                    label = "Adaptive monitoring",
-                    value = if (perfState.monitoringActive) "Active" else "Inactive",
-                    valueColor = if (perfState.monitoringActive) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    showDivider = true
-                )
-                SysPerfInfoRow(
-                    label = "Background monitoring",
-                    value = "Foreground only",
-                    valueColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
                 SysPerfNoteText("Benchmark results are labeled separately from device measurements; no specific battery savings are claimed.")
-            }
-        }
 
-        // 3. Solid Yellow Diagnostics & Self-Test + Secondary Actions
-        DiagnosticsSelfTestActionButton(
-            onClick = onOpenSelfTest,
-            modifier = Modifier.fillMaxWidth(),
-            testTag = "sysperf_services_self_test_button"
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = onClearHistory,
-                shape = CircleShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("sysperf_services_clear_history_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteSweep,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Clear history", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onClearHistory,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("sysperf_services_clear_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Clear history",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BatteryUsageSettingsButton(
+                        context = context,
+                        label = "Battery Usage",
+                        modifier = Modifier.weight(1f),
+                        testTag = "sysperf_services_battery_usage_button"
+                    )
+                }
             }
-            BatteryUsageSettingsButton(
-                context = context,
-                label = "Battery Usage",
-                modifier = Modifier.weight(1f),
-                testTag = "sysperf_services_battery_usage_button"
-            )
         }
     }
 
@@ -460,325 +528,92 @@ internal fun ServicesTabContent(
 }
 
 @Composable
-internal fun ThermalsTabContent(
-    perfState: SystemPerformanceState,
-    onClearHistory: () -> Unit,
-    onOpenSelfTest: () -> Unit,
-    modifier: Modifier = Modifier
+private fun ServiceActivitySparkbar(
+    isActive: Boolean,
+    accent: Color,
+    wavePhase: Float,
+    animate: Boolean
 ) {
-    val thermal = perfState.thermal
-    val thermalAccent = when (thermal.status) {
-        0 -> EmeraldPrimary
-        1, 2 -> WarningAmber
-        in 3..6 -> BlockedRed
-        else -> MaterialTheme.colorScheme.outline
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("sysperf_thermals_content"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    val barColor = if (isActive) accent else accent.copy(alpha = 0.45f)
+    Canvas(
+        modifier = Modifier
+            .width(20.dp)
+            .height(14.dp)
     ) {
-        // 1. Device Thermal Monitor Card
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = thermalAccent.copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_thermal_monitor_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SysPerfCardHeader(
-                    title = "Device Thermal Monitor",
-                    subtitle = "Hardware thermal zones & headroom",
-                    icon = Icons.Rounded.Thermostat,
-                    accent = thermalAccent,
-                    trailing = {
-                        SysPerfStatusPill(
-                            label = thermal.statusLabel,
-                            accent = thermalAccent
-                        )
-                    }
-                )
-
-                ThermalHistoryMultiLineChart(
-                    samples = perfState.history,
-                    thermal = thermal
-                )
-
-                ThermalZoneMeters(
-                    thermal = thermal,
-                    batteryTemperatureCelsius = perfState.battery.temperatureCelsius
-                )
-
-                SysPerfInfoRow("Thermal status", thermal.statusLabel, valueColor = thermalAccent, showDivider = true)
-                SysPerfInfoRow(
-                    "Thermal headroom",
-                    thermal.headroom?.let { String.format(Locale.US, "%.2f", it) } ?: "Unavailable",
-                    showDivider = true
-                )
-                SysPerfInfoRow(
-                    "CPU temperature (device-reported)",
-                    thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable",
-                    showDivider = true
-                )
-                SysPerfInfoRow(
-                    "GPU temperature (device-reported)",
-                    thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable",
-                    showDivider = true
-                )
-                SysPerfInfoRow(
-                    "Skin (surface) temperature (device-reported)",
-                    thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable",
-                    showDivider = true
-                )
-                SysPerfInfoRow(
-                    "Battery temperature (device-reported)",
-                    perfState.battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "Unavailable"
-                )
-
-                SysPerfNoteText("Skin temperature is the device's surface/skin thermal sensor (not battery temperature). Battery temperature is reported separately by the battery sensor. CPU/GPU/skin readings are best-effort from device thermal zones and may be unavailable; thermal headroom is not a temperature in °C.")
+        val barCount = 5
+        val gap = 1.5.dp.toPx()
+        val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(1.5.dp.toPx())
+        for (i in 0 until barCount) {
+            val baseProfile = when (i) {
+                0 -> 0.42f
+                1 -> 0.78f
+                2 -> 0.56f
+                3 -> 0.92f
+                else -> 0.64f
             }
+            val heightFrac = when {
+                !isActive -> 0.22f
+                animate -> {
+                    val osc = 0.25f * sin(wavePhase + i * 0.9f)
+                    (baseProfile + osc).coerceIn(0.24f, 1f)
+                }
+                else -> baseProfile
+            }
+            val bh = size.height * heightFrac
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(i * (barW + gap), size.height - bh),
+                size = Size(barW, bh),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+            )
         }
-
-        // 2. History Timeline Card
-        BatteryAndMultiMetricHistoryCard(
-            samples = perfState.history,
-            onClearHistory = onClearHistory,
-            onOpenSelfTest = onOpenSelfTest,
-            title = "History Timeline",
-            testTagPrefix = "sysperf_thermals_history"
-        )
     }
 }
 
 @Composable
-private fun ThermalHistoryMultiLineChart(
-    samples: List<SystemHistorySample>,
-    thermal: ThermalMetrics
+private fun OptimizationSwitchTile(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    switchTag: String,
+    modifier: Modifier = Modifier
 ) {
-    val last30 = samples.takeLast(30)
-    val allTemps = last30.flatMap { listOfNotNull(it.cpuTempC, it.gpuTempC, it.skinTempC, it.batteryTempC) }
-
-    if (last30.size < 2 || allTemps.isEmpty()) {
-        SysPerfNoteText(
-            "Collecting thermal sensor samples… Current: CPU ${
-                thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "Unavailable"
-            }, GPU ${
-                thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "Unavailable"
-            }, Skin ${
-                thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "Unavailable"
-            }."
-        )
-        return
-    }
-
-    val minT = (allTemps.min() - 4f).coerceAtLeast(15f)
-    val maxT = (allTemps.max() + 4f).coerceAtLeast(minT + 10f)
-    val cpuColor = BlockedRed
-    val gpuColor = WarningAmber
-    val skinColor = WifiAccent
-    val battColor = EmeraldPrimary
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val accent = if (checked) EmeraldPrimary else MaterialTheme.colorScheme.outline
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = accent.copy(alpha = if (checked) 0.11f else 0.06f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (checked) 0.35f else 0.24f)),
+        modifier = modifier
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = String.format(Locale.US, "%.0f°C – %.0f°C range", minT, maxT),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Last ${last30.size} samples",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        PerfAreaChart(
-            height = 124.dp,
-            series = listOf(
-                PerfSeries("CPU", cpuColor, last30.map { it.cpuTempC }, minT, maxT),
-                PerfSeries("GPU", gpuColor, last30.map { it.gpuTempC }, minT, maxT),
-                PerfSeries("Skin", skinColor, last30.map { it.skinTempC }, minT, maxT),
-                PerfSeries("Battery", battColor, last30.map { it.batteryTempC }, minT, maxT)
-            )
-        )
-    }
-}
-
-@Composable
-private fun ThermalZoneMeters(
-    thermal: ThermalMetrics,
-    batteryTemperatureCelsius: Float?
-) {
-    val headroom = thermal.headroom?.coerceIn(0f, 1f)
-    val ringAccent = if (headroom != null) perfLoadColor(headroom) else thermalAccentColor(thermal)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PerfRingGauge(
-            fraction = headroom,
-            accent = ringAccent,
-            centerText = headroom?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
-            caption = thermal.statusLabel.takeIf { it.isNotBlank() && it != "Unavailable" },
-            size = 100.dp
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            listOf(
-                Triple("CPU", thermal.cpuTemperatureCelsius, BlockedRed),
-                Triple("GPU", thermal.gpuTemperatureCelsius, WarningAmber),
-                Triple("Skin", thermal.skinTemperatureCelsius, WifiAccent),
-                Triple("Battery", batteryTemperatureCelsius, EmeraldPrimary)
-            ).forEach { (label, temp, accent) ->
-                PerfMeterBar(
-                    label = label,
-                    valueText = temp?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—",
-                    fraction = temp?.let { (it / 95f).coerceIn(0.03f, 1f) },
-                    accent = accent
+            Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (checked) "On" else "Off",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (checked) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun NetworkStatsTabContent(
-    uiState: FirewallUiState,
-    onOpenSelfTest: () -> Unit,
-    onResetNetworkStats: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val t = uiState.liveTelemetry
-    val v = uiState.vpnRuntimeState
-    val hs = uiState.hotspotProxyState
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("sysperf_network_content"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        FrostedSurface(
-            shape = RoundedCornerShape(22.dp),
-            borderAccent = WifiAccent.copy(alpha = 0.50f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sysperf_network_stats_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SysPerfCardHeader(
-                    title = "Network & Protection Statistics",
-                    subtitle = "Live speed, DNS, ad filter, DPI & hotspot counters",
-                    icon = Icons.Rounded.Router,
-                    accent = WifiAccent
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Live overview: speed tiles + usage / DNS split bars (details stay in the list below).
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PerfMetricTile(
-                        label = "Live down",
-                        value = formatSpeed(t.downloadBytesPerSec),
-                        accent = WifiAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PerfMetricTile(
-                        label = "Live up",
-                        value = formatSpeed(t.uploadBytesPerSec),
-                        accent = DataAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                val todayWifi = t.todayWifiBytes.coerceAtLeast(0L).toFloat()
-                val todayMobile = t.todayMobileBytes.coerceAtLeast(0L).toFloat()
-                val todayTotal = (todayWifi + todayMobile).coerceAtLeast(1f)
-                PerfStackedBar(
-                    segments = listOf(
-                        PerfSegment("Wi-Fi", todayWifi / todayTotal, WifiAccent),
-                        PerfSegment("Mobile", todayMobile / todayTotal, DataAccent)
-                    )
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ChartLegendItem("Wi-Fi ${formatBytes(t.todayWifiBytes)}", WifiAccent)
-                    ChartLegendItem("Mobile ${formatBytes(t.todayMobileBytes)}", DataAccent)
-                }
-                val dnsAllowed = v.allowedDnsQueriesCount.toFloat()
-                val dnsBlocked = v.blockedDnsQueriesCount.toFloat()
-                val dnsTotal = (dnsAllowed + dnsBlocked).coerceAtLeast(1f)
-                PerfStackedBar(
-                    segments = listOf(
-                        PerfSegment("Allowed", dnsAllowed / dnsTotal, EmeraldPrimary),
-                        PerfSegment("Blocked", dnsBlocked / dnsTotal, BlockedRed)
-                    )
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ChartLegendItem("DNS allowed ${v.allowedDnsQueriesCount}", EmeraldPrimary)
-                    ChartLegendItem("DNS blocked ${v.blockedDnsQueriesCount}", BlockedRed)
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-
-                SysPerfInfoRow("Download", formatSpeed(t.downloadBytesPerSec), valueColor = WifiAccent, showDivider = true)
-                SysPerfInfoRow("Upload", formatSpeed(t.uploadBytesPerSec), valueColor = DataAccent, showDivider = true)
-                SysPerfInfoRow("Session RX", formatBytes(t.sessionRxBytes), showDivider = true)
-                SysPerfInfoRow("Session TX", formatBytes(t.sessionTxBytes), showDivider = true)
-                SysPerfInfoRow("Today Wi-Fi", formatBytes(t.todayWifiBytes), showDivider = true)
-                SysPerfInfoRow("Today mobile", formatBytes(t.todayMobileBytes), showDivider = true)
-                SysPerfInfoRow("Active network", t.activeNetworkType.name, valueColor = EmeraldPrimary, showDivider = true)
-                SysPerfInfoRow("DNS requests (allowed/blocked)", "${v.allowedDnsQueriesCount} / ${v.blockedDnsQueriesCount}", showDivider = true)
-                SysPerfInfoRow("DNS cache (recent)", "${v.recentDnsLogs.size} entries", showDivider = true)
-                SysPerfInfoRow("Ads blocked", "${v.blockedAdsCount}", showDivider = true)
-                SysPerfInfoRow("Proxy requests (allowed/blocked)", "${v.allowedProxyRequestsCount} / ${v.blockedProxyRequestsCount}", showDivider = true)
-                SysPerfInfoRow("Blocked packets", "${v.blockedPacketsCount}", showDivider = true)
-                SysPerfInfoRow("DPI bypassed connections", "${v.dpiBypassedConnectionsCount}", showDivider = true)
-                SysPerfInfoRow("DPI autopilot learned", "${v.dpiAutopilotLearnedCount}", showDivider = true)
-                SysPerfInfoRow("QUIC stripped", "${v.quicStrippedCount}", showDivider = true)
-                SysPerfInfoRow("Anti-DNS-poison blocked", "${v.antiDnsPoisonBlockedCount}", showDivider = true)
-                SysPerfInfoRow("Hotspot clients", "${hs.clients.size}", showDivider = true)
-                SysPerfInfoRow("Hotspot relayed", formatBytes(hs.totalRelayedBytes))
-            }
-        }
-
-        DiagnosticsSelfTestActionButton(
-            onClick = onOpenSelfTest,
-            modifier = Modifier.fillMaxWidth(),
-            testTag = "sysperf_network_self_test_button"
-        )
-
-        OutlinedButton(
-            onClick = onResetNetworkStats,
-            shape = CircleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("sysperf_reset_network_stats_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.RestartAlt,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Reset Network Stats",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(switchTag)
             )
         }
     }
 }
+

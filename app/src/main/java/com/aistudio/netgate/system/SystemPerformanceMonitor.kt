@@ -43,13 +43,23 @@ data class BatteryMetrics(
     val isCharging: Boolean? = null
 )
 
+data class ThermalZoneReading(
+    val name: String,
+    val category: String,
+    val tempCelsius: Float
+)
+
 data class ThermalMetrics(
     val status: Int = -1,
     val statusLabel: String = "Unavailable",
     val headroom: Float? = null,
     val cpuTemperatureCelsius: Float? = null,
     val gpuTemperatureCelsius: Float? = null,
-    val skinTemperatureCelsius: Float? = null
+    val skinTemperatureCelsius: Float? = null,
+    val cpuZoneName: String? = null,
+    val gpuZoneName: String? = null,
+    val skinZoneName: String? = null,
+    val otherZones: List<ThermalZoneReading> = emptyList()
 )
 
 data class DeviceInfo(
@@ -345,14 +355,18 @@ class SystemPerformanceMonitor(private val context: Context) {
         val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try { pm?.getThermalHeadroom(10) } catch (_: Exception) { null }
         } else null
-        val (cpuTemp, gpuTemp, skinTemp) = readThermalZones()
+        val thermalZones = readThermalZones()
         val thermal = ThermalMetrics(
             status = thermalStatus,
             statusLabel = thermalLabel,
             headroom = headroom,
-            cpuTemperatureCelsius = cpuTemp,
-            gpuTemperatureCelsius = gpuTemp,
-            skinTemperatureCelsius = skinTemp
+            cpuTemperatureCelsius = thermalZones.cpuTemp,
+            gpuTemperatureCelsius = thermalZones.gpuTemp,
+            skinTemperatureCelsius = thermalZones.skinTemp,
+            cpuZoneName = thermalZones.cpuZoneName,
+            gpuZoneName = thermalZones.gpuZoneName,
+            skinZoneName = thermalZones.skinZoneName,
+            otherZones = thermalZones.otherZones
         )
 
         // Memory
@@ -436,28 +450,74 @@ class SystemPerformanceMonitor(private val context: Context) {
         }
     }
 
-    private fun readThermalZones(): Triple<Float?, Float?, Float?> {
+    private data class ThermalZoneScan(
+        val cpuTemp: Float?,
+        val gpuTemp: Float?,
+        val skinTemp: Float?,
+        val cpuZoneName: String?,
+        val gpuZoneName: String?,
+        val skinZoneName: String?,
+        val otherZones: List<ThermalZoneReading>
+    )
+
+    private fun readThermalZones(): ThermalZoneScan {
         var cpu: Float? = null
         var gpu: Float? = null
         var skin: Float? = null
+        var cpuZoneName: String? = null
+        var gpuZoneName: String? = null
+        var skinZoneName: String? = null
+        val otherByCategory = linkedMapOf<String, ThermalZoneReading>()
         try {
             val thermalDir = File("/sys/class/thermal")
             val zones = thermalDir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: emptyArray()
             for (zone in zones) {
-                val type = try { File(zone, "type").readText().trim().lowercase() } catch (_: Exception) { "" }
+                val rawType = try { File(zone, "type").readText().trim() } catch (_: Exception) { "" }
+                val type = rawType.lowercase()
                 val tempRaw = try { File(zone, "temp").readText().trim() } catch (_: Exception) { "" }
                 val temp = tempRaw.toFloatOrNull()?.let { it / 1000f } // millidegrees
                 if (temp == null || temp <= 0f || temp > 200f) continue
                 when (SystemPerformanceParsers.thermalZoneKind(type)) {
-                    ThermalZoneKind.CPU -> if (cpu == null || temp > cpu) cpu = temp
-                    ThermalZoneKind.GPU -> if (gpu == null || temp > gpu) gpu = temp
-                    ThermalZoneKind.SKIN -> if (skin == null || temp > skin) skin = temp
-                    null -> Unit
+                    ThermalZoneKind.CPU -> if (cpu == null || temp > cpu) {
+                        cpu = temp
+                        cpuZoneName = rawType.ifEmpty { zone.name }
+                    }
+                    ThermalZoneKind.GPU -> if (gpu == null || temp > gpu) {
+                        gpu = temp
+                        gpuZoneName = rawType.ifEmpty { zone.name }
+                    }
+                    ThermalZoneKind.SKIN -> if (skin == null || temp > skin) {
+                        skin = temp
+                        skinZoneName = rawType.ifEmpty { zone.name }
+                    }
+                    null -> {
+                        val category = SystemPerformanceParsers.otherThermalZoneLabel(rawType)
+                        if (category != null) {
+                            val existing = otherByCategory[category]
+                            if (existing == null || temp > existing.tempCelsius) {
+                                otherByCategory[category] = ThermalZoneReading(
+                                    name = rawType.ifEmpty { zone.name },
+                                    category = category,
+                                    tempCelsius = temp
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {
         }
-        return Triple(cpu, gpu, skin)
+        return ThermalZoneScan(
+            cpuTemp = cpu,
+            gpuTemp = gpu,
+            skinTemp = skin,
+            cpuZoneName = cpuZoneName,
+            gpuZoneName = gpuZoneName,
+            skinZoneName = skinZoneName,
+            otherZones = otherByCategory.values
+                .sortedByDescending { it.tempCelsius }
+                .take(6)
+        )
     }
 
     fun thermalStatusLabel(status: Int): String {
