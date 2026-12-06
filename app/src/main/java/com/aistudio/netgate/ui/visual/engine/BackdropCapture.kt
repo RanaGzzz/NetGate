@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.Velocity
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.rememberLiquidState
+import java.util.Collections
+import java.util.IdentityHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 @Composable
@@ -148,10 +151,19 @@ class NativeBackdropBlurHolder(
     // so eviction drops the least-recently-used bucket instead of one still in use.
     private val buckets = LinkedHashMap<BucketKey, GraphicsLayer>(16, 0.75f, true)
     private val bucketLock = Any()
+    @Volatile
+    private var released = false
     private val bucketTouchFrame = mutableMapOf<BucketKey, Long>()
     @Volatile
     private var consumerCount = 0
     private val ownedBuckets = mutableSetOf<BucketKey>()
+    // Every owned layer that has not yet been released, including layers deferred by an
+    // active lease. This is the strict live-resource budget checked by ensureBucket.
+    private val ownedLayerRefs: MutableSet<GraphicsLayer> =
+        Collections.newSetFromMap(IdentityHashMap<GraphicsLayer, Boolean>())
+    private val activeLeaseCounts = IdentityHashMap<GraphicsLayer, Int>()
+    private val pendingOwnedLayers: MutableSet<GraphicsLayer> =
+        Collections.newSetFromMap(IdentityHashMap<GraphicsLayer, Boolean>())
     private val effectsSet = mutableSetOf<BucketKey>()
     private val lastFrameToken = mutableMapOf<BucketKey, Long>()
     private val consumerLock = Any()
@@ -164,6 +176,7 @@ class NativeBackdropBlurHolder(
 
     fun registerConsumer(key: Any, includeContent: Boolean, invalidate: () -> Unit) {
         synchronized(consumerLock) {
+            if (released) return
             surfaceConsumers[key] = ConsumerRegistration(includeContent, invalidate)
             consumerCount = surfaceConsumers.size
         }
@@ -171,6 +184,7 @@ class NativeBackdropBlurHolder(
 
     fun unregisterConsumer(key: Any) {
         synchronized(consumerLock) {
+            if (released) return
             surfaceConsumers.remove(key)
             consumerCount = surfaceConsumers.size
         }
@@ -178,45 +192,68 @@ class NativeBackdropBlurHolder(
 
     fun registerContentRecorder(key: Any, invalidate: () -> Unit) {
         synchronized(consumerLock) {
+            if (released) return
             contentRecorders[key] = invalidate
         }
     }
 
     fun unregisterContentRecorder(key: Any) {
         synchronized(consumerLock) {
+            if (released) return
             contentRecorders.remove(key)
         }
     }
 
     fun notifyBackdropUpdated() {
-        val targets = synchronized(consumerLock) {
-            surfaceConsumers.values.map { it.invalidate }
+        // Keep the released check, snapshot and callback invocation in the same critical
+        // section as release()'s consumer clearing. This guarantees release() cannot complete
+        // while a notification is still scheduling invalidation work.
+        synchronized(consumerLock) {
+            if (released) return
+            val targets = surfaceConsumers.values.map { it.invalidate }
+            targets.forEach { it() }
         }
-        targets.forEach { it() }
     }
 
     fun notifyContentUpdated() {
-        val targets = synchronized(consumerLock) {
-            surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+        synchronized(consumerLock) {
+            if (released) return
+            val targets = surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+            targets.forEach { it() }
         }
-        targets.forEach { it() }
     }
 
     fun notifyContentNeedsRecapture() {
-        currentContentFrameId += 1
-        val recorders: List<() -> Unit>
-        val consumers: List<() -> Unit>
         synchronized(consumerLock) {
-            recorders = contentRecorders.values.toList()
-            consumers = surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+            if (released) return
+            currentContentFrameId += 1
+            val recorders = contentRecorders.values.toList()
+            val consumers = surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+            recorders.forEach { it() }
+            consumers.forEach { it() }
         }
-        recorders.forEach { it() }
-        consumers.forEach { it() }
     }
 
     private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
 
     private fun toSaturationBucket(saturation: Float): Int = (saturation * 10f).roundToInt().coerceIn(2, 20)
+
+    private fun isLeasedLocked(layer: GraphicsLayer): Boolean =
+        (activeLeaseCounts[layer] ?: 0) > 0
+
+    private fun releaseOwnedLayerLocked(layer: GraphicsLayer) {
+        if (ownedLayerRefs.remove(layer)) {
+            runCatching { graphicsContext?.releaseGraphicsLayer(layer) }
+        }
+    }
+
+    private fun releaseOrDeferOwnedLayerLocked(layer: GraphicsLayer) {
+        if (isLeasedLocked(layer)) {
+            pendingOwnedLayers.add(layer)
+        } else {
+            releaseOwnedLayerLocked(layer)
+        }
+    }
 
     fun ensureBucket(
         radiusPx: Float,
@@ -225,6 +262,7 @@ class NativeBackdropBlurHolder(
         saturation: Float = 1f
     ) {
         synchronized(bucketLock) {
+            if (released) return
             if (radiusPx <= 0f) return
             val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
             if (key in buckets) {
@@ -233,37 +271,57 @@ class NativeBackdropBlurHolder(
                 if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
                 return
             }
-            val createdLayer = graphicsContext?.createGraphicsLayer()
-            val resolvedLayer = createdLayer ?: layer ?: return
             if (buckets.size >= maxBuckets) {
                 // With active consumers, only evict buckets that have been inactive for a
                 // few frames. This prevents releasing a layer still referenced by a surface.
                 // Without consumers, ordinary LRU eviction remains available for cleanup.
+                // At frame zero every touched bucket is protected, so a full map simply
+                // refuses new keys instead of growing past the limit.
+                // A leased layer is never a candidate: freeing it would only defer the free
+                // and there would be no owned-layer budget left for the replacement.
                 val candidate = if (consumerCount > 0) {
-                    buckets.keys.firstOrNull { candidate ->
-                        (bucketTouchFrame[candidate] ?: Long.MIN_VALUE) < currentFrameId - 2
-                    }
+                    buckets.entries.firstOrNull { (candidate, candidateLayer) ->
+                        !isLeasedLocked(candidateLayer) &&
+                            (bucketTouchFrame[candidate] ?: Long.MIN_VALUE) < currentFrameId - 2
+                    }?.key
                 } else {
-                    buckets.keys.firstOrNull()
+                    buckets.entries.firstOrNull { (_, candidateLayer) ->
+                        !isLeasedLocked(candidateLayer)
+                    }?.key
                 }
-                if (candidate != null) {
-                    val removed = buckets.remove(candidate)
-                    if (ownedBuckets.remove(candidate) && removed != null) {
-                        runCatching { graphicsContext?.releaseGraphicsLayer(removed) }
-                    }
-                    effectsSet.remove(candidate)
-                    lastFrameToken.remove(candidate)
-                    bucketTouchFrame.remove(candidate)
+                if (candidate == null) {
+                    // Capacity is exhausted and every candidate is protected or leased. Skip
+                    // allocation and let the caller render without this native blur bucket.
+                    return
                 }
+                val removed = buckets.remove(candidate)
+                if (removed != null && ownedBuckets.remove(candidate)) {
+                    releaseOrDeferOwnedLayerLocked(removed)
+                }
+                effectsSet.remove(candidate)
+                lastFrameToken.remove(candidate)
+                bucketTouchFrame.remove(candidate)
             }
+            // Allocate only after a slot is guaranteed, so a saturated map never grows.
+            // The owned-layer budget counts both active buckets and pending leased layers.
+            val createdLayer = graphicsContext
+                ?.takeIf { ownedLayerRefs.size < maxBuckets }
+                ?.createGraphicsLayer()
+            val resolvedLayer = createdLayer ?: layer ?: return
             buckets[key] = resolvedLayer
             if (createdLayer != null) {
                 ownedBuckets.add(key)
+                ownedLayerRefs.add(resolvedLayer)
             }
             if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
         }
     }
 
+    /**
+     * Returns the current layer without pinning it. This is suitable for inspection and tests,
+     * but callers must not draw it: use [acquireBucketLayer] and close the returned lease in a
+     * finally block so eviction or holder release cannot free the layer while it is in use.
+     */
     fun bucketLayer(
         radiusPx: Float,
         includeContent: Boolean = false,
@@ -272,8 +330,58 @@ class NativeBackdropBlurHolder(
         if (radiusPx <= 0f) return null
         val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
         synchronized(bucketLock) {
-            if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
+            if (released) return null
+            if (key in buckets && consumerCount > 0) {
+                bucketTouchFrame[key] = currentFrameId
+            }
             return buckets[key]
+        }
+    }
+
+    class BucketLease internal constructor(
+        private val holder: NativeBackdropBlurHolder,
+        val layer: GraphicsLayer
+    ) {
+        private val closed = AtomicBoolean(false)
+
+        fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            holder.releaseLease(layer)
+        }
+    }
+
+    /**
+     * Pins the bucket layer for a draw. The lock is released before the caller draws. If the
+     * bucket is evicted or the holder is released while the lease is open, the GraphicsLayer
+     * release is deferred until [BucketLease.close].
+     */
+    fun acquireBucketLayer(
+        radiusPx: Float,
+        includeContent: Boolean = false,
+        saturation: Float = 1f
+    ): BucketLease? {
+        if (radiusPx <= 0f) return null
+        val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
+        synchronized(bucketLock) {
+            if (released) return null
+            val layer = buckets[key] ?: return null
+            if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
+            activeLeaseCounts[layer] = (activeLeaseCounts[layer] ?: 0) + 1
+            return BucketLease(this, layer)
+        }
+    }
+
+    private fun releaseLease(layer: GraphicsLayer) {
+        synchronized(bucketLock) {
+            val count = activeLeaseCounts[layer] ?: return
+            if (count <= 1) {
+                activeLeaseCounts.remove(layer)
+                if (pendingOwnedLayers.remove(layer)) {
+                    releaseOwnedLayerLocked(layer)
+                }
+            } else {
+                activeLeaseCounts[layer] = count - 1
+            }
         }
     }
 
@@ -285,6 +393,7 @@ class NativeBackdropBlurHolder(
         saturation: Float = 1f
     ) {
         synchronized(bucketLock) {
+        if (released) return
         if (radiusPx <= 0f) return
         val bucketPx = toBucketPx(radiusPx)
         val satBucket = toSaturationBucket(saturation)
@@ -345,10 +454,12 @@ class NativeBackdropBlurHolder(
 
     fun release() {
         synchronized(bucketLock) {
+            if (released) return
+            released = true
             ownedBuckets.toList().forEach { key ->
                 val layer = buckets.remove(key)
                 if (layer != null) {
-                    runCatching { graphicsContext?.releaseGraphicsLayer(layer) }
+                    releaseOrDeferOwnedLayerLocked(layer)
                 }
             }
             ownedBuckets.clear()
@@ -557,24 +668,28 @@ private class NativeBackdropBlurConsumerNode(
                     includeContent = includeContent,
                     saturation = saturation
                 )
-                val bucket = holder.bucketLayer(
+                val lease = holder.acquireBucketLayer(
                     radiusPx = radiusPx,
                     includeContent = includeContent,
                     saturation = saturation
                 )
-                if (bucket != null) {
-                    val outline = shape.createOutline(size, layoutDirection, composeDensity)
-                    val path = when (outline) {
-                        is Outline.Generic -> outline.path
-                        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-                        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+                if (lease != null) {
+                    try {
+                        val outline = shape.createOutline(size, layoutDirection, composeDensity)
+                        val path = when (outline) {
+                            is Outline.Generic -> outline.path
+                            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+                        }
+                        drawContext.canvas.save()
+                        drawContext.canvas.clipPath(path)
+                        translate(-offset.x, -offset.y) {
+                            drawLayer(lease.layer)
+                        }
+                        drawContext.canvas.restore()
+                    } finally {
+                        lease.close()
                     }
-                    drawContext.canvas.save()
-                    drawContext.canvas.clipPath(path)
-                    translate(-offset.x, -offset.y) {
-                        drawLayer(bucket)
-                    }
-                    drawContext.canvas.restore()
                 }
             }
         }
