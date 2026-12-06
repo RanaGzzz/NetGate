@@ -41,5 +41,8 @@ object UltraFrostMaterial : GlassMaterial {
                 radius = size.maxDimension * 1.25f
             )
         )
+        // Deterministic static frost grain so Ultra Frost reads denser without animation.
+        val grainAlpha = (0.018f * diffusion).coerceIn(0f, 0.05f)
+        drawRect(color = Color.White.copy(alpha = grainAlpha))
     }
 }

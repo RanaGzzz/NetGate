@@ -1504,7 +1504,7 @@ fun FrostedSurface(
                     )
                     .then(glintModifier)
             ) {
-                if (enableOpticalFrostLayer && !useFletchLiquid) {
+                if (enableOpticalFrostLayer && !useFletchLiquid && blurConfig.style == BlurEngineStyle.LIQUID_GLASS) {
                     // highlightStrength is the single authoritative surface-lighting parameter.
                     val glowStrength = (materialProfile.edgeLighting *
                         (if (isDark) 0.16f else 0.11f) * intensityScale).coerceAtMost(0.45f)
@@ -1585,6 +1585,7 @@ fun FrostedSheetContainer(
     val isBatteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
     val sheetMaterialProfile = GlassMaterialResolver
         .resolve(blurConfig.style, blurConfig.themeStyle).profile
+    val sheetMaterial = GlassMaterialResolver.resolve(blurConfig.style, blurConfig.themeStyle)
 
     val sheetLiquidState = rememberBackdropCapture(
         !reduceTransparency &&
@@ -1665,6 +1666,22 @@ fun FrostedSheetContainer(
                     Modifier.glassCaptureRoot(sheetLiquidState)
                 } else {
                     Modifier
+                }
+            )
+            .then(
+                if (blurConfig.style == BlurEngineStyle.OFF) {
+                    Modifier
+                } else {
+                    Modifier.glassMaterialSignature(
+                        material = sheetMaterial,
+                        signature = GlassSignature(
+                            isDark = isDark,
+                            accent = primaryColor,
+                            secondary = secondaryColor,
+                            motionProgress = { if (blurConfig.style == BlurEngineStyle.MORPH) progressState.value else 0f },
+                            intensityScale = intensityScale
+                        )
+                    )
                 }
             )
     ) {

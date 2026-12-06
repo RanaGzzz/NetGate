@@ -1,6 +1,7 @@
 package com.aistudio.netgate.ui.visual.materials
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.aistudio.netgate.ui.visual.config.GlassMaterialKind
@@ -19,7 +20,26 @@ object FrostedGlassMaterial : GlassMaterial {
     override fun DrawScope.drawMaterialSignature(signature: GlassSignature) {
         val grain = profile.grain * signature.intensityScale
         if (grain <= 0f) return
-        val alpha = ((if (signature.isDark) 0.05f else 0.08f) * grain).coerceIn(0f, 0.12f)
-        drawRect(color = Color.White.copy(alpha = alpha))
+        val baseAlpha = ((if (signature.isDark) 0.05f else 0.08f) * grain).coerceIn(0f, 0.12f)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = baseAlpha * 1.35f),
+                    Color.White.copy(alpha = baseAlpha),
+                    Color.White.copy(alpha = baseAlpha * 0.70f)
+                )
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = baseAlpha * 0.90f),
+                    0.60f to Color.White.copy(alpha = baseAlpha * 0.35f),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(size.width * 0.30f, size.height * 0.08f),
+                radius = size.maxDimension * 1.15f
+            )
+        )
     }
 }

@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
@@ -388,9 +389,9 @@ internal fun GlassContainerSurface(
         label = "glassContainerMorphMotion"
     )
 
-    // Only the bottom navigation carries material signatures; ordinary glass containers and
-    // settings trays stay clean. Liquid surfaces skip them because Fletch supplies the optics.
-    val signatureModifier = if (!isNavigationSurface ||
+    // Shared containers now carry the selected material's signature; Liquid surfaces still skip
+    // it where Fletch supplies the optics, and Off remains genuinely unstyled.
+    val signatureModifier = if (
         blur.useFletchLiquid ||
         blur.blurStyle == BlurEngineStyle.OFF
     ) {
@@ -406,6 +407,19 @@ internal fun GlassContainerSurface(
                 intensityScale = blurConfig.intensity
             )
         )
+    }
+
+    val depthTintModifier = if (blur.blurStyle == BlurEngineStyle.OFF) {
+        Modifier
+    } else {
+        Modifier.drawBehind {
+            drawRect(
+                color = Color.Black.copy(
+                    alpha = materialProfile.globalDepthTintAlpha(blur.isDark)
+                        .coerceIn(0f, 0.12f)
+                )
+            )
+        }
     }
 
     val liquidModifier = if (blur.useFletchLiquid && blur.liquidState != null && !isMenu) {
@@ -572,6 +586,7 @@ internal fun GlassContainerSurface(
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
             .then(signatureModifier)
+            .then(depthTintModifier)
             .then(borderModifier)
     ) {
         // Redundant self-blur removed: surfaces now sample the shared pre-blurred backdrop layer.
