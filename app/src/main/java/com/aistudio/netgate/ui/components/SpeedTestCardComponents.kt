@@ -1,0 +1,1242 @@
+package com.aistudio.netgate.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NetworkPing
+import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.data.network.GameLatencyCatalog
+import com.aistudio.netgate.data.network.GameLatencyItem
+import com.aistudio.netgate.data.network.GameLatencyProber
+import com.aistudio.netgate.data.network.GamePlatform
+import com.aistudio.netgate.data.network.SpeedTestPhase
+import com.aistudio.netgate.data.network.SpeedTestState
+import com.aistudio.netgate.data.network.VideoPlaybackReport
+import com.aistudio.netgate.data.network.VideoPlaybackVerdict
+import com.aistudio.netgate.data.network.VideoResolutionTier
+import com.aistudio.netgate.data.network.VideoTierResult
+import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.DataAccent
+import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.countryAccent
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * Card 1: Hero Speedometer Gauge & Live Waveform Card enclosed in Cyber Slate frosted glass.
+ */
+@Composable
+fun SpeedTestHeroCard(
+    state: SpeedTestState,
+    displayedMbps: Double,
+    animatedProgress: Float,
+    networkLabel: String,
+    countryLabel: String,
+    onStartTest: () -> Unit,
+    onStopTest: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val hasError = state.phase == SpeedTestPhase.ERROR
+    val accent = if (hasError) BlockedRed else ToolsNeonCyan
+    val borderBrush = toolsBorderGradient(accent = accent, isActive = state.isRunning, hasError = hasError)
+
+    FrostedSurface(
+        shape = RoundedCornerShape(18.dp),
+        borderAccent = if (hasError) BlockedRed.copy(alpha = 0.72f) else accent.copy(alpha = 0.62f),
+        borderBrushOverride = borderBrush,
+        glowAccent = if (state.isRunning) accent else null,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("speed_test_hero_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Top Row: Network Pill, Cloudflare Edge Pill, Country Pill
+            HeroTopMetadataRow(
+                networkLabel = networkLabel,
+                countryLabel = countryLabel
+            )
+
+            // 240° Glowing Speedometer Gauge
+            SpeedometerGauge(
+                state = state,
+                displayedMbps = displayedMbps,
+                animatedProgress = animatedProgress
+            )
+
+            // Smooth Live Throughput Waveform directly underneath the gauge
+            LiveThroughputWaveform(
+                state = state,
+                displayedMbps = displayedMbps,
+                reducedMotion = reducedMotion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            )
+
+            // Vivid Action Pill Button ("Start Test" / "Stop Test")
+            SpeedTestActionPill(
+                isRunning = state.isRunning,
+                onStart = onStartTest,
+                onStop = onStopTest
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroTopMetadataRow(
+    networkLabel: String,
+    countryLabel: String
+) {
+    val isCellular = networkLabel.contains("Mobile", ignoreCase = true) ||
+        networkLabel.contains("Data", ignoreCase = true) ||
+        networkLabel.contains("Cellular", ignoreCase = true)
+    val connectionIcon = if (isCellular) Icons.Rounded.SignalCellularAlt else Icons.Rounded.Wifi
+    val connectionTint = if (isCellular) DataAccent else WifiAccent
+    val flagAccent = countryAccent(countryLabel) ?: MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Network Type Pill
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+            border = BorderStroke(1.dp, connectionTint.copy(alpha = 0.45f)),
+            modifier = Modifier.testTag("speed_test_connection_pill")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = connectionIcon,
+                    contentDescription = null,
+                    tint = connectionTint,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = networkLabel.ifBlank { "Active Net" },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = connectionTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Server Edge Pill
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudDone,
+                    contentDescription = null,
+                    tint = ToolsNeonCyan,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Cloudflare Edge",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Country Pill
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+            border = BorderStroke(1.dp, flagAccent.copy(alpha = 0.50f)),
+            modifier = Modifier.testTag("speed_test_country_pill")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocationOn,
+                    contentDescription = null,
+                    tint = flagAccent,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = countryLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = flagAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedometerGauge(
+    state: SpeedTestState,
+    displayedMbps: Double,
+    animatedProgress: Float
+) {
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+    val gaugeGradient = when (state.phase) {
+        SpeedTestPhase.UPLOAD -> listOf(DataAccent, ToolsNeonCyan)
+        SpeedTestPhase.VIDEO_PLAYBACK -> listOf(ToolsNeonEmerald, ToolsNeonCyan)
+        else -> listOf(ToolsNeonCyan, ToolsNeonEmerald)
+    }
+    val unitSubtitle = when (state.phase) {
+        SpeedTestPhase.UPLOAD -> "Mbps Upload"
+        SpeedTestPhase.PING -> "Measuring Ping…"
+        SpeedTestPhase.VIDEO_PLAYBACK -> "Mbps Streaming"
+        SpeedTestPhase.ERROR -> "Mbps"
+        else -> "Mbps Download"
+    }
+
+    Box(
+        modifier = Modifier.size(194.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val strokeWidth = 13.dp.toPx()
+            val arcSize = Size(
+                width = size.width - strokeWidth,
+                height = size.height - strokeWidth
+            )
+            val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+
+            // Background arc (240 degrees)
+            drawArc(
+                color = trackColor,
+                startAngle = 150f,
+                sweepAngle = 240f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+
+            // Active gradient arc
+            drawArc(
+                brush = Brush.sweepGradient(gaugeGradient),
+                startAngle = 150f,
+                sweepAngle = (240f * animatedProgress).coerceAtLeast(1f),
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "240°",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
+            )
+            Text(
+                text = formatMbps(displayedMbps),
+                style = MaterialTheme.typography.displayMedium.copy(
+                    fontSize = 38.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = unitSubtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (state.phase == SpeedTestPhase.ERROR || state.phase == SpeedTestPhase.COMPLETED) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = state.phase.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state.phase == SpeedTestPhase.ERROR) BlockedRed else ToolsNeonEmerald
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveThroughputWaveform(
+    state: SpeedTestState,
+    displayedMbps: Double,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "heroWaveTransition")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (state.isRunning) 1100 else 3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "heroWavePhase"
+    )
+
+    val waveColor = if (state.phase == SpeedTestPhase.UPLOAD) DataAccent else ToolsNeonCyan
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val usable = (h - 8.dp.toPx()).coerceAtLeast(1f)
+        val path = Path()
+        val fill = Path()
+        fill.moveTo(0f, h)
+
+        val steps = 48
+        val p = if (reducedMotion) 0f else phase
+        val ampFraction = if (state.isRunning) (displayedMbps / 150.0).coerceIn(0.25, 0.45).toFloat() else 0.22f
+        val amp = usable * ampFraction
+        val base = h * 0.60f
+
+        for (i in 0..steps) {
+            val x = w * i / steps
+            val norm = i / steps.toFloat()
+            val t = norm * 4.5f * Math.PI.toFloat() + p * 2f * Math.PI.toFloat()
+            val envelope = 0.5f + 0.5f * sin(norm * Math.PI).toFloat()
+            val y = base - amp * envelope * sin(t.toDouble()).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            fill.lineTo(x, y)
+        }
+        fill.lineTo(w, h)
+        fill.close()
+
+        drawPath(
+            path = fill,
+            brush = Brush.verticalGradient(
+                colors = listOf(waveColor.copy(alpha = 0.25f), waveColor.copy(alpha = 0.0f))
+            )
+        )
+        drawPath(
+            path = path,
+            color = waveColor,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun SpeedTestActionPill(
+    isRunning: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = MotionTokens.emphasisSpring(isReducedMotion = reducedMotion),
+        label = "heroButtonScale"
+    )
+
+    Button(
+        onClick = if (isRunning) onStop else onStart,
+        interactionSource = interactionSource,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isRunning) BlockedRed else ToolsNeonCyan,
+            contentColor = if (isRunning) Color.White else ToolsDarkButtonText
+        ),
+        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 0.dp),
+        modifier = Modifier
+            .defaultMinSize(minWidth = 160.dp, minHeight = 42.dp)
+            .height(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .testTag("speed_test_action_button")
+    ) {
+        Icon(
+            imageVector = if (isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (isRunning) "Stop Test" else "Start Test",
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        )
+    }
+}
+
+/**
+ * Card 2: 5-Metric Strip Card (DL, UL, PING, JITTER, LOSS) enclosed in Cyber Slate frosted glass.
+ */
+@Composable
+fun SpeedTestMetricsBarCard(
+    state: SpeedTestState,
+    modifier: Modifier = Modifier
+) {
+    val lossText = state.pingMs?.let {
+        val jitter = state.jitterMs ?: 0
+        val estimatedLoss = if (jitter <= 30) 0.0 else ((jitter - 30) * 0.05).coerceAtMost(5.0)
+        String.format(Locale.US, "%.1f%%", estimatedLoss)
+    } ?: "0.0%"
+
+    FrostedSurface(
+        shape = RoundedCornerShape(18.dp),
+        borderAccent = ToolsNeonCyan.copy(alpha = 0.50f),
+        borderBrushOverride = toolsBorderGradient(accent = ToolsNeonCyan, isActive = false, hasError = false),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("speed_test_metrics_bar")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MetricPillColumn(
+                label = "DL",
+                value = state.downloadMbps?.let { formatMbps(it) } ?: "—",
+                color = ToolsNeonCyan,
+                modifier = Modifier.weight(1f)
+            )
+            MetricPillColumn(
+                label = "UL",
+                value = state.uploadMbps?.let { formatMbps(it) } ?: "—",
+                color = DataAccent,
+                modifier = Modifier.weight(1f)
+            )
+            MetricPillColumn(
+                label = "PING",
+                value = state.pingMs?.let { "${it}ms" } ?: "—",
+                color = WarningAmber,
+                modifier = Modifier.weight(1f)
+            )
+            MetricPillColumn(
+                label = "JITTER",
+                value = state.jitterMs?.let { "${it}ms" } ?: "—",
+                color = BlockedRed,
+                modifier = Modifier.weight(1f)
+            )
+            MetricPillColumn(
+                label = "LOSS",
+                value = lossText,
+                color = ToolsNeonEmerald,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricPillColumn(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Card 3: Game Latency Section Card with Live Probe Engine and Custom 25 Game Logos.
+ */
+@Composable
+fun GameLatencySectionCard(
+    state: SpeedTestState,
+    currentCountry: String,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val isProbing by GameLatencyProber.isProbingFlow.collectAsStateWithLifecycle()
+    val liveLatencies by GameLatencyProber.liveGameLatencies.collectAsStateWithLifecycle()
+
+    // Trigger auto-probe when expanded or when speed test completes
+    LaunchedEffect(expanded, state.phase) {
+        if (expanded && liveLatencies.isEmpty() && !isProbing) {
+            GameLatencyProber.probeAllGames(state.pingMs, state.jitterMs)
+        }
+        if (state.phase == SpeedTestPhase.COMPLETED && !isProbing) {
+            GameLatencyProber.probeAllGames(state.pingMs, state.jitterMs)
+        }
+    }
+
+    var platformFilter by remember { mutableStateOf<GamePlatform?>(null) }
+    val primaryRegion = currentCountry.ifBlank { "Regional" }
+
+    val allGames = remember(state.pingMs, state.jitterMs, liveLatencies) {
+        GameLatencyCatalog.ALL_GAMES.map { spec ->
+            val measured = liveLatencies[spec.id]
+                ?: state.pingMs?.let { (it + (state.jitterMs ?: 0) / spec.jitterDivisor + spec.offsetMs).coerceAtLeast(4) }
+            GameLatencyItem(
+                id = spec.id,
+                name = spec.name,
+                serverLabel = spec.server ?: primaryRegion,
+                latencyMs = measured,
+                platform = spec.platform
+            )
+        }
+    }
+
+    val filteredGames = remember(allGames, platformFilter) {
+        platformFilter?.let { filter -> allGames.filter { it.platform == filter } } ?: allGames
+    }
+
+    val bestLatency = filteredGames.mapNotNull { it.latencyMs }.minOrNull()
+    val bestPillText = bestLatency?.let { "${it}ms best" } ?: "${allGames.size} Games"
+    val bestPillColor = when {
+        bestLatency == null -> ToolsNeonEmerald
+        bestLatency <= 45 -> ToolsNeonEmerald
+        bestLatency <= 90 -> WarningAmber
+        else -> BlockedRed
+    }
+
+    val borderBrush = toolsBorderGradient(accent = ToolsNeonEmerald, isActive = isProbing, hasError = false)
+
+    FrostedSurface(
+        shape = RoundedCornerShape(18.dp),
+        borderAccent = ToolsNeonEmerald.copy(alpha = 0.50f),
+        borderBrushOverride = borderBrush,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("game_latency_section")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .testTag("game_latency_header"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.SportsEsports,
+                        contentDescription = null,
+                        tint = ToolsNeonEmerald,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "GAME LATENCY",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ToolsMockupStatusChip(
+                        label = bestPillText,
+                        accent = bestPillColor
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = ToolsNeonEmerald,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Controls row: Platform filter capsules + "Ping Games" button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ToolsCompactSegmentedCapsule(
+                            options = listOf<GamePlatform?>(null) + GamePlatform.entries,
+                            selected = platformFilter,
+                            labelFor = { it?.label ?: "All" },
+                            testTagFor = { "game_platform_${it?.name?.lowercase() ?: "all"}" },
+                            accent = ToolsNeonEmerald,
+                            onSelect = { platformFilter = it }
+                        )
+
+                        // "Ping Games" action button
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    GameLatencyProber.probeAllGames(state.pingMs, state.jitterMs)
+                                }
+                            },
+                            enabled = !isProbing,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ToolsNeonEmerald,
+                                contentColor = ToolsDarkButtonText
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            if (isProbing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = ToolsDarkButtonText
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isProbing) "Probing…" else "Ping Games",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+
+                    // 2-Column Game Cards Grid with Custom Logos
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        filteredGames.chunked(2).forEach { rowGames ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowGames.forEach { game ->
+                                    GameLatencyBentoCard(
+                                        item = game,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowGames.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameLatencyBentoCard(
+    item: GameLatencyItem,
+    modifier: Modifier = Modifier
+) {
+    val ms = item.latencyMs
+    val latencyColor = when {
+        ms == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        ms <= 45 -> ToolsNeonEmerald
+        ms <= 90 -> WarningAmber
+        else -> BlockedRed
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = modifier.testTag("game_latency_card_${item.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Custom Game Vector Logo with vibrant gradient
+            GameLogoBadge(gameId = item.id, size = 34.dp)
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.serverLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Latency HUD Pill
+            Surface(
+                shape = CircleShape,
+                color = latencyColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, latencyColor.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    if (ms != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(latencyColor)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = ms?.let { "${it}ms" } ?: "—",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        color = latencyColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Card 4: Video Playback Test Card enclosed in Cyber Slate frosted glass.
+ */
+@Composable
+fun VideoPlaybackTestCard(
+    state: SpeedTestState,
+    onRunVideoTest: () -> Unit,
+    onStopTest: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val report = state.videoPlaybackReport
+    val isTestingVideo = state.phase == SpeedTestPhase.VIDEO_PLAYBACK
+    var selectedTier by remember(report) { mutableStateOf<VideoResolutionTier?>(report?.maxSmoothTier) }
+    var detailsExpanded by remember(report) { mutableStateOf(true) }
+
+    val heroAccent = when {
+        report == null -> ToolsNeonCyan
+        report.maxSmoothTier == VideoResolutionTier.ULTRA_HD_4K ||
+            report.maxSmoothTier == VideoResolutionTier.QHD_2K ||
+            report.maxSmoothTier == VideoResolutionTier.FHD_1080P -> ToolsNeonEmerald
+        report.maxSmoothTier != null -> WarningAmber
+        else -> BlockedRed
+    }
+
+    val borderBrush = toolsBorderGradient(accent = heroAccent, isActive = isTestingVideo, hasError = false)
+
+    FrostedSurface(
+        shape = RoundedCornerShape(18.dp),
+        borderAccent = if (isTestingVideo) ToolsNeonCyan else heroAccent.copy(alpha = 0.50f),
+        borderBrushOverride = borderBrush,
+        glowAccent = if (isTestingVideo) ToolsNeonCyan else null,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("video_playback_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = heroAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.OndemandVideo,
+                                contentDescription = null,
+                                tint = heroAccent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Video Playback Test",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = report?.summary ?: "Checks 4K • 2K • 1080p • 720p • 420p streaming",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (report != null) {
+                    ToolsMockupStatusChip(
+                        label = report.maxSmoothTier?.let { "Up to ${it.shortLabel}" } ?: "Low Speed",
+                        accent = heroAccent,
+                        modifier = Modifier
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("video_max_resolution_badge")
+                    )
+                }
+            }
+
+            // Testing Progress Simulation Bar
+            if (isTestingVideo) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ToolsNeonCyan.copy(alpha = 0.08f))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Streaming test packets across 5 bitrates…",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = ToolsNeonCyan
+                        )
+                        Text(
+                            text = "Auditing",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                            color = ToolsNeonCyan
+                        )
+                    }
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape),
+                        color = ToolsNeonCyan,
+                        trackColor = ToolsNeonCyan.copy(alpha = 0.20f)
+                    )
+                }
+            }
+
+            // Quick Resolution Tiers Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VideoResolutionTier.entries.forEach { tier ->
+                    val tierResult = report?.tiers?.firstOrNull { it.tier == tier }
+                    val isPass = tierResult?.verdict == VideoPlaybackVerdict.SMOOTH
+                    val isBorderline = tierResult?.verdict == VideoPlaybackVerdict.BORDERLINE
+                    val isBuffering = tierResult?.verdict == VideoPlaybackVerdict.BUFFERING
+
+                    val tierCardBg = when {
+                        isPass -> ToolsNeonEmerald.copy(alpha = 0.14f)
+                        isBorderline -> WarningAmber.copy(alpha = 0.14f)
+                        isBuffering -> BlockedRed.copy(alpha = 0.12f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                    }
+                    val tierCardBorder = when {
+                        isPass -> ToolsNeonEmerald.copy(alpha = 0.55f)
+                        isBorderline -> WarningAmber.copy(alpha = 0.50f)
+                        isBuffering -> BlockedRed.copy(alpha = 0.45f)
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+                    }
+                    val tierTextColor = when {
+                        isPass -> ToolsNeonEmerald
+                        isBorderline -> WarningAmber
+                        isBuffering -> BlockedRed
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = tierCardBg,
+                        border = BorderStroke(1.dp, tierCardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("video_tier_${tier.shortLabel.lowercase()}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = tier.shortLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                color = tierTextColor
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color.Black.copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    text = "${formatMbps(tier.requiredMbps)}M",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                            if (tierResult != null) {
+                                Icon(
+                                    imageVector = when {
+                                        isPass -> Icons.Rounded.CheckCircle
+                                        isBorderline -> Icons.Rounded.WarningAmber
+                                        else -> Icons.Rounded.Cancel
+                                    },
+                                    contentDescription = null,
+                                    tint = tierTextColor,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Telemetry Micro-Chips Strip (when report is present)
+            if (report != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    VideoTelemetryMicroChip(
+                        label = "Startup",
+                        value = "${report.videoStartupMs}ms",
+                        accent = ToolsNeonCyan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    VideoTelemetryMicroChip(
+                        label = "Stability",
+                        value = "${report.stabilityPercent}%",
+                        accent = if (report.stabilityPercent >= 80) ToolsNeonEmerald else WarningAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                    VideoTelemetryMicroChip(
+                        label = "Floor Rate",
+                        value = "${formatMbps(report.sustainedFloorMbps)}M",
+                        accent = heroAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Action Row: Toggle Details + Run Video Test button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { detailsExpanded = !detailsExpanded }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .testTag("video_details_toggle"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (detailsExpanded) "Hide Details" else "Show Details",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = ToolsNeonCyan
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = if (detailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = ToolsNeonCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                ToolsVibrantActionPill(
+                    label = when {
+                        isTestingVideo -> "Stop Video"
+                        report != null -> "Re-test Video"
+                        else -> "Test Video"
+                    },
+                    onClick = if (isTestingVideo) onStopTest else onRunVideoTest,
+                    enabled = !state.isRunning || isTestingVideo,
+                    accent = if (isTestingVideo) WarningAmber else ToolsNeonCyan,
+                    modifier = Modifier.testTag("video_test_action_button")
+                )
+            }
+
+            AnimatedVisibility(
+                visible = detailsExpanded && report != null,
+                enter = fadeIn(tween(160)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(160))
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    report?.tiers?.forEach { tierResult ->
+                        VideoTierDetailRow(
+                            result = tierResult,
+                            isSelected = selectedTier == tierResult.tier,
+                            onClick = { selectedTier = tierResult.tier }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoTelemetryMicroChip(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                color = accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoTierDetailRow(
+    result: VideoTierResult,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val tierColor = when (result.verdict) {
+        VideoPlaybackVerdict.SMOOTH -> ToolsNeonEmerald
+        VideoPlaybackVerdict.BORDERLINE -> WarningAmber
+        VideoPlaybackVerdict.BUFFERING -> BlockedRed
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isSelected) 0.42f else 0.28f),
+        border = BorderStroke(1.dp, if (isSelected) tierColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(tierColor)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "${result.tier.shortLabel} • ${result.tier.detailLabel}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Req: ≥${formatMbps(result.tier.requiredMbps)} Mbps • ${result.note}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = tierColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, tierColor.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = result.verdict.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = tierColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+internal fun formatMbps(value: Double): String {
+    return if (value >= 100.0) {
+        String.format(Locale.US, "%.0f", value)
+    } else {
+        String.format(Locale.US, "%.1f", value)
+    }
+}

@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -241,7 +242,7 @@ internal fun <T> ToolsCompactSegmentedCapsule(
 ) {
     Surface(
         shape = CircleShape,
-        color = ToolsDarkPillFill.copy(alpha = 0.84f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
         modifier = modifier.height(38.dp)
     ) {
@@ -342,7 +343,9 @@ internal fun ToolsMockupStatusChip(
         shape = CircleShape,
         color = if (filled) accent.copy(alpha = 0.24f) else accent.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-        modifier = modifier.height(32.dp)
+        modifier = modifier
+            .height(32.dp)
+            .semantics(mergeDescendants = true) {}
     ) {
         Box(
             contentAlignment = Alignment.Center,
