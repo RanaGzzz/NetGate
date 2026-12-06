@@ -54,6 +54,7 @@ import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.FrostedSurface
+import com.aistudio.netgate.ui.components.nativeCardTintAlpha
 import com.aistudio.netgate.ui.components.glassContainerBlurRadiusDp
 import com.aistudio.netgate.ui.components.glassContainerDiagnosticsSurfaceType
 import com.aistudio.netgate.ui.components.usesNavigationLiquidOverlay
@@ -1693,6 +1694,57 @@ class VisualFixesAndNavBlurTest {
             it.surfaceType == VisualBlurSurfaceType.CARD
         }
         assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
+        assertFalse(diagnostics.fletchLiquidActive)
+    }
+
+    @Test
+    fun `native card tints are translucent and preserve distinct material levels`() {
+        val morph = nativeCardTintAlpha(BlurEngineStyle.MORPH, isDark = true)
+        val frosted = nativeCardTintAlpha(BlurEngineStyle.FROSTED_GLASS, isDark = true)
+        val acrylic = nativeCardTintAlpha(BlurEngineStyle.ACRYLIC_PRO, isDark = true)
+
+        assertTrue("Morph card tint must not hide the native blur", morph < 0.45f)
+        assertTrue("Frosted card tint must not hide the native blur", frosted < 0.45f)
+        assertTrue("Acrylic card tint must not hide the native blur", acrylic < 0.45f)
+        assertNotEquals(morph, frosted)
+        assertNotEquals(frosted, acrylic)
+        assertEquals(
+            BlurEngineStyle.OFF.tintAlphaDark,
+            nativeCardTintAlpha(BlurEngineStyle.OFF, isDark = true),
+            0.0001f
+        )
+    }
+
+    @Test
+    fun `native card diagnostics report native only after holder and origins are ready`() {
+        VisualBlurDiagnosticsRegistry.clearAll()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = ThemeMode.DARK,
+                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+                dynamicColor = false,
+                blurEngineStyle = BlurEngineStyle.MORPH,
+                blurAnimationEnabled = false
+            ) {
+                FrostedBackdrop(isFirewallActive = true) {
+                    FrostedSurface(
+                        modifier = Modifier.testTag("diag_native_morph"),
+                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
+                    ) {
+                        Text("content")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
+            it.surfaceType == VisualBlurSurfaceType.CARD
+        }
+        assertEquals(VisualBlurBackend.NATIVE_BACKDROP_BLUR, diagnostics.backend)
+        assertTrue(diagnostics.nativeBackdropBlurActive)
+        assertTrue(diagnostics.blurActive)
         assertFalse(diagnostics.fletchLiquidActive)
     }
 

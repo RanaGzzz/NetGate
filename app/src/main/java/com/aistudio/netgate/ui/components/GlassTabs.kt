@@ -291,6 +291,7 @@ internal fun GlassContainerSurface(
     // real content behind the bar instead of their own (empty) surface layer.
     val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
     val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
+    val capturePass = LocalGlassCapturePass.current
     val surfaceOffsetState = remember { mutableStateOf(Offset.Unspecified) }
     val nativeBackdropRadiusPx = if (!blur.isBlurActive ||
         blur.useFletchLiquid ||
@@ -298,6 +299,21 @@ internal fun GlassContainerSurface(
     ) 0f else with(LocalDensity.current) {
         glassContainerBlurRadiusDp(blur, isNavigationSurface).toPx()
     }
+    // Request content-inclusive capture only when the holder actually provides a content layer and
+    // a valid origin. A host underlay uses source-only capture because the underlay already holds
+    // the page content; blindly requesting includeContent=true against a null layer is a defect.
+    val nativeContentLayer = nativeBackdropHolder?.contentLayer
+    val nativeContentOrigin = nativeBackdropHolder?.contentOriginState?.value ?: Offset.Unspecified
+    val requestContentCapture = !isMenu &&
+        nativeContentLayer != null &&
+        nativeContentOrigin != Offset.Unspecified
+    val surfaceOffset = surfaceOffsetState.value
+    val backdropOrigin = nativeBackdropOriginState.value
+    val nativeBackdropReady = nativeBackdropRadiusPx > 0f &&
+        nativeBackdropHolder != null &&
+        surfaceOffset != Offset.Unspecified &&
+        backdropOrigin != Offset.Unspecified &&
+        (!requestContentCapture || nativeContentOrigin != Offset.Unspecified)
     val backdropSaturation = if (blur.isBlurActive) {
         (materialProfile.backdropSaturation * effectivePriority.saturationBoostScale).coerceIn(0.35f, 1.48f)
     } else {
@@ -308,10 +324,10 @@ internal fun GlassContainerSurface(
     val diagnosticsBackend = when {
         blur.blurStyle == BlurEngineStyle.OFF -> VisualBlurBackend.NONE
         blur.useFletchLiquid -> VisualBlurBackend.FLETCH_LIQUID
-        nativeBackdropRadiusPx > 0f -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
+        nativeBackdropReady -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
         else -> VisualBlurBackend.TINT_ONLY
     }
-    val diagnosticsBlurActive = blur.isBlurActive && (blur.useFletchLiquid || nativeBackdropRadiusPx > 0f)
+    val diagnosticsBlurActive = blur.isBlurActive && (blur.useFletchLiquid || nativeBackdropReady)
     val diagnosticsCaptureAvailable = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) blur.liquidState != null else null
     val diagnostics = VisualBlurDiagnostics(
         surfaceId = diagnosticsSurfaceId,
@@ -320,7 +336,7 @@ internal fun GlassContainerSurface(
         material = material::class.simpleName ?: "Unknown",
         backend = diagnosticsBackend,
         fletchLiquidActive = blur.useFletchLiquid,
-        nativeBackdropBlurActive = nativeBackdropRadiusPx > 0f,
+        nativeBackdropBlurActive = nativeBackdropReady,
         captureStateAvailable = diagnosticsCaptureAvailable,
         fallbackActive = blur.blurStyle != BlurEngineStyle.OFF &&
             (diagnosticsBackend == VisualBlurBackend.TINT_ONLY ||
@@ -346,7 +362,10 @@ internal fun GlassContainerSurface(
     LaunchedEffect(
         blur.blurStyle,
         blur.useFletchLiquid,
-        nativeBackdropRadiusPx,
+        nativeBackdropReady,
+        surfaceOffset,
+        backdropOrigin,
+        requestContentCapture,
         blur.liquidState != null,
         reduceTransparency,
         isPerformanceMode,
@@ -534,7 +553,9 @@ internal fun GlassContainerSurface(
     }
 
     Box(
-        modifier = modifier
+        modifier = Modifier
+            .glassCaptureSkip(capturePass)
+            .then(modifier)
             .then(liquidModifier)
             .then(
                 Modifier.nativeBackdropBlur(
@@ -543,7 +564,7 @@ internal fun GlassContainerSurface(
                     surfaceOffsetState = surfaceOffsetState,
                     backdropOriginState = nativeBackdropOriginState,
                     radiusPx = nativeBackdropRadiusPx,
-                    includeContent = !isMenu,
+                    includeContent = requestContentCapture,
                     saturation = backdropSaturation
                 )
             )
@@ -561,13 +582,48 @@ internal fun GlassContainerSurface(
         )
 
         // Distinctive optical signature overlay per blur preset, navigation-only.
+        val navPrimary = MaterialTheme.colorScheme.primary
         if (isNavigationSurface && !isLiquidObsidianDarkDock) {
             when (blur.blurStyle) {
                 BlurEngineStyle.OFF -> Unit
                 BlurEngineStyle.ACRYLIC_PRO -> {
-                    // Clean acrylic relies on tonal density, saturation boost and its
-                    // primary-tinted border; no artificial scanline/streak overlay.
-                    Unit
+                    // Directional acrylic sheet: a restrained diagonal tonal wash plus a crisp
+                    // top rim keeps the material visible over low-detail cleared backgrounds.
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (blur.isDark) 0.12f else 0.20f),
+                                    navPrimary.copy(alpha = if (blur.isDark) 0.07f else 0.10f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(size.width, size.height)
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = if (blur.isDark) 0.10f else 0.04f)
+                                ),
+                                startY = size.height * 0.45f,
+                                endY = size.height
+                            )
+                        )
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = if (blur.isDark) 0.42f else 0.58f),
+                                    Color.Transparent
+                                )
+                            ),
+                            start = Offset(0f, 1.dp.toPx()),
+                            end = Offset(size.width, 1.dp.toPx()),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
                 }
                 BlurEngineStyle.SOFT_GLASS -> {
                     // Airy, sheer, nearly clear: crisp top specular hairline so the live backdrop stays clear
@@ -603,9 +659,27 @@ internal fun GlassContainerSurface(
                     )
                 }
                 BlurEngineStyle.FROSTED_GLASS -> {
-                    // Smooth, velvety matte diffusion only: no painted speckle/noise dots.
+                    // Soft milky diffusion: no painted speckle/noise dots.
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.14f))
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (blur.isDark) 0.18f else 0.26f),
+                                    Color.White.copy(alpha = if (blur.isDark) 0.10f else 0.16f),
+                                    Color.White.copy(alpha = if (blur.isDark) 0.05f else 0.09f)
+                                )
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    navPrimary.copy(alpha = if (blur.isDark) 0.05f else 0.07f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.22f, size.height * 0.12f),
+                                radius = size.maxDimension * 0.85f
+                            )
+                        )
                     }
                 }
                 BlurEngineStyle.MORPH -> {

@@ -1163,10 +1163,8 @@ private fun DataUsageLimitCard(
             if (limit.limitBytes <= 0L) "" else (limit.limitBytes / (1024L * 1024L)).toString()
         )
     }
-    Surface(
+    FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("data_usage_limit_card")
@@ -1304,10 +1302,8 @@ private fun DataSpikeAlertCard(
     var thresholdText by remember(settings.thresholdMb) {
         mutableStateOf(settings.thresholdMb.toString())
     }
-    Surface(
+    FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("data_spike_alert_card")

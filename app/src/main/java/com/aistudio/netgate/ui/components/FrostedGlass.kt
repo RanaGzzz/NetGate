@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +39,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -50,6 +53,9 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -141,6 +147,35 @@ import kotlin.random.Random
 
 internal val sharedDitherNoiseBrush: ShaderBrush by lazy { buildDitherNoiseShaderBrush() }
 
+/**
+ * Draw-time capture marker. A host flips this while recording its underlay; card/container draw
+ * modifiers skip their own visual draw during that pass while keeping the same layout. This is
+ * deliberately not snapshot state: it must not trigger recomposition or duplicate composition.
+ */
+internal class GlassCapturePass {
+    var isCapturingUnderlay: Boolean = false
+}
+
+// Reversible prototype gate: set false to fall back to corrected ambient-backdrop cards without
+// removing the underlay implementation.
+private const val MainScreenUnderlayEnabled = true
+
+internal val LocalGlassCapturePass = staticCompositionLocalOf { GlassCapturePass() }
+
+internal fun Modifier.glassCaptureSkip(pass: GlassCapturePass): Modifier = drawWithContent {
+    if (!pass.isCapturingUnderlay) drawContent()
+}
+
+internal fun nativeCardTintAlpha(style: BlurEngineStyle, isDark: Boolean): Float = when (style) {
+    BlurEngineStyle.OFF -> if (isDark) style.tintAlphaDark else style.tintAlphaLight
+    BlurEngineStyle.SOFT_GLASS -> if (isDark) 0.38f else 0.46f
+    BlurEngineStyle.ACRYLIC_PRO -> if (isDark) 0.34f else 0.42f
+    BlurEngineStyle.ULTRA_FROST -> if (isDark) 0.40f else 0.48f
+    BlurEngineStyle.FROSTED_GLASS -> if (isDark) 0.32f else 0.40f
+    BlurEngineStyle.MORPH -> if (isDark) 0.30f else 0.38f
+    BlurEngineStyle.LIQUID_GLASS -> if (isDark) 0.34f else 0.42f
+}
+
 private fun buildDitherNoiseShaderBrush(): ShaderBrush {
     val size = 64
     val pixels = IntArray(size * size)
@@ -181,6 +216,86 @@ fun frostedSheetScrimColor(): Color {
         else -> if (isDark) 0.56f else 0.38f
     }
     return Color.Black.copy(alpha = alpha)
+}
+
+/**
+ * Main-screen underlay prototype.
+ *
+ * The screen is composed exactly once. During the host's draw pass the content is recorded once
+ * into an underlay layer while [GlassCapturePass] suppresses card/container visuals, then the same
+ * content is drawn normally. Cards therefore see real content behind them without a second
+ * composition, ViewModel, effect tree, or animation clock.
+ *
+ * The underlay starts with the existing ambient backdrop layer and reuses the existing
+ * [NativeBackdropBlurHolder] bucket/lease ownership. No G4 lifecycle rules are changed.
+ */
+@Composable
+private fun GlassUnderlayHost(
+    enabled: Boolean,
+    backgroundLayer: GraphicsLayer?,
+    content: @Composable BoxScope.() -> Unit
+) {
+    if (!enabled || backgroundLayer == null) {
+        Box(modifier = Modifier.fillMaxSize()) { content() }
+        return
+    }
+    val underlayLayer = rememberNativeBackdrop(true)
+    val density = LocalDensity.current
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val graphicsContext = androidx.compose.ui.platform.LocalGraphicsContext.current
+    val holder = remember(underlayLayer, density, layoutDirection, graphicsContext) {
+        underlayLayer?.let {
+            NativeBackdropBlurHolder(it, null, density, layoutDirection, graphicsContext)
+        }
+    }
+    val originState = remember { mutableStateOf(Offset.Unspecified) }
+    val clearedContentOrigin = remember { mutableStateOf(Offset.Unspecified) }
+    if (holder != null) holder.backdropOriginState = originState
+    DisposableEffect(holder) {
+        onDispose { holder?.release() }
+    }
+    val capturePass = remember { GlassCapturePass() }
+    if (underlayLayer == null || holder == null) {
+        Box(modifier = Modifier.fillMaxSize()) { content() }
+        return
+    }
+
+    CompositionLocalProvider(
+        LocalGlassCapturePass provides capturePass,
+        LocalNativeBackdropLayer provides underlayLayer,
+        LocalNativeContentLayer provides null,
+        LocalNativeBackdropOrigin provides originState,
+        LocalNativeContentOrigin provides clearedContentOrigin,
+        LocalNativeBackdropBlurHolder provides holder
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords -> originState.value = coords.positionInWindow() }
+                .drawWithContent {
+                    val width = size.width.toInt().coerceAtLeast(1)
+                    val height = size.height.toInt().coerceAtLeast(1)
+                    holder.currentFrameId += 1
+                    underlayLayer.record(
+                        density,
+                        layoutDirection,
+                        IntSize(width, height)
+                    ) {
+                        drawLayer(backgroundLayer)
+                        capturePass.isCapturingUnderlay = true
+                        try {
+                            this@drawWithContent.drawContent()
+                        } finally {
+                            capturePass.isCapturingUnderlay = false
+                        }
+                    }
+                    holder.notifyBackdropUpdated()
+                    drawContent()
+                }
+        ) {
+            content()
+        }
+    }
 }
 
 /**
@@ -332,6 +447,16 @@ fun FrostedBackdrop(
     val nativeContentActive = !reduceTransparency && !isPerformanceMode &&
         effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
         navUsesNativeBackdrop
+    // The underlay is intentionally limited to the main non-liquid content path. It records real
+    // page content behind cards and is skipped in restricted/battery modes. Liquid Glass keeps its
+    // existing Fletch path; Off keeps its opaque path.
+    val nativeCardUnderlayActive = MainScreenUnderlayEnabled &&
+        nativeBackdropActive &&
+        appUsesNativeBackdrop &&
+        nativeBackdropLayer != null &&
+        !reduceTransparency &&
+        !isPerformanceMode &&
+        effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY
 
     val backdropDiagnosticsId = remember { "FrostedBackdrop-${java.util.UUID.randomUUID()}" }
     val backdropBlurActive = appBlurAllowed &&
@@ -497,7 +622,12 @@ fun FrostedBackdrop(
                 LocalBackdropLiquidState provides backdropLiquidState,
                 LocalOverlayLiquidState provides overlayLiquidState
             ) {
-                content()
+                GlassUnderlayHost(
+                    enabled = nativeCardUnderlayActive,
+                    backgroundLayer = nativeBackdropLayer
+                ) {
+                    content()
+                }
             }
         }
     }
@@ -777,6 +907,7 @@ fun FrostedSurface(
     val motionSpec = LocalExpressiveMotion.current
     val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
     val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
+    val capturePass = LocalGlassCapturePass.current
     val nativeDensity = LocalDensity.current
     val surfaceOffsetState = remember { mutableStateOf(Offset.Unspecified) }
     val useDynamicColor = LocalDynamicColorEnabled.current
@@ -819,13 +950,19 @@ fun FrostedSurface(
         reduceTransparency || isPerformanceMode
     ) 0f else with(nativeDensity) { (blurConfig.style.modalBlurDp * intensityScale).dp.toPx() }
     val diagnosticsSurfaceId = remember { "FrostedSurface-${java.util.UUID.randomUUID()}" }
+    val surfaceOffset = surfaceOffsetState.value
+    val backdropOrigin = nativeBackdropOriginState.value
+    val nativeBackdropReady = nativeBackdropRadiusPx > 0f &&
+        nativeBackdropHolder != null &&
+        surfaceOffset != Offset.Unspecified &&
+        backdropOrigin != Offset.Unspecified
     val diagnosticsBackend = when {
         blurConfig.style == BlurEngineStyle.OFF -> VisualBlurBackend.NONE
         useFletchLiquid -> VisualBlurBackend.FLETCH_LIQUID
-        nativeBackdropRadiusPx > 0f -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
+        nativeBackdropReady -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
         else -> VisualBlurBackend.TINT_ONLY
     }
-    val diagnosticsBlurActive = useFletchLiquid || nativeBackdropRadiusPx > 0f
+    val diagnosticsBlurActive = useFletchLiquid || nativeBackdropReady
     val diagnosticsCaptureAvailable = if (blurConfig.style == BlurEngineStyle.LIQUID_GLASS) {
         activeLiquidState != null
     } else null
@@ -871,7 +1008,9 @@ fun FrostedSurface(
     LaunchedEffect(
         blurConfig.style,
         useFletchLiquid,
-        nativeBackdropRadiusPx,
+        nativeBackdropReady,
+        surfaceOffset,
+        backdropOrigin,
         activeLiquidState != null,
         reduceTransparency,
         isPerformanceMode,
@@ -960,6 +1099,11 @@ fun FrostedSurface(
     } else {
         baseGlassFill
     }
+    // Native-blurred cards get a style-specific tint over the real backdrop instead of the old
+    // 0.60-0.74 opaque Surface fill that hid the blur. Liquid Fletch and Off keep their paths.
+    val nativeCardTintFill = glassFill.copy(
+        alpha = if (blurConfig.style == BlurEngineStyle.OFF) targetAlpha else nativeCardTintAlpha(blurConfig.style, isDark)
+    )
 
     val priorityHighlightScale = when {
         reduceTransparency -> 0.22f
@@ -1237,7 +1381,9 @@ fun FrostedSurface(
     }
 
     Surface(
-        modifier = modifier
+        modifier = Modifier
+            .glassCaptureSkip(capturePass)
+            .then(modifier)
             .then(
                 if (glowAccent != null) {
                     Modifier.glassGlow(color = glowAccent, shape = shape)
@@ -1288,7 +1434,11 @@ fun FrostedSurface(
                 surfaceOffsetState.value = coords.positionInWindow()
             },
         shape = shape,
-        color = if (useFletchLiquid || isLiquidObsidianDark || isFuturisticGlass) Color.Transparent else glassFill,
+        color = if (useFletchLiquid || isLiquidObsidianDark || isFuturisticGlass || nativeBackdropRadiusPx > 0f) {
+            Color.Transparent
+        } else {
+            glassFill
+        },
         shadowElevation = elevation,
         border = BorderStroke(
             width = borderWidth,
@@ -1304,6 +1454,13 @@ fun FrostedSurface(
                     .then(
                         if (liquidObsidianBodyBrush != null) {
                             Modifier.background(liquidObsidianBodyBrush)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(
+                        if (nativeBackdropRadiusPx > 0f) {
+                            Modifier.background(nativeCardTintFill)
                         } else {
                             Modifier
                         }
