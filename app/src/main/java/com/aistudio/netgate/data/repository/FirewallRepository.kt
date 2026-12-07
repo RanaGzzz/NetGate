@@ -1014,8 +1014,9 @@ class FirewallRepository(
             emptyList()
         }
 
-        // Best live scan match per SSID (strongest RSSI) for enriching saved/connected metadata
+        // Best live scan match per SSID & per BSSID (strongest RSSI) for enriching saved/connected metadata
         val bestScanBySsid = LinkedHashMap<String, SavedWifiNetworkInfo>()
+        val bestScanByBssid = LinkedHashMap<String, SavedWifiNetworkInfo>()
         for (scan in scanResults) {
             @Suppress("DEPRECATION")
             val rawName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1052,11 +1053,22 @@ class FirewallRepository(
             if (existing == null || (candidate.rssiDbm ?: -120) > (existing.rssiDbm ?: -120)) {
                 bestScanBySsid[ssid.lowercase()] = candidate
             }
+            val bssidKey = candidate.bssid.trim().lowercase()
+            if (bssidKey.isNotBlank()) {
+                val existingBssid = bestScanByBssid[bssidKey]
+                if (existingBssid == null || (candidate.rssiDbm ?: -120) > (existingBssid.rssiDbm ?: -120)) {
+                    bestScanByBssid[bssidKey] = candidate
+                }
+            }
         }
 
         val connectedWifi = if (details.isWifiConnected) {
             val resolvedSsid = details.wifiSsid ?: "Connected Wi-Fi (SSID Hidden)"
             val scanMatch = details.wifiSsid?.let { bestScanBySsid[it.lowercase()] }
+                ?: details.wifiBssid?.let { bestScanByBssid[it.trim().lowercase()] }
+            val observedMatch = details.wifiSsid?.let { ssid ->
+                observedSaved.firstOrNull { it.ssid.equals(ssid, ignoreCase = true) }
+            }
             val entry = SavedWifiNetworkInfo(
                 ssid = resolvedSsid,
                 bssid = details.wifiBssid ?: scanMatch?.bssid.orEmpty(),
@@ -1069,7 +1081,8 @@ class FirewallRepository(
                 rxLinkSpeedMbps = details.wifiRxLinkSpeedMbps,
                 quality = classifyWifiSignalQuality(details.wifiRssiDbm ?: scanMatch?.rssiDbm),
                 securityLabel = details.wifiSecurityLabel?.takeIf { it.isNotBlank() }
-                    ?: scanMatch?.securityLabel.orEmpty(),
+                    ?: scanMatch?.securityLabel?.takeIf { it.isNotBlank() }
+                    ?: observedMatch?.securityLabel.orEmpty(),
                 isCurrentlyConnected = true,
                 isSavedOnDevice = true,
                 sourceLabel = "Connected & Saved",

@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,13 +32,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalWifi4Bar
@@ -50,16 +49,15 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiFind
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -84,21 +82,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.SavedWifiNetworkInfo
 import com.aistudio.netgate.data.model.WifiDiagnosticsUiState
+import com.aistudio.netgate.data.model.WifiProfile
+import com.aistudio.netgate.data.model.WifiProfilePolicy
 import com.aistudio.netgate.data.model.WifiSavedAccessStatus
 import com.aistudio.netgate.data.model.WifiSignalQuality
 import com.aistudio.netgate.data.model.isGoodWifiSignal
-import com.aistudio.netgate.data.model.WifiProfile
-import com.aistudio.netgate.data.model.WifiProfilePolicy
 import com.aistudio.netgate.data.model.rssiToSignalPercent
 import com.aistudio.netgate.data.network.WifiConnector
-import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
-import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
-import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Switch
 
 @Composable
 fun WifiAnalysisContent(
@@ -179,8 +172,13 @@ fun WifiAnalysisContent(
             )
         }
 
+        item(key = "wifi_signal_comparison") {
+            WifiSignalComparisonBarCard(state = state)
+        }
+
         item(key = "wifi_signal_quality_guide") {
-            WifiSignalQualityGuideCard(
+            WifiQualityAndChannelDensityCard(
+                state = state,
                 activeQuality = state.connectedWifi?.quality,
                 activeRssiDbm = state.connectedWifi?.rssiDbm
             )
@@ -235,7 +233,7 @@ fun WifiAnalysisContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val scanAccent = state.nearbyNetworks.firstOrNull()?.quality
                             ?.takeIf { it != WifiSignalQuality.UNAVAILABLE }
-                            ?.let { qualityAccentColor(it) }
+                            ?.let { wifiQualityAccentColor(it) }
                             ?: WifiAccent
                         Surface(
                             shape = CircleShape,
@@ -277,466 +275,6 @@ fun WifiAnalysisContent(
                     isConnecting = connectingSsid == network.ssid,
                     onConnect = { requestConnect(network) }
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ConnectedWifiHeroCard(
-    state: WifiDiagnosticsUiState,
-    onGrantLocation: () -> Unit
-) {
-    val isDark = LocalIsDarkTheme.current
-    val connected = state.connectedWifi
-    val quality = connected?.quality ?: WifiSignalQuality.UNAVAILABLE
-    val accent = qualityAccentColor(quality)
-
-    FrostedSurface(
-        shape = RoundedCornerShape(24.dp),
-        borderAccent = if (connected != null) accent else MaterialTheme.colorScheme.outline,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("connected_wifi_hero_card")
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = when {
-                                    connected != null && quality.isGoodOrBetter -> Icons.Rounded.SignalWifi4Bar
-                                    connected != null -> Icons.Rounded.Wifi
-                                    state.isWifiEnabled -> Icons.Rounded.WifiFind
-                                    else -> Icons.Rounded.WifiOff
-                                },
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = connected?.ssid ?: if (state.isWifiEnabled) {
-                                "Wi-Fi On • Not Connected"
-                            } else {
-                                "Wi-Fi Radio Off"
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (connected != null) {
-                                listOfNotNull(
-                                    connected.standardLabel,
-                                    connected.bandLabel,
-                                    connected.channel?.let { "Ch $it" },
-                                    connected.securityLabel.takeIf { it.isNotBlank() }
-                                ).joinToString(" • ")
-                            } else {
-                                "Connect to Wi-Fi to inspect standard, band, RSSI & link speed"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (state.isRefreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(20.dp),
-                        strokeWidth = 2.dp
-                    )
-                }
-            }
-
-            if (connected != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                val rssi = connected.rssiDbm
-                val percent = rssiToSignalPercent(rssi)
-                val goodSignal = isGoodWifiSignal(rssi)
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = accent.copy(alpha = if (isDark) 0.14f else 0.09f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Wi-Fi Quality: ${quality.label}" +
-                                        (rssi?.let { " ($it dBm • $percent%)" } ?: ""),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent
-                                )
-                                Text(
-                                    text = quality.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = accent.copy(alpha = 0.22f)
-                            ) {
-                                Text(
-                                    text = if (goodSignal) "Good Signal ✓" else "Weak Signal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = { (percent / 100f).coerceIn(0f, 1f) },
-                            color = accent,
-                            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "-100 dBm Weak",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "-67 dBm+ Good",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = EmeraldPrimary
-                            )
-                            Text(
-                                text = "-30 dBm Max",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    WifiMetricCell(
-                        label = "Standard",
-                        value = connected.standardLabel,
-                        icon = Icons.Rounded.Router,
-                        accent = WifiAccent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    WifiMetricCell(
-                        label = "Frequency & Band",
-                        value = buildFrequencyBandLabel(connected),
-                        icon = Icons.Rounded.NetworkCheck,
-                        accent = DataAccent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    WifiMetricCell(
-                        label = "Signal Strength",
-                        value = rssi?.let { "$it dBm (${quality.label})" } ?: "Unavailable",
-                        icon = Icons.Rounded.SignalWifi4Bar,
-                        accent = accent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    WifiMetricCell(
-                        label = "Link Speed",
-                        value = buildLinkSpeedLabel(connected),
-                        icon = Icons.Rounded.Speed,
-                        accent = EmeraldPrimary,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                }
-
-                if (!state.hasLocationPermission && connected.ssid.contains("Hidden", ignoreCase = true)) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FilledTonalButton(
-                        onClick = onGrantLocation,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Text("Reveal Wi-Fi Name (SSID) & Scan Nearby")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WifiMetricCell(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalIsDarkTheme.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isDark) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
-        },
-        modifier = modifier.heightIn(min = 84.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun WifiSignalQualityGuideCard(
-    activeQuality: WifiSignalQuality?,
-    activeRssiDbm: Int?
-) {
-    // Accent follows the quality of the current connection (green / blue / amber / red).
-    val guideAccent = activeQuality
-        ?.takeIf { it != WifiSignalQuality.UNAVAILABLE }
-        ?.let { qualityAccentColor(it) }
-        ?: EmeraldPrimary
-    FrostedSurface(
-        shape = RoundedCornerShape(20.dp),
-        borderAccent = guideAccent.copy(alpha = 0.50f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("wifi_quality_guide_card")
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = CircleShape,
-                    color = guideAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, guideAccent.copy(alpha = 0.40f)),
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.SignalWifi4Bar,
-                            contentDescription = null,
-                            tint = guideAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Wi-Fi Signal Quality Guide",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = guideAccent
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = EmeraldPrimary.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Good: -67 dBm or stronger",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = EmeraldPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Signal closer to 0 dBm is stronger. For fast, stable video calls & low-ping browsing, stay at -67 dBm (Good) or better.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            val tiers = listOf(
-                WifiSignalQuality.EXCELLENT,
-                WifiSignalQuality.GOOD,
-                WifiSignalQuality.FAIR,
-                WifiSignalQuality.WEAK
-            )
-            tiers.forEachIndexed { index, tier ->
-                val tierColor = qualityAccentColor(tier)
-                val isCurrent = activeQuality == tier
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isCurrent) {
-                        tierColor.copy(alpha = 0.14f)
-                    } else {
-                        Color.Transparent
-                    },
-                    border = if (isCurrent) {
-                        BorderStroke(1.dp, tierColor.copy(alpha = 0.45f))
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(tierColor)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "${tier.label} (${tier.rangeLabel})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (isCurrent || tier == WifiSignalQuality.GOOD) {
-                                        FontWeight.Bold
-                                    } else {
-                                        FontWeight.SemiBold
-                                    },
-                                    color = if (isCurrent) tierColor else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (tier == WifiSignalQuality.GOOD) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "• Good Threshold",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            Text(
-                                text = tier.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (isCurrent && activeRssiDbm != null) {
-                            Text(
-                                text = "$activeRssiDbm dBm",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = tierColor
-                            )
-                        }
-                    }
-                }
-                if (index < tiers.lastIndex) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
-                        modifier = Modifier.padding(vertical = 2.dp)
-                    )
-                }
             }
         }
     }
@@ -892,7 +430,6 @@ private fun EmptyWifiListCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WifiNetworkTelemetryCard(
     network: SavedWifiNetworkInfo,
@@ -902,18 +439,21 @@ private fun WifiNetworkTelemetryCard(
     onConnect: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val accent = qualityAccentColor(network.quality)
+    val isDark = LocalIsDarkTheme.current
+    val accent = wifiQualityAccentColor(network.quality)
     val rssi = network.rssiDbm
     val goodSignal = isGoodWifiSignal(rssi)
+    val ssidKey = network.ssid.lowercase().replace(" ", "_")
+    val percent = rssiToSignalPercent(rssi)
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        // Card accent follows the signal strength colour (green / blue / amber / red).
         borderAccent = if (rssi != null) {
-            accent.copy(alpha = if (network.isCurrentlyConnected) 0.9f else 0.50f)
+            accent.copy(alpha = if (network.isCurrentlyConnected) 0.90f else 0.50f)
         } else {
             null
         },
+        glowAccent = if (network.isCurrentlyConnected) accent else null,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -960,7 +500,7 @@ private fun WifiNetworkTelemetryCard(
                         Text(
                             text = buildList {
                                 if (network.sourceLabel.isNotBlank()) add(network.sourceLabel)
-                                if (network.securityLabel.isNotBlank()) add(network.securityLabel)
+                                if (network.bssid.isNotBlank()) add(network.bssid)
                             }.joinToString(" • "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -970,60 +510,165 @@ private fun WifiNetworkTelemetryCard(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = accent.copy(alpha = 0.16f)
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    WifiSignalBarsIndicator(
+                        rssiDbm = rssi,
+                        accent = if (rssi != null) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = accent.copy(alpha = 0.16f)
                     ) {
-                        if (goodSignal) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(13.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            if (goodSignal) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = if (rssi != null) {
+                                    "${network.quality.label} • $rssi dBm"
+                                } else {
+                                    "Saved"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accent
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
                         }
-                        Text(
-                            text = if (rssi != null) {
-                                "${network.quality.label} • $rssi dBm"
-                            } else {
-                                "Saved"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accent
-                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            // Option 2 compact 3-column Bento Telemetry Strip keeping all extra details
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                WifiSpecChip(label = "Standard", value = network.standardLabel)
-                WifiSpecChip(label = "Band", value = buildFrequencyBandLabel(network))
-                WifiSpecChip(
-                    label = "Signal",
-                    value = rssi?.let { "$it dBm (${rssiToSignalPercent(it)}%)" } ?: "Out of range"
+                NetworkTelemetryMiniTile(
+                    icon = Icons.Rounded.Router,
+                    label = "Standard & Band",
+                    primary = network.standardLabel,
+                    secondary = buildWifiFrequencyBandLabel(network),
+                    accent = WifiAccent,
+                    isDark = isDark,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .fillMaxHeight()
                 )
-                WifiSpecChip(label = "Link Speed", value = buildLinkSpeedLabel(network))
-                if (network.securityLabel.isNotBlank()) {
-                    WifiSpecChip(label = "Security", value = network.securityLabel, icon = Icons.Rounded.Lock)
+                NetworkTelemetryMiniTile(
+                    icon = Icons.Rounded.SignalWifi4Bar,
+                    label = "Signal",
+                    primary = rssi?.let { "$it dBm ($percent%)" } ?: "Out of range",
+                    secondary = if (rssi != null) network.quality.label else "Unavailable",
+                    accent = accent,
+                    isDark = isDark,
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight()
+                )
+                NetworkTelemetryMiniTile(
+                    icon = Icons.Rounded.Speed,
+                    label = "Link Speed",
+                    primary = buildWifiLinkSpeedLabel(network),
+                    secondary = if (network.linkSpeedMbps != null || network.rxLinkSpeedMbps != null) {
+                        "Negotiated rate"
+                    } else {
+                        "Live scan"
+                    },
+                    accent = DataAccent,
+                    isDark = isDark,
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            val secText = network.securityLabel.ifBlank { "Unknown" }
+            val secColor = wifiSecurityAccentColor(
+                securityLabel = network.securityLabel,
+                fallback = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = secColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                        border = BorderStroke(1.dp, secColor.copy(alpha = 0.40f)),
+                        modifier = Modifier.testTag("wifi_security_tag_$ssidKey")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = wifiSecurityIcon(network.securityLabel),
+                                contentDescription = null,
+                                tint = secColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Security:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = secText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = secColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (rssi != null && network.quality.description.isNotBlank()) {
+                        Text(
+                            text = network.quality.description,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+
                 when {
                     network.isCurrentlyConnected -> WifiActionChip(
                         label = "Connected",
                         icon = Icons.Rounded.CheckCircle,
                         accent = accent,
                         enabled = false,
-                        testTag = "wifi_connected_chip_${network.ssid.lowercase().replace(" ", "_")}",
+                        testTag = "wifi_connected_chip_$ssidKey",
                         onClick = {}
                     )
                     onConnect != null -> WifiActionChip(
@@ -1031,13 +676,16 @@ private fun WifiNetworkTelemetryCard(
                         icon = Icons.Rounded.Wifi,
                         accent = WifiAccent,
                         enabled = !isConnecting,
-                        testTag = "wifi_connect_${network.ssid.lowercase().replace(" ", "_")}",
+                        testTag = "wifi_connect_$ssidKey",
                         onClick = onConnect
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1058,9 +706,71 @@ private fun WifiNetworkTelemetryCard(
                 Switch(
                     checked = profile?.blockWifi == true,
                     onCheckedChange = onToggleProfile,
-                    modifier = Modifier.testTag("wifi_profile_switch_${network.ssid.lowercase().replace(" ", "_")}")
+                    modifier = Modifier.testTag("wifi_profile_switch_$ssidKey")
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NetworkTelemetryMiniTile(
+    icon: ImageVector,
+    label: String,
+    primary: String,
+    secondary: String,
+    accent: Color,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
+        },
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.18f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = primary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = secondary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1079,6 +789,7 @@ private fun WifiActionChip(
         color = accent.copy(alpha = 0.16f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = Modifier
+            .defaultMinSize(minHeight = if (enabled) 48.dp else 34.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTag)
@@ -1169,70 +880,6 @@ private fun WifiPasswordDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
-}
-
-@Composable
-private fun WifiSpecChip(
-    label: String,
-    value: String,
-    icon: ImageVector? = null
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            Text(
-                text = "$label: ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-private fun buildFrequencyBandLabel(network: SavedWifiNetworkInfo): String {
-    val band = network.bandLabel
-    val freq = network.frequencyMhz?.let { "$it MHz" }
-    val ch = network.channel?.let { "Ch $it" }
-    return listOfNotNull(band, freq, ch).joinToString(" • ").ifBlank { "Unavailable" }
-}
-
-private fun buildLinkSpeedLabel(network: SavedWifiNetworkInfo): String {
-    val tx = network.linkSpeedMbps
-    val rx = network.rxLinkSpeedMbps
-    return when {
-        tx != null && rx != null -> "Tx $tx / Rx $rx Mbps"
-        tx != null -> "$tx Mbps"
-        rx != null -> "Rx $rx Mbps"
-        else -> "N/A"
-    }
-}
-
-private fun qualityAccentColor(quality: WifiSignalQuality): Color = when (quality) {
-    WifiSignalQuality.EXCELLENT -> EmeraldPrimary
-    WifiSignalQuality.GOOD -> WifiAccent
-    WifiSignalQuality.FAIR -> WarningAmber
-    WifiSignalQuality.WEAK -> BlockedRed
-    WifiSignalQuality.UNAVAILABLE -> DataAccent
 }
 
 private fun openSystemWifiSettings(context: Context) {

@@ -27,6 +27,7 @@ import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.SavedWifiNetworkInfo
 import com.aistudio.netgate.data.model.StatusBarSpeedStyle
 import com.aistudio.netgate.data.model.WifiDiagnosticsUiState
+import com.aistudio.netgate.data.model.WifiProfile
 import com.aistudio.netgate.data.model.WifiSavedAccessStatus
 import com.aistudio.netgate.data.model.WifiSignalQuality
 import com.aistudio.netgate.data.model.classifyWifiSignalQuality
@@ -41,6 +42,7 @@ import com.aistudio.netgate.ui.DataUsageContent
 import com.aistudio.netgate.ui.DataUsageUiState
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.components.FloatingFrostedNavBar
+import com.aistudio.netgate.ui.components.WifiAnalysisContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import com.aistudio.netgate.widget.NetGateWidgetProvider
 import kotlinx.coroutines.flow.first
@@ -249,6 +251,106 @@ class WifiAndVisualUpgradesTest {
         composeRule.onNodeWithTag("saved_wifi_header_card").assertIsDisplayed()
         composeRule.onNodeWithTag("wifi_analysis_screen").performScrollToNode(hasTestTag("saved_wifi_card_office_corp"))
         composeRule.onNodeWithTag("saved_wifi_card_office_corp").assertIsDisplayed()
+    }
+
+    @Test
+    fun `WifiAnalysisContent renders Option 2 charts, expandable quality guide and full network card telemetry`() {
+        val connected = SavedWifiNetworkInfo(
+            ssid = "HomeMesh_5G",
+            bssid = "11:22:33:44:55:66",
+            standardLabel = "Wi-Fi 6 (802.11ax)",
+            frequencyMhz = 5180,
+            bandLabel = "5 GHz",
+            channel = 36,
+            rssiDbm = -60,
+            linkSpeedMbps = 1200,
+            rxLinkSpeedMbps = 866,
+            quality = WifiSignalQuality.GOOD,
+            securityLabel = "WPA3-SAE",
+            isCurrentlyConnected = true,
+            isSavedOnDevice = true,
+            sourceLabel = "Connected Now"
+        )
+        val office = SavedWifiNetworkInfo(
+            ssid = "Office_Corp",
+            bssid = "aa:bb:cc:dd:ee:ff",
+            standardLabel = "Wi-Fi 5 (802.11ac)",
+            frequencyMhz = 5745,
+            bandLabel = "5 GHz",
+            channel = 149,
+            rssiDbm = -72,
+            linkSpeedMbps = 433,
+            quality = WifiSignalQuality.FAIR,
+            securityLabel = "WPA2-PSK",
+            isSavedOnDevice = true,
+            sourceLabel = "Saved on Device"
+        )
+
+        val nearbyGuest = SavedWifiNetworkInfo(
+            ssid = "Guest_Wifi",
+            bssid = "cc:dd:ee:ff:00:11",
+            standardLabel = "Wi-Fi 4 (802.11n)",
+            frequencyMhz = 2437,
+            bandLabel = "2.4 GHz",
+            channel = 6,
+            rssiDbm = -78,
+            quality = WifiSignalQuality.WEAK,
+            securityLabel = "Open",
+            isCurrentlyConnected = false,
+            isSavedOnDevice = false,
+            sourceLabel = "Nearby Wi-Fi"
+        )
+
+        var toggledSsid: String? = null
+        var toggledBlocked: Boolean? = null
+
+        composeRule.setContent {
+            NetGateTheme(dynamicColor = false) {
+                WifiAnalysisContent(
+                    state = WifiDiagnosticsUiState(
+                        isWifiEnabled = true,
+                        hasLocationPermission = true,
+                        accessStatus = WifiSavedAccessStatus.SCOPED_ANDROID_10_PLUS,
+                        connectedWifi = connected,
+                        savedNetworks = listOf(connected, office),
+                        nearbyNetworks = listOf(nearbyGuest)
+                    ),
+                    onRefreshWifi = {},
+                    onClearObservedHistory = {},
+                    wifiProfiles = listOf(WifiProfile(ssid = "Office_Corp", blockWifi = false)),
+                    onSetWifiProfile = { ssid, block ->
+                        toggledSsid = ssid
+                        toggledBlocked = block
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connected_wifi_security_tag").assertIsDisplayed()
+        composeRule.onNodeWithTag("wifi_live_rssi_waveform").assertIsDisplayed()
+        composeRule.onNodeWithTag("wifi_signal_comparison_card").assertIsDisplayed()
+        composeRule.onNodeWithText("HomeMesh_5G • Active").assertIsDisplayed()
+        composeRule.onNodeWithText("Office_Corp (5 GHz)").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("wifi_analysis_screen").performScrollToNode(hasTestTag("wifi_quality_guide_card"))
+        composeRule.onNodeWithText("Details").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("• Good Threshold").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("wifi_analysis_screen").performScrollToNode(hasTestTag("saved_wifi_card_office_corp"))
+        composeRule.onNodeWithTag("wifi_security_tag_office_corp").assertIsDisplayed()
+        composeRule.onNodeWithText("5 GHz • 5745 MHz • Ch 149").assertIsDisplayed()
+        composeRule.onNodeWithText("433 Mbps").assertIsDisplayed()
+        composeRule.onNodeWithText("WPA2-PSK").assertIsDisplayed()
+        composeRule.onNodeWithTag("wifi_profile_switch_office_corp").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Office_Corp", toggledSsid)
+        assertEquals(true, toggledBlocked)
+
+        composeRule.onNodeWithTag("wifi_analysis_screen").performScrollToNode(hasTestTag("wifi_security_tag_guest_wifi"))
+        composeRule.onNodeWithTag("wifi_security_tag_guest_wifi").assertIsDisplayed()
+        composeRule.onNodeWithText("Open").assertIsDisplayed()
     }
 
     @Test
