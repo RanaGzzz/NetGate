@@ -13,7 +13,15 @@ data class GlassSignature(
     val accent: Color,
     val secondary: Color,
     val motionProgress: () -> Float,
-    val intensityScale: Float
+    val intensityScale: Float,
+    // Independent effect knobs. Each defaults to 1 so existing call sites keep their look,
+    // while surfaces/tests can scale blur strength, tint, transparency, saturation, lighting
+    // and texture separately.
+    val tintStrength: Float = 1f,
+    val transparency: Float = 1f,
+    val saturation: Float = 1f,
+    val lighting: Float = 1f,
+    val texture: Float = 1f
 )
 
 /**

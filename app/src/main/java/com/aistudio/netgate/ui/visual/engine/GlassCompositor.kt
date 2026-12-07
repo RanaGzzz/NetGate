@@ -12,6 +12,9 @@ import com.aistudio.netgate.ui.visual.materials.GlassSignature
 fun Modifier.glassMaterialSignature(
     material: GlassMaterial,
     signature: GlassSignature
-): Modifier = this.drawBehind {
-    with(material) { drawMaterialSignature(signature) }
+): Modifier {
+    // Route every material through the shared compositor spec so layer responsibilities stay
+    // independent (texture, diffusion, lighting, optics each opt-in per material).
+    val spec = GlassCompositor.specFor(material)
+    return this.glassComposite(material, spec, signature)
 }

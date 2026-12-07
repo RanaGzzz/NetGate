@@ -24,3 +24,6 @@ my-upload-key.jks
 # never committed to the repository.
 apk/
 *.apk
+
+# Visual verification captures (local only)
+docs/visual-verification/

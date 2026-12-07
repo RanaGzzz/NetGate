@@ -119,6 +119,8 @@ import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
 import com.aistudio.netgate.ui.visual.engine.LocalNativeContentLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeContentOrigin
+import com.aistudio.netgate.ui.visual.diagnostics.LiquidGlassRuntimeDiagnostics
+import com.aistudio.netgate.ui.visual.diagnostics.LocalLiquidGlassHost
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnosticsRegistry
@@ -148,9 +150,10 @@ import kotlin.random.Random
 internal val sharedDitherNoiseBrush: ShaderBrush by lazy { buildDitherNoiseShaderBrush() }
 
 /**
- * Draw-time capture marker. A host flips this while recording its underlay; card/container draw
- * modifiers skip their own visual draw during that pass while keeping the same layout. This is
- * deliberately not snapshot state: it must not trigger recomposition or duplicate composition.
+ * Draw-time capture marker. A host flips this while recording its underlay; glass surfaces keep
+ * drawing their own visuals into the capture, and only their backdrop-blur sampling is suppressed
+ * for that pass, so the captured content is the page as rendered. This is deliberately not
+ * snapshot state: it must not trigger recomposition or duplicate composition.
  */
 internal class GlassCapturePass {
     var isCapturingUnderlay: Boolean = false
@@ -162,7 +165,13 @@ private const val MainScreenUnderlayEnabled = true
 
 internal val LocalGlassCapturePass = staticCompositionLocalOf { GlassCapturePass() }
 
-internal fun Modifier.glassCaptureSkip(pass: GlassCapturePass): Modifier = drawWithContent {
+/**
+ * Omits a glass surface from the shared capture pass. The capture is drawn back inside the glass
+ * surfaces, so including them would make a surface's live display list contain the very layer it
+ * samples (RenderNode recursion). Skipping only the surface's own draw leaves the page content
+ * behind it in the capture, which is exactly what its blur should sample.
+ */
+internal fun Modifier.glassCaptureSkipOverlay(pass: GlassCapturePass): Modifier = drawWithContent {
     if (!pass.isCapturingUnderlay) drawContent()
 }
 
@@ -276,6 +285,9 @@ private fun GlassUnderlayHost(
                     val width = size.width.toInt().coerceAtLeast(1)
                     val height = size.height.toInt().coerceAtLeast(1)
                     holder.currentFrameId += 1
+                    // Records the underlay with the non-nesting layer recorder: the block only
+                    // replays already-recorded layers and content, and must not redirect child
+                    // draws (that experiment cycled the RenderNode tree and was reverted).
                     underlayLayer.record(
                         density,
                         layoutDirection,
@@ -620,7 +632,8 @@ fun FrostedBackdrop(
             // the real page/backdrop pixels instead of finding no capture root above them.
             CompositionLocalProvider(
                 LocalBackdropLiquidState provides backdropLiquidState,
-                LocalOverlayLiquidState provides overlayLiquidState
+                LocalOverlayLiquidState provides overlayLiquidState,
+                LocalLiquidGlassHost provides "BACKDROP"
             ) {
                 GlassUnderlayHost(
                     enabled = nativeCardUnderlayActive,
@@ -943,6 +956,12 @@ fun FrostedSurface(
     val intensityScale = (blurConfig.intensity * effectivePriority.blurRadiusScale).coerceIn(0.32f, 1.55f)
     val material = GlassMaterialResolver.resolve(blurConfig.style, blurConfig.themeStyle)
     val materialProfile = material.profile
+    // The material plan is the single source for effect strengths consumed below; this keeps
+    // tint/transparency/saturation/lighting/texture independently configurable per material.
+    val materialPlan = com.aistudio.netgate.ui.visual.materials.GlassMaterialRenderers
+        .forKind(material.kind)
+        .plan(materialProfile)
+    val materialKnobs = materialPlan.signatureKnobs(isDark)
     val nativeBackdropRadiusPx = if (nativeBackdropHolder == null ||
         useFletchLiquid ||
         blurConfig.style == BlurEngineStyle.OFF ||
@@ -966,6 +985,16 @@ fun FrostedSurface(
     val diagnosticsCaptureAvailable = if (blurConfig.style == BlurEngineStyle.LIQUID_GLASS) {
         activeLiquidState != null
     } else null
+    val diagnosticsRenderPath = com.aistudio.netgate.ui.visual.resolver.GlassFallbackResolver.resolve(
+        requestedStyle = blurConfig.style,
+        performanceMode = isPerformanceMode,
+        batteryEfficiency = isBatteryEfficiency,
+        reduceTransparency = reduceTransparency,
+        blurAllowedForTheme = isBlurAllowedForTheme(themeStyle, blurConfig.style, false),
+        fletchLiquidActive = useFletchLiquid,
+        nativeCaptureAvailable = nativeBackdropReady,
+        allowRefraction = effectivePriority.allowRefraction
+    ).path
     val diagnosticsFallbackActive = if (diagnosticsSurfaceType == com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType.DIALOG) {
         false
     } else {
@@ -1003,7 +1032,8 @@ fun FrostedSurface(
         performanceMode = isPerformanceMode,
         batteryEfficiency = isBatteryEfficiency,
         reduceTransparency = reduceTransparency,
-        allowRefraction = effectivePriority.allowRefraction
+        allowRefraction = effectivePriority.allowRefraction,
+        renderPath = diagnosticsRenderPath
     )
     LaunchedEffect(
         blurConfig.style,
@@ -1021,6 +1051,58 @@ fun FrostedSurface(
     }
     DisposableEffect(diagnosticsSurfaceId) {
         onDispose { VisualBlurDiagnosticsRegistry.clear(diagnosticsSurfaceId) }
+    }
+    // TEMPORARY DIAGNOSTIC (log only; rendering behaviour is untouched).
+    val liquidDiagBackdrop = LocalBackdropLiquidState.current
+    val liquidDiagOverlay = LocalOverlayLiquidState.current
+    val liquidDiagHost = LocalLiquidGlassHost.current
+    LaunchedEffect(
+        blurConfig.style,
+        themeStyle,
+        rawThemeStyle,
+        useFletchLiquid,
+        activeLiquidState != null,
+        reduceTransparency,
+        isPerformanceMode,
+        effectivePriority
+    ) {
+        if (diagnosticsSurfaceType == VisualBlurSurfaceType.CARD) {
+            val liquidBlurAllowed = isBlurAllowedForTheme(themeStyle, blurConfig.style, false)
+            LiquidGlassRuntimeDiagnostics.log(
+                surface = "CARD",
+                host = liquidDiagHost,
+                selectedStyle = blurConfig.style.name,
+                themeStyle = themeStyle.name,
+                rawThemeStyle = rawThemeStyle.name,
+                priority = effectivePriority.name,
+                blurAllowedForTheme = liquidBlurAllowed,
+                isBlurActive = liquidBlurAllowed &&
+                    blurConfig.style != BlurEngineStyle.OFF &&
+                    !isPerformanceMode &&
+                    !reduceTransparency,
+                liquidStyleActive = liquidGlassActive(themeStyle, blurConfig.style),
+                useFletchLiquid = useFletchLiquid,
+                surfaceLiquidState = activeLiquidState != null,
+                localBackdropLiquid = liquidDiagBackdrop != null,
+                localOverlayLiquid = liquidDiagOverlay != null,
+                allowRefraction = effectivePriority.allowRefraction,
+                reduceTransparency = reduceTransparency,
+                isPerformanceMode = isPerformanceMode,
+                backend = diagnosticsBackend.name,
+                renderPath = diagnosticsRenderPath.name,
+                fallbackReason = visualBlurFallbackReason(
+                    requestedStyle = blurConfig.style,
+                    backend = diagnosticsBackend,
+                    blurActive = diagnosticsBlurActive,
+                    fletchLiquidActive = useFletchLiquid,
+                    captureStateAvailable = diagnosticsCaptureAvailable,
+                    performanceMode = isPerformanceMode,
+                    batteryEfficiency = isBatteryEfficiency,
+                    reduceTransparency = reduceTransparency,
+                    allowRefraction = effectivePriority.allowRefraction
+                )
+            )
+        }
     }
     val renderBudget = BlurPerformanceController.resolve(
         intensity = blurConfig.intensity,
@@ -1382,7 +1464,7 @@ fun FrostedSurface(
 
     Surface(
         modifier = Modifier
-            .glassCaptureSkip(capturePass)
+            .glassCaptureSkipOverlay(capturePass)
             .then(modifier)
             .then(
                 if (glowAccent != null) {
@@ -1427,7 +1509,9 @@ fun FrostedSurface(
                     surfaceOffsetState = surfaceOffsetState,
                     backdropOriginState = nativeBackdropOriginState,
                     radiusPx = nativeBackdropRadiusPx,
-                    saturation = materialProfile.backdropSaturation
+                    saturation = materialProfile.backdropSaturation,
+                    surfaceType = diagnosticsSurfaceType,
+                    isCapturePass = { capturePass.isCapturingUnderlay }
                 )
             )
             .onGloballyPositioned { coords ->
@@ -1497,7 +1581,12 @@ fun FrostedSurface(
                                     accent = resolvedAccent ?: MaterialTheme.colorScheme.primary,
                                     secondary = MaterialTheme.colorScheme.secondary,
                                     motionProgress = { if (blurConfig.style == BlurEngineStyle.MORPH) driftProgressState.value else 0f },
-                                    intensityScale = intensityScale
+                                    intensityScale = intensityScale,
+                                    tintStrength = materialKnobs.tint,
+                                    transparency = materialKnobs.transparency,
+                                    saturation = materialKnobs.saturation,
+                                    lighting = materialKnobs.lighting,
+                                    texture = materialKnobs.texture
                                 )
                             )
                         }
@@ -1788,6 +1877,7 @@ fun FrostedSheetContainer(
         CompositionLocalProvider(
             LocalBackdropLiquidState provides sheetLiquidState,
             LocalOverlayLiquidState provides null,
+            LocalLiquidGlassHost provides "SHEET",
             LocalNativeBackdropBlurHolder provides null,
             LocalNativeBackdropLayer provides null,
             LocalNativeContentLayer provides null,
@@ -1826,6 +1916,7 @@ fun FrostedAlertDialog(
         CompositionLocalProvider(
             LocalBackdropLiquidState provides null,
             LocalOverlayLiquidState provides null,
+            LocalLiquidGlassHost provides "DIALOG",
             LocalNativeBackdropBlurHolder provides null,
             LocalNativeBackdropLayer provides null,
             LocalNativeContentLayer provides null,

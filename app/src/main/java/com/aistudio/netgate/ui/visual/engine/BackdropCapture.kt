@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -36,6 +37,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
+import com.aistudio.netgate.ui.visual.diagnostics.BlurPipelineDiagnostics
+import com.aistudio.netgate.ui.visual.diagnostics.BlurPipelineReport
+import com.aistudio.netgate.ui.visual.diagnostics.BlurPipelineStage
+import com.aistudio.netgate.ui.visual.diagnostics.BlurSamplingPolicy
+import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.rememberLiquidState
@@ -131,7 +137,8 @@ class NativeBackdropBlurHolder(
     val contentLayer: GraphicsLayer?,
     val density: Density,
     val layoutDirection: LayoutDirection,
-    val graphicsContext: GraphicsContext? = null
+    val graphicsContext: GraphicsContext? = null,
+    val blurQuality: BlurQuality = BlurProcessing.defaultQuality
 ) {
     private data class BucketKey(
         val radiusBucketPx: Int,
@@ -231,6 +238,18 @@ class NativeBackdropBlurHolder(
             val consumers = surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
             recorders.forEach { it() }
             consumers.forEach { it() }
+        }
+    }
+
+    /** Snapshot of the captured source dimensions; (0,0) means the capture never produced pixels. */
+    fun sourceSize(): IntSize = IntSize(sourceLayer.size.width, sourceLayer.size.height)
+
+    /** Whether a GPU blur effect was successfully installed on the bucket for this request. */
+    fun hasEffect(radiusPx: Float, includeContent: Boolean = false, saturation: Float = 1f): Boolean {
+        if (radiusPx <= 0f) return false
+        val key = BucketKey(toBucketPx(radiusPx), toSaturationBucket(saturation), includeContent)
+        synchronized(bucketLock) {
+            return !released && key in effectsSet && key in buckets
         }
     }
 
@@ -420,6 +439,10 @@ class NativeBackdropBlurHolder(
         val recordSize = sourceLayer.size
         // Touch the bucket so LRU eviction protects buckets still being rendered.
         buckets[key]
+        // A bucket is recorded from the consumer's draw, which already sits inside the capture's
+        // display list. Its block therefore uses the non-nesting layer recorder and only draws the
+        // already-recorded capture layer; using the DrawScope recorder here would nest the bucket
+        // under the capture and draw the capture back into it, which cycles the RenderNode tree.
         layer.record(density, layoutDirection, recordSize) {
             drawLayer(sourceLayer)
             if (includeContent) {
@@ -434,12 +457,17 @@ class NativeBackdropBlurHolder(
             }
         }
         if (key !in effectsSet) {
-            val resolvedSat = satBucket / 10f
-            layer.renderEffect = if (satBucket != 10) {
-                BlurRenderer.createChainedAcrylicRenderEffect(bucketPx.toFloat(), resolvedSat)
-            } else {
-                BlurRenderer.createBlurRenderEffect(bucketPx.toFloat())
-            }
+            // Backdrop capture is deliberately separated from blur processing: the shared
+            // processor owns the RenderEffect pipeline, quality and downsampling.
+            BlurProcessing.apply(
+                layer,
+                BlurProcessingConfig(
+                    radiusPx = bucketPx.toFloat(),
+                    saturation = satBucket / 10f,
+                    saturationChain = satBucket != 10,
+                    quality = blurQuality
+                )
+            )
             effectsSet.add(key)
         }
         val contentWaitingForFirstFrame = includeContent &&
@@ -557,7 +585,9 @@ private data class NativeBackdropBlurConsumerElement(
     val saturation: Float,
     val fallbackLayer: GraphicsLayer?,
     val density: Density,
-    val layoutDirection: LayoutDirection
+    val layoutDirection: LayoutDirection,
+    val surfaceType: VisualBlurSurfaceType,
+    val isCapturePass: () -> Boolean
 ) : ModifierNodeElement<NativeBackdropBlurConsumerNode>() {
     override fun create(): NativeBackdropBlurConsumerNode = NativeBackdropBlurConsumerNode(
         holder = holder,
@@ -569,7 +599,9 @@ private data class NativeBackdropBlurConsumerElement(
         saturation = saturation,
         fallbackLayer = fallbackLayer,
         composeDensity = density,
-        layoutDirection = layoutDirection
+        layoutDirection = layoutDirection,
+        surfaceType = surfaceType,
+        isCapturePass = isCapturePass
     )
 
     override fun update(node: NativeBackdropBlurConsumerNode) {
@@ -583,7 +615,9 @@ private data class NativeBackdropBlurConsumerElement(
             newSaturation = saturation,
             newFallbackLayer = fallbackLayer,
             newDensity = density,
-            newLayoutDirection = layoutDirection
+            newLayoutDirection = layoutDirection,
+            newSurfaceType = surfaceType,
+            newIsCapturePass = isCapturePass
         )
     }
 
@@ -602,7 +636,9 @@ private class NativeBackdropBlurConsumerNode(
     private var saturation: Float,
     private var fallbackLayer: GraphicsLayer?,
     private var composeDensity: Density,
-    private var layoutDirection: LayoutDirection
+    private var layoutDirection: LayoutDirection,
+    private var surfaceType: VisualBlurSurfaceType,
+    private var isCapturePass: () -> Boolean
 ) : Modifier.Node(), DrawModifierNode {
 
     override fun onAttach() {
@@ -623,8 +659,12 @@ private class NativeBackdropBlurConsumerNode(
         newSaturation: Float,
         newFallbackLayer: GraphicsLayer?,
         newDensity: Density,
-        newLayoutDirection: LayoutDirection
+        newLayoutDirection: LayoutDirection,
+        newSurfaceType: VisualBlurSurfaceType,
+        newIsCapturePass: () -> Boolean
     ) {
+        surfaceType = newSurfaceType
+        isCapturePass = newIsCapturePass
         val registrationChanged = holder !== newHolder || includeContent != newIncludeContent
         if (registrationChanged) {
             holder.unregisterConsumer(this)
@@ -646,55 +686,108 @@ private class NativeBackdropBlurConsumerNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (size.width > 0f && size.height > 0f && radiusPx > 0f) {
-            val surfacePos = surfaceOffsetState.value
-            val backdropOrigin = backdropOriginState.value
-            val originsValid = surfacePos != Offset.Unspecified &&
-                backdropOrigin != Offset.Unspecified &&
-                (!includeContent || holder.contentOriginState.value != Offset.Unspecified)
-            if (originsValid) {
-                val w = size.width.toInt().coerceAtLeast(1)
-                val h = size.height.toInt().coerceAtLeast(1)
-                val offset = surfacePos - backdropOrigin
-                holder.ensureBucket(
-                    radiusPx = radiusPx,
-                    layer = fallbackLayer,
-                    includeContent = includeContent,
-                    saturation = saturation
-                )
-                holder.recordBucketIfNeeded(
-                    radiusPx = radiusPx,
-                    size = IntSize(w, h),
-                    includeContent = includeContent,
-                    saturation = saturation
-                )
-                val lease = holder.acquireBucketLayer(
-                    radiusPx = radiusPx,
-                    includeContent = includeContent,
-                    saturation = saturation
-                )
-                if (lease != null) {
-                    try {
-                        val outline = shape.createOutline(size, layoutDirection, composeDensity)
-                        val path = when (outline) {
-                            is Outline.Generic -> outline.path
-                            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-                            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
-                        }
-                        drawContext.canvas.save()
-                        drawContext.canvas.clipPath(path)
-                        translate(-offset.x, -offset.y) {
-                            drawLayer(lease.layer)
-                        }
-                        drawContext.canvas.restore()
-                    } finally {
-                        lease.close()
-                    }
-                }
-            }
-        }
+        BlurPipelineDiagnostics.record(drawBlurredCapture())
         drawContent()
     }
+
+    private fun ContentDrawScope.drawBlurredCapture(): BlurPipelineReport {
+        val capture = holder.sourceSize()
+        val base = BlurPipelineReport(
+            surfaceType = surfaceType,
+            stage = BlurPipelineStage.BLUR_NOT_REQUESTED,
+            radiusPx = radiusPx,
+            captureWidth = capture.width,
+            captureHeight = capture.height,
+            includeContent = includeContent
+        )
+        val surfacePos = surfaceOffsetState.value
+        val backdropOrigin = backdropOriginState.value
+        val resolvedOffset = BackdropGeometry.offset(surfacePos, backdropOrigin)
+        val originsValid = resolvedOffset != null &&
+            (!includeContent || BackdropGeometry.isValid(holder.contentOriginState.value))
+        // A surface must never sample the shared capture while it is being written into it, so the
+        // capture pass is checked before any readiness test.
+        BlurSamplingPolicy.preflightStage(
+            capturePass = isCapturePass(),
+            radiusPx = radiusPx,
+            surfaceSizeValid = size.width > 0f && size.height > 0f,
+            offsetsValid = originsValid,
+            captureWidth = capture.width,
+            captureHeight = capture.height
+        )?.let { stage ->
+            return base.copy(
+                stage = stage,
+                offsetX = if (resolvedOffset != null) resolvedOffset.x else Float.NaN,
+                offsetY = if (resolvedOffset != null) resolvedOffset.y else Float.NaN
+            )
+        }
+        val session = base.copy(offsetX = resolvedOffset!!.x, offsetY = resolvedOffset!!.y)
+        val w = size.width.toInt().coerceAtLeast(1)
+        val h = size.height.toInt().coerceAtLeast(1)
+        holder.ensureBucket(
+            radiusPx = radiusPx,
+            layer = fallbackLayer,
+            includeContent = includeContent,
+            saturation = saturation
+        )
+        holder.recordBucketIfNeeded(
+            radiusPx = radiusPx,
+            size = IntSize(w, h),
+            includeContent = includeContent,
+            saturation = saturation
+        )
+        val bucket = holder.bucketLayer(
+            radiusPx = radiusPx,
+            includeContent = includeContent,
+            saturation = saturation
+        ) ?: return session.copy(stage = BlurPipelineStage.BUCKET_UNAVAILABLE)
+        val effectApplied = holder.hasEffect(
+            radiusPx = radiusPx,
+            includeContent = includeContent,
+            saturation = saturation
+        )
+        val withBucket = session.copy(
+            bucketWidth = bucket.size.width,
+            bucketHeight = bucket.size.height,
+            effectApplied = effectApplied
+        )
+        if (!effectApplied) {
+            return withBucket.copy(stage = BlurPipelineStage.EFFECT_UNAVAILABLE)
+        }
+        val lease = holder.acquireBucketLayer(
+            radiusPx = radiusPx,
+            includeContent = includeContent,
+            saturation = saturation
+        ) ?: return withBucket.copy(stage = BlurPipelineStage.BUCKET_UNAVAILABLE)
+        return try {
+            val outline = shape.createOutline(size, layoutDirection, composeDensity)
+            val path = when (outline) {
+                is Outline.Generic -> outline.path
+                is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+            }
+            drawContext.canvas.save()
+            drawContext.canvas.clipPath(path)
+            translate(-session.offsetX, -session.offsetY) {
+                drawLayer(lease.layer)
+            }
+            drawContext.canvas.restore()
+            withBucket.copy(stage = BlurPipelineStage.APPLIED)
+        } finally {
+            lease.close()
+        }
+    }
+}
+
+/** Coordinate/origin validation shared by capture consumers; pure and unit-testable. */
+object BackdropGeometry {
+    /** Offset.Unspecified and non-finite coordinates are invalid; Offset.Zero is valid. */
+    fun isValid(origin: Offset): Boolean =
+        origin != Offset.Unspecified && origin.x.isFinite() && origin.y.isFinite()
+
+    /** Surface-relative translation into the backdrop, or null when either origin is invalid. */
+    fun offset(surface: Offset, backdrop: Offset): Offset? =
+        if (isValid(surface) && isValid(backdrop)) surface - backdrop else null
 }
 
 @SuppressLint("NewApi")
@@ -705,7 +798,9 @@ fun Modifier.nativeBackdropBlur(
     backdropOriginState: State<Offset>,
     radiusPx: Float,
     includeContent: Boolean = false,
-    saturation: Float = 1f
+    saturation: Float = 1f,
+    surfaceType: VisualBlurSurfaceType = VisualBlurSurfaceType.OTHER,
+    isCapturePass: () -> Boolean = { false }
 ): Modifier = if (holder == null || radiusPx <= 0f ||
     android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
 ) this else this.composed {
@@ -745,7 +840,9 @@ fun Modifier.nativeBackdropBlur(
             saturation = currentSaturation,
             fallbackLayer = fallbackLayer,
             density = density,
-            layoutDirection = layoutDirection
+            layoutDirection = layoutDirection,
+            surfaceType = surfaceType,
+            isCapturePass = isCapturePass
         )
     )
 }

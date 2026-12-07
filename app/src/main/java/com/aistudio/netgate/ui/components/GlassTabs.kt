@@ -105,7 +105,11 @@ import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
+import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.isBlurAllowedForTheme
+import com.aistudio.netgate.ui.theme.liquidGlassActive
+import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
@@ -119,6 +123,8 @@ import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.LocalPerformanceMode
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.useBlurStyle
+import com.aistudio.netgate.ui.visual.diagnostics.LiquidGlassRuntimeDiagnostics
+import com.aistudio.netgate.ui.visual.diagnostics.LocalLiquidGlassHost
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics
@@ -130,6 +136,7 @@ import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
 import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropBlur
 import com.aistudio.netgate.ui.visual.materials.GlassSignature
+import com.aistudio.netgate.ui.visual.resolver.GlassFallbackResolver
 import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
 import com.aistudio.netgate.ui.visual.materials.liquidGlassSurface
 import io.github.fletchmckee.liquid.liquid
@@ -287,6 +294,10 @@ internal fun GlassContainerSurface(
     val borderColor = if (isMenu) blur.menuBorderColor else blur.containerBorderColor
     val material = GlassMaterialResolver.resolve(blur.blurStyle, blur.themeStyle)
     val materialProfile = material.profile
+    val materialKnobs = com.aistudio.netgate.ui.visual.materials.GlassMaterialRenderers
+        .forKind(material.kind)
+        .plan(materialProfile)
+        .signatureKnobs(blur.isDark)
 
     // Sample the shared backdrop (recorded by FrostedBackdrop) so non-liquid materials blur the
     // real content behind the bar instead of their own (empty) surface layer.
@@ -378,6 +389,69 @@ internal fun GlassContainerSurface(
     DisposableEffect(diagnosticsSurfaceId) {
         onDispose { VisualBlurDiagnosticsRegistry.clear(diagnosticsSurfaceId) }
     }
+    // TEMPORARY DIAGNOSTIC (log only; rendering behaviour is untouched).
+    val liquidDiagBackdrop = LocalBackdropLiquidState.current
+    val liquidDiagOverlay = LocalOverlayLiquidState.current
+    val liquidDiagHost = LocalLiquidGlassHost.current
+    LaunchedEffect(
+        blur.blurStyle,
+        blur.themeStyle,
+        blur.useFletchLiquid,
+        blur.liquidState != null,
+        reduceTransparency,
+        isPerformanceMode,
+        effectivePriority
+    ) {
+        if (glassContainerDiagnosticsSurfaceType(isNavigationSurface, isMenu) ==
+            VisualBlurSurfaceType.BOTTOM_NAVIGATION
+        ) {
+            val navBlurAllowed = isBlurAllowedForTheme(
+                themeStyle = blur.themeStyle,
+                blurStyle = blur.blurStyle,
+                hasExplicitOverride = navOverride != null
+            )
+            LiquidGlassRuntimeDiagnostics.log(
+                surface = "BOTTOM_NAVIGATION",
+                host = liquidDiagHost,
+                selectedStyle = blur.blurStyle.name,
+                themeStyle = blur.themeStyle.name,
+                rawThemeStyle = rawThemeStyle.name,
+                priority = effectivePriority.name,
+                blurAllowedForTheme = navBlurAllowed,
+                isBlurActive = blur.isBlurActive,
+                liquidStyleActive = liquidGlassActive(blur.themeStyle, blur.blurStyle),
+                useFletchLiquid = blur.useFletchLiquid,
+                surfaceLiquidState = blur.liquidState != null,
+                localBackdropLiquid = liquidDiagBackdrop != null,
+                localOverlayLiquid = liquidDiagOverlay != null,
+                allowRefraction = effectivePriority.allowRefraction,
+                reduceTransparency = reduceTransparency,
+                isPerformanceMode = isPerformanceMode,
+                backend = diagnosticsBackend.name,
+                renderPath = GlassFallbackResolver.resolve(
+                    requestedStyle = blur.blurStyle,
+                    performanceMode = isPerformanceMode,
+                    batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
+                    reduceTransparency = reduceTransparency,
+                    blurAllowedForTheme = navBlurAllowed,
+                    fletchLiquidActive = blur.useFletchLiquid,
+                    nativeCaptureAvailable = nativeBackdropReady,
+                    allowRefraction = effectivePriority.allowRefraction
+                ).path.name,
+                fallbackReason = visualBlurFallbackReason(
+                    requestedStyle = blur.blurStyle,
+                    backend = diagnosticsBackend,
+                    blurActive = diagnosticsBlurActive,
+                    fletchLiquidActive = blur.useFletchLiquid,
+                    captureStateAvailable = diagnosticsCaptureAvailable,
+                    performanceMode = isPerformanceMode,
+                    batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
+                    reduceTransparency = reduceTransparency,
+                    allowRefraction = effectivePriority.allowRefraction
+                )
+            )
+        }
+    }
 
     val motionActive by rememberMotionActive(
         blur.isBlurActive && blur.blurStyle == BlurEngineStyle.MORPH && !blur.isReducedMotion
@@ -404,7 +478,12 @@ internal fun GlassContainerSurface(
                 accent = MaterialTheme.colorScheme.primary,
                 secondary = MaterialTheme.colorScheme.secondary,
                 motionProgress = { if (blur.blurStyle == BlurEngineStyle.MORPH) morphMotionProgress.value else 0f },
-                intensityScale = blurConfig.intensity
+                intensityScale = blurConfig.intensity,
+                tintStrength = materialKnobs.tint,
+                transparency = materialKnobs.transparency,
+                saturation = materialKnobs.saturation,
+                lighting = materialKnobs.lighting,
+                texture = materialKnobs.texture
             )
         )
     }
@@ -568,7 +647,7 @@ internal fun GlassContainerSurface(
 
     Box(
         modifier = Modifier
-            .glassCaptureSkip(capturePass)
+            .glassCaptureSkipOverlay(capturePass)
             .then(modifier)
             .then(liquidModifier)
             .then(
@@ -579,7 +658,13 @@ internal fun GlassContainerSurface(
                     backdropOriginState = nativeBackdropOriginState,
                     radiusPx = nativeBackdropRadiusPx,
                     includeContent = requestContentCapture,
-                    saturation = backdropSaturation
+                    saturation = backdropSaturation,
+                    surfaceType = if (isNavigationSurface) {
+                        VisualBlurSurfaceType.BOTTOM_NAVIGATION
+                    } else {
+                        VisualBlurSurfaceType.TRAY
+                    },
+                    isCapturePass = { capturePass.isCapturingUnderlay }
                 )
             )
             .onGloballyPositioned { coords -> surfaceOffsetState.value = coords.positionInWindow() }
