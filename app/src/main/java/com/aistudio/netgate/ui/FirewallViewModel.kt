@@ -82,8 +82,10 @@ import com.aistudio.netgate.data.model.VpnGateSortMode
 import com.aistudio.netgate.data.model.VpnGuardProfile
 import com.aistudio.netgate.data.model.VpnGuardProviderType
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
+import com.aistudio.netgate.data.model.VpnGuardRuntimeState
 import com.aistudio.netgate.data.model.VpnGuardSubTab
 import com.aistudio.netgate.data.model.VpnGuardUiState
+import com.aistudio.netgate.data.model.RemoteVpnServer
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.WebsiteRuleItem
 import com.aistudio.netgate.data.model.WifiDiagnosticsUiState
@@ -109,6 +111,8 @@ import com.aistudio.netgate.service.OpenVpnConfigHelper
 import com.aistudio.netgate.service.SystemNetworkMonitor
 import com.aistudio.netgate.service.VpnGateClient
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
+import com.aistudio.netgate.service.CommunityOvpnFeedClient
+import com.aistudio.netgate.service.LeapVpnClient
 import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.service.WarpConfigGenerator
@@ -391,12 +395,25 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val vpnGuardSubTabFlow = MutableStateFlow(VpnGuardSubTab.PROFILES)
     private val selectedVpnGuardProfileIdFlow = MutableStateFlow<String?>(null)
     private val isGeneratingWarpFlow = MutableStateFlow(false)
+    private val isFetchingRiseupFlow = MutableStateFlow(false)
+    private val isFetchingProtonFlow = MutableStateFlow(false)
+    private val isFetchingCommunityOvpnFlow = MutableStateFlow(false)
     private val vpnGateServersFlow = MutableStateFlow<List<VpnGateServer>>(emptyList())
     private val isLoadingVpnGateFlow = MutableStateFlow(false)
     private val vpnGateErrorFlow = MutableStateFlow<String?>(null)
     private val vpnGateLastFetchedAtFlow = MutableStateFlow(0L)
     private val vpnGateSearchQueryFlow = MutableStateFlow("")
     private val vpnGateSortModeFlow = MutableStateFlow(VpnGateSortMode.SCORE)
+    private val riseupServersFlow = MutableStateFlow<List<RemoteVpnServer>>(emptyList())
+    private val isLoadingRiseupFlow = MutableStateFlow(false)
+    private val riseupErrorFlow = MutableStateFlow<String?>(null)
+    private val riseupLastFetchedAtFlow = MutableStateFlow(0L)
+    private val riseupSearchQueryFlow = MutableStateFlow("")
+    private val publicOpenVpnServersFlow = MutableStateFlow<List<RemoteVpnServer>>(emptyList())
+    private val isLoadingPublicOpenVpnFlow = MutableStateFlow(false)
+    private val publicOpenVpnErrorFlow = MutableStateFlow<String?>(null)
+    private val publicOpenVpnLastFetchedAtFlow = MutableStateFlow(0L)
+    private val publicOpenVpnSearchQueryFlow = MutableStateFlow("")
 
     private val appUpdateStateFlow = MutableStateFlow(
         AppUpdateUiState(
@@ -964,13 +981,56 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         VpnGateSnapshot(servers, loading, err, fetchedAt, query, sort)
     }
 
+    private val riseupControlFlow = combine(
+        riseupServersFlow,
+        isLoadingRiseupFlow,
+        riseupErrorFlow,
+        riseupLastFetchedAtFlow,
+        riseupSearchQueryFlow
+    ) { servers, loading, err, fetchedAt, query ->
+        RemoteServerListSnapshot(servers, loading, err, fetchedAt, query)
+    }
+
+    private val publicOpenVpnControlFlow = combine(
+        publicOpenVpnServersFlow,
+        isLoadingPublicOpenVpnFlow,
+        publicOpenVpnErrorFlow,
+        publicOpenVpnLastFetchedAtFlow,
+        publicOpenVpnSearchQueryFlow
+    ) { servers, loading, err, fetchedAt, query ->
+        RemoteServerListSnapshot(servers, loading, err, fetchedAt, query)
+    }
+
+    private val vpnGuardRemoteFeedsFlow = combine(
+        vpnGateControlFlow,
+        riseupControlFlow,
+        publicOpenVpnControlFlow,
+        VpnGuardManager.runtimeState
+    ) { gate, riseup, publicOvpn, runtime ->
+        VpnGuardRemoteFeedsSnapshot(gate, riseup, publicOvpn, runtime)
+    }
+
+    private val providerFetchFlagsFlow = combine(
+        isGeneratingWarpFlow,
+        isFetchingRiseupFlow,
+        isFetchingProtonFlow,
+        isFetchingCommunityOvpnFlow
+    ) { warp, riseup, proton, community ->
+        ProviderFetchFlags(warp, riseup, proton, community)
+    }
+
     private val vpnGuardUiFlow = combine(
         vpnGuardSubTabFlow,
         repository.vpnGuardProfilesFlow,
         selectedVpnGuardProfileIdFlow,
-        isGeneratingWarpFlow,
-        combine(vpnGateControlFlow, VpnGuardManager.runtimeState) { gate, runtime -> gate to runtime }
-    ) { subTab, profiles, selectedId, generatingWarp, (gate, runtime) ->
+        providerFetchFlagsFlow,
+        vpnGuardRemoteFeedsFlow
+    ) { subTab, profiles, selectedId, fetchFlags, feeds ->
+        val gate = feeds.vpnGate
+        val riseup = feeds.riseup
+        val publicOvpn = feeds.publicOpenVpn
+        val runtime = feeds.runtime
+
         val resolvedSelectedId = selectedId?.takeIf { id -> profiles.any { it.id == id } }
             ?: runtime.activeProfileId?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
@@ -994,17 +1054,36 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+        val riseupQuery = riseup.searchQuery.trim().lowercase()
+        val filteredRiseup = filterRemoteServers(riseup.servers, riseupQuery)
+
+        val publicQuery = publicOvpn.searchQuery.trim().lowercase()
+        val filteredPublicOpenVpn = filterRemoteServers(publicOvpn.servers, publicQuery)
+
         VpnGuardUiState(
             selectedSubTab = subTab,
             profiles = profiles,
             selectedProfileId = resolvedSelectedId,
-            isGeneratingWarp = generatingWarp,
+            isGeneratingWarp = fetchFlags.isGeneratingWarp,
+            isFetchingRiseup = fetchFlags.isFetchingRiseup,
+            isFetchingProton = fetchFlags.isFetchingProton,
+            isFetchingCommunityOvpn = fetchFlags.isFetchingCommunityOvpn,
             vpnGateServers = filteredServers,
             isLoadingVpnGate = gate.isLoading,
             vpnGateError = gate.errorMessage,
             vpnGateLastFetchedAt = gate.lastFetchedAt,
             vpnGateSearchQuery = gate.searchQuery,
             vpnGateSortMode = gate.sortMode,
+            riseupServers = filteredRiseup,
+            isLoadingRiseup = riseup.isLoading,
+            riseupError = riseup.errorMessage,
+            riseupLastFetchedAt = riseup.lastFetchedAt,
+            riseupSearchQuery = riseup.searchQuery,
+            publicOpenVpnServers = filteredPublicOpenVpn,
+            isLoadingPublicOpenVpn = publicOvpn.isLoading,
+            publicOpenVpnError = publicOvpn.errorMessage,
+            publicOpenVpnLastFetchedAt = publicOvpn.lastFetchedAt,
+            publicOpenVpnSearchQuery = publicOvpn.searchQuery,
             runtimeState = runtime
         )
     }
@@ -1201,8 +1280,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             AppDestination.VPN_GUARD -> {
-                if (vpnGuardSubTabFlow.value == VpnGuardSubTab.VPNGATE && vpnGateServersFlow.value.isEmpty()) {
-                    refreshVpnGateServers()
+                when (vpnGuardSubTabFlow.value) {
+                    VpnGuardSubTab.VPNGATE ->
+                        if (vpnGateServersFlow.value.isEmpty()) refreshVpnGateServers()
+                    VpnGuardSubTab.RISEUP ->
+                        if (riseupServersFlow.value.isEmpty()) refreshRiseupServers()
+                    VpnGuardSubTab.PUBLIC_OPENVPN ->
+                        if (publicOpenVpnServersFlow.value.isEmpty()) refreshPublicOpenVpnServers()
+                    else -> Unit
                 }
             }
             else -> Unit
@@ -2993,8 +3078,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun selectVpnGuardSubTab(tab: VpnGuardSubTab) {
         vpnGuardSubTabFlow.value = tab
-        if (tab == VpnGuardSubTab.VPNGATE && vpnGateServersFlow.value.isEmpty() && !isLoadingVpnGateFlow.value) {
-            refreshVpnGateServers()
+        when (tab) {
+            VpnGuardSubTab.VPNGATE ->
+                if (vpnGateServersFlow.value.isEmpty() && !isLoadingVpnGateFlow.value) refreshVpnGateServers()
+            VpnGuardSubTab.RISEUP ->
+                if (riseupServersFlow.value.isEmpty() && !isLoadingRiseupFlow.value) refreshRiseupServers()
+            VpnGuardSubTab.PUBLIC_OPENVPN ->
+                if (publicOpenVpnServersFlow.value.isEmpty() && !isLoadingPublicOpenVpnFlow.value) refreshPublicOpenVpnServers()
+            else -> Unit
         }
     }
 
@@ -3109,6 +3200,76 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 _snackbarMessages.trySend(err.message ?: "Unable to generate WARP config right now")
             }
         }
+    }
+
+    fun fetchRiseupVpnProfiles() {
+        if (isFetchingRiseupFlow.value) return
+        viewModelScope.launch {
+            isFetchingRiseupFlow.value = true
+            val result = LeapVpnClient.fetchProfiles(LeapVpnClient.RISEUP_PRESET)
+            isFetchingRiseupFlow.value = false
+            result.onSuccess { fetched ->
+                saveAutoFetchedProfiles(fetched, "RiseupVPN")
+            }.onFailure { err ->
+                _snackbarMessages.trySend(err.message ?: "Unable to auto-fetch RiseupVPN profiles right now")
+            }
+        }
+    }
+
+    fun fetchProtonFreeProfiles(username: String = "", password: String = "") {
+        if (isFetchingProtonFlow.value) return
+        viewModelScope.launch {
+            isFetchingProtonFlow.value = true
+            val result = CommunityOvpnFeedClient.fetchProtonFreeProfiles(
+                username = username,
+                password = password
+            )
+            isFetchingProtonFlow.value = false
+            result.onSuccess { fetched ->
+                saveAutoFetchedProfiles(fetched, "Proton Free")
+            }.onFailure { err ->
+                _snackbarMessages.trySend(err.message ?: "Unable to auto-fetch Proton Free .ovpn configs right now")
+            }
+        }
+    }
+
+    fun fetchCommunityFreeOvpnProfiles() {
+        if (isFetchingCommunityOvpnFlow.value) return
+        viewModelScope.launch {
+            isFetchingCommunityOvpnFlow.value = true
+            val result = CommunityOvpnFeedClient.fetchCommunityFreeProfiles()
+            isFetchingCommunityOvpnFlow.value = false
+            result.onSuccess { fetched ->
+                saveAutoFetchedProfiles(fetched, "Public OpenVPN")
+            }.onFailure { err ->
+                _snackbarMessages.trySend(err.message ?: "Unable to auto-fetch public .ovpn configs right now")
+            }
+        }
+    }
+
+    private suspend fun saveAutoFetchedProfiles(
+        fetched: List<VpnGuardProfile>,
+        providerLabel: String
+    ) {
+        if (fetched.isEmpty()) return
+        val existingById = uiState.value.vpnGuardState.profiles.associateBy { it.id }
+        fetched.forEach { incoming ->
+            val existing = existingById[incoming.id]
+            val merged = if (existing != null) {
+                incoming.copy(
+                    routingMode = existing.routingMode,
+                    targetPackages = existing.targetPackages,
+                    lastConnectedAt = existing.lastConnectedAt
+                )
+            } else {
+                incoming
+            }
+            repository.saveVpnGuardProfile(merged)
+        }
+        selectedVpnGuardProfileIdFlow.value = fetched.first().id
+        _snackbarMessages.trySend(
+            "Fetched ${fetched.size} $providerLabel profile${if (fetched.size == 1) "" else "s"} — check Quick Connect"
+        )
     }
 
     fun generateWireGuardKeypairTemplate(profileName: String = "Custom WireGuard") {
@@ -3234,6 +3395,129 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         vpnGateSortModeFlow.value = mode
     }
 
+    fun refreshRiseupServers(force: Boolean = false) {
+        if (isLoadingRiseupFlow.value) return
+        if (!force && riseupServersFlow.value.isNotEmpty() &&
+            System.currentTimeMillis() - riseupLastFetchedAtFlow.value < 60_000L
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            isLoadingRiseupFlow.value = true
+            riseupErrorFlow.value = null
+            val res = LeapVpnClient.fetchLiveServers(LeapVpnClient.RISEUP_PRESET)
+            isLoadingRiseupFlow.value = false
+            res.onSuccess { servers ->
+                riseupServersFlow.value = servers
+                riseupLastFetchedAtFlow.value = System.currentTimeMillis()
+                _snackbarMessages.trySend("Loaded ${servers.size} live RiseupVPN gateways")
+            }.onFailure { err ->
+                riseupErrorFlow.value = err.message ?: "Failed to fetch live RiseupVPN gateways"
+            }
+        }
+    }
+
+    fun setRiseupSearchQuery(query: String) {
+        riseupSearchQueryFlow.value = query
+    }
+
+    fun connectRiseupServerDirect(server: RemoteVpnServer) {
+        connectRemoteServerDirect(server) { s, mode, pkgs ->
+            LeapVpnClient.toProfile(s, mode, pkgs)
+        }
+    }
+
+    fun saveRiseupServerProfile(server: RemoteVpnServer) {
+        saveRemoteServerProfile(server) { s, mode, pkgs ->
+            LeapVpnClient.toProfile(s, mode, pkgs)
+        }
+    }
+
+    fun refreshPublicOpenVpnServers(force: Boolean = false) {
+        if (isLoadingPublicOpenVpnFlow.value) return
+        if (!force && publicOpenVpnServersFlow.value.isNotEmpty() &&
+            System.currentTimeMillis() - publicOpenVpnLastFetchedAtFlow.value < 60_000L
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            isLoadingPublicOpenVpnFlow.value = true
+            publicOpenVpnErrorFlow.value = null
+            val res = CommunityOvpnFeedClient.fetchCommunityLiveServers()
+            isLoadingPublicOpenVpnFlow.value = false
+            res.onSuccess { servers ->
+                publicOpenVpnServersFlow.value = servers
+                publicOpenVpnLastFetchedAtFlow.value = System.currentTimeMillis()
+                _snackbarMessages.trySend("Loaded ${servers.size} live Public OpenVPN servers")
+            }.onFailure { err ->
+                publicOpenVpnErrorFlow.value = err.message ?: "Failed to fetch live Public OpenVPN servers"
+            }
+        }
+    }
+
+    fun setPublicOpenVpnSearchQuery(query: String) {
+        publicOpenVpnSearchQueryFlow.value = query
+    }
+
+    fun connectPublicOpenVpnServerDirect(server: RemoteVpnServer) {
+        connectRemoteServerDirect(server) { s, mode, pkgs ->
+            CommunityOvpnFeedClient.toProfile(s, mode, pkgs)
+        }
+    }
+
+    fun savePublicOpenVpnServerProfile(server: RemoteVpnServer) {
+        saveRemoteServerProfile(server) { s, mode, pkgs ->
+            CommunityOvpnFeedClient.toProfile(s, mode, pkgs)
+        }
+    }
+
+    private fun connectRemoteServerDirect(
+        server: RemoteVpnServer,
+        converter: (RemoteVpnServer, VpnGuardRoutingMode, Set<String>) -> Result<VpnGuardProfile>
+    ) {
+        viewModelScope.launch {
+            val existing = uiState.value.vpnGuardState.profiles.firstOrNull { it.id == server.id }
+            val routingMode = existing?.routingMode ?: VpnGuardRoutingMode.WHOLE_SYSTEM
+            val targetPackages = existing?.targetPackages ?: emptySet()
+            converter(server, routingMode, targetPackages).onSuccess { profile ->
+                repository.saveVpnGuardProfile(profile)
+                selectedVpnGuardProfileIdFlow.value = profile.id
+                connectVpnGuardProfile(profile)
+            }.onFailure { err ->
+                _snackbarMessages.trySend(err.message ?: "Unable to parse ${server.title}")
+            }
+        }
+    }
+
+    private fun saveRemoteServerProfile(
+        server: RemoteVpnServer,
+        converter: (RemoteVpnServer, VpnGuardRoutingMode, Set<String>) -> Result<VpnGuardProfile>
+    ) {
+        viewModelScope.launch {
+            val existing = uiState.value.vpnGuardState.profiles.firstOrNull { it.id == server.id }
+            val routingMode = existing?.routingMode ?: VpnGuardRoutingMode.WHOLE_SYSTEM
+            val targetPackages = existing?.targetPackages ?: emptySet()
+            converter(server, routingMode, targetPackages).onSuccess { profile ->
+                repository.saveVpnGuardProfile(profile)
+                selectedVpnGuardProfileIdFlow.value = profile.id
+                _snackbarMessages.trySend("Saved ${profile.name} to WireGuard & OpenVPN profiles")
+            }.onFailure { err ->
+                _snackbarMessages.trySend(err.message ?: "Unable to save ${server.title}")
+            }
+        }
+    }
+
+    private fun filterRemoteServers(servers: List<RemoteVpnServer>, queryLower: String): List<RemoteVpnServer> {
+        if (queryLower.isEmpty()) return servers
+        return servers.filter { server ->
+            server.title.lowercase().contains(queryLower) ||
+                server.hostOrIp.lowercase().contains(queryLower) ||
+                server.endpointSummary.lowercase().contains(queryLower) ||
+                server.subtitle.lowercase().contains(queryLower) ||
+                server.countryShort.lowercase().contains(queryLower)
+        }
+    }
+
     fun notifyVpnGuardMessage(message: String) {
         _snackbarMessages.trySend(message)
     }
@@ -3305,6 +3589,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val historicalTotals: HistoricalUsageTotals
     )
 
+    private data class ProviderFetchFlags(
+        val isGeneratingWarp: Boolean,
+        val isFetchingRiseup: Boolean,
+        val isFetchingProton: Boolean,
+        val isFetchingCommunityOvpn: Boolean
+    )
+
     private data class VpnGateSnapshot(
         val servers: List<VpnGateServer>,
         val isLoading: Boolean,
@@ -3312,6 +3603,21 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val lastFetchedAt: Long,
         val searchQuery: String,
         val sortMode: VpnGateSortMode
+    )
+
+    private data class RemoteServerListSnapshot(
+        val servers: List<RemoteVpnServer>,
+        val isLoading: Boolean,
+        val errorMessage: String?,
+        val lastFetchedAt: Long,
+        val searchQuery: String
+    )
+
+    private data class VpnGuardRemoteFeedsSnapshot(
+        val vpnGate: VpnGateSnapshot,
+        val riseup: RemoteServerListSnapshot,
+        val publicOpenVpn: RemoteServerListSnapshot,
+        val runtime: VpnGuardRuntimeState
     )
 
     private data class WebAndAdSnapshot(

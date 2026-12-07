@@ -984,7 +984,18 @@ fun FirewallScreen(
                                         onOpenVpnLogs = { viewModel.openVpnDpiLogs(VpnDpiLogCategory.VPN_GUARD) },
                                         onConnectVpnGateServer = viewModel::connectVpnGateServerDirect,
                                         onSaveVpnGateServer = viewModel::saveVpnGateServerProfile,
-                                        onApplySplitTunnelPreset = viewModel::applySplitTunnelPreset
+                                        onApplySplitTunnelPreset = viewModel::applySplitTunnelPreset,
+                                        onFetchRiseupVpn = viewModel::fetchRiseupVpnProfiles,
+                                        onFetchProtonVpn = viewModel::fetchProtonFreeProfiles,
+                                        onFetchCommunityOvpn = viewModel::fetchCommunityFreeOvpnProfiles,
+                                        onRefreshRiseup = viewModel::refreshRiseupServers,
+                                        onRiseupSearchChange = viewModel::setRiseupSearchQuery,
+                                        onConnectRiseupServer = viewModel::connectRiseupServerDirect,
+                                        onSaveRiseupServer = viewModel::saveRiseupServerProfile,
+                                        onRefreshPublicOpenVpn = viewModel::refreshPublicOpenVpnServers,
+                                        onPublicOpenVpnSearchChange = viewModel::setPublicOpenVpnSearchQuery,
+                                        onConnectPublicOpenVpnServer = viewModel::connectPublicOpenVpnServerDirect,
+                                        onSavePublicOpenVpnServer = viewModel::savePublicOpenVpnServerProfile
                                     )
                                 }
 

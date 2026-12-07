@@ -1524,6 +1524,8 @@ fun countryCodeToFlagEmoji(code: String): String {
 enum class VpnGuardSubTab(val label: String) {
     PROFILES("WireGuard & OpenVPN"),
     VPNGATE("VPNGate Live"),
+    RISEUP("RiseupVPN"),
+    PUBLIC_OPENVPN("Public OpenVPN"),
     PROVIDERS("Open-Source VPNs")
 }
 
@@ -1554,7 +1556,8 @@ enum class VpnGuardProviderType(val label: String) {
     WINDSCRIBE("Windscribe"),
     MULLVAD_OR_OTHER("Open-Source VPN"),
     CUSTOM_OPENVPN("OpenVPN"),
-    VPNGATE("VPNGate")
+    VPNGATE("VPNGate"),
+    RISEUP_VPN("RiseupVPN")
 }
 
 enum class VpnGuardConnectionState(val label: String) {
@@ -1582,7 +1585,8 @@ data class VpnGuardProfile(
     val protocol: VpnGuardProtocol
         get() = when {
             providerType == VpnGuardProviderType.CUSTOM_OPENVPN ||
-                providerType == VpnGuardProviderType.VPNGATE -> VpnGuardProtocol.OPENVPN
+                providerType == VpnGuardProviderType.VPNGATE ||
+                providerType == VpnGuardProviderType.RISEUP_VPN -> VpnGuardProtocol.OPENVPN
             rawConfig.contains("[Interface]", ignoreCase = true) &&
                 rawConfig.contains("[Peer]", ignoreCase = true) -> VpnGuardProtocol.WIREGUARD
             rawConfig.contains("remote ", ignoreCase = true) ||
@@ -1644,17 +1648,44 @@ data class VpnGateServer(
         get() = if (speedBps <= 0L) "N/A" else String.format(java.util.Locale.US, "%.1f Mbps", speedBps / 1_000_000.0)
 }
 
+data class RemoteVpnServer(
+    val id: String,
+    val title: String,
+    val hostOrIp: String,
+    val endpointSummary: String,
+    val subtitle: String,
+    val countryShort: String,
+    val badgeLabel: String,
+    val ovpnConfig: String,
+    val providerType: VpnGuardProviderType
+) {
+    val countryFlag: String get() = countryCodeToFlagEmoji(countryShort)
+}
+
 data class VpnGuardUiState(
     val selectedSubTab: VpnGuardSubTab = VpnGuardSubTab.PROFILES,
     val profiles: List<VpnGuardProfile> = emptyList(),
     val selectedProfileId: String? = null,
     val isGeneratingWarp: Boolean = false,
+    val isFetchingRiseup: Boolean = false,
+    val isFetchingProton: Boolean = false,
+    val isFetchingCommunityOvpn: Boolean = false,
     val vpnGateServers: List<VpnGateServer> = emptyList(),
     val isLoadingVpnGate: Boolean = false,
     val vpnGateError: String? = null,
     val vpnGateLastFetchedAt: Long = 0L,
     val vpnGateSearchQuery: String = "",
     val vpnGateSortMode: VpnGateSortMode = VpnGateSortMode.SCORE,
+    val riseupServers: List<RemoteVpnServer> = emptyList(),
+    val isLoadingRiseup: Boolean = false,
+    val riseupError: String? = null,
+    val riseupLastFetchedAt: Long = 0L,
+    val riseupSearchQuery: String = "",
+    val publicOpenVpnServers: List<RemoteVpnServer> = emptyList(),
+    val isLoadingPublicOpenVpn: Boolean = false,
+    val publicOpenVpnError: String? = null,
+    val publicOpenVpnLastFetchedAt: Long = 0L,
+    val publicOpenVpnSearchQuery: String = "",
     val runtimeState: VpnGuardRuntimeState = VpnGuardRuntimeState()
 )
 

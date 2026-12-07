@@ -16,6 +16,7 @@ fun VpnGuardProviderType.accentColor(): Color = when (this) {
     VpnGuardProviderType.MULLVAD_OR_OTHER -> Color(0xFFFFC857)
     VpnGuardProviderType.CUSTOM_OPENVPN -> Color(0xFF2EC4B6)
     VpnGuardProviderType.VPNGATE -> Color(0xFF5CD66B)
+    VpnGuardProviderType.RISEUP_VPN -> Color(0xFFE53935)
 }
 
 /** Accent of the profile that is running, else the selected one; null when there is none. */
