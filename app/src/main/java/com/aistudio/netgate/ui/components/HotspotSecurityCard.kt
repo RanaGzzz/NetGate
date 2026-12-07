@@ -4,19 +4,20 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -26,8 +27,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,12 +46,16 @@ import com.aistudio.netgate.data.model.HotspotFilterProfile
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.WifiAccent
 
 /**
- * Hotspot security controls: PAC/QR setup, tunnel sharing, new-device approval and per-device
- * filtering profiles plus speed limits.
+ * Option 2 Violet Bento Hotspot Security & QR card:
+ * Side-by-side QR quick setup & VPN/Approval toggles, PAC URL copy bar,
+ * clear connected-device description, and per-device approval/profile/speed rules.
  */
 @Composable
 fun HotspotSecurityCard(
@@ -56,116 +68,239 @@ fun HotspotSecurityCard(
     onSetClientProfile: (String, HotspotFilterProfile) -> Unit,
     onSetClientSpeedLimit: (String, Long) -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val context = LocalContext.current
     val pacUrl = "http://${hotspotState.suggestedProxyHost}:${hotspotState.activePort}/proxy.pac"
+    val headerAccent = if (advanced.hotspotRequireApproval) WarningAmber else DataAccent
+    var qrExpanded by rememberSaveable { mutableStateOf(false) }
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
-        borderAccent = EmeraldPrimary.copy(alpha = 0.45f),
+        borderAccent = DataAccent.copy(alpha = 0.65f),
+        glowAccent = DataAccent,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hotspot_security_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Same heading style as "Hotspot Data & Connected Devices": icon badge, accent title, subtitle.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = CircleShape,
-                    color = EmeraldPrimary.copy(alpha = 0.16f),
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Hotspot Security & Device Rules",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = EmeraldPrimary
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "PAC setup, approval & per-device filters",
+                        text = "QR quick setup, VPN tunnel & per-device rules",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = headerAccent.copy(alpha = if (isDark) 0.20f else 0.12f),
+                    border = BorderStroke(1.dp, headerAccent.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = if (advanced.hotspotRequireApproval) "Approval ON" else "Open Join",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = headerAccent,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            QrCodeCard(
-                title = "Quick setup QR",
-                subtitle = "Scan from a phone or add the PAC URL on a laptop/TV",
-                content = pacUrl
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            ToggleRow(
-                icon = Icons.Rounded.WifiTethering,
-                title = "Share NetGate VPN Tunnel",
-                subtitle = if (hotspotState.isNetGateVpnActive) {
-                    "Tethered traffic exits through the active VPN Hub tunnel"
-                } else {
-                    "Connect a VPN Hub profile to route tethered traffic through it"
-                },
-                checked = advanced.hotspotShareActiveTunnel,
-                onCheckedChange = onToggleShareActiveTunnel,
-                testTag = "hotspot_share_tunnel_toggle"
-            )
-
-            ToggleRow(
-                icon = Icons.Rounded.Devices,
-                title = "New-Device Approval",
-                subtitle = "Hold unknown devices until you allow them, and get an alert",
-                checked = advanced.hotspotRequireApproval,
-                onCheckedChange = onToggleRequireApproval,
-                testTag = "hotspot_require_approval_toggle"
-            )
-
-            if (hotspotState.clients.isNotEmpty()) {
+            // Option 2 Side-by-Side QR + Security Toggles (expands cleanly when user taps QR to enlarge)
+            if (qrExpanded) {
+                QrCodeCard(
+                    title = "Quick setup QR",
+                    subtitle = "Scan from a phone or add the PAC URL on a laptop/TV",
+                    content = pacUrl,
+                    compactVertical = false,
+                    expanded = true,
+                    onExpandedChange = { qrExpanded = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Per-device rules",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                BentoSecurityToggleRow(
+                    icon = Icons.Rounded.WifiTethering,
+                    title = "Share VPN Tunnel",
+                    subtitle = if (hotspotState.isNetGateVpnActive) {
+                        "Tethered traffic exits through NetGate VPN"
+                    } else {
+                        "Route tethered traffic via VPN Hub"
+                    },
+                    accent = if (advanced.hotspotShareActiveTunnel) DataAccent else MaterialTheme.colorScheme.primary,
+                    checked = advanced.hotspotShareActiveTunnel,
+                    onCheckedChange = onToggleShareActiveTunnel,
+                    testTag = "hotspot_share_tunnel_toggle"
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                hotspotState.clients.forEach { client ->
-                    HotspotClientRuleRow(
-                        client = client,
-                        requireApproval = advanced.hotspotRequireApproval,
-                        isApproved = client.clientIp in advanced.hotspotApprovedClientIps,
-                        onApprove = { onApproveClient(client.clientIp) },
-                        onBlock = { onBlockClient(client.clientIp) },
-                        onProfileChange = { profile -> onSetClientProfile(client.clientIp, profile) },
-                        onSpeedChange = { limit -> onSetClientSpeedLimit(client.clientIp, limit) }
+                BentoSecurityToggleRow(
+                    icon = Icons.Rounded.Devices,
+                    title = "New-Device Approval",
+                    subtitle = "Hold unknown devices until you allow them",
+                    accent = if (advanced.hotspotRequireApproval) WarningAmber else DataAccent,
+                    checked = advanced.hotspotRequireApproval,
+                    onCheckedChange = onToggleRequireApproval,
+                    testTag = "hotspot_require_approval_toggle"
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QrCodeCard(
+                        title = "Quick setup QR",
+                        subtitle = "Scan or tap to enlarge",
+                        content = pacUrl,
+                        compactVertical = true,
+                        expanded = false,
+                        onExpandedChange = { qrExpanded = it },
+                        modifier = Modifier
+                            .width(136.dp)
+                            .fillMaxHeight()
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BentoSecurityToggleRow(
+                            icon = Icons.Rounded.WifiTethering,
+                            title = "Share VPN Tunnel",
+                            subtitle = if (hotspotState.isNetGateVpnActive) {
+                                "Exit via active VPN Hub"
+                            } else {
+                                "Requires VPN Hub active"
+                            },
+                            accent = if (advanced.hotspotShareActiveTunnel) DataAccent else MaterialTheme.colorScheme.primary,
+                            checked = advanced.hotspotShareActiveTunnel,
+                            onCheckedChange = onToggleShareActiveTunnel,
+                            testTag = "hotspot_share_tunnel_toggle",
+                            modifier = Modifier.weight(1f)
+                        )
+                        BentoSecurityToggleRow(
+                            icon = Icons.Rounded.Devices,
+                            title = "New-Device Approval",
+                            subtitle = if (advanced.hotspotRequireApproval) {
+                                "Hold unknown joins"
+                            } else {
+                                "Auto-allow joins"
+                            },
+                            accent = if (advanced.hotspotRequireApproval) WarningAmber else DataAccent,
+                            checked = advanced.hotspotRequireApproval,
+                            onCheckedChange = onToggleRequireApproval,
+                            testTag = "hotspot_require_approval_toggle",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                PacUrlCopyRow(
+                    content = pacUrl,
+                    onCopy = { copyPacUrl(context, pacUrl) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Connected Device Rules Header & Small Description (always visible)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Connected Device Rules",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val countAccent = if (hotspotState.clients.isNotEmpty()) EmeraldPrimary else WifiAccent
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = countAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                    border = BorderStroke(1.dp, countAccent.copy(alpha = 0.38f))
+                ) {
+                    Text(
+                        text = "${hotspotState.clients.size} connected",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = countAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Connected devices show here with approval status, filter profile (Standard, Kids, Strict), and speed limit controls.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (hotspotState.clients.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    hotspotState.clients.forEach { client ->
+                        HotspotClientRuleRow(
+                            client = client,
+                            requireApproval = advanced.hotspotRequireApproval,
+                            isApproved = client.clientIp in advanced.hotspotApprovedClientIps,
+                            onApprove = { onApproveClient(client.clientIp) },
+                            onBlock = { onBlockClient(client.clientIp) },
+                            onProfileChange = { profile -> onSetClientProfile(client.clientIp, profile) },
+                            onSpeedChange = { limit -> onSetClientSpeedLimit(client.clientIp, limit) }
+                        )
+                    }
                 }
             } else {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Connected devices appear here once they use the proxy.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = WifiAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "No connected devices detected yet. Connect a device to your hotspot or configure proxy ${hotspotState.suggestedProxyHost}:${hotspotState.activePort} to manage it here.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -173,47 +308,69 @@ fun HotspotSecurityCard(
 }
 
 @Composable
-private fun ToggleRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun BentoSecurityToggleRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
+    accent: Color,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
+        border = BorderStroke(
+            1.dp,
+            if (checked) accent.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+        ),
+        modifier = modifier.fillMaxWidth()
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(testTag)
+            )
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag)
-        )
     }
 }
 
@@ -228,18 +385,24 @@ private fun HotspotClientRuleRow(
     onSpeedChange: (Long) -> Unit
 ) {
     val pending = requireApproval && !isApproved
+    val borderTint = when {
+        pending -> WarningAmber.copy(alpha = 0.6f)
+        client.isManuallyBlocked -> BlockedRed.copy(alpha = 0.55f)
+        client.hasProxyTraffic || client.isHotspotConnected -> EmeraldPrimary.copy(alpha = 0.42f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    }
+    val connectionHint = when {
+        pending -> "Pending approval"
+        client.isManuallyBlocked -> "Blocked"
+        client.hasProxyTraffic -> "Proxy active"
+        client.isHotspotConnected -> "Hotspot connected (no proxy traffic yet)"
+        else -> "Saved rule"
+    }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
-            1.dp,
-            when {
-                pending -> WarningAmber.copy(alpha = 0.6f)
-                client.isManuallyBlocked -> BlockedRed.copy(alpha = 0.5f)
-                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-            }
-        ),
+        border = BorderStroke(1.dp, borderTint),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -261,26 +424,38 @@ private fun HotspotClientRuleRow(
                         text = buildString {
                             append(client.clientIp)
                             append(" • ")
+                            append(connectionHint)
+                            append(" • ")
                             append(client.profile.label)
                             append(" • ")
                             append(client.speedLimitLabel)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 if (pending) {
-                    FilledTonalButton(onClick = onApprove) {
+                    FilledTonalButton(
+                        onClick = onApprove,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text("Allow")
                     }
                 } else if (client.isManuallyBlocked) {
-                    FilledTonalButton(onClick = onApprove) {
+                    FilledTonalButton(
+                        onClick = onApprove,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text("Unblock")
                     }
                 } else {
-                    FilledTonalButton(onClick = onBlock) {
+                    FilledTonalButton(
+                        onClick = onBlock,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text("Block")
                     }
                 }

@@ -19,6 +19,7 @@ import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.WifiIdleStatus
 import com.aistudio.netgate.service.HotspotPolicyEvaluator
+import com.aistudio.netgate.service.HotspotProxyManager
 import com.aistudio.netgate.service.WifiIdleStateMachine
 import com.aistudio.netgate.ui.components.HotspotAndWifiContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
@@ -384,5 +385,162 @@ class HotspotAndWifiTest {
         composeRule.onNodeWithTag("wifi_idle_auto_switch").performScrollTo().performClick()
         assertNotNull(toggledIdleLock)
         assertFalse(toggledIdleLock!!)
+    }
+
+    @Test
+    fun `hotspot option 2 bento hero, client usage bar chart, and compact QR render all telemetry`() {
+        val sampleClients = listOf(
+            HotspotClientInfo(
+                clientIp = "192.168.43.105",
+                label = "MacBook Pro",
+                isManuallyBlocked = false,
+                dataCapBytes = 500L * 1024L * 1024L,
+                bytesSent = 25L * 1024L * 1024L,
+                bytesReceived = 120L * 1024L * 1024L,
+                requestCount = 412,
+                blockedCount = 18,
+                lastHost = "github.com",
+                lastSeenAt = 1_700_000_000_000L
+            )
+        )
+        val hotspotState = HotspotProxyRuntimeState(
+            isProxyRunning = true,
+            isHotspotInterfaceActive = true,
+            detectedHotspotIp = "192.168.43.1",
+            detectedHotspotInterface = "ap0",
+            isNetGateVpnActive = true,
+            activePort = 8890,
+            totalRelayedSentBytes = 25L * 1024L * 1024L,
+            totalRelayedRecvBytes = 120L * 1024L * 1024L,
+            osTetheringBytes = 190L * 1024L * 1024L,
+            clients = sampleClients
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                HotspotAndWifiContent(
+                    preferences = FirewallPreferencesState(
+                        hotspotProxyEnabled = true,
+                        hotspotProxyPort = 8890,
+                        hotspotApplyNetGateFilters = true
+                    ),
+                    hotspotState = hotspotState,
+                    connectionDetails = ConnectionDetails(activeNetworkType = ActiveNetworkType.MOBILE_DATA),
+                    idleStatus = WifiIdleStatus(),
+                    nowMillis = 1_700_000_000_000L,
+                    onToggleHotspotProxy = {},
+                    onSelectHotspotPort = {},
+                    onToggleApplyNetGateFilters = {},
+                    onToggleClientBlocked = { _, _ -> },
+                    onSetClientDataCap = { _, _ -> },
+                    onSetClientLabel = { _, _ -> },
+                    onResetClientStats = {},
+                    onClearAllHotspotStats = {},
+                    onRefreshHotspot = {},
+                    onCopiedEndpoint = {},
+                    onToggleGlobalWifiLock = {},
+                    onScheduleWifiTimer = {},
+                    onCancelWifiTimer = {},
+                    onToggleAutoIdleLock = {},
+                    onToggleAutoBlockOnWifi = {},
+                    onSelectIdleMinutes = {},
+                    onToggleOpenPanelNotify = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("hotspot_relay_waveform").assertIsDisplayed()
+        composeRule.onNodeWithText("ap0").assertIsDisplayed()
+        composeRule.onNodeWithTag("hotspot_client_usage_chart_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Client Data Comparison Bar Chart").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("hotspot_client_row_192.168.43.105").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("412 reqs").assertIsDisplayed()
+        composeRule.onNodeWithText("18 blocked • Unlimited").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("hotspot_security_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Connected Device Rules").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Quick setup QR").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tap QR to enlarge").performScrollTo().performClick()
+        composeRule.onNodeWithText("Compact").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("wifi_automation_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Wi-Fi Guard").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Active Guards").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `hotspot neighbor parser extracts connected hotspot clients and excludes gateway or failed rows`() {
+        val ipNeighOutput = """
+            192.168.43.1 dev ap0 lladdr 11:22:33:44:55:66 REACHABLE
+            192.168.43.105 dev ap0 lladdr aa:bb:cc:dd:ee:01 REACHABLE
+            192.168.43.210 dev ap0 lladdr aa:bb:cc:dd:ee:02 STALE
+            192.168.43.215 dev ap0 FAILED
+            192.168.1.1 dev wlan0 lladdr 00:11:22:33:44:55 REACHABLE
+        """.trimIndent()
+
+        val parsed = HotspotProxyManager.parseHotspotNeighbors(
+            output = ipNeighOutput,
+            hotspotInterface = "ap0",
+            hotspotIp = "192.168.43.1"
+        )
+        assertEquals(2, parsed.size)
+        assertEquals("aa:bb:cc:dd:ee:01", parsed["192.168.43.105"])
+        assertEquals("aa:bb:cc:dd:ee:02", parsed["192.168.43.210"])
+        assertFalse("192.168.43.1" in parsed)
+        assertFalse("192.168.1.1" in parsed)
+    }
+
+    @Test
+    fun `connected hotspot device without proxy traffic displays properly in client and security cards`() {
+        val connectedOnlyClient = HotspotClientInfo(
+            clientIp = "192.168.43.150",
+            label = "Pixel Phone",
+            isHotspotConnected = true,
+            macAddress = "aa:bb:cc:11:22:33",
+            requestCount = 0
+        )
+        val hotspotState = HotspotProxyRuntimeState(
+            isProxyRunning = true,
+            isHotspotInterfaceActive = true,
+            detectedHotspotIp = "192.168.43.1",
+            detectedHotspotInterface = "ap0",
+            activePort = 8890,
+            clients = listOf(connectedOnlyClient)
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                HotspotAndWifiContent(
+                    preferences = FirewallPreferencesState(hotspotProxyEnabled = true),
+                    hotspotState = hotspotState,
+                    connectionDetails = ConnectionDetails(activeNetworkType = ActiveNetworkType.WIFI),
+                    idleStatus = WifiIdleStatus(),
+                    nowMillis = 1_700_000_000_000L,
+                    onToggleHotspotProxy = {},
+                    onSelectHotspotPort = {},
+                    onToggleApplyNetGateFilters = {},
+                    onToggleClientBlocked = { _, _ -> },
+                    onSetClientDataCap = { _, _ -> },
+                    onSetClientLabel = { _, _ -> },
+                    onResetClientStats = {},
+                    onClearAllHotspotStats = {},
+                    onRefreshHotspot = {},
+                    onCopiedEndpoint = {},
+                    onToggleGlobalWifiLock = {},
+                    onScheduleWifiTimer = {},
+                    onCancelWifiTimer = {},
+                    onToggleAutoIdleLock = {},
+                    onToggleAutoBlockOnWifi = {},
+                    onSelectIdleMinutes = {},
+                    onToggleOpenPanelNotify = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("hotspot_client_row_192.168.43.150").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Connected • Hotspot").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("hotspot_security_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 connected").performScrollTo().assertIsDisplayed()
     }
 }

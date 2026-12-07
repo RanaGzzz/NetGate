@@ -125,6 +125,14 @@ object HotspotProxyManager {
     @Volatile
     private var osTetheringCachedBytes = -1L
 
+    @Volatile
+    private var hotspotNeighborsCachedAtMs = 0L
+
+    @Volatile
+    private var hotspotNeighborsCachedMap: Map<String, String> = emptyMap()
+
+    private const val HOTSPOT_NEIGHBORS_CACHE_MS = 3_500L
+
     private val alertScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val alertedPendingIps = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
@@ -279,6 +287,14 @@ object HotspotProxyManager {
         val isRunning = ProxyCoordinator.instance.isActive(ProxyRole.HOTSPOT)
 
         val snapshot = policyBundle.get()
+        if (detected != null) {
+            refreshHotspotNeighborsIfNeeded(
+                hotspotInterface = detected.first,
+                hotspotIp = detected.second
+            )
+        } else {
+            hotspotNeighborsCachedMap = emptyMap()
+        }
         val clients = buildClientsList(snapshot.prefs)
         _runtimeState.value = HotspotProxyRuntimeState(
             isProxyRunning = isRunning,
@@ -423,13 +439,18 @@ object HotspotProxyManager {
     private fun buildClientsList(
         prefs: FirewallPreferencesState = policyBundle.get().prefs
     ): List<HotspotClientInfo> {
+        val neighbors = hotspotNeighborsCachedMap
         val allIps = (clientStatsMap.keys +
+            neighbors.keys +
             prefs.hotspotBlockedClientIps +
             prefs.hotspotClientCaps.keys +
-            prefs.hotspotClientLabels.keys).distinct()
+            prefs.hotspotClientLabels.keys +
+            advancedState.hotspotClientProfiles.keys +
+            advancedState.hotspotClientSpeedLimits.keys).distinct()
 
         return allIps.map { ip ->
             val stats = clientStatsMap[ip]
+            val mac = neighbors[ip].orEmpty()
             var reqCount = 0
             var blkCount = 0
             var host = ""
@@ -460,13 +481,104 @@ object HotspotProxyManager {
                     ?: HotspotFilterProfile.STANDARD,
                 speedLimitBytesPerSec = advancedState.hotspotClientSpeedLimits[ip] ?: 0L,
                 isPendingApproval = advancedState.hotspotRequireApproval &&
-                    ip !in advancedState.hotspotApprovedClientIps
+                    ip !in advancedState.hotspotApprovedClientIps,
+                isHotspotConnected = ip in neighbors || stats != null,
+                macAddress = mac
             )
         }.sortedWith(
             compareByDescending<HotspotClientInfo> { it.totalBytes }
+                .thenByDescending { it.isHotspotConnected }
                 .thenByDescending { it.lastSeenAt }
                 .thenBy { it.clientIp }
         )
+    }
+
+    private fun refreshHotspotNeighborsIfNeeded(
+        hotspotInterface: String,
+        hotspotIp: String
+    ) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (hotspotNeighborsCachedAtMs != 0L && now - hotspotNeighborsCachedAtMs in 0 until HOTSPOT_NEIGHBORS_CACHE_MS) {
+            return
+        }
+        hotspotNeighborsCachedAtMs = now
+        val parsed = runCatching {
+            val ipNeighOutput = runQuickNeighborCommand("ip", "neigh", "show", "dev", hotspotInterface)
+                .ifBlank { runQuickNeighborCommand("ip", "neigh", "show") }
+            val fromIpNeigh = parseHotspotNeighbors(
+                output = ipNeighOutput,
+                hotspotInterface = hotspotInterface,
+                hotspotIp = hotspotIp
+            )
+            if (fromIpNeigh.isNotEmpty()) {
+                fromIpNeigh
+            } else {
+                val procArp = runQuickNeighborCommand("cat", "/proc/net/arp")
+                parseHotspotNeighbors(
+                    output = procArp,
+                    hotspotInterface = hotspotInterface,
+                    hotspotIp = hotspotIp
+                )
+            }
+        }.getOrDefault(emptyMap())
+        hotspotNeighborsCachedMap = parsed
+    }
+
+    private fun runQuickNeighborCommand(vararg command: String): String {
+        return runCatching {
+            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().use { it.readText() }
+            process.waitFor()
+            text
+        }.getOrDefault("")
+    }
+
+    internal fun parseHotspotNeighbors(
+        output: String,
+        hotspotInterface: String?,
+        hotspotIp: String?
+    ): Map<String, String> {
+        if (output.isBlank()) return emptyMap()
+        val macRegex = Regex("^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
+        val ipv4Regex = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+        val hotspotPrefix = hotspotIp?.substringBeforeLast('.', missingDelimiterValue = "")
+            ?.takeIf { it.count { ch -> ch == '.' } == 2 }
+        val result = LinkedHashMap<String, String>()
+
+        output.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("IP address", ignoreCase = true)) return@forEach
+            val tokens = line.split(Regex("\\s+"))
+            val ip = tokens.firstOrNull()?.takeIf { ipv4Regex.matches(it) } ?: return@forEach
+            if (ip == hotspotIp || ip == "0.0.0.0" || ip.startsWith("127.")) return@forEach
+
+            val devIdx = tokens.indexOf("dev")
+            val ifaceFromIpNeigh = if (devIdx >= 0) tokens.getOrNull(devIdx + 1) else null
+            val ifaceFromProcArp = if (tokens.size >= 6 && tokens[2].startsWith("0x")) tokens.getOrNull(5) else null
+            val rowIface = ifaceFromIpNeigh ?: ifaceFromProcArp
+            val stateUpper = tokens.lastOrNull()?.uppercase().orEmpty()
+            if (stateUpper == "FAILED" || stateUpper == "INCOMPLETE") return@forEach
+
+            if (tokens.size >= 6 && tokens[2].startsWith("0x")) {
+                val flags = tokens[2].removePrefix("0x").removePrefix("0X").toIntOrNull(16) ?: return@forEach
+                if (flags and 0x2 == 0) return@forEach
+            }
+
+            val matchesIface = !hotspotInterface.isNullOrBlank() &&
+                rowIface.equals(hotspotInterface, ignoreCase = true)
+            val matchesSubnet = hotspotPrefix != null && ip.startsWith("$hotspotPrefix.")
+            if (!matchesIface && !matchesSubnet) return@forEach
+
+            val lladdrIdx = tokens.indexOf("lladdr")
+            val mac = when {
+                lladdrIdx >= 0 -> tokens.getOrNull(lladdrIdx + 1)
+                tokens.size >= 4 && macRegex.matches(tokens[3]) -> tokens[3]
+                else -> null
+            }?.takeIf { macRegex.matches(it) }?.lowercase().orEmpty()
+
+            result[ip] = mac
+        }
+        return result
     }
 
     private fun publishSnapshot(errorMessage: String? = _runtimeState.value.errorMessage) {

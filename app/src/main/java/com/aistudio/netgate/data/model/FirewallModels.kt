@@ -974,9 +974,12 @@ data class HotspotClientInfo(
     val lastSeenAt: Long = 0L,
     val profile: HotspotFilterProfile = HotspotFilterProfile.STANDARD,
     val speedLimitBytesPerSec: Long = 0L,
-    val isPendingApproval: Boolean = false
+    val isPendingApproval: Boolean = false,
+    val isHotspotConnected: Boolean = false,
+    val macAddress: String = ""
 ) {
     val totalBytes: Long get() = bytesSent + bytesReceived
+    val hasProxyTraffic: Boolean get() = requestCount > 0 || totalBytes > 0L
     val isCapExceeded: Boolean get() = dataCapBytes > 0L && totalBytes >= dataCapBytes
     val isEffectivelyBlocked: Boolean get() = isManuallyBlocked || isCapExceeded || isPendingApproval
     val displayName: String get() = label.takeIf { it.isNotBlank() } ?: "Device $clientIp"
