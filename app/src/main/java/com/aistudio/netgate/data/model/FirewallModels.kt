@@ -738,17 +738,17 @@ enum class HapticFeedbackStrength(
     SUBTLE(
         title = "Subtle",
         subtitle = "Light feather-soft ticks on taps and switches",
-        amplitudeScale = 0.75f
+        amplitudeScale = 0.85f
     ),
     CRISP(
         title = "Crisp",
         subtitle = "Clean, balanced mechanical detents across controls",
-        amplitudeScale = 1.2f
+        amplitudeScale = 1.45f
     ),
     DYNAMIC(
         title = "Dynamic",
         subtitle = "Rich layered waveforms and strong shield pulses",
-        amplitudeScale = 1.6f
+        amplitudeScale = 1.85f
     )
 }
 

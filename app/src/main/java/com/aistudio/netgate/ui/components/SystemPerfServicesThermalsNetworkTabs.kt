@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +70,9 @@ import com.aistudio.netgate.health.HealthCheckCollector
 import com.aistudio.netgate.health.HealthReport
 import com.aistudio.netgate.health.HealthSummaryHolder
 import com.aistudio.netgate.service.ServiceEventLog
+import com.aistudio.netgate.system.CpuDiagnosticEngine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.aistudio.netgate.system.CpuEstimate
 import com.aistudio.netgate.system.NetGateResourceSnapshot
 import com.aistudio.netgate.system.ResourceWarningInput
@@ -105,6 +109,13 @@ internal fun ServicesTabContent(
 ) {
     val context = LocalContext.current
     val runtimeRows = buildRuntimeStatusEntries(uiState)
+    LaunchedEffect(Unit) { CpuDiagnosticEngine.start() }
+    val diagnosticReport by produceState(initialValue = CpuDiagnosticEngine.generateReport()) {
+        while (isActive) {
+            value = CpuDiagnosticEngine.generateReport()
+            delay(2000L)
+        }
+    }
     val eventCounters by ServiceEventLog.counters.collectAsStateWithLifecycle()
     val cpuEstimatePercent = remember(perfState.history) { CpuEstimate.percent(perfState.history) }
     val cpuWindowMs = remember(perfState.history) { CpuEstimate.windowMs(perfState.history) }
@@ -221,7 +232,8 @@ internal fun ServicesTabContent(
             resourceSnapshot = resourceSnapshot,
             warnings = resourceWarnings,
             recoveries = eventCounters.recoveries,
-            history = perfState.history
+            history = perfState.history,
+            diagnosticReport = diagnosticReport
         )
 
         // Card 2: Active Services Matrix (All 8 Rows with Activity Sparkbars)

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.aistudio.netgate.system.CpuDiagnosticEngine
 import com.aistudio.netgate.data.local.ConnectionEventEntity
 import com.aistudio.netgate.data.local.ConnectionHistoryDao
 import com.aistudio.netgate.data.local.NetGateDatabase
@@ -30,8 +31,14 @@ object ConnectionMonitorHub {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val lock = Any()
-    private val liveRecords = ArrayDeque<SiteConnectionRecord>()
-    private val appNameCache = HashMap<String, String>()
+    private val liveRecords = object : LinkedHashMap<String, SiteConnectionRecord>(64, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SiteConnectionRecord>): Boolean =
+            size > MAX_LIVE_ITEMS
+    }
+    private val appNameCache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+            size > 128
+    }
 
     private const val FLUSH_INTERVAL_MS = 2_000L
     private const val MAX_PENDING_EVENTS = 400
@@ -56,7 +63,7 @@ object ConnectionMonitorHub {
         clock = { SystemClock.elapsedRealtime() },
         scope = scope,
         publish = {
-            synchronized(lock) { _liveConnectionsFlow.value = liveRecords.toList() }
+            synchronized(lock) { _liveConnectionsFlow.value = liveRecords.values.toList().asReversed() }
         }
     )
 
@@ -107,11 +114,15 @@ object ConnectionMonitorHub {
         val dao = initDao(appContext)
         val cleanIp = remoteIp.trim()
         val now = System.currentTimeMillis()
+        val displayDomain = cleanDomain.ifEmpty { cleanIp }
         val resolvedAppName = if (appPackage.isNotBlank()) resolveAppLabel(appContext, appPackage) else ""
 
+        CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.CONNECTION_MONITOR_GEOIP)
+        val geoStart = System.nanoTime()
         val geo = GeoIpResolver.resolveImmediate(cleanIp, cleanDomain)
+        CpuDiagnosticEngine.recordTiming(CpuDiagnosticEngine.Component.CONNECTION_MONITOR_GEOIP, System.nanoTime() - geoStart)
         val (riskLevel, riskReason) = SecurityAuditEngine.assessConnectionRisk(
-            domain = cleanDomain.ifEmpty { cleanIp },
+            domain = displayDomain,
             remoteIp = cleanIp,
             remotePort = remotePort,
             protocol = protocol,
@@ -123,7 +134,7 @@ object ConnectionMonitorHub {
         )
 
         val record = SiteConnectionRecord(
-            domain = cleanDomain.ifEmpty { cleanIp },
+            domain = displayDomain,
             remoteIp = cleanIp,
             remotePort = remotePort,
             protocol = protocol,
@@ -268,17 +279,16 @@ object ConnectionMonitorHub {
         if (!giveUp) schedulePendingFlush()
     }
 
+    private fun liveKey(record: SiteConnectionRecord): String =
+        "${record.domain}|${record.remoteIp}|${record.appPackage}|${record.actionStatus}"
+
     private fun updateLiveDeque(incoming: SiteConnectionRecord) {
         synchronized(lock) {
-            val existingIdx = liveRecords.indexOfFirst {
-                it.domain == incoming.domain &&
-                    it.remoteIp == incoming.remoteIp &&
-                    it.appPackage == incoming.appPackage &&
-                    it.actionStatus == incoming.actionStatus
-            }
-            if (existingIdx >= 0) {
-                val existing = liveRecords.elementAt(existingIdx)
-                liveRecords.removeAt(existingIdx)
+            val key = liveKey(incoming)
+            val existing = liveRecords.remove(key)
+            val updated = if (existing == null) {
+                incoming
+            } else {
                 val mergedSent = existing.bytesSent + incoming.bytesSent
                 val mergedReceived = existing.bytesReceived + incoming.bytesReceived
                 val strongerRisk = if (incoming.riskLevel.ordinal >= existing.riskLevel.ordinal) {
@@ -286,7 +296,7 @@ object ConnectionMonitorHub {
                 } else {
                     existing.riskLevel
                 }
-                val updated = existing.copy(
+                existing.copy(
                     remotePort = if (incoming.remotePort > 0) incoming.remotePort else existing.remotePort,
                     protocol = if (incoming.protocol == "HTTPS" || incoming.protocol == "HTTP") incoming.protocol else existing.protocol,
                     appName = existing.appName.ifBlank { incoming.appName },
@@ -305,13 +315,9 @@ object ConnectionMonitorHub {
                     hitCount = existing.hitCount + 1,
                     lastSeenAt = incoming.lastSeenAt
                 )
-                liveRecords.addFirst(updated)
-            } else {
-                liveRecords.addFirst(incoming)
-                while (liveRecords.size > MAX_LIVE_ITEMS) {
-                    liveRecords.removeLast()
-                }
             }
+            // Reinserting after removal moves the entry to the newest position.
+            liveRecords[key] = updated
             livePublisher.request()
         }
     }
@@ -321,24 +327,24 @@ object ConnectionMonitorHub {
         ip: String,
         geo: GeoLocationResult
     ) {
-        synchronized(lock) {
+                    synchronized(lock) {
             var changed = false
-            val updatedList = liveRecords.map { item ->
-                if (item.remoteIp == ip) {
+            val iterator = liveRecords.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.value.remoteIp == ip) {
                     changed = true
-                    item.copy(
-                        countryCode = geo.countryCode,
-                        countryName = geo.countryName,
-                        regionName = geo.regionName,
-                        ispOrOrg = geo.ispOrOrg
+                    entry.setValue(
+                        entry.value.copy(
+                            countryCode = geo.countryCode,
+                            countryName = geo.countryName,
+                            regionName = geo.regionName,
+                            ispOrOrg = geo.ispOrOrg
+                        )
                     )
-                } else {
-                    item
                 }
             }
             if (changed) {
-                liveRecords.clear()
-                liveRecords.addAll(updatedList)
                 livePublisher.request()
             }
         }

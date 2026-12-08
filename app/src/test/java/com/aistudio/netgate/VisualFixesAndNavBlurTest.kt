@@ -66,7 +66,7 @@ import com.aistudio.netgate.ui.theme.BlurEngineConfig
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.NetGateTheme
-import com.aistudio.netgate.ui.theme.ObsidianMercuryDarkColorScheme
+import com.aistudio.netgate.ui.theme.CyberSlateDarkColorScheme
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.theme.wcagContrastRatio
 import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
@@ -334,10 +334,10 @@ class VisualFixesAndNavBlurTest {
         }
         composeRule.waitForIdle()
 
-        assertEquals(Color(0xFF0A0F1E), resolvedBg)
+        assertEquals(Color(0xFF050507), resolvedBg)
         assertEquals(Color(0xFF34D399), resolvedPrimary)
-        assertEquals(Color(0xFF0EA5E9), resolvedSecondary)
-        assertEquals(Color(0xFF8B5CF6), resolvedTertiary)
+        assertEquals(Color(0xFF065F46), resolvedSecondary)
+        assertEquals(Color(0xFFF87171), resolvedTertiary)
     }
 
     @Test

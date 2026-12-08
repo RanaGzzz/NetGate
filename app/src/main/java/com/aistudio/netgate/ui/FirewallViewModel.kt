@@ -590,16 +590,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 .collectLatest { shouldSample ->
                     if (!shouldSample) return@collectLatest
                     while (isActive) {
-                        val telemetry = SystemNetworkMonitor.sampleNow(getApplication())
-                        val prefs = uiState.value.preferences
-                        if (prefs.autoBlockWifiOnIdleEnabled) {
-                            WifiAutomationManager.evaluateIdleSample(
-                                context = getApplication(),
-                                activeNetworkType = telemetry.activeNetworkType,
-                                totalBytesPerSec = telemetry.totalBytesPerSec,
-                                prefs = prefs
-                            )
-                        }
+                        // UI telemetry sampling stays active; idle evaluation is owned by NetGateVpnService.
+                        SystemNetworkMonitor.sampleNow(getApplication())
                         delay(1000L)
                     }
                 }

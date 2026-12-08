@@ -1,5 +1,7 @@
 package com.aistudio.netgate.service
 
+import com.aistudio.netgate.system.CpuDiagnosticEngine
+
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.admin.DevicePolicyManager
 import android.content.Context
@@ -38,7 +40,92 @@ object SecurityAuditEngine {
     private val SUSPICIOUS_TLDS = setOf("tk", "ml", "ga", "cf", "gq", "top", "xyz", "pw", "icu", "buzz")
     private val IPV4_LITERAL_REGEX = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$")
 
+    private data class RiskCacheKey(
+        val domain: String,
+        val remoteIp: String,
+        val remotePort: Int,
+        val protocol: String,
+        val bytesSent: Long,
+        val bytesReceived: Long,
+        val actionStatus: String,
+        val countryCode: String,
+        val isAdBlocked: Boolean
+    )
+
+    private data class RiskCacheValue(
+        val level: ConnectionRiskLevel,
+        val reason: String,
+        val expiresAtMs: Long
+    )
+
+    private val riskCacheMaxEntries = 512
+    private val riskCacheTtlMs = 5_000L
+    private val riskCache = object : LinkedHashMap<RiskCacheKey, RiskCacheValue>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RiskCacheKey, RiskCacheValue>): Boolean =
+            size > riskCacheMaxEntries
+    }
+
     fun assessConnectionRisk(
+        domain: String,
+        remoteIp: String,
+        remotePort: Int,
+        protocol: String,
+        bytesSent: Long,
+        bytesReceived: Long,
+        actionStatus: String,
+        countryCode: String,
+        isAdBlocked: Boolean = false
+    ): Pair<ConnectionRiskLevel, String> {
+        val diagnosticStart = System.nanoTime()
+        CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.SECURITY_AUDIT_RISK)
+        val key = RiskCacheKey(
+            domain = domain.trim().lowercase(),
+            remoteIp = remoteIp.trim(),
+            remotePort = remotePort,
+            protocol = protocol,
+            bytesSent = bytesSent,
+            bytesReceived = bytesReceived,
+            actionStatus = actionStatus,
+            countryCode = countryCode,
+            isAdBlocked = isAdBlocked
+        )
+        val now = System.currentTimeMillis()
+        synchronized(riskCache) {
+            val cached = riskCache[key]
+            if (cached != null) {
+                if (now < cached.expiresAtMs) {
+                    CpuDiagnosticEngine.recordTiming(
+                        CpuDiagnosticEngine.Component.SECURITY_AUDIT_RISK,
+                        System.nanoTime() - diagnosticStart
+                    )
+                    return cached.level to cached.reason
+                }
+                riskCache.remove(key)
+            }
+        }
+
+        val result = assessConnectionRiskUncached(
+            domain = domain,
+            remoteIp = remoteIp,
+            remotePort = remotePort,
+            protocol = protocol,
+            bytesSent = bytesSent,
+            bytesReceived = bytesReceived,
+            actionStatus = actionStatus,
+            countryCode = countryCode,
+            isAdBlocked = isAdBlocked
+        )
+        synchronized(riskCache) {
+            riskCache[key] = RiskCacheValue(result.first, result.second, now + riskCacheTtlMs)
+        }
+        CpuDiagnosticEngine.recordTiming(
+            CpuDiagnosticEngine.Component.SECURITY_AUDIT_RISK,
+            System.nanoTime() - diagnosticStart
+        )
+        return result
+    }
+
+    private fun assessConnectionRiskUncached(
         domain: String,
         remoteIp: String,
         remotePort: Int,

@@ -56,6 +56,7 @@ import com.aistudio.netgate.service.proxy.ProxyRole
 import com.aistudio.netgate.service.session.VpnSessionCoordinator
 import com.aistudio.netgate.service.session.VpnSlotOwner
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
+import com.aistudio.netgate.system.CpuDiagnosticEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -348,6 +349,8 @@ class NetGateVpnService : VpnService() {
      * query only stalls the TUN read loop. Bounded (128 entries, 10 s) and cleared on teardown.
      */
     private val flowOwnerCache = BoundedFlowCache<PacketOwner>()
+    /** Bounded, short-TTL cache for definitive owner-lookup misses (uid <= 0). */
+    private val negativeFlowOwnerCache = BoundedFlowCache<Unit>(maxEntries = 128, ttlMs = 2_500L)
     private val flowOwnerCacheLock = Any()
 
     private lateinit var preferences: FirewallPreferences
@@ -598,7 +601,10 @@ class NetGateVpnService : VpnService() {
         stopProxyServerLocked()
         closeVpnInterface()
         // Socket ownership belongs to this session; nothing may survive a restart.
-        synchronized(flowOwnerCacheLock) { flowOwnerCache.clear() }
+        synchronized(flowOwnerCacheLock) {
+            flowOwnerCache.clear()
+            negativeFlowOwnerCache.clear()
+        }
         clientSocketOwnerMemo.set(null)
         // Pooled DoH connections and in-flight lookups belong to the interface that just went away.
         AdBlockFilterEngine.closeDohConnections()
@@ -671,7 +677,10 @@ class NetGateVpnService : VpnService() {
                     val idleSampling = prefs.autoBlockWifiOnIdleEnabled &&
                         !SystemNetworkMonitor.isServiceActive
                     if (idleSampling) {
+                        CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.WIFI_AUTOMATION_SAMPLING)
+                        val wifiSampleStart = System.nanoTime()
                         val telemetry = SystemNetworkMonitor.sampleNow(applicationContext)
+                        CpuDiagnosticEngine.recordTiming(CpuDiagnosticEngine.Component.WIFI_AUTOMATION_SAMPLING, System.nanoTime() - wifiSampleStart)
                         WifiAutomationManager.evaluateIdleSample(
                             context = applicationContext,
                             activeNetworkType = telemetry.activeNetworkType,
@@ -1520,21 +1529,25 @@ class NetGateVpnService : VpnService() {
                         continue
                     }
 
+                    CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.TUN_PACKET_PROCESSING)
                     blockedPacketsCount.incrementAndGet()
                     if (!TunPacketInspector.parseIpHeader(buffer, bytesRead, header)) continue
 
                     // Kill switch: the tunnel died, stay fail-closed until it comes back.
                     if (killSwitchLockdown) continue
 
-                    when (PerAppFirewallEngine.classifySinkholePacket(header.protocol, header.dstPort)) {
+                    val action = PerAppFirewallEngine.classifySinkholePacket(header.protocol, header.dstPort)
+                    when (action) {
                         BlockedPacketAction.REJECT_DNS_NXDOMAIN -> {
                             val dnsQuery = DnsPacketFilter.parseUdpDnsQuery(buffer, bytesRead)
                             if (dnsQuery != null) {
                                 output.write(dnsEngine.buildBlockedResponse(dnsQuery))
                                 recordInterceptedAppPacket(
-                                    parsed = TunPacketInspector.toParsedIpPacket(buffer, header),
+                                    header = header,
+                                    packet = buffer,
+                                    blockedPackages = blockedPackages,
                                     domainOrHost = dnsQuery.domain,
-                                    blockedPackages = blockedPackages
+                                    resolveOwner = true
                                 )
                                 continue
                             }
@@ -1562,12 +1575,13 @@ class NetGateVpnService : VpnService() {
                         BlockedPacketAction.DROP_SILENTLY -> Unit
                     }
 
-                    // Only rejected packets reach this point, so the value object is built once, here.
-                    val parsed = TunPacketInspector.toParsedIpPacket(buffer, header)
+                    // Build the value object only when bookkeeping can actually emit a record.
                     recordInterceptedAppPacket(
-                        parsed = parsed,
-                        domainOrHost = parsed.dstIpText,
-                        blockedPackages = blockedPackages
+                        header = header,
+                        packet = buffer,
+                        blockedPackages = blockedPackages,
+                        domainOrHost = null,
+                        resolveOwner = true
                     )
                 }
             }
@@ -1615,6 +1629,70 @@ class NetGateVpnService : VpnService() {
         }
         if (!shouldRecord) return
 
+        emitInterceptedRecord(parsed, ownerPkg, target)
+    }
+
+    /**
+     * Header-based entry point used by the TUN read loop. It performs throttle checks before
+     * allocating a [ParsedIpPacket], and avoids owner resolution for silently dropped packets.
+     */
+    private fun recordInterceptedAppPacket(
+        header: IpHeaderView,
+        packet: ByteArray,
+        blockedPackages: List<String>,
+        domainOrHost: String? = null,
+        resolveOwner: Boolean = true
+    ) {
+        val ownerPkg = if (resolveOwner) {
+            resolveInterceptedPacketPackage(header, packet, blockedPackages)
+        } else if (blockedPackages.size == 1) {
+            blockedPackages.first()
+        } else {
+            ""
+        }
+        val dstIpBytes = runCatching {
+            packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+        }.getOrNull()
+        val dstIpText = dstIpBytes?.let { bytes ->
+            runCatching { InetAddress.getByAddress(bytes).hostAddress }.getOrNull()
+        }.orEmpty()
+        val target = domainOrHost?.takeIf { it.isNotBlank() } ?: dstIpText
+        if (target.isBlank()) return
+
+        val throttleKey = "$ownerPkg|$dstIpText|${header.dstPort}"
+        val now = System.currentTimeMillis()
+        val alreadyThrottled = synchronized(packetLogThrottleMap) {
+            now - (packetLogThrottleMap[throttleKey] ?: 0L) < 2500L
+        }
+        if (alreadyThrottled) return
+
+        val parsed = try {
+            TunPacketInspector.toParsedIpPacket(packet, header)
+        } catch (_: Exception) {
+            return
+        }
+        val shouldRecord = synchronized(packetLogThrottleMap) {
+            val prev = packetLogThrottleMap[throttleKey] ?: 0L
+            if (now - prev >= 2500L) {
+                if (packetLogThrottleMap.size > 256) {
+                    packetLogThrottleMap.clear()
+                }
+                packetLogThrottleMap[throttleKey] = now
+                true
+            } else {
+                false
+            }
+        }
+        if (!shouldRecord) return
+
+        emitInterceptedRecord(parsed, ownerPkg, target)
+    }
+
+    private fun emitInterceptedRecord(
+        parsed: ParsedIpPacket,
+        ownerPkg: String,
+        target: String
+    ) {
         recordBlockedDomain(target)
         recordDnsLog(
             domain = target,
@@ -1639,6 +1717,26 @@ class NetGateVpnService : VpnService() {
             )
         }
         publishDnsStatsOnly()
+    }
+
+    private fun resolveInterceptedPacketPackage(
+        header: IpHeaderView,
+        packet: ByteArray,
+        blockedPackages: List<String>
+    ): String {
+        if (blockedPackages.size == 1) return blockedPackages.first()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
+        if (header.protocol != TunPacketInspector.IPPROTO_TCP &&
+            header.protocol != TunPacketInspector.IPPROTO_UDP
+        ) {
+            return ""
+        }
+        if (header.srcPort <= 0 || header.dstPort <= 0) return ""
+        val srcIp = packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
+        val dstIp = packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+        return resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+            ?.primaryPackage
+            .orEmpty()
     }
 
     private fun resolveInterceptedPacketPackage(
@@ -1676,18 +1774,36 @@ class NetGateVpnService : VpnService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         synchronized(flowOwnerCacheLock) {
             flowOwnerCache.get(protocol, srcIp, srcPort, dstIp, dstPort)
-        }?.let { return it }
+        }?.let {
+            CpuDiagnosticEngine.recordOwnerCacheHit()
+            return it
+        }
+        synchronized(flowOwnerCacheLock) {
+            negativeFlowOwnerCache.get(protocol, srcIp, srcPort, dstIp, dstPort)
+        }?.let {
+            CpuDiagnosticEngine.recordOwnerCacheHit()
+            return null
+        }
+        CpuDiagnosticEngine.recordOwnerCacheMiss()
 
         val cm = connectivityManager ?: return null
         val srcAddr = DnsPacketFilter.ipBytesToInetAddress(srcIp) ?: return null
         val dstAddr = DnsPacketFilter.ipBytesToInetAddress(dstIp) ?: return null
         return runCatching {
+            val ownerLookupStart = System.nanoTime()
             val uid = cm.getConnectionOwnerUid(
                 protocol,
                 InetSocketAddress(srcAddr, srcPort),
                 InetSocketAddress(dstAddr, dstPort)
             )
-            if (uid <= 0) return null
+            CpuDiagnosticEngine.recordTiming(CpuDiagnosticEngine.Component.CONNECTION_OWNER_UID, System.nanoTime() - ownerLookupStart)
+            if (uid <= 0) {
+                CpuDiagnosticEngine.recordNegativeOwnerLookup()
+                synchronized(flowOwnerCacheLock) {
+                    negativeFlowOwnerCache.put(protocol, srcIp, srcPort, dstIp, dstPort, Unit)
+                }
+                return null
+            }
             val packages = packageManager.getPackagesForUid(uid) ?: emptyArray()
             val owner = PacketOwner(
                 uid = uid,

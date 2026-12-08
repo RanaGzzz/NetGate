@@ -23,18 +23,32 @@ data class GeoLocationResult(
  * without limit on a device that browses for days. Access order is what gets evicted, so the hosts a
  * user actually keeps visiting survive and one-off CDN edges do not.
  */
-internal class GeoIpCache(private val maxEntries: Int = 256) {
+internal class GeoIpCache(private val maxEntries: Int = 256, private val ttlMs: Long = 300_000L) {
 
-    private val entries = object : LinkedHashMap<String, GeoLocationResult>(16, 0.75f, true) {
+    private data class CachedEntry(
+        val result: GeoLocationResult,
+        val expiresAtMs: Long
+    )
+
+    private val entries = object : LinkedHashMap<String, CachedEntry>(16, 0.75f, true) {
         override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, GeoLocationResult>
+            eldest: MutableMap.MutableEntry<String, CachedEntry>
         ): Boolean = size > maxEntries
     }
 
-    fun get(ip: String): GeoLocationResult? = synchronized(entries) { entries[ip] }
+    fun get(ip: String, nowMs: Long = System.currentTimeMillis()): GeoLocationResult? =
+        synchronized(entries) {
+            val cached = entries[ip] ?: return@synchronized null
+            if (nowMs >= cached.expiresAtMs) {
+                entries.remove(ip)
+                null
+            } else {
+                cached.result
+            }
+        }
 
-    fun put(ip: String, result: GeoLocationResult) {
-        synchronized(entries) { entries[ip] = result }
+    fun put(ip: String, result: GeoLocationResult, nowMs: Long = System.currentTimeMillis()) {
+        synchronized(entries) { entries[ip] = CachedEntry(result, nowMs + ttlMs) }
     }
 
     fun size(): Int = synchronized(entries) { entries.size }
@@ -184,7 +198,7 @@ object GeoIpResolver {
                 return it
             }
             if (isPrivateOrLocalIp(cleanIp)) {
-                return GeoLocationResult(
+                val localResult = GeoLocationResult(
                     ip = cleanIp,
                     countryCode = "LAN",
                     countryName = "Local Network",
@@ -193,6 +207,8 @@ object GeoIpResolver {
                     isPrivateOrLan = true,
                     isAuthoritative = true
                 )
+                cache.put(cleanIp, localResult)
+                return localResult
             }
         }
 

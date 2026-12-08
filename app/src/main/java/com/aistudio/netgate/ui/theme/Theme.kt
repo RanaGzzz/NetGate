@@ -73,6 +73,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLow = SlateSurfaceDark,
     surfaceContainer = SlateSurfaceElevatedDark,
     surfaceContainerHigh = SlateSurfaceHighestDark,
+    surfaceContainerHighest = SlateSurfaceHighestDark,
     outline = SlateOutlineDark,
     outlineVariant = Color(0xFF1E293B)
 )
@@ -104,6 +105,7 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerLow = Color(0xFFF8FAFC),
     surfaceContainer = SlateSurfaceElevatedLight,
     surfaceContainerHigh = SlateSurfaceHighestLight,
+    surfaceContainerHighest = SlateSurfaceHighestLight,
     outline = SlateOutlineLight,
     outlineVariant = Color(0xFFE2E8F0)
 )
@@ -499,7 +501,7 @@ fun NetGateTheme(
             dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
         }
         NetGateThemeStyle.NETGATE_DEFAULT -> {
-            dynamicPalette ?: if (darkTheme) DarkColorScheme else LightColorScheme
+            dynamicPalette ?: if (darkTheme) CyberSlateDarkColorScheme else LightColorScheme
         }
         // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
         NetGateThemeStyle.MIDNIGHT_GLASS,
@@ -565,7 +567,7 @@ fun NetGateTheme(
 }
 
 // Cyber Slate dark color scheme: obsidian dark surfaces with emerald green, blue, and red hues
-val ObsidianMercuryDarkColorScheme = darkColorScheme(
+val CyberSlateDarkColorScheme = darkColorScheme(
     primary = md_theme_dark_primary,
     onPrimary = md_theme_dark_onPrimary,
     primaryContainer = EmeraldContainerDark,

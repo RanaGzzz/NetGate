@@ -1,5 +1,7 @@
 package com.aistudio.netgate.service
 
+import com.aistudio.netgate.system.CpuDiagnosticEngine
+
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryStatus
@@ -65,6 +67,8 @@ object AdBlockAnalyticsHub {
         appPackage: String,
         appName: String
     ): Int {
+        val diagnosticStart = System.nanoTime()
+        CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.ADBLOCK_RECORD_EVENT)
         totalRequests.incrementAndGet()
 
         val isBlocked = status == DnsQueryStatus.BLOCKED_AD ||
@@ -134,6 +138,7 @@ object AdBlockAnalyticsHub {
         // loop's thread. It is now coalesced to at most one snapshot per PUBLISH_INTERVAL_MS with a
         // trailing flush, so counters still settle as soon as traffic pauses.
         requestSnapshotPublish()
+        CpuDiagnosticEngine.recordTiming(CpuDiagnosticEngine.Component.ADBLOCK_RECORD_EVENT, System.nanoTime() - diagnosticStart)
         return currentHitCount
     }
 
@@ -163,21 +168,67 @@ object AdBlockAnalyticsHub {
         publishSnapshot()
     }
 
-    /** Evicts the coldest filter-log entries instead of wiping every hit count at once. */
+    /** Evicts the coldest filter-log entries without sorting the entire hit map. */
     private fun trimColdestHits() {
-        entryHitMap.entries
-            .sortedBy { it.value.get() }
-            .take(HIT_MAP_EVICT_COUNT)
-            .forEach { entryHitMap.remove(it.key, it.value) }
+        // A min-heap keeps the 512 lowest-hit entries in O(n + k log k) time instead of sorting
+        // every remembered entry on the event path.
+        val coldest = selectLowest(
+            items = entryHitMap.entries.toList(),
+            count = HIT_MAP_EVICT_COUNT,
+            comparator = compareBy { it.value.get() }
+        )
+        for (entry in coldest) {
+            entryHitMap.remove(entry.key, entry.value)
+        }
     }
 
     private fun trimLowestDomains() {
-        val toRemove = blockedDomainMap.values
-            .sortedBy { it.hits.get() }
-            .take(512)
+        val toRemove = selectLowest(
+            items = blockedDomainMap.values.toList(),
+            count = 512,
+            comparator = compareBy { it.hits.get() }
+        )
         for (item in toRemove) {
             blockedDomainMap.remove(item.domain)
         }
+    }
+
+    /** Returns the [count] smallest items using a bounded min-heap. */
+    private fun <T> selectLowest(
+        items: Collection<T>,
+        count: Int,
+        comparator: Comparator<T>
+    ): List<T> {
+        if (count <= 0 || items.isEmpty()) return emptyList()
+        val heap = java.util.PriorityQueue(comparator.reversed())
+        for (item in items) {
+            if (heap.size < count) {
+                heap.offer(item)
+            } else if (comparator.compare(item, heap.peek()) < 0) {
+                heap.poll()
+                heap.offer(item)
+            }
+        }
+        return heap.toList()
+    }
+
+    /** Returns the [count] largest items using a bounded min-heap. */
+    private fun <T> selectHighest(
+        items: Collection<T>,
+        count: Int,
+        comparator: Comparator<T>
+    ): List<T> {
+        if (count <= 0 || items.isEmpty()) return emptyList()
+        val heap = java.util.PriorityQueue(comparator)
+        for (item in items) {
+            if (heap.size < count) {
+                heap.offer(item)
+            } else if (comparator.compare(item, heap.peek()) > 0) {
+                heap.poll()
+                heap.offer(item)
+            }
+        }
+        return heap.toList()
     }
 
     /**
@@ -223,9 +274,12 @@ object AdBlockAnalyticsHub {
         // Select the published ten before building their view objects. Mapping first allocated a
         // TopDomainStat/TopAppStat for every remembered domain (up to 2048) once per second, only
         // to discard all but ten of them.
-        val topDomains = blockedDomainMap.values
+        val topDomains = selectHighest(
+            items = blockedDomainMap.values,
+            count = TOP_DOMAINS,
+            comparator = compareBy { it.hits.get() }
+        )
             .sortedByDescending { it.hits.get() }
-            .take(TOP_DOMAINS)
             .map {
                 TopDomainStat(
                     domain = it.domain,
@@ -235,9 +289,12 @@ object AdBlockAnalyticsHub {
                 )
             }
 
-        val topApps = appStatMap.values
+        val topApps = selectHighest(
+            items = appStatMap.values,
+            count = TOP_APPS,
+            comparator = compareBy { it.totalRequests.get() }
+        )
             .sortedByDescending { it.totalRequests.get() }
-            .take(TOP_APPS)
             .map {
                 TopAppStat(
                     appPackage = it.appPackage,

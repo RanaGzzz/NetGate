@@ -26,10 +26,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -37,8 +40,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +61,7 @@ import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.health.HealthCheckItem
 import com.aistudio.netgate.health.HealthReport
 import com.aistudio.netgate.health.HealthSeverity
+import com.aistudio.netgate.system.CpuDiagnosticEngine
 import com.aistudio.netgate.system.NetGateResourceSnapshot
 import com.aistudio.netgate.system.ResourceWarning
 import com.aistudio.netgate.system.ResourceWarningPolicy
@@ -84,7 +92,8 @@ internal fun HealthCheckCard(
     resourceSnapshot: NetGateResourceSnapshot = NetGateResourceSnapshot(),
     warnings: List<ResourceWarning> = emptyList(),
     recoveries: Int = 0,
-    history: List<SystemHistorySample> = emptyList()
+    history: List<SystemHistorySample> = emptyList(),
+    diagnosticReport: CpuDiagnosticEngine.CpuDiagnosticReport = CpuDiagnosticEngine.generateReport()
 ) {
     val overall = report?.overall ?: HealthSeverity.NOT_CHECKED
     val baseAccent = severityColor(overall)
@@ -228,7 +237,8 @@ internal fun HealthCheckCard(
             IntegratedResourceWarningsPanel(
                 snapshot = resourceSnapshot,
                 warnings = warnings,
-                recoveries = recoveries
+                recoveries = recoveries,
+                diagnosticReport = diagnosticReport
             )
 
             // Health Check Items Section Header + Re-check Button
@@ -313,8 +323,9 @@ private fun LiveResourceWavePanel(
                 val curr = recent[i]
                 val dt = curr.timestampMs - prev.timestampMs
                 val dCpu = curr.cpuTimeMs - prev.cpuTimeMs
+                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
                 val cpu = if (dt > 0L && prev.cpuTimeMs > 0L && curr.cpuTimeMs > 0L && dCpu >= 0L) {
-                    (dCpu.toFloat() / dt.toFloat()) * 100f
+                    (dCpu.toFloat() / dt.toFloat()) * 100f / cores.toFloat()
                 } else {
                     null
                 }
@@ -405,7 +416,8 @@ private fun LiveResourceWavePanel(
 private fun IntegratedResourceWarningsPanel(
     snapshot: NetGateResourceSnapshot,
     warnings: List<ResourceWarning>,
-    recoveries: Int
+    recoveries: Int,
+    diagnosticReport: CpuDiagnosticEngine.CpuDiagnosticReport = CpuDiagnosticEngine.generateReport()
 ) {
     val accent = when {
         warnings.any { it.severity == ResourceWarningSeverity.CRITICAL } -> BlockedRed
@@ -414,6 +426,11 @@ private fun IntegratedResourceWarningsPanel(
     }
     val criticalCount = warnings.count { it.severity == ResourceWarningSeverity.CRITICAL }
     val warningCount = warnings.count { it.severity == ResourceWarningSeverity.WARNING }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    val diagnosticSession by CpuDiagnosticEngine.diagnosticSession.collectAsState()
+    DisposableEffect(Unit) {
+        onDispose { CpuDiagnosticEngine.cancelDiagnosticSession() }
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -638,6 +655,186 @@ private fun IntegratedResourceWarningsPanel(
                 }
                 Text(
                     text = "Thresholds are NetGate's own; a missing measurement never raises a warning.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = accent.copy(alpha = 0.20f)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "CPU diagnostics",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(
+                    onClick = { showDiagnostics = !showDiagnostics },
+                    modifier = Modifier.testTag("sysperf_cpu_diagnostic_toggle")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "CPU diagnostic details",
+                        tint = accent
+                    )
+                }
+            }
+            if (showDiagnostics) {
+                val processCpu = diagnosticReport.processCpuPercent
+                val oneCoreCpu = processCpu?.times(diagnosticReport.coreCount.toFloat())
+                val sustainedSeconds = diagnosticReport.sustainedCpuDurationMs / 1000L
+                Text(
+                    text = "Measured process CPU: ${processCpu?.let { "${it.toInt()}% of total capacity" } ?: "—"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "One-core equivalent: ${oneCoreCpu?.let { "${it.toInt()}%" } ?: "—"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Sustained CPU: ${if (sustainedSeconds > 0) "${sustainedSeconds}s at/above ${CpuDiagnosticEngine.SUSTAINED_CPU_THRESHOLD_PERCENT.toInt()}%" else "No sustained high-CPU run"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (processCpu == null) {
+                    Text(
+                        text = "CPU data unavailable: waiting for the first valid sample or insufficient samples.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Diagnostic status: measured process CPU only; component rows are activity counts and elapsed time, not CPU consumption.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                diagnosticReport.components
+                    .filter { component ->
+                        component.component in setOf(
+                            CpuDiagnosticEngine.Component.TUN_PACKET_PROCESSING.name,
+                            CpuDiagnosticEngine.Component.TUN_PACKETS.name,
+                            CpuDiagnosticEngine.Component.PACKET_PROCESSING.name,
+                            CpuDiagnosticEngine.Component.CONNECTION_OWNER_UID.name,
+                            CpuDiagnosticEngine.Component.GET_CONNECTION_OWNER_UID.name,
+                            CpuDiagnosticEngine.Component.ADBLOCK_RECORD_EVENT.name,
+                            CpuDiagnosticEngine.Component.ADBLOCK_ANALYTICS.name,
+                            CpuDiagnosticEngine.Component.CONNECTION_MONITOR_GEOIP.name,
+                            CpuDiagnosticEngine.Component.GEO_IP_RESOLUTION.name,
+                            CpuDiagnosticEngine.Component.SECURITY_AUDIT_RISK.name,
+                            CpuDiagnosticEngine.Component.SECURITY_RISK_ASSESSMENT.name,
+                            CpuDiagnosticEngine.Component.WIFI_AUTOMATION_SAMPLING.name,
+                            CpuDiagnosticEngine.Component.WIFI_AUTOMATION.name,
+                            CpuDiagnosticEngine.Component.OWNER_CACHE_HIT.name,
+                            CpuDiagnosticEngine.Component.OWNER_CACHE_MISS.name,
+                            CpuDiagnosticEngine.Component.NEGATIVE_OWNER_LOOKUP.name,
+                            CpuDiagnosticEngine.Component.NEGATIVE_OWNER_RESULT.name
+                        )
+                    }
+                    .forEach { component ->
+                        val label = when (component.component) {
+                            CpuDiagnosticEngine.Component.TUN_PACKET_PROCESSING.name,
+                            CpuDiagnosticEngine.Component.TUN_PACKETS.name,
+                            CpuDiagnosticEngine.Component.PACKET_PROCESSING.name -> "TUN processing"
+                            CpuDiagnosticEngine.Component.CONNECTION_OWNER_UID.name,
+                            CpuDiagnosticEngine.Component.GET_CONNECTION_OWNER_UID.name,
+                            CpuDiagnosticEngine.Component.OWNER_CACHE_HIT.name,
+                            CpuDiagnosticEngine.Component.OWNER_CACHE_MISS.name,
+                            CpuDiagnosticEngine.Component.NEGATIVE_OWNER_LOOKUP.name,
+                            CpuDiagnosticEngine.Component.NEGATIVE_OWNER_RESULT.name -> "Owner lookups"
+                            CpuDiagnosticEngine.Component.ADBLOCK_RECORD_EVENT.name,
+                            CpuDiagnosticEngine.Component.ADBLOCK_ANALYTICS.name -> "AdBlock analytics"
+                            CpuDiagnosticEngine.Component.CONNECTION_MONITOR_GEOIP.name,
+                            CpuDiagnosticEngine.Component.GEO_IP_RESOLUTION.name -> "GeoIP"
+                            CpuDiagnosticEngine.Component.SECURITY_AUDIT_RISK.name,
+                            CpuDiagnosticEngine.Component.SECURITY_RISK_ASSESSMENT.name -> "Security-risk assessment"
+                            CpuDiagnosticEngine.Component.WIFI_AUTOMATION_SAMPLING.name,
+                            CpuDiagnosticEngine.Component.WIFI_AUTOMATION.name -> "Wi-Fi automation"
+                            else -> component.component
+                        }
+                        Text(
+                            text = "$label: ${component.count} invocations, ${component.totalElapsedNanos / 1_000_000} ms elapsed (${component.classification})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (diagnosticSession.isRunning) {
+                                CpuDiagnosticEngine.cancelDiagnosticSession()
+                            } else {
+                                CpuDiagnosticEngine.startDiagnosticSession()
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("sysperf_cpu_diagnostic_run")
+                    ) {
+                        Text(
+                            text = if (diagnosticSession.isRunning) "Cancel diagnostic" else "Run Diagnostic",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    Text(
+                        text = if (diagnosticSession.isRunning) {
+                            "Running diagnostic… ${(diagnosticSession.progress * 100).toInt()}%"
+                        } else if (diagnosticSession.completedAtMs != null) {
+                            "Diagnostic complete"
+                        } else {
+                            diagnosticSession.status
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (diagnosticSession.isRunning) {
+                    LinearProgressIndicator(
+                        progress = { diagnosticSession.progress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                diagnosticSession.averageCpuPercent?.let { avg ->
+                    Text(
+                        text = "Average CPU: ${avg.toInt()}% of total capacity",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                diagnosticSession.peakCpuPercent?.let { peak ->
+                    Text(
+                        text = "Peak CPU: ${peak.toInt()}% of total capacity",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                diagnosticSession.oneCoreEquivalentPercent?.let { oneCore ->
+                    Text(
+                        text = "One-core equivalent: ${oneCore.toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (diagnosticSession.completedAtMs != null) {
+                    Text(
+                        text = "Sustained CPU: ${if (diagnosticSession.sustained) "${diagnosticSession.sustainedDurationMs / 1000}s at/above ${CpuDiagnosticEngine.SUSTAINED_CPU_THRESHOLD_PERCENT.toInt()}%" else "No sustained high-CPU run"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Privacy-safe diagnostics only: no domains, IPs, SSIDs, package names or user targets are included.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

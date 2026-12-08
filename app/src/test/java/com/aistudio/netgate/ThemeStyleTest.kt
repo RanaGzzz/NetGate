@@ -1,6 +1,7 @@
 package com.aistudio.netgate
 
 import android.content.Context
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,9 @@ import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
+import com.aistudio.netgate.ui.theme.CyberSlateDarkColorScheme
+import com.aistudio.netgate.ui.theme.EmeraldBright
+import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.useBlurStyle
@@ -356,5 +360,27 @@ class ThemeStyleTest {
 
         assertEquals(google, DnsProviderPreset.GOOGLE_DNS.providerAccent())
         assertEquals(quad9, DnsProviderPreset.QUAD9_DNS.providerAccent())
+    }
+
+    @Test
+    fun `Cyber Slate uses its intended palette in dark and light modes`() {
+        var themeMode by mutableStateOf(ThemeMode.DARK)
+        var capturedPrimary: androidx.compose.ui.graphics.Color? = null
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = themeMode,
+                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+                dynamicColor = false
+            ) {
+                capturedPrimary = MaterialTheme.colorScheme.primary
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(EmeraldBright, capturedPrimary)
+
+        themeMode = ThemeMode.LIGHT
+        composeRule.waitForIdle()
+        assertEquals(EmeraldPrimary, capturedPrimary)
     }
 }

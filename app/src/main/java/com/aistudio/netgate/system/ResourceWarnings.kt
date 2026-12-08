@@ -17,7 +17,17 @@ data class NetGateResourceSnapshot(
 /** Derives the CPU estimate from the monitor's existing 2 s history samples. */
 object CpuEstimate {
 
-    fun percent(history: List<SystemHistorySample>): Float? {
+    private fun logicalCoreCount(): Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+
+    /** Total logical CPU capacity percentage (0-100%). */
+    fun percent(history: List<SystemHistorySample>, coreCount: Int = logicalCoreCount()): Float? {
+        val oneCore = oneCorePercent(history) ?: return null
+        val cores = coreCount.coerceAtLeast(1)
+        return (oneCore / cores.toFloat()).coerceAtMost(100f)
+    }
+
+    /** One-core equivalent percentage; may exceed 100% on multi-core devices. */
+    fun oneCorePercent(history: List<SystemHistorySample>): Float? {
         val last = history.lastOrNull() ?: return null
         val previous = history.dropLast(1).lastOrNull { it.cpuTimeMs > 0L } ?: return null
         if (last.cpuTimeMs <= 0L) return null
@@ -26,6 +36,10 @@ object CpuEstimate {
         if (windowMs <= 0L || cpuMs < 0L) return null
         return cpuMs.toFloat() / windowMs.toFloat() * 100f
     }
+
+    fun percentOneCore(history: List<SystemHistorySample>): Float? = oneCorePercent(history)
+    fun totalPercent(history: List<SystemHistorySample>, coreCount: Int = logicalCoreCount()): Float? =
+        percent(history, coreCount)
 
     fun windowMs(history: List<SystemHistorySample>): Long {
         val last = history.lastOrNull() ?: return 0L
@@ -102,7 +116,7 @@ object ResourceWarningPolicy {
                     kind = ResourceWarningKind.CPU,
                     severity = severity,
                     title = "Sustained CPU use",
-                    detail = "Estimated ${percent.toInt()}% of one core over the last sample window. " +
+                    detail = "Estimated ${percent.toInt()}% of total CPU capacity over the last sample window. " +
                         "This is a delta of process CPU time, not a platform CPU measurement."
                 )
             }

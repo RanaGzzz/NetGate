@@ -20,7 +20,8 @@ class ResourceWarningsTest {
     fun `cpu estimate is the cpu delta over the wall window`() {
         val history = listOf(sample(1_000L, 1_000L), sample(3_000L, 1_500L))
 
-        assertEquals(25f, CpuEstimate.percent(history)!!, 0.01f)
+        assertEquals(25f, CpuEstimate.oneCorePercent(history)!!, 0.01f)
+        assertEquals(25f / Runtime.getRuntime().availableProcessors().coerceAtLeast(1), CpuEstimate.percent(history)!!, 0.01f)
         assertEquals(2_000L, CpuEstimate.windowMs(history))
     }
 
