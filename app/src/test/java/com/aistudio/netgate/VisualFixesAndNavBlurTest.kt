@@ -322,7 +322,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+                themeStyle = NetGateThemeStyle.CYBER_SLATE,
                 dynamicColor = false,
                 blurAnimationEnabled = false
             ) {
@@ -334,10 +334,10 @@ class VisualFixesAndNavBlurTest {
         }
         composeRule.waitForIdle()
 
-        assertEquals(Color(0xFF050507), resolvedBg)
+        assertEquals(Color(0xFF0A0F1E), resolvedBg)
         assertEquals(Color(0xFF34D399), resolvedPrimary)
-        assertEquals(Color(0xFF065F46), resolvedSecondary)
-        assertEquals(Color(0xFFF87171), resolvedTertiary)
+        assertEquals(Color(0xFF0EA5E9), resolvedSecondary)
+        assertEquals(Color(0xFF8B5CF6), resolvedTertiary)
     }
 
     @Test

@@ -92,24 +92,72 @@ val YouLiteDarkBg = Color(0xFF101412)
 val YouLiteDarkSurface = Color(0xFF181D1A)
 val YouLiteLightBg = Color(0xFFF6F9F6)
 
-// Cyber Slate dark palette: obsidian dark surfaces with emerald green, emerald dark, and red hues
-val md_theme_dark_background = Color(0xFF050507)
-val md_theme_dark_surface = Color(0xFF141416)
-val md_theme_dark_surfaceVariant = Color(0xFF1F1F21)
+// Packet Mesh (new NetGate default): crisp high-contrast network-native Light & Dark palettes
+val PacketMeshLightBg = Color(0xFFF4F7FB)
+val PacketMeshLightSurface = Color(0xFFFFFFFF)
+val PacketMeshLightSurfaceLow = Color(0xFFF8FAFC)
+val PacketMeshLightSurfaceContainer = Color(0xFFEEF4FB)
+val PacketMeshLightSurfaceHigh = Color(0xFFE3EDF8)
+val PacketMeshLightSurfaceHighest = Color(0xFFD8E5F4)
+val PacketMeshLightSurfaceVariant = Color(0xFFEAF1F9)
+val PacketMeshLightPrimary = Color(0xFF0284C7)
+val PacketMeshLightPrimaryContainer = Color(0xFFD9EEFF)
+val PacketMeshLightOnPrimaryContainer = Color(0xFF073A5C)
+val PacketMeshLightSecondary = Color(0xFF0EA5E9)
+val PacketMeshLightSecondaryContainer = Color(0xFFE0F2FE)
+val PacketMeshLightOnSecondaryContainer = Color(0xFF075985)
+val PacketMeshLightTertiary = Color(0xFF0D9488)
+val PacketMeshLightTertiaryContainer = Color(0xFFCCFBF1)
+val PacketMeshLightOnTertiaryContainer = Color(0xFF134E4A)
+val PacketMeshLightInk = Color(0xFF0B1324)
+val PacketMeshLightInkVariant = Color(0xFF3B4963)
+val PacketMeshLightOutline = Color(0xFF9FB4CE)
+val PacketMeshLightOutlineVariant = Color(0xFFDCE5F2)
+
+val PacketMeshDarkBg = Color(0xFF080E1A)
+val PacketMeshDarkSurface = Color(0xFF111B2E)
+val PacketMeshDarkSurfaceLowest = Color(0xFF060B15)
+val PacketMeshDarkSurfaceLow = Color(0xFF0D1627)
+val PacketMeshDarkSurfaceContainer = Color(0xFF152236)
+val PacketMeshDarkSurfaceHigh = Color(0xFF1C2C44)
+val PacketMeshDarkSurfaceHighest = Color(0xFF253754)
+val PacketMeshDarkSurfaceVariant = Color(0xFF18273E)
+val PacketMeshDarkPrimary = Color(0xFF38BDF8)
+val PacketMeshDarkOnPrimary = Color(0xFF002336)
+val PacketMeshDarkPrimaryContainer = Color(0xFF0A3958)
+val PacketMeshDarkOnPrimaryContainer = Color(0xFFD0EEFF)
+val PacketMeshDarkSecondary = Color(0xFF0EA5E9)
+val PacketMeshDarkOnSecondary = Color(0xFF002438)
+val PacketMeshDarkSecondaryContainer = Color(0xFF0E3452)
+val PacketMeshDarkOnSecondaryContainer = Color(0xFFC8E9FF)
+val PacketMeshDarkTertiary = Color(0xFF2DD4BF)
+val PacketMeshDarkOnTertiary = Color(0xFF002924)
+val PacketMeshDarkTertiaryContainer = Color(0xFF0E453F)
+val PacketMeshDarkOnTertiaryContainer = Color(0xFFC4FBF2)
+val PacketMeshDarkInk = Color(0xFFF8FAFC)
+val PacketMeshDarkInkVariant = Color(0xFFCBD5E1)
+val PacketMeshDarkOutline = Color(0xFF3B5273)
+val PacketMeshDarkOutlineVariant = Color(0xFF22344F)
+
+// Restored original Cyber Slate dark palette: deep slate navy surfaces with emerald, sky blue, and violet hues
+val md_theme_dark_background = SlateBackgroundDark
+val md_theme_dark_surface = SlateSurfaceDark
+val md_theme_dark_surfaceVariant = SlateSurfaceElevatedDark
 
 val md_theme_dark_primary = EmeraldBright
 val md_theme_dark_onPrimary = Color(0xFF002114)
-val md_theme_dark_secondary = EmeraldDeep
-val md_theme_dark_tertiary = BlockedRedBright
+val md_theme_dark_secondary = Color(0xFF0EA5E9)
+val md_theme_dark_tertiary = Color(0xFF8B5CF6)
 
-val md_theme_dark_onSurface = Color(0xFFF1F5F9)
-val md_theme_dark_onSurfaceVariant = Color(0xFF94A3B8)
-val md_theme_dark_outline = Color(0xFF475569)
+val md_theme_dark_onSurface = TextPrimaryDark
+val md_theme_dark_onSurfaceVariant = TextSecondaryDark
+val md_theme_dark_outline = SlateOutlineDark
 
-// Obsidian Mercury aliases used by the liquid-glass surfaces
+// Obsidian Mercury aliases used by legacy surface references
 val ObsidianBackground = md_theme_dark_background
 val SmokedTitaniumSurface = md_theme_dark_surface
 val SmokedTitaniumSurfaceVariant = md_theme_dark_surfaceVariant
 val ObsidianCyanAccent = md_theme_dark_primary
-val ObsidianSilverAccent = EmeraldDeep
+val ObsidianSilverAccent = md_theme_dark_secondary
 val ObsidianCoralAlert = BlockedRedBright
+

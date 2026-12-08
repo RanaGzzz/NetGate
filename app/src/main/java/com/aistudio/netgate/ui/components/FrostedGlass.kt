@@ -264,7 +264,16 @@ fun FrostedBackdrop(
             BlurEngineStyle.MORPH -> 0.48f
             BlurEngineStyle.LIQUID_GLASS -> 0.48f
         }
-        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NETGATE_DEFAULT -> when (blurConfig.style) {
+            BlurEngineStyle.OFF -> 0.08f
+            BlurEngineStyle.SOFT_GLASS -> 0.14f
+            BlurEngineStyle.ACRYLIC_PRO -> 0.18f
+            BlurEngineStyle.ULTRA_FROST -> 0.22f
+            BlurEngineStyle.FROSTED_GLASS -> 0.24f
+            BlurEngineStyle.MORPH -> 0.26f
+            BlurEngineStyle.LIQUID_GLASS -> 0.26f
+        }
+        NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0.12f
@@ -448,6 +457,17 @@ fun FrostedBackdrop(
                     DarkObsidianLiquidBackdropCanvas(
                         isConnected = isFirewallActive
                     )
+                } else if (themeStyle == NetGateThemeStyle.NETGATE_DEFAULT) {
+                    PacketMeshBackdropCanvas(
+                        progressState = driftProgressState,
+                        primary = primary,
+                        secondary = secondary,
+                        tertiary = tertiary,
+                        background = baseColor,
+                        isFirewallActive = isFirewallActive,
+                        isDark = isDark,
+                        intensityAlpha = intensityAlpha
+                    )
                 } else {
                     AuroraBackdropCanvas(
                         progressState = driftProgressState,
@@ -570,6 +590,120 @@ private fun LiteTonalBackdropCanvas(
 }
 
 @Composable
+private fun PacketMeshBackdropCanvas(
+    progressState: State<Float>,
+    primary: Color,
+    secondary: Color,
+    tertiary: Color,
+    background: Color,
+    isFirewallActive: Boolean,
+    isDark: Boolean,
+    intensityAlpha: Float
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val phase = progressState.value * 2.0 * PI
+        val dx = sin(phase).toFloat() * size.width * 0.012f
+        val dy = cos(phase * 0.9).toFloat() * size.height * 0.010f
+
+        val topGlowAlpha = if (isDark) {
+            (intensityAlpha * 0.72f).coerceIn(0.08f, 0.22f)
+        } else {
+            (intensityAlpha * 0.36f).coerceIn(0.04f, 0.11f)
+        }
+        val lowerGlowAlpha = topGlowAlpha * 0.65f
+
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    background,
+                    lerp(background, primary, if (isDark) 0.06f else 0.025f),
+                    background
+                )
+            )
+        )
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to primary.copy(alpha = topGlowAlpha),
+                    0.55f to secondary.copy(alpha = topGlowAlpha * 0.35f),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(size.width * 0.86f + dx, size.height * 0.10f + dy),
+                radius = size.maxDimension * 0.62f
+            ),
+            radius = size.maxDimension * 0.62f,
+            center = Offset(size.width * 0.86f + dx, size.height * 0.10f + dy)
+        )
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to tertiary.copy(alpha = lowerGlowAlpha),
+                    0.60f to secondary.copy(alpha = lowerGlowAlpha * 0.25f),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(size.width * 0.14f - dx, size.height * 0.88f - dy),
+                radius = size.maxDimension * 0.56f
+            ),
+            radius = size.maxDimension * 0.56f,
+            center = Offset(size.width * 0.14f - dx, size.height * 0.88f - dy)
+        )
+
+        // Lightweight geometric network mesh constellation
+        val nodes = listOf(
+            Offset(size.width * 0.62f + dx * 0.4f, size.height * 0.05f + dy * 0.4f),
+            Offset(size.width * 0.80f + dx * 0.7f, size.height * 0.08f - dy * 0.3f),
+            Offset(size.width * 0.94f + dx * 0.5f, size.height * 0.14f + dy * 0.5f),
+            Offset(size.width * 0.72f - dx * 0.3f, size.height * 0.17f + dy * 0.6f),
+            Offset(size.width * 0.88f + dx * 0.4f, size.height * 0.24f - dy * 0.4f),
+            Offset(size.width * 0.08f - dx * 0.4f, size.height * 0.74f + dy * 0.4f),
+            Offset(size.width * 0.24f - dx * 0.6f, size.height * 0.80f - dy * 0.4f),
+            Offset(size.width * 0.14f + dx * 0.3f, size.height * 0.90f - dy * 0.5f),
+            Offset(size.width * 0.36f - dx * 0.4f, size.height * 0.92f + dy * 0.3f)
+        )
+        val edges = listOf(
+            0 to 1, 1 to 2, 0 to 3, 1 to 3, 3 to 4, 2 to 4,
+            5 to 6, 5 to 7, 6 to 7, 6 to 8, 7 to 8
+        )
+        val lineColor = primary.copy(alpha = if (isDark) 0.13f else 0.08f)
+        val strokePx = 1.dp.toPx()
+        for ((fromIdx, toIdx) in edges) {
+            drawLine(
+                color = lineColor,
+                start = nodes[fromIdx],
+                end = nodes[toIdx],
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+        }
+
+        val dotRadius = 2.4.dp.toPx()
+        val haloRadius = 7.dp.toPx()
+        val nodeColor = secondary.copy(alpha = if (isDark) 0.24f else 0.16f)
+        val activeRelayColor = (if (isFirewallActive) primary else secondary).copy(
+            alpha = if (isDark) 0.34f else 0.22f
+        )
+        nodes.forEachIndexed { idx, node ->
+            val isRelay = idx == 1 || idx == 3 || idx == 6
+            drawCircle(
+                color = if (isRelay && isFirewallActive) activeRelayColor else nodeColor,
+                radius = if (isRelay) dotRadius * 1.25f else dotRadius,
+                center = node
+            )
+            if (isRelay && isFirewallActive) {
+                drawCircle(
+                    color = primary.copy(alpha = if (isDark) 0.16f else 0.10f),
+                    radius = haloRadius,
+                    center = node,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AuroraBackdropCanvas(
     progressState: State<Float>,
     primaryGlowState: State<Color>,
@@ -598,8 +732,10 @@ private fun AuroraBackdropCanvas(
 
     // Morph uses a deeper teal/blue + accent wash layered smoothly under an offscreen blurred canvas
     val currentThemeStyle = LocalThemeStyle.current
-    val morphTeal = if (currentThemeStyle == NetGateThemeStyle.NETGATE_DEFAULT || useDynamicColor) secondary else LiquidGlassAqua
-    val morphBlue = if (currentThemeStyle == NetGateThemeStyle.NETGATE_DEFAULT) tertiary else if (useDynamicColor) tertiary else LiquidGlassCyan
+    val isClassicOrDefault = currentThemeStyle == NetGateThemeStyle.CYBER_SLATE ||
+        currentThemeStyle == NetGateThemeStyle.NETGATE_DEFAULT
+    val morphTeal = if (isClassicOrDefault || useDynamicColor) secondary else LiquidGlassAqua
+    val morphBlue = if (isClassicOrDefault) tertiary else if (useDynamicColor) tertiary else LiquidGlassCyan
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(
@@ -902,7 +1038,12 @@ fun FrostedSurface(
                 (blurConfig.style.tintAlphaLight + 0.04f).coerceIn(0.58f, 0.92f)
             }
         }
-        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NETGATE_DEFAULT -> if (isDark) {
+            (blurConfig.style.tintAlphaDark + 0.16f).coerceIn(0.84f, 0.94f)
+        } else {
+            (blurConfig.style.tintAlphaLight + 0.16f).coerceIn(0.88f, 0.96f)
+        }
+        NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> if (isDark) {
             blurConfig.style.tintAlphaDark
@@ -916,7 +1057,7 @@ fun FrostedSurface(
         else -> baseTargetAlpha
     }
 
-    val isHueTheme = themeStyle == NetGateThemeStyle.NETGATE_DEFAULT ||
+    val isHueTheme = themeStyle == NetGateThemeStyle.CYBER_SLATE ||
         themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN
     val isSoftAccentTint = tintColor != null && tintColor.alpha <= 0.25f
     val explicitTint = if (tintColor != null && !isSoftAccentTint) tintColor else null
@@ -965,6 +1106,7 @@ fun FrostedSurface(
         NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> (blurConfig.style.highlightStrength * 0.85f).coerceIn(0.25f, 1.10f)
         NetGateThemeStyle.LIQUID_OBSIDIAN -> (blurConfig.style.highlightStrength * 0.90f).coerceIn(0.35f, 1.10f)
         NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> blurConfig.style.highlightStrength
     } * priorityHighlightScale
@@ -975,7 +1117,11 @@ fun FrostedSurface(
 
     val outlineColor = MaterialTheme.colorScheme.outline
     val morphAccentPrimary = MaterialTheme.colorScheme.primary
-    val morphAccentSecondary = if (useDynamicColor || themeStyle == NetGateThemeStyle.NETGATE_DEFAULT) {
+    val morphAccentSecondary = if (
+        useDynamicColor ||
+        themeStyle == NetGateThemeStyle.NETGATE_DEFAULT ||
+        themeStyle == NetGateThemeStyle.CYBER_SLATE
+    ) {
         MaterialTheme.colorScheme.secondary
     } else {
         LiquidGlassCyan
@@ -1250,6 +1396,9 @@ fun FrostedSurface(
                     val fletchTint = when {
                         isLiquidObsidianDark -> liquidObsidianHazeTint.copy(alpha = 0.12f)
                         isFuturisticGlass -> glassTokens.ctaGradient.first().copy(alpha = if (isDark) 0.10f else 0.08f)
+                        themeStyle == NetGateThemeStyle.NETGATE_DEFAULT ->
+                            (if (isDark) MaterialTheme.colorScheme.surfaceContainer else Color.White)
+                                .copy(alpha = if (isDark) 0.24f else 0.34f)
                         else -> themeLiquidHue.copy(alpha = if (isDark) 0.06f else 0.05f)
                     }
                     Modifier.liquidGlassSurface(

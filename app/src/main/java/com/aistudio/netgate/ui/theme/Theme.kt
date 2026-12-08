@@ -110,6 +110,70 @@ private val LightColorScheme = lightColorScheme(
     outlineVariant = Color(0xFFE2E8F0)
 )
 
+private val PacketMeshDarkColorScheme = darkColorScheme(
+    primary = PacketMeshDarkPrimary,
+    onPrimary = PacketMeshDarkOnPrimary,
+    primaryContainer = PacketMeshDarkPrimaryContainer,
+    onPrimaryContainer = PacketMeshDarkOnPrimaryContainer,
+    secondary = PacketMeshDarkSecondary,
+    onSecondary = PacketMeshDarkOnSecondary,
+    secondaryContainer = PacketMeshDarkSecondaryContainer,
+    onSecondaryContainer = PacketMeshDarkOnSecondaryContainer,
+    tertiary = PacketMeshDarkTertiary,
+    onTertiary = PacketMeshDarkOnTertiary,
+    tertiaryContainer = PacketMeshDarkTertiaryContainer,
+    onTertiaryContainer = PacketMeshDarkOnTertiaryContainer,
+    error = BlockedRedBright,
+    onError = Color(0xFF3B0609),
+    errorContainer = BlockedRedContainerDark,
+    onErrorContainer = BlockedRedBright,
+    background = PacketMeshDarkBg,
+    onBackground = PacketMeshDarkInk,
+    surface = PacketMeshDarkSurface,
+    onSurface = PacketMeshDarkInk,
+    surfaceVariant = PacketMeshDarkSurfaceVariant,
+    onSurfaceVariant = PacketMeshDarkInkVariant,
+    surfaceContainerLowest = PacketMeshDarkSurfaceLowest,
+    surfaceContainerLow = PacketMeshDarkSurfaceLow,
+    surfaceContainer = PacketMeshDarkSurfaceContainer,
+    surfaceContainerHigh = PacketMeshDarkSurfaceHigh,
+    surfaceContainerHighest = PacketMeshDarkSurfaceHighest,
+    outline = PacketMeshDarkOutline,
+    outlineVariant = PacketMeshDarkOutlineVariant
+)
+
+private val PacketMeshLightColorScheme = lightColorScheme(
+    primary = PacketMeshLightPrimary,
+    onPrimary = Color.White,
+    primaryContainer = PacketMeshLightPrimaryContainer,
+    onPrimaryContainer = PacketMeshLightOnPrimaryContainer,
+    secondary = PacketMeshLightSecondary,
+    onSecondary = Color.White,
+    secondaryContainer = PacketMeshLightSecondaryContainer,
+    onSecondaryContainer = PacketMeshLightOnSecondaryContainer,
+    tertiary = PacketMeshLightTertiary,
+    onTertiary = Color.White,
+    tertiaryContainer = PacketMeshLightTertiaryContainer,
+    onTertiaryContainer = PacketMeshLightOnTertiaryContainer,
+    error = BlockedRed,
+    onError = Color.White,
+    errorContainer = BlockedRedContainerLight,
+    onErrorContainer = Color(0xFF991B1B),
+    background = PacketMeshLightBg,
+    onBackground = PacketMeshLightInk,
+    surface = PacketMeshLightSurface,
+    onSurface = PacketMeshLightInk,
+    surfaceVariant = PacketMeshLightSurfaceVariant,
+    onSurfaceVariant = PacketMeshLightInkVariant,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = PacketMeshLightSurfaceLow,
+    surfaceContainer = PacketMeshLightSurfaceContainer,
+    surfaceContainerHigh = PacketMeshLightSurfaceHigh,
+    surfaceContainerHighest = PacketMeshLightSurfaceHighest,
+    outline = PacketMeshLightOutline,
+    outlineVariant = PacketMeshLightOutlineVariant
+)
+
 private val LiquidGlassDarkColorScheme = darkColorScheme(
     primary = LiquidGlassCyan,
     onPrimary = Color(0xFF001E2E),
@@ -306,7 +370,14 @@ val AppShapes = Shapes(
 
 private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
     return when (style) {
-        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NETGATE_DEFAULT -> Shapes(
+            extraSmall = RoundedCornerShape(10.dp),
+            small = RoundedCornerShape(14.dp),
+            medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(22.dp),
+            extraLarge = RoundedCornerShape(28.dp)
+        )
+        NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> AppShapes
         NetGateThemeStyle.LIQUID_OBSIDIAN -> Shapes(
@@ -501,6 +572,27 @@ fun NetGateTheme(
             dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
         }
         NetGateThemeStyle.NETGATE_DEFAULT -> {
+            val base = if (darkTheme) PacketMeshDarkColorScheme else PacketMeshLightColorScheme
+            if (dynamicPalette != null) {
+                base.copy(
+                    primary = dynamicPalette.primary,
+                    onPrimary = dynamicPalette.onPrimary,
+                    primaryContainer = dynamicPalette.primaryContainer,
+                    onPrimaryContainer = dynamicPalette.onPrimaryContainer,
+                    secondary = dynamicPalette.secondary,
+                    onSecondary = dynamicPalette.onSecondary,
+                    secondaryContainer = dynamicPalette.secondaryContainer,
+                    onSecondaryContainer = dynamicPalette.onSecondaryContainer,
+                    tertiary = dynamicPalette.tertiary,
+                    onTertiary = dynamicPalette.onTertiary,
+                    tertiaryContainer = dynamicPalette.tertiaryContainer,
+                    onTertiaryContainer = dynamicPalette.onTertiaryContainer
+                )
+            } else {
+                base
+            }
+        }
+        NetGateThemeStyle.CYBER_SLATE -> {
             dynamicPalette ?: if (darkTheme) CyberSlateDarkColorScheme else LightColorScheme
         }
         // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
@@ -566,37 +658,37 @@ fun NetGateTheme(
     }
 }
 
-// Cyber Slate dark color scheme: obsidian dark surfaces with emerald green, blue, and red hues
+// Restored original Cyber Slate dark color scheme: deep slate navy surfaces with emerald, sky blue, and violet hues
 val CyberSlateDarkColorScheme = darkColorScheme(
-    primary = md_theme_dark_primary,
-    onPrimary = md_theme_dark_onPrimary,
-    primaryContainer = EmeraldContainerDark,
-    onPrimaryContainer = md_theme_dark_primary,
-    secondary = md_theme_dark_secondary,
-    onSecondary = md_theme_dark_background,
-    secondaryContainer = EmeraldContainerDark,
-    onSecondaryContainer = md_theme_dark_secondary,
-    tertiary = md_theme_dark_tertiary,
-    onTertiary = md_theme_dark_background,
-    tertiaryContainer = BlockedRedContainerDark,
-    onTertiaryContainer = md_theme_dark_tertiary,
+    primary = EmeraldBright,
+    onPrimary = Color(0xFF002114),
+    primaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = EmeraldBright,
+    secondary = Color(0xFF0EA5E9),
+    onSecondary = Color(0xFF002638),
+    secondaryContainer = Color(0xFF0C2D42),
+    onSecondaryContainer = Color(0xFF0EA5E9),
+    tertiary = Color(0xFF8B5CF6),
+    onTertiary = Color(0xFF1E103D),
+    tertiaryContainer = Color(0xFF2B1C4E),
+    onTertiaryContainer = Color(0xFF8B5CF6),
     error = BlockedRedBright,
-    onError = md_theme_dark_background,
+    onError = Color(0xFF3B0609),
     errorContainer = BlockedRedContainerDark,
     onErrorContainer = BlockedRedBright,
-    background = md_theme_dark_background,
-    onBackground = md_theme_dark_onSurface,
-    surface = md_theme_dark_surface,
-    onSurface = md_theme_dark_onSurface,
-    surfaceVariant = md_theme_dark_surfaceVariant,
-    onSurfaceVariant = md_theme_dark_onSurfaceVariant,
-    surfaceContainerLowest = md_theme_dark_background,
-    surfaceContainerLow = md_theme_dark_surface,
-    surfaceContainer = md_theme_dark_surfaceVariant,
-    surfaceContainerHigh = md_theme_dark_surfaceVariant,
-    surfaceContainerHighest = md_theme_dark_surfaceVariant,
-    outline = md_theme_dark_outline,
-    outlineVariant = md_theme_dark_surfaceVariant
+    background = SlateBackgroundDark,
+    onBackground = TextPrimaryDark,
+    surface = SlateSurfaceDark,
+    onSurface = TextPrimaryDark,
+    surfaceVariant = SlateSurfaceElevatedDark,
+    onSurfaceVariant = TextSecondaryDark,
+    surfaceContainerLowest = Color(0xFF070B14),
+    surfaceContainerLow = SlateSurfaceDark,
+    surfaceContainer = SlateSurfaceElevatedDark,
+    surfaceContainerHigh = SlateSurfaceHighestDark,
+    surfaceContainerHighest = SlateSurfaceHighestDark,
+    outline = SlateOutlineDark,
+    outlineVariant = Color(0xFF1E293B)
 )
 
 @Composable

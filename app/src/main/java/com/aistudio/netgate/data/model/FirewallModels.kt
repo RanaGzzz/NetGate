@@ -71,8 +71,16 @@ enum class NetGateThemeStyle(
     val springStiffness: Float
 ) {
     NETGATE_DEFAULT(
+        title = "Packet Mesh",
+        subtitle = "Crisp network-mesh light & cobalt dark with fast glass & ultra-clear text",
+        badgeLabel = "Default",
+        cornerRadiusBoostDp = 2f,
+        springDampingRatio = 0.86f,
+        springStiffness = 460f
+    ),
+    CYBER_SLATE(
         title = "Cyber Slate",
-        subtitle = "Signature emerald glass with ambient cyber aurora rings",
+        subtitle = "Signature slate-navy & emerald glass with ambient cyber aurora rings",
         badgeLabel = "Classic",
         cornerRadiusBoostDp = 0f,
         springDampingRatio = 0.85f,
@@ -128,7 +136,7 @@ enum class NetGateThemeStyle(
 val NetGateThemeStyle.behavior: NetGateThemeStyle
     get() = when (this) {
         NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> NetGateThemeStyle.NETGATE_DEFAULT
+        NetGateThemeStyle.COSMIC_NEBULA -> NetGateThemeStyle.CYBER_SLATE
         else -> this
     }
 
