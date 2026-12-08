@@ -298,6 +298,10 @@ class NetGateVpnService : VpnService() {
     /** Inputs that can invalidate a remembered DNS answer; a change clears the cache. */
     private var lastDnsCacheSignature: String? = null
 
+    /** Last rules snapshot processed by [observeRules]; identical state skips a redundant rebuild. */
+    @Volatile
+    private var lastRulesStateSnapshot: RulesSnapshot? = null
+
     private val blockedDnsCount = AtomicLong(0L)
     private val allowedDnsCount = AtomicLong(0L)
     private val blockedAdsCount = AtomicLong(0L)
@@ -740,6 +744,11 @@ class NetGateVpnService : VpnService() {
             ) { appRules, websiteRules, adFilterLists, prefs ->
                 RulesSnapshot(appRules, websiteRules, adFilterLists, prefs)
             }.collectLatest { snapshot ->
+                // Skip redundant processing (and the tunnel rebuild below) when the rule/preference
+                // state is identical to the last emission. Structural equality on the data class
+                // makes this exact, so a genuinely unchanged DB re-emission costs nothing.
+                if (snapshot == lastRulesStateSnapshot) return@collectLatest
+
                 val prefs = snapshot.prefs
                 val desiredAdSig = if (!prefs.isAdBlockerEnabled && !prefs.isYoutubeAdBlockEnabled) {
                     "OFF"
@@ -848,6 +857,10 @@ class NetGateVpnService : VpnService() {
                 automationWake.trySend(Unit)
 
                 rebuildTunnel(forceRebuild = false)
+
+                // Record the snapshot only after processing (including the rebuild) completes, so a
+                // cancelled or failed run is retried on the next emission instead of being skipped.
+                lastRulesStateSnapshot = snapshot
             }
         }
     }
@@ -929,15 +942,20 @@ class NetGateVpnService : VpnService() {
         if (stopping) return
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return
         val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        // Track whether any underlying-network set actually changed; capability callbacks can fire
+        // repeatedly for the same network without altering membership, in which case a full recompute
+        // (and tunnel rebuild) would only waste CPU. Legitimate transitions still set this true.
+        var changed = false
         synchronized(this) {
             val isWifi = available && hasInternet && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
             val isCell = available && hasInternet && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
             val isOther = available && hasInternet && !isWifi && !isCell
 
-            if (isWifi) wifiNetworks.add(network) else wifiNetworks.remove(network)
-            if (isCell) cellularNetworks.add(network) else cellularNetworks.remove(network)
-            if (isOther) otherNetworks.add(network) else otherNetworks.remove(network)
+            if (isWifi) changed = changed || wifiNetworks.add(network) else changed = changed || wifiNetworks.remove(network)
+            if (isCell) changed = changed || cellularNetworks.add(network) else changed = changed || cellularNetworks.remove(network)
+            if (isOther) changed = changed || otherNetworks.add(network) else changed = changed || otherNetworks.remove(network)
         }
+        if (!changed) return
         recomputeNetworkAndRebuild()
     }
 
@@ -1489,7 +1507,18 @@ class NetGateVpnService : VpnService() {
                 while (serviceScope.isActive) {
                     val bytesRead = input.read(buffer)
                     if (bytesRead < 0) break
-                    if (bytesRead == 0) continue
+                    if (bytesRead == 0) {
+                        // A zero-length read on a blocking TUN descriptor is unexpected (it would
+                        // otherwise busy-spin and pin a CPU core). Pause briefly and re-check
+                        // cancellation instead of looping, without affecting normal blocking reads.
+                        if (!serviceScope.isActive) break
+                        try {
+                            Thread.sleep(1L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        continue
+                    }
 
                     blockedPacketsCount.incrementAndGet()
                     if (!TunPacketInspector.parseIpHeader(buffer, bytesRead, header)) continue
@@ -1730,7 +1759,17 @@ class NetGateVpnService : VpnService() {
                 while (serviceScope.isActive) {
                     val bytesRead = input.read(buffer)
                     if (bytesRead < 0) break
-                    if (bytesRead == 0) continue
+                    if (bytesRead == 0) {
+                        // See drainPackets(): guard against a tight busy-spin on an unexpected
+                        // zero-length read while keeping normal blocking-read throughput.
+                        if (!serviceScope.isActive) break
+                        try {
+                            Thread.sleep(1L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        continue
+                    }
 
                     // No defensive copy of the read buffer: parseUdpDnsQuery copies the payload it
                     // keeps (and the resets it builds are fresh arrays), so nothing outlives the loop.
