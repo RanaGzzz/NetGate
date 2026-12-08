@@ -912,14 +912,17 @@ private fun BreakdownHeaderRow(
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
-        val categories = UsageFilterCategory.entries
-        GlassTabs(
-            items = categories.map { category ->
+        val categories = remember { UsageFilterCategory.entries }
+        val categoryTabItems = remember(categories) {
+            categories.map { category ->
                 GlassTabItem(
                     label = category.label,
                     testTag = "usage_filter_${category.name.lowercase()}"
                 )
-            },
+            }
+        }
+        GlassTabs(
+            items = categoryTabItems,
             selectedIndex = categories.indexOf(selectedCategory).coerceAtLeast(0),
             onSelect = { index -> onSelectCategory(categories[index]) },
             variant = GlassTabVariant.CHIP,
@@ -945,6 +948,9 @@ private fun AppUsageBreakdownRow(
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
         borderAccent = if (item.isBlocked) BlockedRed.copy(alpha = 0.45f) else null,
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))

@@ -792,4 +792,91 @@ class DpiBypassTest {
         composeRule.onNodeWithTag("dpi_bypass_card").assertIsDisplayed()
     }
 
+    @Test
+    fun `sni dpi gate bento redesign preserves all controls on both tabs`() {
+        var copiedEndpoint = ""
+        var openedVpnLogs = false
+        var clearedLogs = false
+        val sampleLogs = listOf(
+            com.aistudio.netgate.data.model.DnsQueryLogEntry(
+                id = 101L,
+                domain = "ads.doubleclick.net",
+                status = com.aistudio.netgate.data.model.DnsQueryStatus.BLOCKED_AD,
+                reason = "AdGuard Base",
+                timestampMs = 1_750_000_005_000L,
+                appName = "Chrome"
+            ),
+            com.aistudio.netgate.data.model.DnsQueryLogEntry(
+                id = 102L,
+                domain = "api.github.com",
+                status = com.aistudio.netgate.data.model.DnsQueryStatus.ALLOWED,
+                reason = "Direct TLS SNI",
+                timestampMs = 1_750_000_009_000L,
+                appName = "Browser"
+            )
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                SniDpiContent(
+                    state = WebsiteBlockerUiState(
+                        dpiBypassMode = DpiBypassMode.AUTOPILOT,
+                        dpiFragmentChunkSize = 4,
+                        dpiBypassedConnectionsCount = 42L,
+                        dpiAutopilotLearnedCount = 7,
+                        antiDnsPoisonBlockedCount = 2L,
+                        quicStrippedCount = 15L,
+                        dnsQueryLogs = sampleLogs
+                    ),
+                    isFirewallActive = true,
+                    onToggleHttpsProxy = {},
+                    onSelectProxyPort = {},
+                    onToggleProxyStripTracking = {},
+                    onSelectSniPreset = {},
+                    onSaveCustomSniProxy = { _, _ -> },
+                    onSelectDpiMode = {},
+                    onSelectDpiChunkSize = {},
+                    onToggleDpiIdleKeepAlive = {},
+                    onToggleBlockQuic = {},
+                    onToggleAntiDnsPoison = {},
+                    onSelectDnsTransportMode = {},
+                    onFlushDpiCache = {},
+                    onCopiedProxyEndpoint = { copiedEndpoint = it },
+                    onClearDnsLogs = { clearedLogs = true },
+                    onRequestEnableFirewall = {},
+                    onOpenDpiLogs = { openedVpnLogs = true },
+                    onAllowDomainTemporarily = { _, _ -> },
+                    onAllowDomainPermanently = {},
+                    onBlockDomainPermanently = {},
+                    onReportFalsePositive = {},
+                    onNotifyCopied = {}
+                )
+            }
+        }
+
+        // Tab 1: Proxy endpoint pill & DPI Bento Hero
+        composeRule.onNodeWithTag("copy_https_proxy_endpoint").performClick()
+        assertTrue(copiedEndpoint.startsWith("127.0.0.1:"))
+
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("dpi_network_guards_card"))
+        composeRule.onNodeWithTag("dpi_open_logs_button").performScrollTo().performClick()
+        assertTrue(openedVpnLogs)
+
+        // Tab 2: Live Logs Stream Hero + Compact Search/Filter + Log Cards
+        composeRule.onNodeWithTag("sni_dpi_tab_live_logs").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("live_logs_stream_hero_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("dns_log_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("dns_log_filter_ads_blocked").assertIsDisplayed()
+        composeRule.onNodeWithTag("sni_dpi_live_logs_list")
+            .performScrollToNode(hasTestTag("filter_log_entry_101"))
+        composeRule.onNodeWithTag("filter_log_entry_101").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("sni_dpi_live_logs_list")
+            .performScrollToNode(hasTestTag("clear_dns_logs_button"))
+        composeRule.onNodeWithTag("clear_dns_logs_button").performClick()
+        assertTrue(clearedLogs)
+    }
+
 }

@@ -48,6 +48,10 @@ import com.aistudio.netgate.ui.theme.CyberSlateDarkColorScheme
 import com.aistudio.netgate.ui.theme.EmeraldBright
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.NetGateTheme
+import com.aistudio.netgate.ui.theme.PacketMeshDarkBg
+import com.aistudio.netgate.ui.theme.PacketMeshDarkPrimary
+import com.aistudio.netgate.ui.theme.PacketMeshLightBg
+import com.aistudio.netgate.ui.theme.PacketMeshLightPrimary
 import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.theme.wcagContrastRatio
@@ -78,6 +82,9 @@ class ThemeStyleTest {
         val prefs = FirewallPreferences(context)
 
         assertEquals(NetGateThemeStyle.NETGATE_DEFAULT, prefs.preferencesFlow.first().themeStyle)
+
+        prefs.setThemeStyle(NetGateThemeStyle.CYBER_SLATE)
+        assertEquals(NetGateThemeStyle.CYBER_SLATE, prefs.preferencesFlow.first().themeStyle)
 
         prefs.setThemeStyle(NetGateThemeStyle.LIQUID_OBSIDIAN)
         assertEquals(NetGateThemeStyle.LIQUID_OBSIDIAN, prefs.preferencesFlow.first().themeStyle)
@@ -206,6 +213,10 @@ class ThemeStyleTest {
         composeRule.onNodeWithTag("theme_style_preview_pill").assertIsDisplayed()
         composeRule.onNodeWithTag("theme_style_accordion_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("theme_style_cyber_slate").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NetGateThemeStyle.CYBER_SLATE, currentPrefs.themeStyle)
 
         composeRule.onNodeWithTag("theme_style_liquid_obsidian").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -370,7 +381,7 @@ class ThemeStyleTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = themeMode,
-                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+                themeStyle = NetGateThemeStyle.CYBER_SLATE,
                 dynamicColor = false
             ) {
                 capturedPrimary = MaterialTheme.colorScheme.primary
@@ -382,5 +393,42 @@ class ThemeStyleTest {
         themeMode = ThemeMode.LIGHT
         composeRule.waitForIdle()
         assertEquals(EmeraldPrimary, capturedPrimary)
+    }
+
+    @Test
+    fun `Packet Mesh default theme uses crisp cobalt and sky accents with high text contrast`() {
+        var themeMode by mutableStateOf(ThemeMode.LIGHT)
+        var capturedPrimary = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedBg = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedSurface = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedOnSurface = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedOnSurfaceVariant = androidx.compose.ui.graphics.Color.Unspecified
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = themeMode,
+                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
+                dynamicColor = false,
+                blurAnimationEnabled = false
+            ) {
+                capturedPrimary = MaterialTheme.colorScheme.primary
+                capturedBg = MaterialTheme.colorScheme.background
+                capturedSurface = MaterialTheme.colorScheme.surface
+                capturedOnSurface = MaterialTheme.colorScheme.onSurface
+                capturedOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(PacketMeshLightPrimary, capturedPrimary)
+        assertEquals(PacketMeshLightBg, capturedBg)
+        assertTrue(wcagContrastRatio(capturedOnSurface, capturedSurface) >= 12f)
+        assertTrue(wcagContrastRatio(capturedOnSurfaceVariant, capturedSurface) >= 7f)
+
+        themeMode = ThemeMode.DARK
+        composeRule.waitForIdle()
+        assertEquals(PacketMeshDarkPrimary, capturedPrimary)
+        assertEquals(PacketMeshDarkBg, capturedBg)
+        assertTrue(wcagContrastRatio(capturedOnSurface, capturedSurface) >= 12f)
+        assertTrue(wcagContrastRatio(capturedOnSurfaceVariant, capturedSurface) >= 7f)
     }
 }

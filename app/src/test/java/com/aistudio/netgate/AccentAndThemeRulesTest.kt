@@ -22,11 +22,12 @@ class AccentAndThemeRulesTest {
             NetGateThemeStyle.MIDNIGHT_GLASS,
             NetGateThemeStyle.COSMIC_NEBULA
         ).forEach { style ->
-            assertEquals(NetGateThemeStyle.NETGATE_DEFAULT, style.behavior)
+            assertEquals(NetGateThemeStyle.CYBER_SLATE, style.behavior)
             assertTrue(style.isFuturisticPalette)
         }
         listOf(
             NetGateThemeStyle.NETGATE_DEFAULT,
+            NetGateThemeStyle.CYBER_SLATE,
             NetGateThemeStyle.LIQUID_OBSIDIAN,
             NetGateThemeStyle.MATERIAL_3_EXPRESSIVE,
             NetGateThemeStyle.MATERIAL_YOU_LITE
@@ -44,7 +45,9 @@ class AccentAndThemeRulesTest {
         }
         assertTrue(liquidGlassActive(NetGateThemeStyle.LIQUID_OBSIDIAN, BlurEngineStyle.LIQUID_GLASS))
         assertTrue(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.LIQUID_GLASS))
+        assertTrue(liquidGlassActive(NetGateThemeStyle.CYBER_SLATE, BlurEngineStyle.LIQUID_GLASS))
         assertFalse(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.MORPH))
+        assertFalse(liquidGlassActive(NetGateThemeStyle.CYBER_SLATE, BlurEngineStyle.MORPH))
         assertFalse(liquidGlassActive(NetGateThemeStyle.MATERIAL_YOU_LITE, BlurEngineStyle.LIQUID_GLASS))
         assertEquals("Liquid Glass", BlurEngineStyle.LIQUID_GLASS.title)
         assertEquals("Morph Glass", BlurEngineStyle.MORPH.title)

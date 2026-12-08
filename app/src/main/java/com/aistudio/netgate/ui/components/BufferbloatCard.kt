@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -235,16 +236,21 @@ private fun BufferbloatGraph(
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
 
-    val infinite = rememberInfiniteTransition(label = "bb_wave_phase")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "bb_phase"
-    )
+    val shouldAnimate = mode == BufferbloatGraphMode.RUNNING && !reducedMotion
+    val phase by if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "bb_wave_phase")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "bb_phase"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
 
     Canvas(
         modifier = Modifier

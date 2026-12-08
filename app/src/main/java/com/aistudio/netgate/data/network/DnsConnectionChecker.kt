@@ -5,6 +5,7 @@ import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.DnsCheckState
 import com.aistudio.netgate.data.model.DnsServerIdentity
+import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.countryCodeToFlagEmoji
@@ -173,6 +174,7 @@ object DnsConnectionChecker {
             prefs.isAdBlockerEnabled ||
                 prefs.websiteFilterMode != WebsiteFilterMode.OFF ||
                 prefs.isHttpsProxyEnabled ||
+                prefs.dpiBypassMode != DpiBypassMode.OFF ||
                 prefs.isSafeSearchEnabled ||
                 prefs.youtubeRestrictedMode.targetHost != null ||
                 prefs.isYoutubeAdBlockEnabled ||

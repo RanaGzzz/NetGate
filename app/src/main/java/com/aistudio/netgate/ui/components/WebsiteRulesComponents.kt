@@ -58,6 +58,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -297,24 +298,26 @@ fun WebsiteRulesSubTabsBar(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
-        val sectionTabItems = ruleSections.map { section ->
-            val count = when (section) {
-                WebsiteTabSection.BLOCKLIST -> blocklistCount
-                WebsiteTabSection.WHITELIST -> whitelistCount
-                WebsiteTabSection.ALLOWED_APPS -> allowedAppsCount
-                else -> 0
+        val sectionTabItems = remember(blocklistCount, whitelistCount, allowedAppsCount) {
+            ruleSections.map { section ->
+                val count = when (section) {
+                    WebsiteTabSection.BLOCKLIST -> blocklistCount
+                    WebsiteTabSection.WHITELIST -> whitelistCount
+                    WebsiteTabSection.ALLOWED_APPS -> allowedAppsCount
+                    else -> 0
+                }
+                val (activeIcon, inactiveIcon) = when (section) {
+                    WebsiteTabSection.BLOCKLIST -> Icons.Rounded.Block to Icons.Outlined.Block
+                    WebsiteTabSection.WHITELIST -> Icons.Rounded.GppGood to Icons.Outlined.GppGood
+                    else -> Icons.Rounded.Apps to Icons.Outlined.Apps
+                }
+                GlassTabItem(
+                    label = "${section.label} ($count)",
+                    testTag = "website_section_tab_${section.name.lowercase()}",
+                    activeIcon = activeIcon,
+                    inactiveIcon = inactiveIcon
+                )
             }
-            val (activeIcon, inactiveIcon) = when (section) {
-                WebsiteTabSection.BLOCKLIST -> Icons.Rounded.Block to Icons.Outlined.Block
-                WebsiteTabSection.WHITELIST -> Icons.Rounded.GppGood to Icons.Outlined.GppGood
-                else -> Icons.Rounded.Apps to Icons.Outlined.Apps
-            }
-            GlassTabItem(
-                label = "${section.label} ($count)",
-                testTag = "website_section_tab_${section.name.lowercase()}",
-                activeIcon = activeIcon,
-                inactiveIcon = inactiveIcon
-            )
         }
         GlassTabs(
             items = sectionTabItems,
@@ -908,16 +911,19 @@ fun ManualDomainEntryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
-            // One swipeable row; each site keeps its full domain and a brand-coloured "+".
-            GlassTabs(
-                items = QUICK_SUGGESTED_SITES.map { (domain, brand) ->
+            val quickSuggestedItems = remember {
+                QUICK_SUGGESTED_SITES.map { (domain, brand) ->
                     GlassTabItem(
                         label = domain,
                         activeIcon = Icons.Rounded.Add,
                         accentColor = brand,
                         testTag = "quick_domain_$domain"
                     )
-                },
+                }
+            }
+            // One swipeable row; each site keeps its full domain and a brand-coloured "+".
+            GlassTabs(
+                items = quickSuggestedItems,
                 selectedIndex = -1,
                 onSelect = { index -> onQuickAddDomain(QUICK_SUGGESTED_DOMAINS[index], defaultTargetIsWhitelist) },
                 variant = GlassTabVariant.CHIP,
@@ -944,14 +950,17 @@ fun RecentBlockedDomainsCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
-            GlassChipFlowGroup(
-                items = domains.map { domain ->
+            val recentDomainItems = remember(domains) {
+                domains.map { domain ->
                     GlassTabItem(
                         label = domain,
                         activeIcon = Icons.Rounded.VerifiedUser,
                         contentDescription = "Allow $domain"
                     )
-                },
+                }
+            }
+            GlassChipFlowGroup(
+                items = recentDomainItems,
                 selectedIndex = null,
                 onSelect = { index -> onAllowDomain(domains[index]) },
                 showContainerTrack = true,
@@ -990,6 +999,9 @@ fun WebsiteRuleRow(
         shape = RoundedCornerShape(18.dp),
         borderBrushOverride = borderBrush,
         borderAccent = if (rule.isEnabled && borderBrush == null) accent.copy(alpha = 0.45f) else null,
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("website_rule_row_${rule.domain}")
@@ -1183,6 +1195,9 @@ private fun AllowedBypassAppRow(
         shape = RoundedCornerShape(18.dp),
         tintColor = if (isBypassEnabled) WifiAccent.copy(alpha = 0.12f) else null,
         borderAccent = if (isBypassEnabled) WifiAccent.copy(alpha = 0.55f) else null,
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))

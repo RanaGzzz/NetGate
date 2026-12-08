@@ -3,7 +3,7 @@ package com.aistudio.netgate.ui.theme
 import android.content.ComponentCallbacks
 import android.content.res.Configuration
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,8 +21,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.composed
@@ -108,6 +111,70 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerHighest = SlateSurfaceHighestLight,
     outline = SlateOutlineLight,
     outlineVariant = Color(0xFFE2E8F0)
+)
+
+private val PacketMeshDarkColorScheme = darkColorScheme(
+    primary = PacketMeshDarkPrimary,
+    onPrimary = PacketMeshDarkOnPrimary,
+    primaryContainer = PacketMeshDarkPrimaryContainer,
+    onPrimaryContainer = PacketMeshDarkOnPrimaryContainer,
+    secondary = PacketMeshDarkSecondary,
+    onSecondary = PacketMeshDarkOnSecondary,
+    secondaryContainer = PacketMeshDarkSecondaryContainer,
+    onSecondaryContainer = PacketMeshDarkOnSecondaryContainer,
+    tertiary = PacketMeshDarkTertiary,
+    onTertiary = PacketMeshDarkOnTertiary,
+    tertiaryContainer = PacketMeshDarkTertiaryContainer,
+    onTertiaryContainer = PacketMeshDarkOnTertiaryContainer,
+    error = BlockedRedBright,
+    onError = Color(0xFF3B0609),
+    errorContainer = BlockedRedContainerDark,
+    onErrorContainer = BlockedRedBright,
+    background = PacketMeshDarkBg,
+    onBackground = PacketMeshDarkInk,
+    surface = PacketMeshDarkSurface,
+    onSurface = PacketMeshDarkInk,
+    surfaceVariant = PacketMeshDarkSurfaceVariant,
+    onSurfaceVariant = PacketMeshDarkInkVariant,
+    surfaceContainerLowest = PacketMeshDarkSurfaceLowest,
+    surfaceContainerLow = PacketMeshDarkSurfaceLow,
+    surfaceContainer = PacketMeshDarkSurfaceContainer,
+    surfaceContainerHigh = PacketMeshDarkSurfaceHigh,
+    surfaceContainerHighest = PacketMeshDarkSurfaceHighest,
+    outline = PacketMeshDarkOutline,
+    outlineVariant = PacketMeshDarkOutlineVariant
+)
+
+private val PacketMeshLightColorScheme = lightColorScheme(
+    primary = PacketMeshLightPrimary,
+    onPrimary = Color.White,
+    primaryContainer = PacketMeshLightPrimaryContainer,
+    onPrimaryContainer = PacketMeshLightOnPrimaryContainer,
+    secondary = PacketMeshLightSecondary,
+    onSecondary = Color.White,
+    secondaryContainer = PacketMeshLightSecondaryContainer,
+    onSecondaryContainer = PacketMeshLightOnSecondaryContainer,
+    tertiary = PacketMeshLightTertiary,
+    onTertiary = Color.White,
+    tertiaryContainer = PacketMeshLightTertiaryContainer,
+    onTertiaryContainer = PacketMeshLightOnTertiaryContainer,
+    error = BlockedRed,
+    onError = Color.White,
+    errorContainer = BlockedRedContainerLight,
+    onErrorContainer = Color(0xFF991B1B),
+    background = PacketMeshLightBg,
+    onBackground = PacketMeshLightInk,
+    surface = PacketMeshLightSurface,
+    onSurface = PacketMeshLightInk,
+    surfaceVariant = PacketMeshLightSurfaceVariant,
+    onSurfaceVariant = PacketMeshLightInkVariant,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = PacketMeshLightSurfaceLow,
+    surfaceContainer = PacketMeshLightSurfaceContainer,
+    surfaceContainerHigh = PacketMeshLightSurfaceHigh,
+    surfaceContainerHighest = PacketMeshLightSurfaceHighest,
+    outline = PacketMeshLightOutline,
+    outlineVariant = PacketMeshLightOutlineVariant
 )
 
 private val LiquidGlassDarkColorScheme = darkColorScheme(
@@ -306,7 +373,14 @@ val AppShapes = Shapes(
 
 private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
     return when (style) {
-        NetGateThemeStyle.NETGATE_DEFAULT,
+        NetGateThemeStyle.NETGATE_DEFAULT -> Shapes(
+            extraSmall = RoundedCornerShape(10.dp),
+            small = RoundedCornerShape(14.dp),
+            medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(22.dp),
+            extraLarge = RoundedCornerShape(28.dp)
+        )
+        NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> AppShapes
         NetGateThemeStyle.LIQUID_OBSIDIAN -> Shapes(
@@ -339,74 +413,101 @@ private fun animateColorSchemeCrossFade(
     style: NetGateThemeStyle,
     reducedMotion: Boolean = false
 ): ColorScheme {
-    val colorSpring: androidx.compose.animation.core.FiniteAnimationSpec<Color> = if (reducedMotion) {
-        androidx.compose.animation.core.snap()
-    } else {
-        spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = if (style == NetGateThemeStyle.MATERIAL_YOU_LITE) Spring.StiffnessMedium else Spring.StiffnessMediumLow
-        )
-    }
-    val primary by animateColorAsState(target.primary, colorSpring, label = "themePrimary")
-    val onPrimary by animateColorAsState(target.onPrimary, colorSpring, label = "themeOnPrimary")
-    val primaryContainer by animateColorAsState(target.primaryContainer, colorSpring, label = "themePrimaryContainer")
-    val onPrimaryContainer by animateColorAsState(target.onPrimaryContainer, colorSpring, label = "themeOnPrimaryContainer")
-    val secondary by animateColorAsState(target.secondary, colorSpring, label = "themeSecondary")
-    val onSecondary by animateColorAsState(target.onSecondary, colorSpring, label = "themeOnSecondary")
-    val secondaryContainer by animateColorAsState(target.secondaryContainer, colorSpring, label = "themeSecondaryContainer")
-    val onSecondaryContainer by animateColorAsState(target.onSecondaryContainer, colorSpring, label = "themeOnSecondaryContainer")
-    val tertiary by animateColorAsState(target.tertiary, colorSpring, label = "themeTertiary")
-    val onTertiary by animateColorAsState(target.onTertiary, colorSpring, label = "themeOnTertiary")
-    val tertiaryContainer by animateColorAsState(target.tertiaryContainer, colorSpring, label = "themeTertiaryContainer")
-    val onTertiaryContainer by animateColorAsState(target.onTertiaryContainer, colorSpring, label = "themeOnTertiaryContainer")
-    val error by animateColorAsState(target.error, colorSpring, label = "themeError")
-    val onError by animateColorAsState(target.onError, colorSpring, label = "themeOnError")
-    val errorContainer by animateColorAsState(target.errorContainer, colorSpring, label = "themeErrorContainer")
-    val onErrorContainer by animateColorAsState(target.onErrorContainer, colorSpring, label = "themeOnErrorContainer")
-    val background by animateColorAsState(target.background, colorSpring, label = "themeBackground")
-    val onBackground by animateColorAsState(target.onBackground, colorSpring, label = "themeOnBackground")
-    val surface by animateColorAsState(target.surface, colorSpring, label = "themeSurface")
-    val onSurface by animateColorAsState(target.onSurface, colorSpring, label = "themeOnSurface")
-    val surfaceVariant by animateColorAsState(target.surfaceVariant, colorSpring, label = "themeSurfaceVariant")
-    val onSurfaceVariant by animateColorAsState(target.onSurfaceVariant, colorSpring, label = "themeOnSurfaceVariant")
-    val surfaceContainerLowest by animateColorAsState(target.surfaceContainerLowest, colorSpring, label = "themeSurfaceContainerLowest")
-    val surfaceContainerLow by animateColorAsState(target.surfaceContainerLow, colorSpring, label = "themeSurfaceContainerLow")
-    val surfaceContainer by animateColorAsState(target.surfaceContainer, colorSpring, label = "themeSurfaceContainer")
-    val surfaceContainerHigh by animateColorAsState(target.surfaceContainerHigh, colorSpring, label = "themeSurfaceContainerHigh")
-    val surfaceContainerHighest by animateColorAsState(target.surfaceContainerHighest, colorSpring, label = "themeSurfaceContainerHighest")
-    val outline by animateColorAsState(target.outline, colorSpring, label = "themeOutline")
-    val outlineVariant by animateColorAsState(target.outlineVariant, colorSpring, label = "themeOutlineVariant")
+    var fromScheme by remember { mutableStateOf(target) }
+    var activeTarget by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
 
-    return target.copy(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        secondary = secondary,
-        onSecondary = onSecondary,
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = onSecondaryContainer,
-        tertiary = tertiary,
-        onTertiary = onTertiary,
-        tertiaryContainer = tertiaryContainer,
-        onTertiaryContainer = onTertiaryContainer,
-        error = error,
-        onError = onError,
-        errorContainer = errorContainer,
-        onErrorContainer = onErrorContainer,
-        background = background,
-        onBackground = onBackground,
-        surface = surface,
-        onSurface = onSurface,
-        surfaceVariant = surfaceVariant,
-        onSurfaceVariant = onSurfaceVariant,
-        surfaceContainerLowest = surfaceContainerLowest,
-        surfaceContainerLow = surfaceContainerLow,
-        surfaceContainer = surfaceContainer,
-        surfaceContainerHigh = surfaceContainerHigh,
-        surfaceContainerHighest = surfaceContainerHighest,
-        outline = outline,
-        outlineVariant = outlineVariant
+    LaunchedEffect(target, style, reducedMotion) {
+        if (colorSchemesEqual(target, activeTarget)) return@LaunchedEffect
+        val currentT = progress.value.coerceIn(0f, 1f)
+        fromScheme = if (currentT >= 0.999f) activeTarget else lerpColorScheme(fromScheme, activeTarget, currentT)
+        activeTarget = target
+        if (reducedMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = if (style == NetGateThemeStyle.MATERIAL_YOU_LITE) Spring.StiffnessMedium else Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    val t = progress.value.coerceIn(0f, 1f)
+    return if (t >= 0.999f || reducedMotion || colorSchemesEqual(fromScheme, activeTarget)) {
+        target
+    } else {
+        lerpColorScheme(fromScheme, activeTarget, t)
+    }
+}
+
+private fun colorSchemesEqual(a: ColorScheme, b: ColorScheme): Boolean {
+    if (a === b) return true
+    return a.primary == b.primary &&
+        a.onPrimary == b.onPrimary &&
+        a.primaryContainer == b.primaryContainer &&
+        a.onPrimaryContainer == b.onPrimaryContainer &&
+        a.secondary == b.secondary &&
+        a.onSecondary == b.onSecondary &&
+        a.secondaryContainer == b.secondaryContainer &&
+        a.onSecondaryContainer == b.onSecondaryContainer &&
+        a.tertiary == b.tertiary &&
+        a.onTertiary == b.onTertiary &&
+        a.tertiaryContainer == b.tertiaryContainer &&
+        a.onTertiaryContainer == b.onTertiaryContainer &&
+        a.error == b.error &&
+        a.onError == b.onError &&
+        a.errorContainer == b.errorContainer &&
+        a.onErrorContainer == b.onErrorContainer &&
+        a.background == b.background &&
+        a.onBackground == b.onBackground &&
+        a.surface == b.surface &&
+        a.onSurface == b.onSurface &&
+        a.surfaceVariant == b.surfaceVariant &&
+        a.onSurfaceVariant == b.onSurfaceVariant &&
+        a.surfaceContainerLowest == b.surfaceContainerLowest &&
+        a.surfaceContainerLow == b.surfaceContainerLow &&
+        a.surfaceContainer == b.surfaceContainer &&
+        a.surfaceContainerHigh == b.surfaceContainerHigh &&
+        a.surfaceContainerHighest == b.surfaceContainerHighest &&
+        a.outline == b.outline &&
+        a.outlineVariant == b.outlineVariant
+}
+
+private fun lerpColorScheme(start: ColorScheme, stop: ColorScheme, fraction: Float): ColorScheme {
+    return stop.copy(
+        primary = lerp(start.primary, stop.primary, fraction),
+        onPrimary = lerp(start.onPrimary, stop.onPrimary, fraction),
+        primaryContainer = lerp(start.primaryContainer, stop.primaryContainer, fraction),
+        onPrimaryContainer = lerp(start.onPrimaryContainer, stop.onPrimaryContainer, fraction),
+        secondary = lerp(start.secondary, stop.secondary, fraction),
+        onSecondary = lerp(start.onSecondary, stop.onSecondary, fraction),
+        secondaryContainer = lerp(start.secondaryContainer, stop.secondaryContainer, fraction),
+        onSecondaryContainer = lerp(start.onSecondaryContainer, stop.onSecondaryContainer, fraction),
+        tertiary = lerp(start.tertiary, stop.tertiary, fraction),
+        onTertiary = lerp(start.onTertiary, stop.onTertiary, fraction),
+        tertiaryContainer = lerp(start.tertiaryContainer, stop.tertiaryContainer, fraction),
+        onTertiaryContainer = lerp(start.onTertiaryContainer, stop.onTertiaryContainer, fraction),
+        error = lerp(start.error, stop.error, fraction),
+        onError = lerp(start.onError, stop.onError, fraction),
+        errorContainer = lerp(start.errorContainer, stop.errorContainer, fraction),
+        onErrorContainer = lerp(start.onErrorContainer, stop.onErrorContainer, fraction),
+        background = lerp(start.background, stop.background, fraction),
+        onBackground = lerp(start.onBackground, stop.onBackground, fraction),
+        surface = lerp(start.surface, stop.surface, fraction),
+        onSurface = lerp(start.onSurface, stop.onSurface, fraction),
+        surfaceVariant = lerp(start.surfaceVariant, stop.surfaceVariant, fraction),
+        onSurfaceVariant = lerp(start.onSurfaceVariant, stop.onSurfaceVariant, fraction),
+        surfaceContainerLowest = lerp(start.surfaceContainerLowest, stop.surfaceContainerLowest, fraction),
+        surfaceContainerLow = lerp(start.surfaceContainerLow, stop.surfaceContainerLow, fraction),
+        surfaceContainer = lerp(start.surfaceContainer, stop.surfaceContainer, fraction),
+        surfaceContainerHigh = lerp(start.surfaceContainerHigh, stop.surfaceContainerHigh, fraction),
+        surfaceContainerHighest = lerp(start.surfaceContainerHighest, stop.surfaceContainerHighest, fraction),
+        outline = lerp(start.outline, stop.outline, fraction),
+        outlineVariant = lerp(start.outlineVariant, stop.outlineVariant, fraction)
     )
 }
 
@@ -466,56 +567,84 @@ fun NetGateTheme(
         ThemeMode.DARK -> true
     }
 
-    val dynamicPalette = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        null
+    val dynamicPalette = remember(context, dynamicColor, darkTheme) {
+        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            null
+        }
     }
 
-    val targetColorScheme = when (themeStyle) {
-        NetGateThemeStyle.LIQUID_OBSIDIAN -> {
-            val base = if (darkTheme) LiquidGlassDarkColorScheme else LiquidGlassLightColorScheme
-            if (dynamicPalette != null) {
-                base.copy(
-                    primary = dynamicPalette.primary,
-                    onPrimary = dynamicPalette.onPrimary,
-                    primaryContainer = dynamicPalette.primaryContainer,
-                    onPrimaryContainer = dynamicPalette.onPrimaryContainer,
-                    secondary = dynamicPalette.secondary,
-                    onSecondary = dynamicPalette.onSecondary,
-                    secondaryContainer = dynamicPalette.secondaryContainer,
-                    onSecondaryContainer = dynamicPalette.onSecondaryContainer,
-                    tertiary = dynamicPalette.tertiary,
-                    onTertiary = dynamicPalette.onTertiary,
-                    tertiaryContainer = dynamicPalette.tertiaryContainer,
-                    onTertiaryContainer = dynamicPalette.onTertiaryContainer
-                )
-            } else {
-                base
+    val targetColorScheme = remember(themeStyle, darkTheme, dynamicPalette) {
+        when (themeStyle) {
+            NetGateThemeStyle.LIQUID_OBSIDIAN -> {
+                val base = if (darkTheme) LiquidGlassDarkColorScheme else LiquidGlassLightColorScheme
+                if (dynamicPalette != null) {
+                    base.copy(
+                        primary = dynamicPalette.primary,
+                        onPrimary = dynamicPalette.onPrimary,
+                        primaryContainer = dynamicPalette.primaryContainer,
+                        onPrimaryContainer = dynamicPalette.onPrimaryContainer,
+                        secondary = dynamicPalette.secondary,
+                        onSecondary = dynamicPalette.onSecondary,
+                        secondaryContainer = dynamicPalette.secondaryContainer,
+                        onSecondaryContainer = dynamicPalette.onSecondaryContainer,
+                        tertiary = dynamicPalette.tertiary,
+                        onTertiary = dynamicPalette.onTertiary,
+                        tertiaryContainer = dynamicPalette.tertiaryContainer,
+                        onTertiaryContainer = dynamicPalette.onTertiaryContainer
+                    )
+                } else {
+                    base
+                }
             }
+            NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
+                dynamicPalette ?: if (darkTheme) ExpressiveDarkColorScheme else ExpressiveLightColorScheme
+            }
+            NetGateThemeStyle.MATERIAL_YOU_LITE -> {
+                dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
+            }
+            NetGateThemeStyle.NETGATE_DEFAULT -> {
+                val base = if (darkTheme) PacketMeshDarkColorScheme else PacketMeshLightColorScheme
+                if (dynamicPalette != null) {
+                    base.copy(
+                        primary = dynamicPalette.primary,
+                        onPrimary = dynamicPalette.onPrimary,
+                        primaryContainer = dynamicPalette.primaryContainer,
+                        onPrimaryContainer = dynamicPalette.onPrimaryContainer,
+                        secondary = dynamicPalette.secondary,
+                        onSecondary = dynamicPalette.onSecondary,
+                        secondaryContainer = dynamicPalette.secondaryContainer,
+                        onSecondaryContainer = dynamicPalette.onSecondaryContainer,
+                        tertiary = dynamicPalette.tertiary,
+                        onTertiary = dynamicPalette.onTertiary,
+                        tertiaryContainer = dynamicPalette.tertiaryContainer,
+                        onTertiaryContainer = dynamicPalette.onTertiaryContainer
+                    )
+                } else {
+                    base
+                }
+            }
+            NetGateThemeStyle.CYBER_SLATE -> {
+                dynamicPalette ?: if (darkTheme) CyberSlateDarkColorScheme else LightColorScheme
+            }
+            // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
+            NetGateThemeStyle.MIDNIGHT_GLASS,
+            NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
         }
-        NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
-            dynamicPalette ?: if (darkTheme) ExpressiveDarkColorScheme else ExpressiveLightColorScheme
-        }
-        NetGateThemeStyle.MATERIAL_YOU_LITE -> {
-            dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
-        }
-        NetGateThemeStyle.NETGATE_DEFAULT -> {
-            dynamicPalette ?: if (darkTheme) CyberSlateDarkColorScheme else LightColorScheme
-        }
-        // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
-        NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
     }
 
-    val reduceTransparency by rememberReduceTransparencyState()
+    val reduceTransparencyState = rememberReduceTransparencyState()
+    val reduceTransparency by reduceTransparencyState
+    val rootMotionActiveState = rememberMotionActive(true)
     val effectivePriority = resolveEffectivePerformancePriority(
         savedPriority = visualPerformancePriority,
         lowPowerMode = lowPowerMode,
         reduceTransparency = reduceTransparency,
         blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     )
-    val isReducedMotion = !blurAnimationEnabled || isSystemRemoveAnimationsEnabled(context)
+    val systemRemoveAnimations = remember(context) { isSystemRemoveAnimationsEnabled(context) }
+    val isReducedMotion = !blurAnimationEnabled || systemRemoveAnimations
 
     // Futuristic palettes behave exactly like Cyber Slate; only the colours differ.
     val behaviorStyle = themeStyle.behavior
@@ -546,6 +675,9 @@ fun NetGateTheme(
         LocalVisualPerformancePriority provides visualPerformancePriority,
         LocalEffectivePerformancePriority provides effectivePriority,
         LocalReducedMotion provides isReducedMotion,
+        LocalReduceTransparencyState provides reduceTransparencyState,
+        LocalMotionActiveState provides rootMotionActiveState,
+        LocalSystemRemoveAnimations provides systemRemoveAnimations,
         LocalNetGateHaptics provides netGateHaptics,
         LocalBlurEngineConfig provides BlurEngineConfig(
             style = blurEngineStyle,
@@ -566,37 +698,37 @@ fun NetGateTheme(
     }
 }
 
-// Cyber Slate dark color scheme: obsidian dark surfaces with emerald green, blue, and red hues
+// Restored original Cyber Slate dark color scheme: deep slate navy surfaces with emerald, sky blue, and violet hues
 val CyberSlateDarkColorScheme = darkColorScheme(
-    primary = md_theme_dark_primary,
-    onPrimary = md_theme_dark_onPrimary,
-    primaryContainer = EmeraldContainerDark,
-    onPrimaryContainer = md_theme_dark_primary,
-    secondary = md_theme_dark_secondary,
-    onSecondary = md_theme_dark_background,
-    secondaryContainer = EmeraldContainerDark,
-    onSecondaryContainer = md_theme_dark_secondary,
-    tertiary = md_theme_dark_tertiary,
-    onTertiary = md_theme_dark_background,
-    tertiaryContainer = BlockedRedContainerDark,
-    onTertiaryContainer = md_theme_dark_tertiary,
+    primary = EmeraldBright,
+    onPrimary = Color(0xFF002114),
+    primaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = EmeraldBright,
+    secondary = Color(0xFF0EA5E9),
+    onSecondary = Color(0xFF002638),
+    secondaryContainer = Color(0xFF0C2D42),
+    onSecondaryContainer = Color(0xFF0EA5E9),
+    tertiary = Color(0xFF8B5CF6),
+    onTertiary = Color(0xFF1E103D),
+    tertiaryContainer = Color(0xFF2B1C4E),
+    onTertiaryContainer = Color(0xFF8B5CF6),
     error = BlockedRedBright,
-    onError = md_theme_dark_background,
+    onError = Color(0xFF3B0609),
     errorContainer = BlockedRedContainerDark,
     onErrorContainer = BlockedRedBright,
-    background = md_theme_dark_background,
-    onBackground = md_theme_dark_onSurface,
-    surface = md_theme_dark_surface,
-    onSurface = md_theme_dark_onSurface,
-    surfaceVariant = md_theme_dark_surfaceVariant,
-    onSurfaceVariant = md_theme_dark_onSurfaceVariant,
-    surfaceContainerLowest = md_theme_dark_background,
-    surfaceContainerLow = md_theme_dark_surface,
-    surfaceContainer = md_theme_dark_surfaceVariant,
-    surfaceContainerHigh = md_theme_dark_surfaceVariant,
-    surfaceContainerHighest = md_theme_dark_surfaceVariant,
-    outline = md_theme_dark_outline,
-    outlineVariant = md_theme_dark_surfaceVariant
+    background = SlateBackgroundDark,
+    onBackground = TextPrimaryDark,
+    surface = SlateSurfaceDark,
+    onSurface = TextPrimaryDark,
+    surfaceVariant = SlateSurfaceElevatedDark,
+    onSurfaceVariant = TextSecondaryDark,
+    surfaceContainerLowest = Color(0xFF070B14),
+    surfaceContainerLow = SlateSurfaceDark,
+    surfaceContainer = SlateSurfaceElevatedDark,
+    surfaceContainerHigh = SlateSurfaceHighestDark,
+    surfaceContainerHighest = SlateSurfaceHighestDark,
+    outline = SlateOutlineDark,
+    outlineVariant = Color(0xFF1E293B)
 )
 
 @Composable

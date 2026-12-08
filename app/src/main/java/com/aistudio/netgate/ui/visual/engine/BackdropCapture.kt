@@ -63,14 +63,12 @@ fun nativeBackdropSourceModifier(layer: GraphicsLayer?, holder: NativeBackdropBl
     if (layer == null) return Modifier
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    return Modifier.drawWithContent {
-        holder?.currentFrameId = (holder.currentFrameId + 1)
-        layer.record(density, layoutDirection, IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))) {
-            this@drawWithContent.drawContent()
-        }
-        holder?.notifyBackdropUpdated()
-        drawContent()
-    }
+    return NativeBackdropSourceElement(
+        layer = layer,
+        holder = holder,
+        density = density,
+        layoutDirection = layoutDirection
+    )
 }
 
 @Composable
@@ -157,16 +155,39 @@ class NativeBackdropBlurHolder(
     private val consumerLock = Any()
     private val surfaceConsumers = LinkedHashMap<Any, ConsumerRegistration>()
     private val contentRecorders = LinkedHashMap<Any, () -> Unit>()
+    private val sourceRecorders = LinkedHashMap<Any, () -> Unit>()
     @Volatile
     var currentFrameId: Long = 0L
     @Volatile
     var currentContentFrameId: Long = 0L
 
-    fun registerConsumer(key: Any, includeContent: Boolean, invalidate: () -> Unit) {
+    fun hasConsumers(): Boolean = consumerCount > 0
+
+    fun registerSourceRecorder(key: Any, invalidate: () -> Unit) {
         synchronized(consumerLock) {
+            sourceRecorders[key] = invalidate
+        }
+    }
+
+    fun unregisterSourceRecorder(key: Any) {
+        synchronized(consumerLock) {
+            sourceRecorders.remove(key)
+        }
+    }
+
+    fun registerConsumer(key: Any, includeContent: Boolean, invalidate: () -> Unit) {
+        val sourcesToInvalidate: List<() -> Unit>
+        synchronized(consumerLock) {
+            val wasEmpty = surfaceConsumers.isEmpty()
             surfaceConsumers[key] = ConsumerRegistration(includeContent, invalidate)
             consumerCount = surfaceConsumers.size
+            sourcesToInvalidate = if (wasEmpty && sourceLayer.size.width <= 0) {
+                sourceRecorders.values.toList()
+            } else {
+                emptyList()
+            }
         }
+        sourcesToInvalidate.forEach { it() }
     }
 
     fun unregisterConsumer(key: Any) {
@@ -190,14 +211,14 @@ class NativeBackdropBlurHolder(
 
     fun notifyBackdropUpdated() {
         val targets = synchronized(consumerLock) {
-            surfaceConsumers.values.map { it.invalidate }
+            if (surfaceConsumers.isEmpty()) emptyList() else surfaceConsumers.values.map { it.invalidate }
         }
         targets.forEach { it() }
     }
 
     fun notifyContentUpdated() {
         val targets = synchronized(consumerLock) {
-            surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
+            if (surfaceConsumers.isEmpty()) emptyList() else surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
         }
         targets.forEach { it() }
     }
@@ -207,6 +228,7 @@ class NativeBackdropBlurHolder(
         val recorders: List<() -> Unit>
         val consumers: List<() -> Unit>
         synchronized(consumerLock) {
+            if (surfaceConsumers.isEmpty()) return
             recorders = contentRecorders.values.toList()
             consumers = surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
         }
@@ -360,8 +382,81 @@ class NativeBackdropBlurHolder(
         synchronized(consumerLock) {
             surfaceConsumers.clear()
             contentRecorders.clear()
+            sourceRecorders.clear()
             consumerCount = 0
         }
+    }
+}
+
+private data class NativeBackdropSourceElement(
+    val layer: GraphicsLayer,
+    val holder: NativeBackdropBlurHolder?,
+    val density: Density,
+    val layoutDirection: LayoutDirection
+) : ModifierNodeElement<NativeBackdropSourceNode>() {
+    override fun create(): NativeBackdropSourceNode = NativeBackdropSourceNode(
+        layer = layer,
+        holder = holder,
+        composeDensity = density,
+        layoutDirection = layoutDirection
+    )
+
+    override fun update(node: NativeBackdropSourceNode) {
+        node.updateState(layer, holder, density, layoutDirection)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "nativeBackdropSource"
+    }
+}
+
+private class NativeBackdropSourceNode(
+    private var layer: GraphicsLayer,
+    private var holder: NativeBackdropBlurHolder?,
+    private var composeDensity: Density,
+    private var layoutDirection: LayoutDirection
+) : Modifier.Node(), DrawModifierNode {
+
+    override fun onAttach() {
+        holder?.registerSourceRecorder(this) { invalidateDraw() }
+    }
+
+    override fun onDetach() {
+        holder?.unregisterSourceRecorder(this)
+    }
+
+    fun updateState(
+        newLayer: GraphicsLayer,
+        newHolder: NativeBackdropBlurHolder?,
+        newDensity: Density,
+        newLayoutDirection: LayoutDirection
+    ) {
+        if (holder !== newHolder) {
+            holder?.unregisterSourceRecorder(this)
+            holder = newHolder
+            if (isAttached) {
+                holder?.registerSourceRecorder(this) { invalidateDraw() }
+            }
+        }
+        layer = newLayer
+        composeDensity = newDensity
+        layoutDirection = newLayoutDirection
+    }
+
+    override fun ContentDrawScope.draw() {
+        val currentHolder = holder
+        if (currentHolder == null || currentHolder.hasConsumers()) {
+            currentHolder?.let { it.currentFrameId = it.currentFrameId + 1 }
+            val targetSize = IntSize(
+                size.width.toInt().coerceAtLeast(1),
+                size.height.toInt().coerceAtLeast(1)
+            )
+            layer.record(composeDensity, layoutDirection, targetSize) {
+                this@draw.drawContent()
+            }
+            currentHolder?.notifyBackdropUpdated()
+        }
+        drawContent()
     }
 }
 
@@ -421,16 +516,19 @@ private class NativeContentCaptureNode(
     }
 
     override fun ContentDrawScope.draw() {
-        val targetSize = IntSize(
-            size.width.toInt().coerceAtLeast(1),
-            size.height.toInt().coerceAtLeast(1)
-        )
-        layer.record(composeDensity, layoutDirection, targetSize) {
-            this@draw.drawContent()
-        }
-        holder?.let {
-            it.currentContentFrameId += 1
-            it.notifyContentUpdated()
+        val currentHolder = holder
+        if (currentHolder == null || currentHolder.hasConsumers()) {
+            val targetSize = IntSize(
+                size.width.toInt().coerceAtLeast(1),
+                size.height.toInt().coerceAtLeast(1)
+            )
+            layer.record(composeDensity, layoutDirection, targetSize) {
+                this@draw.drawContent()
+            }
+            currentHolder?.let {
+                it.currentContentFrameId += 1
+                it.notifyContentUpdated()
+            }
         }
         drawContent()
     }

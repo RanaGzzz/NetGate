@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -187,20 +188,25 @@ private fun PingMiniWave(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "pingWaveTransition")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isRunning) 1100 else 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pingWavePhase"
-    )
-
     val replyRtts = result?.probes
         ?.mapNotNull { (it.outcome as? PingProbeOutcome.Reply)?.let { _ -> it.rttMs?.toFloat() } }
         ?: emptyList()
+
+    val shouldAnimate = isRunning && !reducedMotion && replyRtts.size < 2
+    val phase by if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "pingWaveTransition")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pingWavePhase"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
 
     Canvas(modifier = modifier) {
         val w = size.width

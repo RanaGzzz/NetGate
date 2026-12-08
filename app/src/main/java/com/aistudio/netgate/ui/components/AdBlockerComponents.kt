@@ -640,12 +640,13 @@ fun HttpsFilteringProxyCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val isDarkMode = LocalIsDarkTheme.current
             if (collapsibleDetails) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AdStatPill(
                         label = "PROXY BLOCKED",
@@ -665,6 +666,61 @@ fun HttpsFilteringProxyCard(
                             .weight(1f)
                             .fillMaxHeight()
                     )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDarkMode) 0.36f else 0.72f),
+                    border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("NetGate Proxy", endpoint))
+                            onCopiedEndpoint(endpoint)
+                        }
+                        .testTag("copy_https_proxy_endpoint")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "LOCAL PROXY ENDPOINT",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = endpoint,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = WifiAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = WifiAccent.copy(alpha = if (isDarkMode) 0.18f else 0.12f),
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy $endpoint",
+                                    tint = WifiAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 Row(
@@ -741,8 +797,6 @@ fun HttpsFilteringProxyCard(
                     }
                 }
             }
-
-            val isDarkMode = LocalIsDarkTheme.current
             if (collapsibleDetails) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
@@ -842,44 +896,6 @@ fun HttpsFilteringProxyCard(
                             .fillMaxWidth()
                             .padding(12.dp)
                     ) {
-                    if (collapsibleDetails) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("NetGate Proxy", endpoint))
-                                    onCopiedEndpoint(endpoint)
-                                }
-                                .testTag("copy_https_proxy_endpoint")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "SNI Endpoint: $endpoint",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy $endpoint",
-                                    tint = primaryAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
 
                     Text(
                         text = "SNI Proxy Presets",
@@ -1110,6 +1126,9 @@ fun AdFilterListRow(
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
         borderAccent = if (item.isEnabled) accent.copy(alpha = 0.45f) else null,
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("ad_filter_list_row_${item.id}")
@@ -1214,91 +1233,98 @@ fun DnsLogsFilterCard(
     onSelectFilter: (DnsLogFilter) -> Unit,
     modifier: Modifier = Modifier,
     blockedCount: Int? = null,
-    allowedCount: Int? = null
+    allowedCount: Int? = null,
+    compactHeader: Boolean = false,
+    showFilterCounts: Boolean = false
 ) {
+    val isDark = LocalIsDarkTheme.current
     FrostedSurface(
-        shape = RoundedCornerShape(18.dp),
-        borderAccent = WifiAccent.copy(alpha = 0.4f),
+        shape = RoundedCornerShape(20.dp),
+        borderAccent = WifiAccent.copy(alpha = 0.36f),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Column(modifier = Modifier.padding(if (compactHeader) 12.dp else 14.dp)) {
+            if (!compactHeader) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Dns,
-                        contentDescription = null,
-                        tint = WifiAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Live DNS Query Log ($totalLogsCount)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (blockedCount != null && allowedCount != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = BlockedRed.copy(alpha = 0.14f)
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = WifiAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Live DNS Query Log ($totalLogsCount)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (blockedCount != null && allowedCount != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "$blockedCount Blocked",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BlockedRed,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = EmeraldPrimary.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = "$allowedCount Allowed",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldPrimary,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BlockedRed.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "$blockedCount Blocked",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BlockedRed,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = EmeraldPrimary.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "$allowedCount Allowed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldPrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tap Block or Allow on any lookup to customize your Website Rules instantly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Tap Block or Allow on any lookup to customize your Website Rules instantly.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.42f else 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = WifiAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1309,7 +1335,7 @@ fun DnsLogsFilterCard(
                     ) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search domains in DNS log…",
+                                text = "Search domains, apps, or rules…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1343,13 +1369,33 @@ fun DnsLogsFilterCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             val dnsFilters = DnsLogFilter.entries
-            GlassChipFlowGroup(
-                items = dnsFilters.map { filter ->
+            val dnsFilterItems = remember(dnsFilters, showFilterCounts, totalLogsCount, blockedCount, allowedCount) {
+                dnsFilters.map { filter ->
+                    val badge = if (showFilterCounts) {
+                        when (filter) {
+                            DnsLogFilter.ALL -> totalLogsCount.toString()
+                            DnsLogFilter.ADS_BLOCKED -> (blockedCount ?: 0).toString()
+                            DnsLogFilter.ALLOWED -> (allowedCount ?: 0).toString()
+                        }
+                    } else {
+                        null
+                    }
+                    val accentColor = when (filter) {
+                        DnsLogFilter.ALL -> WifiAccent
+                        DnsLogFilter.ADS_BLOCKED -> BlockedRed
+                        DnsLogFilter.ALLOWED -> EmeraldPrimary
+                    }
                     GlassTabItem(
                         label = filter.label,
+                        badgeText = badge,
+                        badgeColor = accentColor,
+                        accentColor = accentColor,
                         testTag = "dns_log_filter_${filter.name.lowercase()}"
                     )
-                },
+                }
+            }
+            GlassChipFlowGroup(
+                items = dnsFilterItems,
                 selectedIndex = dnsFilters.indexOf(selectedFilter).takeIf { it >= 0 },
                 onSelect = { index -> onSelectFilter(dnsFilters[index]) },
                 modifier = Modifier.fillMaxWidth()
@@ -1382,6 +1428,9 @@ fun DnsQueryLogRow(
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
         borderAccent = accent.copy(alpha = 0.35f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("dns_log_row_${entry.id}")

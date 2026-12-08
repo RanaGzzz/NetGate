@@ -300,27 +300,6 @@ data class FirewallUiState(
 
 class FirewallViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val startupEnrollmentChanged = com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)
-
-    init {
-        com.aistudio.netgate.security.SecurityEventLog.init(application)
-        val prefs = application.getSharedPreferences("netgate_biometric", android.content.Context.MODE_PRIVATE)
-        val wasAvailable = prefs.getBoolean("biometric_available", false)
-        val nowAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(application)
-        if (wasAvailable != nowAvailable) {
-            com.aistudio.netgate.security.SecurityEventLog.record(
-                "BIOMETRIC_AVAILABILITY_CHANGED",
-                "available=$nowAvailable"
-            )
-        }
-        if (nowAvailable && startupEnrollmentChanged) {
-            com.aistudio.netgate.security.SecurityEventLog.record(
-                "BIOMETRIC_ENROLLMENT_CHANGED",
-                "biometric enrollment changed"
-            )
-        }
-        prefs.edit().putBoolean("biometric_available", nowAvailable).apply()
-    }
 
     private val appContext: Application get() = getApplication()
 
@@ -338,6 +317,21 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     )
 
     private val nowMillisFlow = MutableStateFlow(System.currentTimeMillis())
+    val clockMillisFlow: StateFlow<Long> = nowMillisFlow.asStateFlow()
+    val liveTelemetryFlow: StateFlow<LiveNetworkTelemetry> = SystemNetworkMonitor.telemetryFlow
+    val appPreferencesFlow: StateFlow<FirewallPreferencesState> = repository.preferencesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = FirewallPreferencesState()
+    )
+    val vpnServiceRunningFlow: StateFlow<Boolean> = NetGateVpnService.runtimeState
+        .map { it.isServiceRunning }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
 
     /**
      * Whether the UI can currently see live throughput. Starts true for the first frame and is
@@ -355,13 +349,36 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val selectedPackagesFlow = MutableStateFlow<Set<String>>(emptySet())
     private val inspectedPackageFlow = MutableStateFlow<String?>(null)
     private val isSettingsOpenFlow = MutableStateFlow(false)
-    private val isAppLockedFlow = MutableStateFlow(
-        com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")
-    )
+    private val isAppLockedFlow = MutableStateFlow(false)
     val isAppLocked: StateFlow<Boolean> = isAppLockedFlow.asStateFlow()
     init {
-        if (startupEnrollmentChanged && com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")) {
-            lockApp()
+        viewModelScope.launch(Dispatchers.IO) {
+            val startupEnrollmentChanged =
+                com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)
+            com.aistudio.netgate.security.SecurityEventLog.init(application)
+            val prefs = application.getSharedPreferences(
+                "netgate_biometric",
+                android.content.Context.MODE_PRIVATE
+            )
+            val wasAvailable = prefs.getBoolean("biometric_available", false)
+            val nowAvailable =
+                com.aistudio.netgate.security.BiometricLockController.isAvailable(application)
+            if (wasAvailable != nowAvailable) {
+                com.aistudio.netgate.security.SecurityEventLog.record(
+                    "BIOMETRIC_AVAILABILITY_CHANGED",
+                    "available=$nowAvailable"
+                )
+            }
+            if (nowAvailable && startupEnrollmentChanged) {
+                com.aistudio.netgate.security.SecurityEventLog.record(
+                    "BIOMETRIC_ENROLLMENT_CHANGED",
+                    "biometric enrollment changed"
+                )
+            }
+            prefs.edit().putBoolean("biometric_available", nowAvailable).apply()
+            if (com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")) {
+                lockApp()
+            }
         }
     }
     fun lockApp() { isAppLockedFlow.value = true }
@@ -375,10 +392,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val speedTestRunner = SpeedTestRunner()
     private val speedTestStateFlow = MutableStateFlow(SpeedTestState())
     private var speedTestJob: Job? = null
-    private val connectionDetailsFlow = MutableStateFlow(repository.detectConnectionDetails())
+    private val connectionDetailsFlow = MutableStateFlow(ConnectionDetails())
 
     private val dataUsageSubTabFlow = MutableStateFlow(DataUsageSubTab.OVERVIEW)
-    private val hasUsageAccessFlow = MutableStateFlow(repository.hasUsageStatsPermission())
+    private val hasUsageAccessFlow = MutableStateFlow(false)
     private val isSyncingUsageFlow = MutableStateFlow(false)
     private val usageTimeRangeFlow = MutableStateFlow(UsageTimeRange.LAST_7D)
     private val usageChartModeFlow = MutableStateFlow(UsageChartMode.TOTAL)
@@ -557,7 +574,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun initHotspotAndWifiObservers() {
-        HotspotProxyManager.refreshEnvironment(getApplication())
+        viewModelScope.launch(Dispatchers.IO) {
+            HotspotProxyManager.refreshEnvironment(getApplication())
+        }
         viewModelScope.launch {
             repository.preferencesFlow.collect { prefs ->
                 HotspotProxyManager.updatePreferencesOnly(prefs)
@@ -744,11 +763,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val baseDataFlow = combine(
         computedAppsFlow,
         isLoadingAppsFlow,
-        nowMillisFlow,
         repository.preferencesFlow,
         NetGateVpnService.runtimeState
-    ) { (managedApps, filteredApps), loading, nowMs, prefs, vpnState ->
-        BaseSnapshot(managedApps, filteredApps, loading, nowMs, prefs, vpnState)
+    ) { (managedApps, filteredApps), loading, prefs, vpnState ->
+        BaseSnapshot(managedApps, filteredApps, loading, prefs, vpnState)
     }
 
     private val uiInteractionFlow = combine(
@@ -1089,10 +1107,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             currentDestinationFlow,
             usageStateFlow,
             websiteAndAdRepoFlow,
-            SystemNetworkMonitor.telemetryFlow,
             combine(hotspotAndIdleFlow, vpnGuardUiFlow) { hi, vg -> hi to vg }
-        ) { dest, usage, webAndAd, liveTelemetry, (hi, vpnGuard) ->
-            TailSnapshot(dest, usage, webAndAd, liveTelemetry, hi.first, hi.second, vpnGuard)
+        ) { dest, usage, webAndAd, (hi, vpnGuard) ->
+            TailSnapshot(dest, usage, webAndAd, hi.first, hi.second, vpnGuard)
         }
     ) { base, interaction, connDetails, sheets, tail ->
         val destination = tail.destination
@@ -1103,7 +1120,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val isSyncingAds = webAndAd.isSyncingAds
         val analytics = webAndAd.analytics
         val perfStats = webAndAd.perfStats
-        val liveTelemetry = tail.liveTelemetry
         val hotspotState = tail.hotspotProxyState
         val idleStatus = tail.wifiIdleStatus
         val vpnGuardState = tail.vpnGuardState
@@ -1201,7 +1217,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             speedTestState = sheets.speedTestState,
             dataUsageState = dataUsage,
             websiteBlockerState = websiteState,
-            liveTelemetry = liveTelemetry,
             hotspotProxyState = hotspotState,
             wifiIdleStatus = idleStatus,
             vpnGuardState = vpnGuardState,
@@ -1209,8 +1224,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             isChangelogOpen = sheets.diagnostics.isChangelogOpen,
             vpnDpiLogs = sheets.diagnostics.vpnDpiLogs,
             isVpnDpiLogsOpen = sheets.diagnostics.isVpnDpiLogsOpen,
-            vpnDpiLogsInitialCategory = sheets.diagnostics.vpnDpiLogsInitialCategory,
-            nowMillis = base.nowMillis
+            vpnDpiLogsInitialCategory = sheets.diagnostics.vpnDpiLogsInitialCategory
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1240,7 +1254,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             installedAppsFlow.value = apps
             isLoadingAppsFlow.value = false
             refreshConnectionDetails()
-            if (repository.hasUsageStatsPermission()) {
+            val hasUsage = withContext(Dispatchers.IO) {
+                repository.hasUsageStatsPermission()
+            }
+            if (hasUsage) {
                 hasUsageAccessFlow.value = true
                 syncDataUsageInternal(apps)
             }
@@ -1487,7 +1504,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         iconCache.get(packageName)?.let { return it }
         val drawable = repository.loadAppIcon(packageName) ?: return null
         val bitmap = withContext(Dispatchers.Default) {
-            drawable.toSafeBitmap(96).asImageBitmap()
+            drawable.toSafeBitmap(96).asImageBitmap().also { bmp ->
+                com.aistudio.netgate.ui.theme.computeAndCacheIconAccent(bmp)
+            }
         }
         iconCache.put(packageName, bitmap)
         return bitmap
@@ -3526,7 +3545,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val managedApps: List<ManagedApp>,
         val filteredApps: List<ManagedApp>,
         val loading: Boolean,
-        val nowMillis: Long,
         val prefs: FirewallPreferencesState,
         val vpnState: VpnRuntimeState
     )
@@ -3624,7 +3642,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val destination: AppDestination,
         val dataUsage: DataUsageUiState,
         val webAndAd: WebAndAdSnapshot,
-        val liveTelemetry: LiveNetworkTelemetry,
         val hotspotProxyState: HotspotProxyRuntimeState,
         val wifiIdleStatus: WifiIdleStatus,
         val vpnGuardState: VpnGuardUiState

@@ -60,9 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aistudio.netgate.data.model.VisualPerformancePriority
-import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
-import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
@@ -77,7 +74,6 @@ fun StartupSplashOverlay(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val blurConfig = LocalBlurEngineConfig.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val reducedMotion = LocalReducedMotion.current
     val primary = MaterialTheme.colorScheme.primary
@@ -201,19 +197,9 @@ fun StartupSplashOverlay(
             )
             .testTag("startup_splash_overlay")
     ) {
-        // Blurred radial aura synced with active BlurEngine style & priority
-        val splashBlurDp = if (effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) {
-            0.dp
-        } else {
-            (blurConfig.style.backdropRadiusDp.coerceAtLeast(36f) * effectivePriority.blurRadiusScale).dp
-        }
+        // Smooth radial aura synced with active theme accents without redundant full-screen blur passes
         Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .blurEngineBackdrop(
-                    radius = splashBlurDp,
-                    saturation = blurConfig.style.saturationBoost * effectivePriority.saturationBoostScale
-                )
+            modifier = Modifier.fillMaxSize()
         ) {
             val auraScale = 0.72f + 0.28f * emblemAlpha.value
             drawCircle(

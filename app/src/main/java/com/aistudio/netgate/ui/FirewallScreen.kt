@@ -156,7 +156,6 @@ import com.aistudio.netgate.ui.components.ExportRulesDialog
 import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.components.FloatingFrostedNavBar
-import com.aistudio.netgate.ui.components.autoMarquee
 import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedBackdrop
 import com.aistudio.netgate.ui.components.FrostedSurface
@@ -206,27 +205,9 @@ fun FirewallScreen(
     val settingsImportPending by viewModel.settingsImportPending.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
-    val appLockAreaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
-    val biometricAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
-    LaunchedEffect(appLockAreaProtected, biometricAvailable) {
-        if (appLockAreaProtected) viewModel.lockApp()
-    }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, appLockAreaProtected, biometricAvailable) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && appLockAreaProtected) {
-                if (com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(context)) {
-                    com.aistudio.netgate.security.SecurityEventLog.record(
-                        "BIOMETRIC_ENROLLMENT_CHANGED",
-                        "biometric enrollment changed"
-                    )
-                }
-                viewModel.lockApp()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val coroutineScope = rememberCoroutineScope()
+    var appLockAreaProtected by remember { mutableStateOf(false) }
+    var biometricAvailable by remember { mutableStateOf(false) }
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
     var showAdvancedProtection by rememberSaveable { mutableStateOf(false) }
     var showSelfTest by rememberSaveable { mutableStateOf(false) }
@@ -244,9 +225,40 @@ fun FirewallScreen(
     var isBackupRestoreDialogOpen by rememberSaveable { mutableStateOf(false) }
     var exportRulesPayload by rememberSaveable { mutableStateOf("") }
     var exportBackupPayload by rememberSaveable { mutableStateOf("") }
-    val coroutineScope = rememberCoroutineScope()
-    LaunchedEffect(appLockAreaProtected) {
-        if (!appLockAreaProtected) viewModel.unlockApp()
+    LaunchedEffect(context, showAdvancedProtection) {
+        val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock") to
+                com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+        }
+        appLockAreaProtected = protected
+        biometricAvailable = available
+        if (protected) viewModel.lockApp() else viewModel.unlockApp()
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val protected =
+                        com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
+                    val available =
+                        com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                    if (protected && com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(context)) {
+                        com.aistudio.netgate.security.SecurityEventLog.record(
+                            "BIOMETRIC_ENROLLMENT_CHANGED",
+                            "biometric enrollment changed"
+                        )
+                    }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        appLockAreaProtected = protected
+                        biometricAvailable = available
+                        if (protected) viewModel.lockApp() else viewModel.unlockApp()
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val selectAppDestination: (AppDestination) -> Unit = { dest ->
@@ -418,7 +430,7 @@ fun FirewallScreen(
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth().autoMarquee()
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                     Text(
                                         text = when (key) {
@@ -439,8 +451,7 @@ fun FirewallScreen(
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        // Long descriptions scroll sideways instead of being cropped.
-                                        modifier = Modifier.fillMaxWidth().autoMarquee()
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -731,6 +742,7 @@ fun FirewallScreen(
                                 )
                             } else when (targetTab.toAppDestination()) {
                                 AppDestination.DATA_USAGE -> {
+                                    val liveTelemetry by viewModel.liveTelemetryFlow.collectAsStateWithLifecycle()
                                     val scopedDataUsageState = when (targetTab) {
                                         BottomNavTabId.WIFI ->
                                             uiState.dataUsageState.copy(selectedSubTab = DataUsageSubTab.WIFI)
@@ -753,7 +765,7 @@ fun FirewallScreen(
                                     }
                                     DataUsageContent(
                                         state = scopedDataUsageState,
-                                        liveTelemetry = uiState.liveTelemetry,
+                                        liveTelemetry = liveTelemetry,
                                         isFirewallActive = isFirewallActive,
                                         isDeepMonitorEnabled = uiState.preferences.isDeepMonitorEnabled,
                                         isHttpsProxyActive = uiState.vpnRuntimeState.isHttpsProxyActive,
@@ -901,12 +913,13 @@ fun FirewallScreen(
                                     ) { _ ->
                                         viewModel.setHotspotProxyEnabled(true)
                                     }
+                                    val clockMillis by viewModel.clockMillisFlow.collectAsStateWithLifecycle()
                                     HotspotAndWifiContent(
                                         preferences = uiState.preferences,
                                         hotspotState = uiState.hotspotProxyState,
                                         connectionDetails = uiState.connectionDetails,
                                         idleStatus = uiState.wifiIdleStatus,
-                                        nowMillis = uiState.nowMillis,
+                                        nowMillis = clockMillis,
                                         onToggleHotspotProxy = { enabled ->
                                             if (enabled && !LocalNetworkPermission.isGranted(hotspotContext)) {
                                                 localNetworkLauncher.launch(LocalNetworkPermission.PERMISSION)
@@ -961,12 +974,13 @@ fun FirewallScreen(
                                 }
 
                                 AppDestination.VPN_GUARD -> {
+                                    val clockMillis by viewModel.clockMillisFlow.collectAsStateWithLifecycle()
                                     VpnGuardContent(
                                         state = uiState.vpnGuardState,
                                         allManagedApps = uiState.allManagedApps,
                                         isLocalFirewallActive = isFirewallActive,
                                         dpiBypassMode = uiState.vpnRuntimeState.dpiBypassMode,
-                                        nowMillis = uiState.nowMillis,
+                                        nowMillis = clockMillis,
                                         loadIcon = viewModel::getAppIconBitmap,
                                         onSelectSubTab = viewModel::selectVpnGuardSubTab,
                                         onSelectProfile = viewModel::selectVpnGuardProfile,
@@ -1000,8 +1014,9 @@ fun FirewallScreen(
                                 }
 
                                 AppDestination.SYSTEM_PERFORMANCE -> {
+                                    val liveTelemetry by viewModel.liveTelemetryFlow.collectAsStateWithLifecycle()
                                     SystemPerformanceContent(
-                                        uiState = uiState,
+                                        uiState = uiState.copy(liveTelemetry = liveTelemetry),
                                         onOpenSelfTest = { showSelfTest = true },
                                         onRequestEnableFirewall = onRequestEnableFirewall,
                                         onDisableFirewall = viewModel::disableFirewall,
@@ -1116,7 +1131,7 @@ fun FirewallScreen(
                                                     activeBlockedNowCount = uiState.vpnRuntimeState.blockedActivePackagesCount,
                                                     isAdBlockerEnabled = uiState.preferences.isAdBlockerEnabled,
                                                     blockedAdsCount = uiState.vpnRuntimeState.blockedAdsCount,
-                                                    liveTelemetry = uiState.liveTelemetry,
+                                                    liveTelemetryFlow = viewModel.liveTelemetryFlow,
                                                     isGlobalWifiBlocked = uiState.preferences.globalWifiBlocked,
                                                     isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
                                                     isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
@@ -1239,7 +1254,7 @@ fun FirewallScreen(
                                                             activeBlockedNowCount = uiState.vpnRuntimeState.blockedActivePackagesCount,
                                                             isAdBlockerEnabled = uiState.preferences.isAdBlockerEnabled,
                                                             blockedAdsCount = uiState.vpnRuntimeState.blockedAdsCount,
-                                                            liveTelemetry = uiState.liveTelemetry,
+                                                            liveTelemetryFlow = viewModel.liveTelemetryFlow,
                                                             isGlobalWifiBlocked = uiState.preferences.globalWifiBlocked,
                                                             isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
                                                             isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
@@ -1284,19 +1299,14 @@ fun FirewallScreen(
                                                             extraPadding = if (uiState.isSelectionMode) 56.dp else 0.dp
                                                         ),
                                                         headerContent = {
-                                                            Column(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .padding(bottom = 4.dp)
-                                                            ) {
-                                                                firewallHeaderBlock()
-                                                                Spacer(modifier = Modifier.height(10.dp))
-                                                                SearchAndFiltersBlock(
-                                                                    uiState = uiState,
-                                                                    onSearchQueryChange = viewModel::onSearchQueryChange,
-                                                                    onFilterModeChange = viewModel::onFilterModeChange
-                                                                )
-                                                            }
+                                                            firewallHeaderBlock()
+                                                        },
+                                                        searchFiltersContent = {
+                                                            SearchAndFiltersBlock(
+                                                                uiState = uiState,
+                                                                onSearchQueryChange = viewModel::onSearchQueryChange,
+                                                                onFilterModeChange = viewModel::onFilterModeChange
+                                                            )
                                                         }
                                                     )
                                                 } else {
@@ -1429,11 +1439,12 @@ fun FirewallScreen(
     }
 
     uiState.inspectedApp?.let { inspected ->
+        val clockMillis by viewModel.clockMillisFlow.collectAsStateWithLifecycle()
         AppDetailBottomSheet(
             app = inspected,
             activeNetworkType = uiState.effectiveNetworkType,
             isFirewallActive = isFirewallActive,
-            nowMillis = uiState.nowMillis,
+            nowMillis = clockMillis,
             usage = uiState.dataUsageState.appItems.firstOrNull {
                 it.packageName == inspected.packageName
             },
@@ -1763,20 +1774,22 @@ private fun FirewallSegmentedTabToggle(
     modifier: Modifier = Modifier
 ) {
     val tabs = FirewallContentTab.entries
-    val tabItems = tabs.map { tab ->
-        when (tab) {
-            FirewallContentTab.ALL_APPS -> GlassTabItem(
-                label = "All Apps ($totalAppsCount)",
-                testTag = "firewall_tab_all_apps",
-                activeIcon = Icons.Rounded.Apps,
-                inactiveIcon = Icons.Outlined.Apps
-            )
-            FirewallContentTab.WEBSITES -> GlassTabItem(
-                label = "Websites",
-                testTag = "firewall_tab_websites",
-                activeIcon = Icons.Rounded.Public,
-                inactiveIcon = Icons.Outlined.Public
-            )
+    val tabItems = remember(totalAppsCount) {
+        tabs.map { tab ->
+            when (tab) {
+                FirewallContentTab.ALL_APPS -> GlassTabItem(
+                    label = "All Apps ($totalAppsCount)",
+                    testTag = "firewall_tab_all_apps",
+                    activeIcon = Icons.Rounded.Apps,
+                    inactiveIcon = Icons.Outlined.Apps
+                )
+                FirewallContentTab.WEBSITES -> GlassTabItem(
+                    label = "Websites",
+                    testTag = "firewall_tab_websites",
+                    activeIcon = Icons.Rounded.Public,
+                    inactiveIcon = Icons.Outlined.Public
+                )
+            }
         }
     }
     GlassTabs(
@@ -1856,19 +1869,26 @@ private fun SearchAndFiltersBlock(
             Spacer(modifier = Modifier.height(8.dp))
 
             val filterModes = AppFilterMode.entries
-            val filterChipItems = filterModes.map { mode ->
-                val count = when (mode) {
-                    AppFilterMode.ALL -> uiState.allManagedApps.size
-                    AppFilterMode.BLOCKED -> uiState.anyRestrictedCount
-                    AppFilterMode.WIFI_BLOCKED -> uiState.wifiBlockedCount
-                    AppFilterMode.DATA_BLOCKED -> uiState.dataBlockedCount
-                    AppFilterMode.ALLOWED -> uiState.allManagedApps.size - uiState.anyRestrictedCount
-                    AppFilterMode.TIMERS -> uiState.activeTimersCount
+            val totalCount = uiState.allManagedApps.size
+            val blockedCount = uiState.anyRestrictedCount
+            val wifiBlocked = uiState.wifiBlockedCount
+            val dataBlocked = uiState.dataBlockedCount
+            val timersCount = uiState.activeTimersCount
+            val filterChipItems = remember(totalCount, blockedCount, wifiBlocked, dataBlocked, timersCount) {
+                filterModes.map { mode ->
+                    val count = when (mode) {
+                        AppFilterMode.ALL -> totalCount
+                        AppFilterMode.BLOCKED -> blockedCount
+                        AppFilterMode.WIFI_BLOCKED -> wifiBlocked
+                        AppFilterMode.DATA_BLOCKED -> dataBlocked
+                        AppFilterMode.ALLOWED -> totalCount - blockedCount
+                        AppFilterMode.TIMERS -> timersCount
+                    }
+                    GlassTabItem(
+                        label = "${mode.label} ($count)",
+                        testTag = "filter_chip_${mode.name.lowercase()}"
+                    )
                 }
-                GlassTabItem(
-                    label = "${mode.label} ($count)",
-                    testTag = "filter_chip_${mode.name.lowercase()}"
-                )
             }
             GlassTabs(
                 items = filterChipItems,
@@ -1915,7 +1935,8 @@ private fun AppsCollectionContent(
     isGrid: Boolean,
     viewModel: FirewallViewModel,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    headerContent: (@Composable () -> Unit)? = null
+    headerContent: (@Composable () -> Unit)? = null,
+    searchFiltersContent: (@Composable () -> Unit)? = null
 ) {
     val isFirewallActive = uiState.preferences.isFirewallEnabled &&
         uiState.vpnRuntimeState.isServiceRunning &&
@@ -1925,6 +1946,9 @@ private fun AppsCollectionContent(
         Column(modifier = Modifier.fillMaxSize()) {
             headerContent?.let {
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { it() }
+            }
+            searchFiltersContent?.let {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { it() }
             }
             Box(
                 modifier = Modifier
@@ -1977,7 +2001,7 @@ private fun AppsCollectionContent(
                         isFirewallActive = isFirewallActive,
                         isSelectionMode = uiState.isSelectionMode,
                         isSelected = app.packageName in uiState.selectedPackages,
-                        nowMillis = uiState.nowMillis,
+                        clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
                         onToggleWifi = { viewModel.toggleWifiBlock(app) },
@@ -2023,6 +2047,11 @@ private fun AppsCollectionContent(
                     headerContent()
                 }
             }
+            if (searchFiltersContent != null) {
+                item(key = "header_search_filters", contentType = "search_filters") {
+                    searchFiltersContent()
+                }
+            }
 
             if (uiState.filteredApps.isEmpty()) {
                 item(key = "empty_placeholder", contentType = "empty") {
@@ -2049,7 +2078,7 @@ private fun AppsCollectionContent(
                         isFirewallActive = isFirewallActive,
                         isSelectionMode = uiState.isSelectionMode,
                         isSelected = app.packageName in uiState.selectedPackages,
-                        nowMillis = uiState.nowMillis,
+                        clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
                         onToggleWifi = { viewModel.toggleWifiBlock(app) },
@@ -2118,7 +2147,6 @@ private fun AppLockOverlay(
                 !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
             ) { Text("Unlock") }
         }
-    AppLockOverlay(isAppLocked = isAppLocked, context = context, viewModel = viewModel)
     }
 }
 

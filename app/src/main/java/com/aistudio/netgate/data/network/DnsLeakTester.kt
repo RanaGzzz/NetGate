@@ -6,6 +6,7 @@ import com.aistudio.netgate.data.model.DnsLeakCheckItem
 import com.aistudio.netgate.data.model.DnsLeakCheckStatus
 import com.aistudio.netgate.data.model.DnsLeakTestState
 import com.aistudio.netgate.data.model.DnsLeakVerdict
+import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.VpnRuntimeState
@@ -66,7 +67,8 @@ object DnsLeakTester {
         val checks = mutableListOf<DnsLeakCheckItem>()
         val isVpnRunning = prefs.isFirewallEnabled && vpnState.isServiceRunning
         val isDnsProxyActive = isVpnRunning &&
-            (prefs.isAdBlockerEnabled || prefs.websiteFilterMode.name != "OFF" || prefs.isHttpsProxyEnabled)
+            (prefs.isAdBlockerEnabled || prefs.websiteFilterMode.name != "OFF" ||
+                prefs.isHttpsProxyEnabled || prefs.dpiBypassMode != DpiBypassMode.OFF)
 
         // 1. Local VPN DNS Tunnel Isolation
         when {

@@ -6,7 +6,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -21,11 +21,14 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.util.lerp as lerpFloat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -119,6 +122,9 @@ val LocalPerformanceMode = staticCompositionLocalOf { false }
 val LocalVisualPerformancePriority = staticCompositionLocalOf { VisualPerformancePriority.BALANCED }
 val LocalEffectivePerformancePriority = staticCompositionLocalOf { VisualPerformancePriority.BALANCED }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+internal val LocalReduceTransparencyState = staticCompositionLocalOf<State<Boolean>?> { null }
+internal val LocalMotionActiveState = staticCompositionLocalOf<State<Boolean>?> { null }
+internal val LocalSystemRemoveAnimations = staticCompositionLocalOf<Boolean?> { null }
 
 fun resolveEffectivePerformancePriority(
     savedPriority: VisualPerformancePriority,
@@ -233,7 +239,7 @@ fun BlurEngineStyle.liquidFrostDp(intensity: Float = 1f): Dp = when (this) {
     BlurEngineStyle.ULTRA_FROST -> (20f * intensity).dp
     BlurEngineStyle.FROSTED_GLASS -> (22f * intensity).dp
     BlurEngineStyle.MORPH -> (24f * intensity).dp
-    BlurEngineStyle.LIQUID_GLASS -> (24f * intensity).dp
+    BlurEngineStyle.LIQUID_GLASS -> (4.5f * intensity).dp
 }
 
 fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
@@ -243,7 +249,7 @@ fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
     BlurEngineStyle.ULTRA_FROST -> (15f * intensity).dp
     BlurEngineStyle.FROSTED_GLASS -> (16f * intensity).dp
     BlurEngineStyle.MORPH -> (18f * intensity).dp
-    BlurEngineStyle.LIQUID_GLASS -> (18f * intensity).dp
+    BlurEngineStyle.LIQUID_GLASS -> (3.0f * intensity).dp
 }
 
 /**
@@ -253,6 +259,10 @@ fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
  */
 @Composable
 fun rememberMotionActive(animateMotion: Boolean): State<Boolean> {
+    if (!animateMotion) {
+        return remember { mutableStateOf(false) }
+    }
+    LocalMotionActiveState.current?.let { return it }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val initialReduced = remember(context) { isSystemRemoveAnimationsEnabled(context) }
@@ -320,6 +330,7 @@ fun isSystemReduceTransparencyEnabled(context: android.content.Context): Boolean
 
 @Composable
 fun rememberReduceTransparencyState(): State<Boolean> {
+    LocalReduceTransparencyState.current?.let { return it }
     val context = LocalContext.current
     val state = remember(context) { mutableStateOf(isSystemReduceTransparencyEnabled(context)) }
     DisposableEffect(context) {
@@ -446,9 +457,10 @@ fun useBlurStyle(
     val overlayLiquid = LocalOverlayLiquidState.current
     val resolvedLiquidState = if (useOverlayLiquid) overlayLiquid ?: backdropLiquid else backdropLiquid
 
-    val isReducedMotion = reducedMotionLocal || !config.animateMotion || remember(context) {
+    val systemRemovedAnimations = LocalSystemRemoveAnimations.current ?: remember(context) {
         isSystemRemoveAnimationsEnabled(context)
     }
+    val isReducedMotion = reducedMotionLocal || !config.animateMotion || systemRemovedAnimations
     val reduceTransparency by rememberReduceTransparencyState()
 
     val hasExplicitStyleOverride = styleOverride != null
@@ -605,46 +617,19 @@ fun useBlurStyle(
         minRatio = 4.5f
     )
 
-    val crossfadeColorSpec: FiniteAnimationSpec<Color> = if (isReducedMotion) {
-        snap<Color>()
-    } else {
-        tween<Color>(
-            durationMillis = styleTransitionMillis,
-            easing = FastOutSlowInEasing
-        )
-    }
-    val crossfadeDpSpec: FiniteAnimationSpec<Dp> = if (isReducedMotion) {
-        snap<Dp>()
-    } else {
-        tween<Dp>(
-            durationMillis = styleTransitionMillis,
-            easing = FastOutSlowInEasing
-        )
-    }
-
-    val containerBlurDp by animateDpAsState(targetContainerBlur, crossfadeDpSpec, label = "blurStyleContainerBlur")
-    val navBlurDp by animateDpAsState(targetNavBlur, crossfadeDpSpec, label = "blurStyleNavBlur")
-    val liquidFrostDp by animateDpAsState(targetLiquidFrost, crossfadeDpSpec, label = "blurStyleLiquidFrost")
-    val containerColor by animateColorAsState(targetContainerColor, crossfadeColorSpec, label = "blurStyleContainerBg")
-    val containerBorderColor by animateColorAsState(targetContainerBorderColor, crossfadeColorSpec, label = "blurStyleContainerBorder")
-    val menuColor by animateColorAsState(targetMenuColor, crossfadeColorSpec, label = "blurStyleMenuBg")
-    val menuBorderColor by animateColorAsState(targetMenuBorderColor, crossfadeColorSpec, label = "blurStyleMenuBorder")
-    val indicatorColor by animateColorAsState(targetIndicatorColor, crossfadeColorSpec, label = "blurStyleIndicatorBg")
-    val activeContentColor by animateColorAsState(targetActiveContentColor, crossfadeColorSpec, label = "blurStyleActiveFg")
-    val inactiveContentColor by animateColorAsState(targetInactiveContentColor, crossfadeColorSpec, label = "blurStyleInactiveFg")
-
     val targetSaturation = if (isBlurActive) {
         (effectiveStyle.saturationBoost * effectivePriority.saturationBoostScale).coerceIn(0.95f, 1.48f)
     } else {
         1f
     }
-    val saturation by animateFloatAsState(
-        targetValue = targetSaturation,
-        animationSpec = if (isReducedMotion) snap() else tween(styleTransitionMillis, easing = FastOutSlowInEasing),
-        label = "blurStyleSaturation"
+    val targetInactiveBadgeTextColor = resolveWcagAccessibleContentColor(
+        background = accentColor.copy(alpha = 0.16f).compositeOver(effectiveContainerBg),
+        preferred = accentColor,
+        secondaryFallback = targetInactiveContentColor,
+        minRatio = 4.5f
     )
 
-    return GlassBlurStyle(
+    val targetGlassStyle = GlassBlurStyle(
         blurStyle = effectiveStyle,
         themeStyle = themeStyle,
         isDark = isDark,
@@ -654,30 +639,91 @@ fun useBlurStyle(
         isPerformanceFallback = isPerformanceFallback,
         useFletchLiquid = useFletchLiquid,
         liquidState = resolvedLiquidState,
-        containerBlurDp = containerBlurDp,
-        navBlurDp = navBlurDp,
-        liquidFrostDp = liquidFrostDp,
-        saturation = saturation,
-        containerColor = containerColor,
-        containerBorderColor = containerBorderColor,
+        containerBlurDp = targetContainerBlur,
+        navBlurDp = targetNavBlur,
+        liquidFrostDp = targetLiquidFrost,
+        saturation = targetSaturation,
+        containerColor = targetContainerColor,
+        containerBorderColor = targetContainerBorderColor,
         containerBorderWidth = effectiveStyle.borderWidthDp.dp,
-        menuColor = menuColor,
-        menuBorderColor = menuBorderColor,
-        indicatorColor = indicatorColor,
-        activeContentColor = activeContentColor,
-        inactiveContentColor = inactiveContentColor,
-        activeBadgeBgColor = activeContentColor.copy(alpha = 0.20f),
-        activeBadgeTextColor = activeContentColor,
+        menuColor = targetMenuColor,
+        menuBorderColor = targetMenuBorderColor,
+        indicatorColor = targetIndicatorColor,
+        activeContentColor = targetActiveContentColor,
+        inactiveContentColor = targetInactiveContentColor,
+        activeBadgeBgColor = targetActiveContentColor.copy(alpha = 0.20f),
+        activeBadgeTextColor = targetActiveContentColor,
         inactiveBadgeBgColor = accentColor.copy(alpha = 0.16f),
-        inactiveBadgeTextColor = resolveWcagAccessibleContentColor(
-            background = accentColor.copy(alpha = 0.16f).compositeOver(effectiveContainerBg),
-            preferred = accentColor,
-            secondaryFallback = targetInactiveContentColor,
-            minRatio = 4.5f
-        ),
+        inactiveBadgeTextColor = targetInactiveBadgeTextColor,
         accentColor = accentColor,
         styleTransitionMillis = styleTransitionMillis,
         indicatorTransitionMillis = indicatorTransitionMillis
+    )
+
+    var fromStyle by remember { mutableStateOf(targetGlassStyle) }
+    var activeTarget by remember { mutableStateOf(targetGlassStyle) }
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(
+        targetContainerBlur,
+        targetNavBlur,
+        targetLiquidFrost,
+        targetSaturation,
+        targetContainerColor,
+        targetContainerBorderColor,
+        targetMenuColor,
+        targetMenuBorderColor,
+        targetIndicatorColor,
+        targetActiveContentColor,
+        targetInactiveContentColor,
+        effectiveStyle,
+        themeStyle,
+        isDark,
+        isBlurActive,
+        useFletchLiquid,
+        resolvedLiquidState,
+        accentColor,
+        isReducedMotion
+    ) {
+        if (targetGlassStyle == activeTarget) return@LaunchedEffect
+        val t = progress.value.coerceIn(0f, 1f)
+        fromStyle = if (t >= 0.999f) activeTarget else lerpGlassBlurStyle(fromStyle, activeTarget, t)
+        activeTarget = targetGlassStyle
+        if (isReducedMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = styleTransitionMillis, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val t = progress.value.coerceIn(0f, 1f)
+    return if (t >= 0.999f || isReducedMotion || fromStyle == activeTarget) {
+        targetGlassStyle
+    } else {
+        lerpGlassBlurStyle(fromStyle, activeTarget, t)
+    }
+}
+
+private fun lerpGlassBlurStyle(start: GlassBlurStyle, stop: GlassBlurStyle, fraction: Float): GlassBlurStyle {
+    val activeFg = lerp(start.activeContentColor, stop.activeContentColor, fraction)
+    return stop.copy(
+        containerBlurDp = lerpDp(start.containerBlurDp, stop.containerBlurDp, fraction),
+        navBlurDp = lerpDp(start.navBlurDp, stop.navBlurDp, fraction),
+        liquidFrostDp = lerpDp(start.liquidFrostDp, stop.liquidFrostDp, fraction),
+        saturation = lerpFloat(start.saturation, stop.saturation, fraction),
+        containerColor = lerp(start.containerColor, stop.containerColor, fraction),
+        containerBorderColor = lerp(start.containerBorderColor, stop.containerBorderColor, fraction),
+        menuColor = lerp(start.menuColor, stop.menuColor, fraction),
+        menuBorderColor = lerp(start.menuBorderColor, stop.menuBorderColor, fraction),
+        indicatorColor = lerp(start.indicatorColor, stop.indicatorColor, fraction),
+        activeContentColor = activeFg,
+        inactiveContentColor = lerp(start.inactiveContentColor, stop.inactiveContentColor, fraction),
+        activeBadgeBgColor = activeFg.copy(alpha = 0.20f),
+        activeBadgeTextColor = activeFg
     )
 }
 

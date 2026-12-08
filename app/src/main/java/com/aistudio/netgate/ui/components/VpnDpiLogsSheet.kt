@@ -754,6 +754,9 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
         borderAccent = accent.copy(alpha = if (entry.level == AppLogLevel.CRASH) 0.55f else 0.34f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -900,6 +903,9 @@ private fun VpnDpiLogRow(entry: VpnDpiLogEntry) {
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
         borderAccent = accent.copy(alpha = 0.38f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_dpi_log_row_${entry.id}")

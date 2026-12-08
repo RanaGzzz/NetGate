@@ -78,6 +78,7 @@ import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.HttpsFilteringProxyCard
+import com.aistudio.netgate.ui.components.LiveLogsStreamHeroCard
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
@@ -381,72 +382,13 @@ fun SniDpiContent(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "live_logs_header") {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Filter Log (Live Feed)",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${state.dnsQueryLogs.size} events",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = onOpenDpiLogs,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(44.dp)
-                                                .testTag("sni_dpi_open_vpn_logs_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Terminal,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("VPN & DPI", maxLines = 1, softWrap = false)
-                                        }
-                                        if (state.dnsQueryLogs.isNotEmpty()) {
-                                            OutlinedButton(
-                                                onClick = onClearDnsLogs,
-                                                shape = RoundedCornerShape(12.dp),
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(44.dp)
-                                                    .testTag("clear_dns_logs_button")
-                                            ) {
-                                                Text(
-                                                    text = "Clear (${state.dnsQueryLogs.size})",
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                LiveLogsStreamHeroCard(
+                                    totalLogsCount = state.dnsQueryLogs.size,
+                                    blockedCount = blockedLogCount,
+                                    allowedCount = allowedLogCount,
+                                    onClearLogs = onClearDnsLogs,
+                                    onOpenVpnDpiLogs = onOpenDpiLogs
+                                )
                             }
                             item(key = "dns_logs_filter") {
                                 DnsLogsFilterCard(
@@ -456,7 +398,9 @@ fun SniDpiContent(
                                     onSearchQueryChange = { logSearchQuery = it },
                                     onSelectFilter = { selectedLogFilter = it },
                                     blockedCount = blockedLogCount,
-                                    allowedCount = allowedLogCount
+                                    allowedCount = allowedLogCount,
+                                    compactHeader = true,
+                                    showFilterCounts = true
                                 )
                             }
                             if (filteredLogs.isEmpty()) {

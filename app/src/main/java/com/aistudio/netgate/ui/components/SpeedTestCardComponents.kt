@@ -376,16 +376,21 @@ private fun LiveThroughputWaveform(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "heroWaveTransition")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (state.isRunning) 1100 else 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "heroWavePhase"
-    )
+    val shouldAnimate = state.isRunning && !reducedMotion
+    val phase by if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "heroWaveTransition")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "heroWavePhase"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
 
     val waveColor = if (state.phase == SpeedTestPhase.UPLOAD) DataAccent else ToolsNeonCyan
 

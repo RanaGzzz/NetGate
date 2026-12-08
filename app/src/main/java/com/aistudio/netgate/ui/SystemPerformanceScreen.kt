@@ -103,12 +103,14 @@ fun SystemPerformanceContent(
         val bottomClearance = if (isWide) 24.dp else portraitBottomPadding
 
         Column(modifier = Modifier.fillMaxSize()) {
-            val tabItems = SystemPerfTab.entries.map { tab ->
-                GlassTabItem(
-                    label = tab.label,
-                    testTag = tab.testTag,
-                    showSelectedCheckmark = false
-                )
+            val tabItems = remember {
+                SystemPerfTab.entries.map { tab ->
+                    GlassTabItem(
+                        label = tab.label,
+                        testTag = tab.testTag,
+                        showSelectedCheckmark = false
+                    )
+                }
             }
             GlassTabs(
                 items = tabItems,
