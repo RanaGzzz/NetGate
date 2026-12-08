@@ -1,5 +1,18 @@
 # What's New — NetGate 3.10.1
 
+### Performance
+- **Lower memory use in the background:** Android memory-trim events now clear the DNS response cache and the GeoIP cache, and keep only the newest 100 in-app log entries.
+- **Fewer log screen updates:** a burst of log writes now updates the log screen at most every 250 ms. The full 500-entry buffer is still kept.
+- **Less work when the screen is not visible:** the uptime timer and the live system-performance pulse pause when the screen is not resumed.
+
+### Logging & Privacy
+- **Logcat runs only when needed:** collection starts when an app screen or a NetGate service is active, and stops when none remain. Services now report their start and stop.
+- **Safer diagnostics:** self-test reports and exported logs now replace hardware addresses and Wi-Fi network names with placeholders.
+
+### Lifecycle
+- **Cleaner component handling:** `MainActivity` is no longer exported, service log state follows service creation and destruction, and proxy pacing stops cleanly when its thread is interrupted.
+- **Update check fallback:** the GitHub update check now runs only when the OTA check fails.
+
 ### Maintenance
 - **Room migration coverage:** added exported schemas 1-9 and MigrationTestHelper tests for every step from 1 to 10 and the full chain.
 - **Release APK alignment report:** the release workflow now prints the 16 KB ELF alignment of each packaged `.so` file. The report does not fail the build.
