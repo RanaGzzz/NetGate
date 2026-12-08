@@ -697,11 +697,12 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setDpiBypassMode(mode: DpiBypassMode) {
+        // DPI Bypass and the SNI/HTTPS proxy are independent persisted toggles.
+        // The proxy server is still started at runtime when DPI Bypass is active
+        // (see PerAppFirewallEngine.effectiveHttpsProxy), so DPI Bypass does not
+        // need to mutate, or clobber, a manually configured SNI Proxy setting.
         context.firewallDataStore.edit { prefs ->
             prefs[Keys.DPI_BYPASS_MODE] = mode.name
-            if (mode != DpiBypassMode.OFF) {
-                prefs[Keys.IS_HTTPS_PROXY_ENABLED] = true
-            }
         }
     }
 
