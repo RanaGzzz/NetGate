@@ -206,27 +206,9 @@ fun FirewallScreen(
     val settingsImportPending by viewModel.settingsImportPending.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
-    val appLockAreaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
-    val biometricAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
-    LaunchedEffect(appLockAreaProtected, biometricAvailable) {
-        if (appLockAreaProtected) viewModel.lockApp()
-    }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, appLockAreaProtected, biometricAvailable) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && appLockAreaProtected) {
-                if (com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(context)) {
-                    com.aistudio.netgate.security.SecurityEventLog.record(
-                        "BIOMETRIC_ENROLLMENT_CHANGED",
-                        "biometric enrollment changed"
-                    )
-                }
-                viewModel.lockApp()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val coroutineScope = rememberCoroutineScope()
+    var appLockAreaProtected by remember { mutableStateOf(false) }
+    var biometricAvailable by remember { mutableStateOf(false) }
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
     var showAdvancedProtection by rememberSaveable { mutableStateOf(false) }
     var showSelfTest by rememberSaveable { mutableStateOf(false) }
@@ -244,9 +226,40 @@ fun FirewallScreen(
     var isBackupRestoreDialogOpen by rememberSaveable { mutableStateOf(false) }
     var exportRulesPayload by rememberSaveable { mutableStateOf("") }
     var exportBackupPayload by rememberSaveable { mutableStateOf("") }
-    val coroutineScope = rememberCoroutineScope()
-    LaunchedEffect(appLockAreaProtected) {
-        if (!appLockAreaProtected) viewModel.unlockApp()
+    LaunchedEffect(context, showAdvancedProtection) {
+        val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock") to
+                com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+        }
+        appLockAreaProtected = protected
+        biometricAvailable = available
+        if (protected) viewModel.lockApp() else viewModel.unlockApp()
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val protected =
+                        com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
+                    val available =
+                        com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                    if (protected && com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(context)) {
+                        com.aistudio.netgate.security.SecurityEventLog.record(
+                            "BIOMETRIC_ENROLLMENT_CHANGED",
+                            "biometric enrollment changed"
+                        )
+                    }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        appLockAreaProtected = protected
+                        biometricAvailable = available
+                        if (protected) viewModel.lockApp() else viewModel.unlockApp()
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val selectAppDestination: (AppDestination) -> Unit = { dest ->
@@ -2118,7 +2131,6 @@ private fun AppLockOverlay(
                 !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
             ) { Text("Unlock") }
         }
-    AppLockOverlay(isAppLocked = isAppLocked, context = context, viewModel = viewModel)
     }
 }
 

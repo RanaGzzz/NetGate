@@ -925,10 +925,10 @@ fun FrostedSurface(
     val isMorph = blurConfig.style == BlurEngineStyle.MORPH
     val reducedMotion = LocalReducedMotion.current
     val motionActive by rememberMotionActive(blurConfig.animateMotion)
-    val shouldAnimateDrift = motionActive && !reducedMotion &&
+    val shouldAnimateDrift = isMorph &&
+        motionActive && !reducedMotion &&
         !isPerformanceMode &&
         effectivePriority.allowContinuousBackgroundMotion &&
-        blurConfig.style != BlurEngineStyle.OFF &&
         themeStyle != NetGateThemeStyle.MATERIAL_YOU_LITE
     val driftProgressState = rememberLifecycleMotionProgress(
         active = shouldAnimateDrift,

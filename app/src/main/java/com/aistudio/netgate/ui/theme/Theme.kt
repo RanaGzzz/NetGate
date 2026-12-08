@@ -600,14 +600,17 @@ fun NetGateTheme(
         NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
     }
 
-    val reduceTransparency by rememberReduceTransparencyState()
+    val reduceTransparencyState = rememberReduceTransparencyState()
+    val reduceTransparency by reduceTransparencyState
+    val rootMotionActiveState = rememberMotionActive(true)
     val effectivePriority = resolveEffectivePerformancePriority(
         savedPriority = visualPerformancePriority,
         lowPowerMode = lowPowerMode,
         reduceTransparency = reduceTransparency,
         blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     )
-    val isReducedMotion = !blurAnimationEnabled || isSystemRemoveAnimationsEnabled(context)
+    val systemRemoveAnimations = remember(context) { isSystemRemoveAnimationsEnabled(context) }
+    val isReducedMotion = !blurAnimationEnabled || systemRemoveAnimations
 
     // Futuristic palettes behave exactly like Cyber Slate; only the colours differ.
     val behaviorStyle = themeStyle.behavior
@@ -638,6 +641,9 @@ fun NetGateTheme(
         LocalVisualPerformancePriority provides visualPerformancePriority,
         LocalEffectivePerformancePriority provides effectivePriority,
         LocalReducedMotion provides isReducedMotion,
+        LocalReduceTransparencyState provides reduceTransparencyState,
+        LocalMotionActiveState provides rootMotionActiveState,
+        LocalSystemRemoveAnimations provides systemRemoveAnimations,
         LocalNetGateHaptics provides netGateHaptics,
         LocalBlurEngineConfig provides BlurEngineConfig(
             style = blurEngineStyle,

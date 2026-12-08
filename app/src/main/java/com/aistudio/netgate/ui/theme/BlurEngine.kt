@@ -119,6 +119,9 @@ val LocalPerformanceMode = staticCompositionLocalOf { false }
 val LocalVisualPerformancePriority = staticCompositionLocalOf { VisualPerformancePriority.BALANCED }
 val LocalEffectivePerformancePriority = staticCompositionLocalOf { VisualPerformancePriority.BALANCED }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+internal val LocalReduceTransparencyState = staticCompositionLocalOf<State<Boolean>?> { null }
+internal val LocalMotionActiveState = staticCompositionLocalOf<State<Boolean>?> { null }
+internal val LocalSystemRemoveAnimations = staticCompositionLocalOf<Boolean?> { null }
 
 fun resolveEffectivePerformancePriority(
     savedPriority: VisualPerformancePriority,
@@ -253,6 +256,10 @@ fun BlurEngineStyle.navLiquidFrostDp(intensity: Float = 1f): Dp = when (this) {
  */
 @Composable
 fun rememberMotionActive(animateMotion: Boolean): State<Boolean> {
+    if (!animateMotion) {
+        return remember { mutableStateOf(false) }
+    }
+    LocalMotionActiveState.current?.let { return it }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val initialReduced = remember(context) { isSystemRemoveAnimationsEnabled(context) }
@@ -320,6 +327,7 @@ fun isSystemReduceTransparencyEnabled(context: android.content.Context): Boolean
 
 @Composable
 fun rememberReduceTransparencyState(): State<Boolean> {
+    LocalReduceTransparencyState.current?.let { return it }
     val context = LocalContext.current
     val state = remember(context) { mutableStateOf(isSystemReduceTransparencyEnabled(context)) }
     DisposableEffect(context) {
@@ -446,9 +454,10 @@ fun useBlurStyle(
     val overlayLiquid = LocalOverlayLiquidState.current
     val resolvedLiquidState = if (useOverlayLiquid) overlayLiquid ?: backdropLiquid else backdropLiquid
 
-    val isReducedMotion = reducedMotionLocal || !config.animateMotion || remember(context) {
+    val systemRemovedAnimations = LocalSystemRemoveAnimations.current ?: remember(context) {
         isSystemRemoveAnimationsEnabled(context)
     }
+    val isReducedMotion = reducedMotionLocal || !config.animateMotion || systemRemovedAnimations
     val reduceTransparency by rememberReduceTransparencyState()
 
     val hasExplicitStyleOverride = styleOverride != null

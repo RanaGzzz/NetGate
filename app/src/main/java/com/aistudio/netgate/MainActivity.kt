@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,7 +106,7 @@ class MainActivity : FragmentActivity() {
                     LocalBottomNavConfig provides bottomNavConfig
                 ) {
                     val activeDarkTheme = com.aistudio.netgate.ui.theme.LocalIsDarkTheme.current
-                SideEffect {
+                LaunchedEffect(activeDarkTheme) {
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.auto(
                             android.graphics.Color.TRANSPARENT,
@@ -250,6 +250,16 @@ class MainActivity : FragmentActivity() {
                 }
 
                 var showStartupAnimation by rememberSaveable { mutableStateOf(true) }
+                var renderMainContent by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(showStartupAnimation) {
+                    if (!showStartupAnimation) {
+                        renderMainContent = true
+                    } else if (!renderMainContent) {
+                        withFrameNanos { }
+                        kotlinx.coroutines.delay(48L)
+                        renderMainContent = true
+                    }
+                }
                 var startupReplayNonce by remember { mutableIntStateOf(0) }
                 val activeThemeStyle = uiState.preferences.themeStyle
                 val effectivePriority = com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority.current
@@ -277,19 +287,21 @@ class MainActivity : FragmentActivity() {
                 )
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    FirewallScreen(
-                        viewModel = viewModel,
-                        onRequestEnableFirewall = requestEnableFirewall,
-                        onRequestToggleStatusBarSpeed = requestToggleStatusBarSpeed,
-                        onReplayStartupAnimation = {
-                            startupReplayNonce += 1
-                            showStartupAnimation = true
-                        },
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = contentScale
-                            scaleY = contentScale
-                        }
-                    )
+                    if (renderMainContent) {
+                        FirewallScreen(
+                            viewModel = viewModel,
+                            onRequestEnableFirewall = requestEnableFirewall,
+                            onRequestToggleStatusBarSpeed = requestToggleStatusBarSpeed,
+                            onReplayStartupAnimation = {
+                                startupReplayNonce += 1
+                                showStartupAnimation = true
+                            },
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = contentScale
+                                scaleY = contentScale
+                            }
+                        )
+                    }
 
                     GlassToastHost()
 

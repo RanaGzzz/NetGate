@@ -300,27 +300,6 @@ data class FirewallUiState(
 
 class FirewallViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val startupEnrollmentChanged = com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)
-
-    init {
-        com.aistudio.netgate.security.SecurityEventLog.init(application)
-        val prefs = application.getSharedPreferences("netgate_biometric", android.content.Context.MODE_PRIVATE)
-        val wasAvailable = prefs.getBoolean("biometric_available", false)
-        val nowAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(application)
-        if (wasAvailable != nowAvailable) {
-            com.aistudio.netgate.security.SecurityEventLog.record(
-                "BIOMETRIC_AVAILABILITY_CHANGED",
-                "available=$nowAvailable"
-            )
-        }
-        if (nowAvailable && startupEnrollmentChanged) {
-            com.aistudio.netgate.security.SecurityEventLog.record(
-                "BIOMETRIC_ENROLLMENT_CHANGED",
-                "biometric enrollment changed"
-            )
-        }
-        prefs.edit().putBoolean("biometric_available", nowAvailable).apply()
-    }
 
     private val appContext: Application get() = getApplication()
 
@@ -355,13 +334,36 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val selectedPackagesFlow = MutableStateFlow<Set<String>>(emptySet())
     private val inspectedPackageFlow = MutableStateFlow<String?>(null)
     private val isSettingsOpenFlow = MutableStateFlow(false)
-    private val isAppLockedFlow = MutableStateFlow(
-        com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")
-    )
+    private val isAppLockedFlow = MutableStateFlow(false)
     val isAppLocked: StateFlow<Boolean> = isAppLockedFlow.asStateFlow()
     init {
-        if (startupEnrollmentChanged && com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")) {
-            lockApp()
+        viewModelScope.launch(Dispatchers.IO) {
+            val startupEnrollmentChanged =
+                com.aistudio.netgate.security.BiometricEnrollmentChecker.hasEnrollmentChanged(application)
+            com.aistudio.netgate.security.SecurityEventLog.init(application)
+            val prefs = application.getSharedPreferences(
+                "netgate_biometric",
+                android.content.Context.MODE_PRIVATE
+            )
+            val wasAvailable = prefs.getBoolean("biometric_available", false)
+            val nowAvailable =
+                com.aistudio.netgate.security.BiometricLockController.isAvailable(application)
+            if (wasAvailable != nowAvailable) {
+                com.aistudio.netgate.security.SecurityEventLog.record(
+                    "BIOMETRIC_AVAILABILITY_CHANGED",
+                    "available=$nowAvailable"
+                )
+            }
+            if (nowAvailable && startupEnrollmentChanged) {
+                com.aistudio.netgate.security.SecurityEventLog.record(
+                    "BIOMETRIC_ENROLLMENT_CHANGED",
+                    "biometric enrollment changed"
+                )
+            }
+            prefs.edit().putBoolean("biometric_available", nowAvailable).apply()
+            if (com.aistudio.netgate.security.BiometricAreaSettings.isProtected(application, "app_lock")) {
+                lockApp()
+            }
         }
     }
     fun lockApp() { isAppLockedFlow.value = true }
@@ -375,10 +377,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val speedTestRunner = SpeedTestRunner()
     private val speedTestStateFlow = MutableStateFlow(SpeedTestState())
     private var speedTestJob: Job? = null
-    private val connectionDetailsFlow = MutableStateFlow(repository.detectConnectionDetails())
+    private val connectionDetailsFlow = MutableStateFlow(ConnectionDetails())
 
     private val dataUsageSubTabFlow = MutableStateFlow(DataUsageSubTab.OVERVIEW)
-    private val hasUsageAccessFlow = MutableStateFlow(repository.hasUsageStatsPermission())
+    private val hasUsageAccessFlow = MutableStateFlow(false)
     private val isSyncingUsageFlow = MutableStateFlow(false)
     private val usageTimeRangeFlow = MutableStateFlow(UsageTimeRange.LAST_7D)
     private val usageChartModeFlow = MutableStateFlow(UsageChartMode.TOTAL)
@@ -557,7 +559,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun initHotspotAndWifiObservers() {
-        HotspotProxyManager.refreshEnvironment(getApplication())
+        viewModelScope.launch(Dispatchers.IO) {
+            HotspotProxyManager.refreshEnvironment(getApplication())
+        }
         viewModelScope.launch {
             repository.preferencesFlow.collect { prefs ->
                 HotspotProxyManager.updatePreferencesOnly(prefs)
@@ -1240,7 +1244,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             installedAppsFlow.value = apps
             isLoadingAppsFlow.value = false
             refreshConnectionDetails()
-            if (repository.hasUsageStatsPermission()) {
+            val hasUsage = withContext(Dispatchers.IO) {
+                repository.hasUsageStatsPermission()
+            }
+            if (hasUsage) {
                 hasUsageAccessFlow.value = true
                 syncDataUsageInternal(apps)
             }
