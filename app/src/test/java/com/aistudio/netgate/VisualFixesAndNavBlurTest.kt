@@ -334,10 +334,10 @@ class VisualFixesAndNavBlurTest {
         }
         composeRule.waitForIdle()
 
-        assertEquals(Color(0xFF0B1120), resolvedBg)
+        assertEquals(Color(0xFF0A0F1E), resolvedBg)
         assertEquals(Color(0xFF34D399), resolvedPrimary)
-        assertEquals(Color(0xFF38BDF8), resolvedSecondary)
-        assertEquals(Color(0xFFA78BFA), resolvedTertiary)
+        assertEquals(Color(0xFF0EA5E9), resolvedSecondary)
+        assertEquals(Color(0xFF8B5CF6), resolvedTertiary)
     }
 
     @Test
