@@ -40,6 +40,7 @@ jobs:
           ls -l /dev/kvm
 
       - name: Run instrumentation smoke tests
+        timeout-minutes: 20
         uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
         with:
           api-level: 34
