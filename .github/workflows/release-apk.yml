@@ -204,6 +204,31 @@ jobs:
           export BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gradle :app:assembleRelease
 
+      - name: Report ELF alignment in release APKs
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          set -uo pipefail
+          SCRIPT="$RUNNER_TEMP/check_elf_alignment.sh"
+          curl -fsSL "https://android.googlesource.com/platform/system/extras/+/0f8316892f57713ab5f7970aaeb74d386b0191de/tools/check_elf_alignment.sh?format=TEXT" \
+            | base64 -d > "$SCRIPT"
+          chmod +x "$SCRIPT"
+          BUILD_TOOLS=$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"/build-tools/*/ 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$BUILD_TOOLS" ]; then
+            export PATH="${BUILD_TOOLS}:$PATH"
+          fi
+          shopt -s nullglob
+          APKS=(app/build/outputs/apk/release/*.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "No release APKs found; skipping ELF alignment report."
+            exit 0
+          fi
+          for APK in "${APKS[@]}"; do
+            echo "::group::ELF alignment: $(basename "$APK")"
+            "$SCRIPT" "$APK" || true
+            echo "::endgroup::"
+          done
+
       - name: Verify APK signatures and metadata
         env:
           EXPECTED_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}

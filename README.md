@@ -98,6 +98,10 @@ Run the unit and Robolectric test suite:
 
 Release builds use the keystore configured in `app/build.gradle.kts`; supply `STORE_PASSWORD` and `KEY_PASSWORD` in the environment and run `./gradlew :app:assembleRelease`. Pushing a version tag (e.g. `v3.9.7`) triggers the GitHub Actions release workflow to run tests, sign one APK per ABI plus a universal APK using repository secrets (`KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`), extract release notes from `CHANGELOG.md`, and publish the GitHub Release. Release assets are named `netgate-release-<version>-<abi>.apk` (smaller, architecture-specific) and `netgate-release-<version>.apk` (universal, installs anywhere); each has a `.sha256` alongside it. See [docs/RELEASING.md](docs/RELEASING.md) for the signing secrets, the `RELEASE_CERT_SHA256` variable, key rotation and how to withdraw a release.
 
+### Native library alignment
+
+The release workflow runs Android's `check_elf_alignment.sh` on every release APK and prints the alignment of each packaged `.so` file. The step reports only; it does not fail the release. In the `v3.10.0` universal APK, `libandroidx.graphics.path.so`, `libdatastore_shared_counter.so` and `libovpn3.so` were 16 KB aligned on all ABIs; `libmmkv.so` was 16 KB aligned on 64-bit ABIs and 4 KB aligned on 32-bit ABIs. The WireGuard libraries `libwg-go.so`, `libwg-quick.so` and `libwg.so` were 4 KB aligned on every ABI.
+
 ### Beta releases
 
 A beta publishes a GitHub prerelease instead of a full release, so testers can install it while the stable channel keeps pointing at the last full release. To cut one:

@@ -1,3 +1,10 @@
+# What's New — NetGate 3.10.1
+
+### Maintenance
+- **Room migration coverage:** added exported schemas 1-9 and MigrationTestHelper tests for every step from 1 to 10 and the full chain.
+- **Release APK alignment report:** the release workflow now prints the 16 KB ELF alignment of each packaged `.so` file. The report does not fail the build.
+- **HTTP client update:** updated okhttp to 4.12.0.
+
 # What's New — NetGate 3.10.0
 
 ### New Features
