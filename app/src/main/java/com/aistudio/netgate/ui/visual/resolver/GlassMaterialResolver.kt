@@ -62,8 +62,4 @@ object GlassMaterialResolver {
      */
     fun liquidMaterialOrNull(style: BlurEngineStyle, liquidAllowed: Boolean): LiquidGlassMaterial? =
         if (liquidAllowed && resolve(style) is LiquidGlassMaterial) LiquidGlassMaterial else null
-
-    /** The Phase 1 renderer + plan for a persisted style. */
-    fun rendererFor(style: BlurEngineStyle): com.aistudio.netgate.ui.visual.materials.GlassMaterialRenderer =
-        com.aistudio.netgate.ui.visual.materials.GlassMaterialRenderers.forStyle(style)
 }

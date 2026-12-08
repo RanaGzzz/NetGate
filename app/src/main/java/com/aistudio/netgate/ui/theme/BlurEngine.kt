@@ -71,7 +71,7 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.visual.engine.BlurRenderer.glassBackdropBlur
 
 data class BlurEngineConfig(
-    val style: BlurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
+    val style: BlurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
     val intensity: Float = 1.0f,
     val animateMotion: Boolean = true,
     val themeStyle: NetGateThemeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
@@ -85,10 +85,10 @@ data class ExpressiveMotionSpec(
     val spatialDampingRatio: Float = themeStyle.springDampingRatio,
     val spatialStiffness: Float = themeStyle.springStiffness,
     val enableRefractionShader: Boolean = liquidGlassActive(themeStyle, blurStyle),
-    val enablePrismEdges: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS && blurStyle == BlurEngineStyle.LIQUID_GLASS,
-    val enableCornerGlints: Boolean = themeStyle == NetGateThemeStyle.LIQUID_GLASS && blurStyle == BlurEngineStyle.LIQUID_GLASS,
+    val enablePrismEdges: Boolean = themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN && blurStyle == BlurEngineStyle.LIQUID_GLASS,
+    val enableCornerGlints: Boolean = themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN && blurStyle == BlurEngineStyle.LIQUID_GLASS,
     val enableLiquidTouchPhysics: Boolean =
-        themeStyle == NetGateThemeStyle.LIQUID_GLASS ||
+        themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN ||
             themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
 )
 
@@ -479,7 +479,7 @@ fun useBlurStyle(
     }
 
     val isLiquidThemeDarkDock = useOverlayLiquid &&
-        themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN &&
         effectiveStyle == BlurEngineStyle.LIQUID_GLASS &&
         isDark &&
         isBlurActive &&
@@ -798,75 +798,6 @@ object BlurEngine {
         }
     }
 
-    /**
-     * Applies a strictly shape-clipped optical glass meniscus bevel & subtle chromatic dispersion
-     * inner-rim highlight when Liquid Glass mode is active. Keeps foreground text and controls
-     * razor-sharp inside scrolled containers and bottom sheets without HWUI RenderEffect coordinate smearing.
-     */
-    fun Modifier.liquidGlassRefractionEdge(
-        enabled: Boolean = true,
-        shape: Shape = RoundedCornerShape(20.dp),
-        strength: Float = 0.022f
-    ): Modifier = composed {
-        val themeStyle = LocalThemeStyle.current
-        val blurConfig = LocalBlurEngineConfig.current
-        val effectivePriority = LocalEffectivePerformancePriority.current
-        val reduceTransparency by rememberReduceTransparencyState()
-        if (!enabled ||
-            !liquidGlassActive(themeStyle, blurConfig.style) ||
-            !effectivePriority.allowRefraction ||
-            reduceTransparency
-        ) {
-            return@composed this
-        }
-        val isDark = LocalIsDarkTheme.current
-        val intensity = (strength * 30f * blurConfig.style.highlightStrength).coerceIn(0.35f, 1.35f)
-        val disp = blurConfig.style.dispersionFactor.coerceIn(0.2f, 1.3f)
-
-        this
-            .clip(shape)
-            .drawWithContent {
-                drawContent()
-                val bandHeight = (size.height * 0.34f).coerceIn(10.dp.toPx(), 42.dp.toPx())
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = ((if (isDark) 0.11f else 0.32f) * intensity).coerceAtMost(0.42f)),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = bandHeight
-                    )
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            LiquidGlassCyan.copy(alpha = ((if (isDark) 0.07f else 0.12f) * intensity * disp).coerceAtMost(0.20f))
-                        ),
-                        startY = (size.height - bandHeight).coerceAtLeast(0f),
-                        endY = size.height
-                    )
-                )
-                val outline = shape.createOutline(
-                    size = Size(size.width, size.height),
-                    layoutDirection = layoutDirection,
-                    density = this
-                )
-                drawOutline(
-                    outline = outline,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = ((if (isDark) 0.26f else 0.70f) * intensity).coerceAtMost(0.85f)),
-                            LiquidGlassCyan.copy(alpha = ((if (isDark) 0.18f else 0.28f) * intensity * disp).coerceAtMost(0.45f)),
-                            LiquidGlassPrismViolet.copy(alpha = ((if (isDark) 0.14f else 0.22f) * intensity * disp).coerceAtMost(0.38f)),
-                            LiquidGlassAqua.copy(alpha = ((if (isDark) 0.18f else 0.30f) * intensity * disp).coerceAtMost(0.45f))
-                        )
-                    ),
-                    style = Stroke(width = blurConfig.style.borderWidthDp.dp.toPx().coerceAtLeast(1.3f))
-                )
-            }
-    }
 
     /**
      * Adds an optical frosted glass top specular sheen and subtle chromatic edge rim highlight

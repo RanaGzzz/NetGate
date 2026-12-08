@@ -1282,7 +1282,7 @@ class ExampleRobolectricTest {
     fun `blur engine style and ambient animation preferences persist correctly`() = runTest {
         val prefs = FirewallPreferences(context)
         val initial = prefs.preferencesFlow.first()
-        assertEquals(com.aistudio.netgate.data.model.BlurEngineStyle.ACRYLIC_PRO, initial.blurEngineStyle)
+        assertEquals(com.aistudio.netgate.data.model.BlurEngineStyle.LIQUID_GLASS, initial.blurEngineStyle)
         assertTrue(initial.isBlurAnimationEnabled)
 
         prefs.setBlurEngineStyle(com.aistudio.netgate.data.model.BlurEngineStyle.ULTRA_FROST)

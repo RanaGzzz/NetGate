@@ -111,9 +111,9 @@ class OpticalSpecificationTest {
             assertEquals(1.06f, it.saturationBoostScale, 0.001f)
             assertEquals(1.15f, it.glowMultiplier, 0.001f)
         }
-        // Defaults stay BALANCED / Acrylic; the user's persisted choice is never overridden here.
+        // Defaults stay BALANCED / Fletch Liquid Glass; persisted choices are never overridden here.
         assertEquals(VisualPerformancePriority.BALANCED, BlurEngineConfig().performancePriority)
-        assertEquals(BlurEngineStyle.ACRYLIC_PRO, BlurEngineConfig().style)
+        assertEquals(BlurEngineStyle.LIQUID_GLASS, BlurEngineConfig().style)
     }
 
     @Test

@@ -2,7 +2,6 @@ package com.aistudio.netgate.ui.visual.diagnostics
 
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
-import com.aistudio.netgate.ui.visual.resolver.GlassRenderPath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,9 +53,7 @@ data class VisualBlurDiagnostics(
     val performanceMode: Boolean,
     val batteryEfficiency: Boolean,
     val reduceTransparency: Boolean,
-    val allowRefraction: Boolean,
-    /** The rendering path actually used after all fallbacks (not the requested style). */
-    val renderPath: GlassRenderPath = GlassRenderPath.NONE
+    val allowRefraction: Boolean
 )
 
 object VisualBlurDiagnosticsRegistry {

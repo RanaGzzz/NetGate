@@ -305,12 +305,9 @@ val AppShapes = Shapes(
 private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
     return when (style) {
         NetGateThemeStyle.NETGATE_DEFAULT,
-        NetGateThemeStyle.NEON_AURORA,
-        NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> AppShapes
-        NetGateThemeStyle.LIQUID_GLASS -> Shapes(
+        NetGateThemeStyle.LIQUID_OBSIDIAN -> Shapes(
             extraSmall = RoundedCornerShape(12.dp),
             small = RoundedCornerShape(16.dp),
             medium = RoundedCornerShape(22.dp),
@@ -416,7 +413,7 @@ fun NetGateTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     themeStyle: NetGateThemeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
     dynamicColor: Boolean = true,
-    blurEngineStyle: BlurEngineStyle = BlurEngineStyle.ACRYLIC_PRO,
+    blurEngineStyle: BlurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
     blurIntensity: Float = 1.0f,
     blurAnimationEnabled: Boolean = true,
     visualPerformancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
@@ -474,7 +471,7 @@ fun NetGateTheme(
     }
 
     val targetColorScheme = when (themeStyle) {
-        NetGateThemeStyle.LIQUID_GLASS -> {
+        NetGateThemeStyle.LIQUID_OBSIDIAN -> {
             val base = if (darkTheme) LiquidGlassDarkColorScheme else LiquidGlassLightColorScheme
             if (dynamicPalette != null) {
                 base.copy(
@@ -502,12 +499,9 @@ fun NetGateTheme(
             dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
         }
         NetGateThemeStyle.NETGATE_DEFAULT -> {
-            if (darkTheme) ObsidianMercuryDarkColorScheme else (dynamicPalette ?: LightColorScheme)
+            dynamicPalette ?: if (darkTheme) DarkColorScheme else LightColorScheme
         }
         // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
-        NetGateThemeStyle.NEON_AURORA,
-        NetGateThemeStyle.SOLAR_FLARE,
-        NetGateThemeStyle.QUANTUM_ICE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
     }
@@ -534,7 +528,7 @@ fun NetGateTheme(
         enablePrismEdges = liquidActive && effectivePriority.allowChromaticBorder,
         enableCornerGlints = liquidActive && effectivePriority.allowChromaticBorder,
         enableLiquidTouchPhysics = !isReducedMotion &&
-            (behaviorStyle == NetGateThemeStyle.LIQUID_GLASS ||
+            (behaviorStyle == NetGateThemeStyle.LIQUID_OBSIDIAN ||
                 behaviorStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE)
     )
 

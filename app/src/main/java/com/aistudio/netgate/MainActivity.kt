@@ -258,7 +258,7 @@ class MainActivity : FragmentActivity() {
                     targetValue = if (showStartupAnimation && !reducedMotion) 0.965f else 1f,
                     animationSpec = if (reducedMotion) {
                         androidx.compose.animation.core.snap()
-                    } else if (activeThemeStyle == NetGateThemeStyle.LIQUID_GLASS ||
+                    } else if (activeThemeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN ||
                         activeThemeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE
                     ) {
                         com.aistudio.netgate.ui.theme.MotionTokens.emphasisSpring(

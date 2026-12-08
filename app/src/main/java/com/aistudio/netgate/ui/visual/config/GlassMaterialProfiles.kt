@@ -44,15 +44,8 @@ data class GlassMaterialProfile(
     val saturationChain: Boolean,
     /** Material-specific saturation treatment of the diffused backdrop (not the preset value). */
     val backdropSaturation: Float,
-    val globalDepthTintDark: Float,
-    val globalDepthTintLight: Float,
 ) {
     fun tintAlpha(isDark: Boolean): Float = if (isDark) tintAlphaDark else tintAlphaLight
-
-    fun globalDepthTintAlpha(isDark: Boolean): Float = if (isDark) globalDepthTintDark else globalDepthTintLight
-
-    /** Compatibility alias for callers that request a single (dark) depth-tint value. */
-    val globalDepthTintAlpha: Float get() = globalDepthTintDark
 
     /** Card/backdrop diffusion scaled by the user intensity and the performance budget. */
     fun scaledCardFrost(intensityScale: Float): Float = (cardFrostDp * intensityScale).coerceAtLeast(0f)
@@ -75,8 +68,6 @@ object GlassMaterialProfiles {
         surfaceDepth: Float,
         saturationChain: Boolean,
         backdropSaturation: Float,
-        globalDepthTintDark: Float = 0f,
-        globalDepthTintLight: Float = 0f,
         cardFrostOverride: Float? = null,
         navFrostOverride: Float? = null,
         ambientBlurOverride: Float? = null,
@@ -100,8 +91,6 @@ object GlassMaterialProfiles {
         surfaceDepth = surfaceDepth,
         saturationChain = saturationChain,
         backdropSaturation = backdropSaturation,
-        globalDepthTintDark = globalDepthTintDark,
-        globalDepthTintLight = globalDepthTintLight,
     )
 
     val SOFT_GLASS = profile(
@@ -111,8 +100,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.05f,
         saturationChain = false,
         backdropSaturation = 1.00f,
-        globalDepthTintDark = 0.080f,
-        globalDepthTintLight = 0.055f,
     )
 
     val FROSTED_GLASS = profile(
@@ -122,8 +109,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.18f,
         saturationChain = true,
         backdropSaturation = 0.62f,
-        globalDepthTintDark = 0.080f,
-        globalDepthTintLight = 0.055f,
     )
 
     val ACRYLIC_GLASS = profile(
@@ -133,8 +118,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.12f,
         saturationChain = true,
         backdropSaturation = BlurEngineStyle.ACRYLIC_PRO.saturationBoost,
-        globalDepthTintDark = 0.080f,
-        globalDepthTintLight = 0.055f,
     )
 
     val ULTRA_FROST = profile(
@@ -144,8 +127,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.08f,
         saturationChain = true,
         backdropSaturation = 0.42f,
-        globalDepthTintDark = 0.080f,
-        globalDepthTintLight = 0.055f,
     )
 
     val MORPH_GLASS = profile(
@@ -155,8 +136,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.28f,
         saturationChain = true,
         backdropSaturation = 0.90f,
-        globalDepthTintDark = 0.080f,
-        globalDepthTintLight = 0.055f,
     )
 
     val LIQUID_GLASS = profile(
@@ -166,8 +145,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0.34f,
         saturationChain = true,
         backdropSaturation = 1.38f,
-        globalDepthTintDark = 0.030f,
-        globalDepthTintLight = 0.040f,
         cardFrostOverride = 8f,
         navFrostOverride = 6f,
         ambientBlurOverride = 8f,
@@ -180,8 +157,6 @@ object GlassMaterialProfiles {
         surfaceDepth = 0f,
         saturationChain = false,
         backdropSaturation = 1.00f,
-        globalDepthTintDark = 0f,
-        globalDepthTintLight = 0f,
     )
 
     val all: List<GlassMaterialProfile> = listOf(

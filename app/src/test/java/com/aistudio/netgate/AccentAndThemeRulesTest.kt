@@ -19,16 +19,15 @@ class AccentAndThemeRulesTest {
     @Test
     fun `futuristic themes behave like Cyber Slate and the originals are unchanged`() {
         listOf(
-            NetGateThemeStyle.NEON_AURORA,
-            NetGateThemeStyle.SOLAR_FLARE,
-            NetGateThemeStyle.QUANTUM_ICE
+            NetGateThemeStyle.MIDNIGHT_GLASS,
+            NetGateThemeStyle.COSMIC_NEBULA
         ).forEach { style ->
             assertEquals(NetGateThemeStyle.NETGATE_DEFAULT, style.behavior)
             assertTrue(style.isFuturisticPalette)
         }
         listOf(
             NetGateThemeStyle.NETGATE_DEFAULT,
-            NetGateThemeStyle.LIQUID_GLASS,
+            NetGateThemeStyle.LIQUID_OBSIDIAN,
             NetGateThemeStyle.MATERIAL_3_EXPRESSIVE,
             NetGateThemeStyle.MATERIAL_YOU_LITE
         ).forEach { style ->
@@ -41,9 +40,9 @@ class AccentAndThemeRulesTest {
     fun `liquid glass blur style enables liquid rendering except in Material You Lite`() {
         // The Liquid Glass theme must NOT force liquid optics onto other blur styles.
         BlurEngineStyle.values().filter { it != BlurEngineStyle.LIQUID_GLASS }.forEach {
-            assertFalse(liquidGlassActive(NetGateThemeStyle.LIQUID_GLASS, it))
+            assertFalse(liquidGlassActive(NetGateThemeStyle.LIQUID_OBSIDIAN, it))
         }
-        assertTrue(liquidGlassActive(NetGateThemeStyle.LIQUID_GLASS, BlurEngineStyle.LIQUID_GLASS))
+        assertTrue(liquidGlassActive(NetGateThemeStyle.LIQUID_OBSIDIAN, BlurEngineStyle.LIQUID_GLASS))
         assertTrue(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.LIQUID_GLASS))
         assertFalse(liquidGlassActive(NetGateThemeStyle.NETGATE_DEFAULT, BlurEngineStyle.MORPH))
         assertFalse(liquidGlassActive(NetGateThemeStyle.MATERIAL_YOU_LITE, BlurEngineStyle.LIQUID_GLASS))

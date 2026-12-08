@@ -54,7 +54,6 @@ import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.FrostedSurface
-import com.aistudio.netgate.ui.components.nativeCardTintAlpha
 import com.aistudio.netgate.ui.components.glassContainerBlurRadiusDp
 import com.aistudio.netgate.ui.components.glassContainerDiagnosticsSurfaceType
 import com.aistudio.netgate.ui.components.usesNavigationLiquidOverlay
@@ -112,12 +111,16 @@ class VisualFixesAndNavBlurTest {
 
         assertNull(BottomNavConfigManager.configFlow.value.blurStyleOverride)
 
-        BottomNavConfigManager.setBlurStyleOverride(context, BlurEngineStyle.ULTRA_FROST)
-        assertEquals(BlurEngineStyle.ULTRA_FROST, BottomNavConfigManager.configFlow.value.blurStyleOverride)
+        BottomNavConfigManager.setBlurStyleOverride(context, BlurEngineStyle.OFF)
+        assertEquals(BlurEngineStyle.OFF, BottomNavConfigManager.configFlow.value.blurStyleOverride)
 
         // Survives re-init from SharedPreferences.
         BottomNavConfigManager.reinitForTesting(context)
-        assertEquals(BlurEngineStyle.ULTRA_FROST, BottomNavConfigManager.configFlow.value.blurStyleOverride)
+        assertEquals(BlurEngineStyle.OFF, BottomNavConfigManager.configFlow.value.blurStyleOverride)
+
+        // Retired custom materials are not kept as a nav override.
+        BottomNavConfigManager.setBlurStyleOverride(context, BlurEngineStyle.ULTRA_FROST)
+        assertNull(BottomNavConfigManager.configFlow.value.blurStyleOverride)
 
         BottomNavConfigManager.setBlurStyleOverride(context, null)
         assertNull(BottomNavConfigManager.configFlow.value.blurStyleOverride)
@@ -193,15 +196,15 @@ class VisualFixesAndNavBlurTest {
 
         composeRule.onNodeWithTag("nav_blur_active_label")
             .performScrollTo()
-            .assertTextEquals("Match App (${BlurEngineStyle.ACRYLIC_PRO.title})")
+            .assertTextEquals("Match App (${BlurEngineStyle.LIQUID_GLASS.title})")
         composeRule.onNodeWithTag("nav_blur_match_app").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_blur_ultra_frost").performScrollTo().performClick()
+        composeRule.onNodeWithTag("nav_blur_off").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(BlurEngineStyle.ULTRA_FROST, BottomNavConfigManager.configFlow.value.blurStyleOverride)
+        assertEquals(BlurEngineStyle.OFF, BottomNavConfigManager.configFlow.value.blurStyleOverride)
         composeRule.onNodeWithTag("nav_blur_active_label")
             .performScrollTo()
-            .assertTextEquals(BlurEngineStyle.ULTRA_FROST.title)
+            .assertTextEquals(BlurEngineStyle.OFF.title)
 
         composeRule.onNodeWithTag("nav_blur_match_app").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -311,12 +314,7 @@ class VisualFixesAndNavBlurTest {
     }
 
     @Test
-    fun `Cyber Slate dark mode uses dark obsidian with emerald green, emerald dark, and red hues`() {
-        assertNotEquals(Color(0xFFE2E8F0), ObsidianMercuryDarkColorScheme.secondary)
-        assertEquals(Color(0xFF34D399), ObsidianMercuryDarkColorScheme.primary)
-        assertEquals(Color(0xFF065F46), ObsidianMercuryDarkColorScheme.secondary)
-        assertEquals(Color(0xFFF87171), ObsidianMercuryDarkColorScheme.tertiary)
-
+    fun `Cyber Slate dark mode uses slate surfaces with emerald, sky blue, and violet hues`() {
         var resolvedBg = Color.White
         var resolvedPrimary = Color.White
         var resolvedSecondary = Color.White
@@ -336,10 +334,10 @@ class VisualFixesAndNavBlurTest {
         }
         composeRule.waitForIdle()
 
-        assertTrue("Dark Cyber Slate background should remain obsidian-dark", resolvedBg.red < 0.08f && resolvedBg.green < 0.08f && resolvedBg.blue < 0.1f)
+        assertEquals(Color(0xFF0B1120), resolvedBg)
         assertEquals(Color(0xFF34D399), resolvedPrimary)
-        assertEquals(Color(0xFF065F46), resolvedSecondary)
-        assertEquals(Color(0xFFF87171), resolvedTertiary)
+        assertEquals(Color(0xFF38BDF8), resolvedSecondary)
+        assertEquals(Color(0xFFA78BFA), resolvedTertiary)
     }
 
     @Test
@@ -395,7 +393,7 @@ class VisualFixesAndNavBlurTest {
 
     @Test
     fun `Bottom nav blur override stays independent under Liquid Glass and Material You Lite themes`() {
-        var activeTheme by mutableStateOf(NetGateThemeStyle.LIQUID_GLASS)
+        var activeTheme by mutableStateOf(NetGateThemeStyle.LIQUID_OBSIDIAN)
         var navOverride by mutableStateOf<BlurEngineStyle?>(BlurEngineStyle.ULTRA_FROST)
         var resolvedNav: GlassBlurStyle? = null
 
@@ -566,7 +564,7 @@ class VisualFixesAndNavBlurTest {
 
     @Test
     fun `Bottom nav Match App follows app blur style cleanly and separates Morph from Liquid Glass`() {
-        var activeTheme by mutableStateOf(NetGateThemeStyle.LIQUID_GLASS)
+        var activeTheme by mutableStateOf(NetGateThemeStyle.LIQUID_OBSIDIAN)
         var appBlur by mutableStateOf(BlurEngineStyle.LIQUID_GLASS)
         var navOverride by mutableStateOf<BlurEngineStyle?>(null)
         var resolvedNav: GlassBlurStyle? = null
@@ -686,7 +684,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -848,7 +846,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -875,7 +873,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 visualPerformancePriority = VisualPerformancePriority.BATTERY_EFFICIENCY,
@@ -899,7 +897,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -932,7 +930,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -967,7 +965,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false,
@@ -1002,7 +1000,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false,
@@ -1055,7 +1053,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1089,7 +1087,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1116,7 +1114,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1151,7 +1149,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1261,7 +1259,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1286,7 +1284,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1316,7 +1314,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1352,7 +1350,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.FROSTED_GLASS,
                 blurAnimationEnabled = false
@@ -1396,7 +1394,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1451,7 +1449,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1489,7 +1487,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1600,7 +1598,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false,
@@ -1633,7 +1631,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false
@@ -1668,7 +1666,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false,
@@ -1698,57 +1696,6 @@ class VisualFixesAndNavBlurTest {
     }
 
     @Test
-    fun `native card tints are translucent and preserve distinct material levels`() {
-        val morph = nativeCardTintAlpha(BlurEngineStyle.MORPH, isDark = true)
-        val frosted = nativeCardTintAlpha(BlurEngineStyle.FROSTED_GLASS, isDark = true)
-        val acrylic = nativeCardTintAlpha(BlurEngineStyle.ACRYLIC_PRO, isDark = true)
-
-        assertTrue("Morph card tint must not hide the native blur", morph < 0.45f)
-        assertTrue("Frosted card tint must not hide the native blur", frosted < 0.45f)
-        assertTrue("Acrylic card tint must not hide the native blur", acrylic < 0.45f)
-        assertNotEquals(morph, frosted)
-        assertNotEquals(frosted, acrylic)
-        assertEquals(
-            BlurEngineStyle.OFF.tintAlphaDark,
-            nativeCardTintAlpha(BlurEngineStyle.OFF, isDark = true),
-            0.0001f
-        )
-    }
-
-    @Test
-    fun `native card diagnostics report native only after holder and origins are ready`() {
-        VisualBlurDiagnosticsRegistry.clearAll()
-
-        composeRule.setContent {
-            NetGateTheme(
-                themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.NETGATE_DEFAULT,
-                dynamicColor = false,
-                blurEngineStyle = BlurEngineStyle.MORPH,
-                blurAnimationEnabled = false
-            ) {
-                FrostedBackdrop(isFirewallActive = true) {
-                    FrostedSurface(
-                        modifier = Modifier.testTag("diag_native_morph"),
-                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
-                    ) {
-                        Text("content")
-                    }
-                }
-            }
-        }
-
-        composeRule.waitForIdle()
-        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
-            it.surfaceType == VisualBlurSurfaceType.CARD
-        }
-        assertEquals(VisualBlurBackend.NATIVE_BACKDROP_BLUR, diagnostics.backend)
-        assertTrue(diagnostics.nativeBackdropBlurActive)
-        assertTrue(diagnostics.blurActive)
-        assertFalse(diagnostics.fletchLiquidActive)
-    }
-
-    @Test
     fun `all blur styles render across navigation cards and settings trays`() {
         val styles = listOf(
             BlurEngineStyle.LIQUID_GLASS,
@@ -1760,7 +1707,7 @@ class VisualFixesAndNavBlurTest {
         composeRule.setContent {
             NetGateTheme(
                 themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_GLASS,
+                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
                 dynamicColor = false,
                 blurEngineStyle = style,
                 blurAnimationEnabled = false

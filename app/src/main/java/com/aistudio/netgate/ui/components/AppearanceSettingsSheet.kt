@@ -90,6 +90,15 @@ import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
 import kotlin.math.roundToInt
 
 /**
+ * Glass appearances exposed in settings: Fletch Liquid Glass and Off. The custom native material
+ * choices were retired, so legacy selections are migrated to Liquid Glass rather than shown here.
+ */
+private val SelectableGlassStyles: List<BlurEngineStyle> = listOf(
+    BlurEngineStyle.LIQUID_GLASS,
+    BlurEngineStyle.OFF
+)
+
+/**
  * Inline Appearance controls rendered directly inside the Appearance [SettingsAccordionCard]
  * on the main Settings list (no separate full-page drill-down).
  */
@@ -253,7 +262,7 @@ fun AppearanceSettingsAccordionBody(
                 ) {
                     GlassGroupTrack(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            BlurEngineStyle.entries.chunked(2).forEach { rowStyles ->
+                            SelectableGlassStyles.chunked(2).forEach { rowStyles ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -737,7 +746,7 @@ fun AppearanceSettingsAccordionBody(
                             modifier = Modifier.testTag("nav_blur_active_label")
                         )
                     }
-                    val blurChoices: List<BlurEngineStyle?> = listOf(null) + BlurEngineStyle.entries
+                    val blurChoices: List<BlurEngineStyle?> = listOf(null) + SelectableGlassStyles
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         blurChoices.chunked(2).forEach { rowChoices ->
                             Row(

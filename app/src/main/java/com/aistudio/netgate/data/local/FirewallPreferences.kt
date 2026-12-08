@@ -85,6 +85,8 @@ class FirewallPreferences(private val context: Context) {
         val IS_DEEP_MONITOR_ENABLED = booleanPreferencesKey("is_deep_monitor_enabled")
         val BLUR_ENGINE_STYLE = stringPreferencesKey("blur_engine_style")
         val BLUR_ENGINE_STYLE_MIGRATION_V2 = booleanPreferencesKey("blur_engine_style_migration_v2")
+        val BLUR_ENGINE_STYLE_MIGRATION_V3 = booleanPreferencesKey("blur_engine_style_migration_v3")
+        val THEME_STYLE_MIGRATION_V4 = booleanPreferencesKey("theme_style_migration_v4")
         val BLUR_INTENSITY = floatPreferencesKey("blur_intensity")
         val IS_BLUR_ANIMATION_ENABLED = booleanPreferencesKey("is_blur_animation_enabled")
         val VISUAL_PERFORMANCE_PRIORITY = stringPreferencesKey("visual_performance_priority")
@@ -158,11 +160,11 @@ class FirewallPreferences(private val context: Context) {
         val statusBarStyleName = prefs[Keys.STATUS_BAR_SPEED_STYLE] ?: StatusBarSpeedStyle.DOWNLOAD_UPLOAD.name
         val statusBarStyle = StatusBarSpeedStyle.entries.firstOrNull { it.name == statusBarStyleName }
             ?: StatusBarSpeedStyle.DOWNLOAD_UPLOAD
-        val rawBlurStyleName = prefs[Keys.BLUR_ENGINE_STYLE] ?: BlurEngineStyle.ACRYLIC_PRO.name
-        // MORPH is now a first-class style (Morph Glass); stored values are read verbatim.
-        // Legacy MORPH migration is handled write-time by migrateLegacyBlurStyleIfNeeded().
+        val rawBlurStyleName = prefs[Keys.BLUR_ENGINE_STYLE] ?: BlurEngineStyle.LIQUID_GLASS.name
+        // Fletch Liquid Glass is the app-wide glass appearance; Off disables it. Legacy material
+        // values are rewritten write-time by migrateLegacyBlurStyleIfNeeded().
         val blurStyle = BlurEngineStyle.entries.firstOrNull { it.name == rawBlurStyleName }
-            ?: BlurEngineStyle.ACRYLIC_PRO
+            ?: BlurEngineStyle.LIQUID_GLASS
         val perfPriorityName = prefs[Keys.VISUAL_PERFORMANCE_PRIORITY] ?: VisualPerformancePriority.BALANCED.name
         val visualPerformancePriority = VisualPerformancePriority.entries.firstOrNull { it.name == perfPriorityName }
             ?: VisualPerformancePriority.BALANCED
@@ -501,20 +503,43 @@ class FirewallPreferences(private val context: Context) {
     suspend fun migrateLegacyBlurStyleIfNeeded() {
         context.firewallDataStore.edit { prefs ->
             val alreadyMigrated = prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V2] ?: false
-            if (alreadyMigrated) return@edit
-            val raw = prefs[Keys.BLUR_ENGINE_STYLE]
-            if (raw == BlurEngineStyle.MORPH.name) {
-                val themeStyleName = prefs[Keys.THEME_STYLE] ?: NetGateThemeStyle.NETGATE_DEFAULT.name
-                val themeStyle = NetGateThemeStyle.entries.firstOrNull { it.name == themeStyleName }
-                    ?: NetGateThemeStyle.NETGATE_DEFAULT
-                val target = if (themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE) {
-                    BlurEngineStyle.MORPH
-                } else {
-                    BlurEngineStyle.FROSTED_GLASS
+            if (!alreadyMigrated) {
+                val raw = prefs[Keys.BLUR_ENGINE_STYLE]
+                if (raw == BlurEngineStyle.MORPH.name) {
+                    val themeStyleName = prefs[Keys.THEME_STYLE] ?: NetGateThemeStyle.NETGATE_DEFAULT.name
+                    val themeStyle = NetGateThemeStyle.entries.firstOrNull { it.name == themeStyleName }
+                        ?: NetGateThemeStyle.NETGATE_DEFAULT
+                    val target = if (themeStyle == NetGateThemeStyle.MATERIAL_3_EXPRESSIVE) {
+                        BlurEngineStyle.MORPH
+                    } else {
+                        BlurEngineStyle.FROSTED_GLASS
+                    }
+                    prefs[Keys.BLUR_ENGINE_STYLE] = target.name
                 }
-                prefs[Keys.BLUR_ENGINE_STYLE] = target.name
+                prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V2] = true
             }
-            prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V2] = true
+            // V3: the custom native materials were retired in favour of Fletch Liquid Glass.
+            // Preserve the user's Off/on choice while moving every retired material to Liquid.
+            val alreadyMigratedV3 = prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V3] ?: false
+            if (!alreadyMigratedV3) {
+                val raw = prefs[Keys.BLUR_ENGINE_STYLE]
+                if (raw != null && raw != BlurEngineStyle.OFF.name &&
+                    raw != BlurEngineStyle.LIQUID_GLASS.name
+                ) {
+                    prefs[Keys.BLUR_ENGINE_STYLE] = BlurEngineStyle.LIQUID_GLASS.name
+                }
+                prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V3] = true
+            }
+            // V4: renamed Liquid Glass theme to Liquid Obsidian and removed retired themes.
+            val alreadyMigratedV4 = prefs[Keys.THEME_STYLE_MIGRATION_V4] ?: false
+            if (!alreadyMigratedV4) {
+                when (prefs[Keys.THEME_STYLE]) {
+                    "LIQUID_GLASS" -> prefs[Keys.THEME_STYLE] = NetGateThemeStyle.LIQUID_OBSIDIAN.name
+                    "NEON_AURORA", "SOLAR_FLARE", "QUANTUM_ICE" ->
+                        prefs[Keys.THEME_STYLE] = NetGateThemeStyle.NETGATE_DEFAULT.name
+                }
+                prefs[Keys.THEME_STYLE_MIGRATION_V4] = true
+            }
         }
     }
 

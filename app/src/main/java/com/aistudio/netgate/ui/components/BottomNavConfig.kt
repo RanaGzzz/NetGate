@@ -210,6 +210,8 @@ object BottomNavConfigManager {
         val blurStyleOverride = prefs.getString(KEY_BLUR_STYLE, null)
             ?.takeIf { it.isNotBlank() }
             ?.let { raw -> runCatching { BlurEngineStyle.valueOf(raw) }.getOrNull() }
+            // Retired custom materials fall back to Match App (Liquid Glass); Off remains valid.
+            ?.takeIf { it == BlurEngineStyle.LIQUID_GLASS || it == BlurEngineStyle.OFF }
 
         val config = BottomNavConfig(
             heightOption = height,
@@ -323,8 +325,11 @@ object BottomNavConfigManager {
     }
 
     fun setBlurStyleOverride(context: Context, style: BlurEngineStyle?) {
-        if (style == _configFlow.value.blurStyleOverride) return
-        val updated = _configFlow.value.copy(blurStyleOverride = style)
+        val sanitized = style?.takeIf {
+            it == BlurEngineStyle.LIQUID_GLASS || it == BlurEngineStyle.OFF
+        }
+        if (sanitized == _configFlow.value.blurStyleOverride) return
+        val updated = _configFlow.value.copy(blurStyleOverride = sanitized)
         _configFlow.value = updated
         persist(context, updated)
     }

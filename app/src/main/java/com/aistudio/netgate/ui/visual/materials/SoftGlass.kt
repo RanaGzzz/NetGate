@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.aistudio.netgate.ui.visual.config.GlassMaterialKind
 import com.aistudio.netgate.ui.visual.config.GlassMaterialProfile
 import com.aistudio.netgate.ui.visual.config.GlassMaterialProfiles
-import androidx.compose.ui.unit.dp
 
 /**
  * Soft Glass: subtle diffusion, light transparency, minimal colour interference.
@@ -39,15 +38,6 @@ object SoftGlassMaterial : GlassMaterial {
                 center = Offset(size.width * 0.5f, 0f),
                 radius = size.maxDimension * 1.15f
             )
-        )
-        // Clean top highlight for Soft Glass.
-        drawLine(
-            brush = Brush.horizontalGradient(
-                colors = listOf(Color.Transparent, Color.White.copy(alpha = topAlpha * 0.70f), Color.Transparent)
-            ),
-            start = Offset(size.width * 0.12f, 1.dp.toPx()),
-            end = Offset(size.width * 0.88f, 1.dp.toPx()),
-            strokeWidth = 1.dp.toPx()
         )
     }
 }

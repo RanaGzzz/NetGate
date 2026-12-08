@@ -147,7 +147,7 @@ class NativeBackdropSmokeInstrumentedTest {
     fun liquidGlassActivatesFletchLiquidPath() {
         val useLiquid = mutableStateOf(false)
         composeRule.setContent {
-            NetGateTheme(blurEngineStyle = BlurEngineStyle.LIQUID_GLASS, themeStyle = NetGateThemeStyle.LIQUID_GLASS) {
+            NetGateTheme(blurEngineStyle = BlurEngineStyle.LIQUID_GLASS, themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN) {
                 val ls = rememberBackdropCapture(true)
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalBackdropLiquidState provides (if (useLiquid.value) ls else null)

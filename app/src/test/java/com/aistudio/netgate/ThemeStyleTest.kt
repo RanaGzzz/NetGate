@@ -75,8 +75,8 @@ class ThemeStyleTest {
 
         assertEquals(NetGateThemeStyle.NETGATE_DEFAULT, prefs.preferencesFlow.first().themeStyle)
 
-        prefs.setThemeStyle(NetGateThemeStyle.LIQUID_GLASS)
-        assertEquals(NetGateThemeStyle.LIQUID_GLASS, prefs.preferencesFlow.first().themeStyle)
+        prefs.setThemeStyle(NetGateThemeStyle.LIQUID_OBSIDIAN)
+        assertEquals(NetGateThemeStyle.LIQUID_OBSIDIAN, prefs.preferencesFlow.first().themeStyle)
 
         prefs.setThemeStyle(NetGateThemeStyle.MATERIAL_3_EXPRESSIVE)
         assertEquals(NetGateThemeStyle.MATERIAL_3_EXPRESSIVE, prefs.preferencesFlow.first().themeStyle)
@@ -87,7 +87,7 @@ class ThemeStyleTest {
 
     @Test
     fun `NetGateTheme provides style motion spec and renders surfaces in Light and Dark without shader crash`() {
-        var activeStyle by mutableStateOf(NetGateThemeStyle.LIQUID_GLASS)
+        var activeStyle by mutableStateOf(NetGateThemeStyle.LIQUID_OBSIDIAN)
         var activeMode by mutableStateOf(ThemeMode.DARK)
         var capturedRefraction = false
         var capturedPrismEdges = false
@@ -100,7 +100,7 @@ class ThemeStyleTest {
             NetGateTheme(
                 themeMode = activeMode,
                 themeStyle = activeStyle,
-                blurEngineStyle = if (activeStyle == NetGateThemeStyle.LIQUID_GLASS) {
+                blurEngineStyle = if (activeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN) {
                     BlurEngineStyle.LIQUID_GLASS
                 } else {
                     BlurEngineStyle.ACRYLIC_PRO
@@ -140,7 +140,7 @@ class ThemeStyleTest {
         }
 
         composeRule.waitForIdle()
-        assertEquals(NetGateThemeStyle.LIQUID_GLASS, capturedStyle)
+        assertEquals(NetGateThemeStyle.LIQUID_OBSIDIAN, capturedStyle)
         assertTrue(capturedRefraction)
         assertTrue(capturedPrismEdges)
         assertTrue(capturedLiquidTouch)
@@ -203,9 +203,9 @@ class ThemeStyleTest {
         composeRule.onNodeWithTag("theme_style_accordion_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("theme_style_liquid_glass").performScrollTo().performClick()
+        composeRule.onNodeWithTag("theme_style_liquid_obsidian").performScrollTo().performClick()
         composeRule.waitForIdle()
-        assertEquals(NetGateThemeStyle.LIQUID_GLASS, currentPrefs.themeStyle)
+        assertEquals(NetGateThemeStyle.LIQUID_OBSIDIAN, currentPrefs.themeStyle)
 
         composeRule.onNodeWithTag("theme_style_material_3_expressive").performScrollTo().performClick()
         composeRule.waitForIdle()

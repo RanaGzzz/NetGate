@@ -62,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
@@ -105,11 +104,7 @@ import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
-import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
-import com.aistudio.netgate.ui.theme.isBlurAllowedForTheme
-import com.aistudio.netgate.ui.theme.liquidGlassActive
-import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
@@ -123,8 +118,6 @@ import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.LocalPerformanceMode
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.useBlurStyle
-import com.aistudio.netgate.ui.visual.diagnostics.LiquidGlassRuntimeDiagnostics
-import com.aistudio.netgate.ui.visual.diagnostics.LocalLiquidGlassHost
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurSurfaceType
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurDiagnostics
@@ -136,7 +129,6 @@ import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropOrigin
 import com.aistudio.netgate.ui.visual.engine.glassMaterialSignature
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropBlur
 import com.aistudio.netgate.ui.visual.materials.GlassSignature
-import com.aistudio.netgate.ui.visual.resolver.GlassFallbackResolver
 import com.aistudio.netgate.ui.visual.resolver.GlassMaterialResolver
 import com.aistudio.netgate.ui.visual.materials.liquidGlassSurface
 import io.github.fletchmckee.liquid.liquid
@@ -282,7 +274,7 @@ internal fun GlassContainerSurface(
     val navOverride = if (isNavigationSurface) LocalBottomNavConfig.current.blurStyleOverride else null
     val isLiquidObsidianDarkDock = isNavigationSurface &&
         navOverride == null &&
-        blur.themeStyle == NetGateThemeStyle.LIQUID_GLASS &&
+        blur.themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN &&
         blur.blurStyle == BlurEngineStyle.LIQUID_GLASS &&
         blur.isDark
     val isFuturisticGlassDock = isNavigationSurface &&
@@ -294,16 +286,11 @@ internal fun GlassContainerSurface(
     val borderColor = if (isMenu) blur.menuBorderColor else blur.containerBorderColor
     val material = GlassMaterialResolver.resolve(blur.blurStyle, blur.themeStyle)
     val materialProfile = material.profile
-    val materialKnobs = com.aistudio.netgate.ui.visual.materials.GlassMaterialRenderers
-        .forKind(material.kind)
-        .plan(materialProfile)
-        .signatureKnobs(blur.isDark)
 
     // Sample the shared backdrop (recorded by FrostedBackdrop) so non-liquid materials blur the
     // real content behind the bar instead of their own (empty) surface layer.
     val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
     val nativeBackdropOriginState = LocalNativeBackdropOrigin.current
-    val capturePass = LocalGlassCapturePass.current
     val surfaceOffsetState = remember { mutableStateOf(Offset.Unspecified) }
     val nativeBackdropRadiusPx = if (!blur.isBlurActive ||
         blur.useFletchLiquid ||
@@ -311,21 +298,6 @@ internal fun GlassContainerSurface(
     ) 0f else with(LocalDensity.current) {
         glassContainerBlurRadiusDp(blur, isNavigationSurface).toPx()
     }
-    // Request content-inclusive capture only when the holder actually provides a content layer and
-    // a valid origin. A host underlay uses source-only capture because the underlay already holds
-    // the page content; blindly requesting includeContent=true against a null layer is a defect.
-    val nativeContentLayer = nativeBackdropHolder?.contentLayer
-    val nativeContentOrigin = nativeBackdropHolder?.contentOriginState?.value ?: Offset.Unspecified
-    val requestContentCapture = !isMenu &&
-        nativeContentLayer != null &&
-        nativeContentOrigin != Offset.Unspecified
-    val surfaceOffset = surfaceOffsetState.value
-    val backdropOrigin = nativeBackdropOriginState.value
-    val nativeBackdropReady = nativeBackdropRadiusPx > 0f &&
-        nativeBackdropHolder != null &&
-        surfaceOffset != Offset.Unspecified &&
-        backdropOrigin != Offset.Unspecified &&
-        (!requestContentCapture || nativeContentOrigin != Offset.Unspecified)
     val backdropSaturation = if (blur.isBlurActive) {
         (materialProfile.backdropSaturation * effectivePriority.saturationBoostScale).coerceIn(0.35f, 1.48f)
     } else {
@@ -336,10 +308,10 @@ internal fun GlassContainerSurface(
     val diagnosticsBackend = when {
         blur.blurStyle == BlurEngineStyle.OFF -> VisualBlurBackend.NONE
         blur.useFletchLiquid -> VisualBlurBackend.FLETCH_LIQUID
-        nativeBackdropReady -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
+        nativeBackdropRadiusPx > 0f -> VisualBlurBackend.NATIVE_BACKDROP_BLUR
         else -> VisualBlurBackend.TINT_ONLY
     }
-    val diagnosticsBlurActive = blur.isBlurActive && (blur.useFletchLiquid || nativeBackdropReady)
+    val diagnosticsBlurActive = blur.isBlurActive && (blur.useFletchLiquid || nativeBackdropRadiusPx > 0f)
     val diagnosticsCaptureAvailable = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) blur.liquidState != null else null
     val diagnostics = VisualBlurDiagnostics(
         surfaceId = diagnosticsSurfaceId,
@@ -348,7 +320,7 @@ internal fun GlassContainerSurface(
         material = material::class.simpleName ?: "Unknown",
         backend = diagnosticsBackend,
         fletchLiquidActive = blur.useFletchLiquid,
-        nativeBackdropBlurActive = nativeBackdropReady,
+        nativeBackdropBlurActive = nativeBackdropRadiusPx > 0f,
         captureStateAvailable = diagnosticsCaptureAvailable,
         fallbackActive = blur.blurStyle != BlurEngineStyle.OFF &&
             (diagnosticsBackend == VisualBlurBackend.TINT_ONLY ||
@@ -374,10 +346,7 @@ internal fun GlassContainerSurface(
     LaunchedEffect(
         blur.blurStyle,
         blur.useFletchLiquid,
-        nativeBackdropReady,
-        surfaceOffset,
-        backdropOrigin,
-        requestContentCapture,
+        nativeBackdropRadiusPx,
         blur.liquidState != null,
         reduceTransparency,
         isPerformanceMode,
@@ -388,69 +357,6 @@ internal fun GlassContainerSurface(
     }
     DisposableEffect(diagnosticsSurfaceId) {
         onDispose { VisualBlurDiagnosticsRegistry.clear(diagnosticsSurfaceId) }
-    }
-    // TEMPORARY DIAGNOSTIC (log only; rendering behaviour is untouched).
-    val liquidDiagBackdrop = LocalBackdropLiquidState.current
-    val liquidDiagOverlay = LocalOverlayLiquidState.current
-    val liquidDiagHost = LocalLiquidGlassHost.current
-    LaunchedEffect(
-        blur.blurStyle,
-        blur.themeStyle,
-        blur.useFletchLiquid,
-        blur.liquidState != null,
-        reduceTransparency,
-        isPerformanceMode,
-        effectivePriority
-    ) {
-        if (glassContainerDiagnosticsSurfaceType(isNavigationSurface, isMenu) ==
-            VisualBlurSurfaceType.BOTTOM_NAVIGATION
-        ) {
-            val navBlurAllowed = isBlurAllowedForTheme(
-                themeStyle = blur.themeStyle,
-                blurStyle = blur.blurStyle,
-                hasExplicitOverride = navOverride != null
-            )
-            LiquidGlassRuntimeDiagnostics.log(
-                surface = "BOTTOM_NAVIGATION",
-                host = liquidDiagHost,
-                selectedStyle = blur.blurStyle.name,
-                themeStyle = blur.themeStyle.name,
-                rawThemeStyle = rawThemeStyle.name,
-                priority = effectivePriority.name,
-                blurAllowedForTheme = navBlurAllowed,
-                isBlurActive = blur.isBlurActive,
-                liquidStyleActive = liquidGlassActive(blur.themeStyle, blur.blurStyle),
-                useFletchLiquid = blur.useFletchLiquid,
-                surfaceLiquidState = blur.liquidState != null,
-                localBackdropLiquid = liquidDiagBackdrop != null,
-                localOverlayLiquid = liquidDiagOverlay != null,
-                allowRefraction = effectivePriority.allowRefraction,
-                reduceTransparency = reduceTransparency,
-                isPerformanceMode = isPerformanceMode,
-                backend = diagnosticsBackend.name,
-                renderPath = GlassFallbackResolver.resolve(
-                    requestedStyle = blur.blurStyle,
-                    performanceMode = isPerformanceMode,
-                    batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
-                    reduceTransparency = reduceTransparency,
-                    blurAllowedForTheme = navBlurAllowed,
-                    fletchLiquidActive = blur.useFletchLiquid,
-                    nativeCaptureAvailable = nativeBackdropReady,
-                    allowRefraction = effectivePriority.allowRefraction
-                ).path.name,
-                fallbackReason = visualBlurFallbackReason(
-                    requestedStyle = blur.blurStyle,
-                    backend = diagnosticsBackend,
-                    blurActive = diagnosticsBlurActive,
-                    fletchLiquidActive = blur.useFletchLiquid,
-                    captureStateAvailable = diagnosticsCaptureAvailable,
-                    performanceMode = isPerformanceMode,
-                    batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
-                    reduceTransparency = reduceTransparency,
-                    allowRefraction = effectivePriority.allowRefraction
-                )
-            )
-        }
     }
 
     val motionActive by rememberMotionActive(
@@ -463,9 +369,9 @@ internal fun GlassContainerSurface(
         label = "glassContainerMorphMotion"
     )
 
-    // Shared containers now carry the selected material's signature; Liquid surfaces still skip
-    // it where Fletch supplies the optics, and Off remains genuinely unstyled.
-    val signatureModifier = if (
+    // Only the bottom navigation carries material signatures; ordinary glass containers and
+    // settings trays stay clean. Liquid surfaces skip them because Fletch supplies the optics.
+    val signatureModifier = if (!isNavigationSurface ||
         blur.useFletchLiquid ||
         blur.blurStyle == BlurEngineStyle.OFF
     ) {
@@ -478,34 +384,17 @@ internal fun GlassContainerSurface(
                 accent = MaterialTheme.colorScheme.primary,
                 secondary = MaterialTheme.colorScheme.secondary,
                 motionProgress = { if (blur.blurStyle == BlurEngineStyle.MORPH) morphMotionProgress.value else 0f },
-                intensityScale = blurConfig.intensity,
-                tintStrength = materialKnobs.tint,
-                transparency = materialKnobs.transparency,
-                saturation = materialKnobs.saturation,
-                lighting = materialKnobs.lighting,
-                texture = materialKnobs.texture
+                intensityScale = blurConfig.intensity
             )
         )
-    }
-
-    val depthTintModifier = if (blur.blurStyle == BlurEngineStyle.OFF) {
-        Modifier
-    } else {
-        Modifier.drawBehind {
-            drawRect(
-                color = Color.Black.copy(
-                    alpha = materialProfile.globalDepthTintAlpha(blur.isDark)
-                        .coerceIn(0f, 0.12f)
-                )
-            )
-        }
     }
 
     val liquidModifier = if (blur.useFletchLiquid && blur.liquidState != null && !isMenu) {
         Modifier.liquidGlassSurface(
             state = blur.liquidState!!,
             recipe = com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial.liquidRecipe(
-                tint = bgColor,
+                // Fletch tint should be a whisper of the theme accent, not the full surface color (which reads as milky).
+                tint = if (blur.useFletchLiquid) MaterialTheme.colorScheme.primary.copy(alpha = if (blur.isDark) 0.06f else 0.05f) else bgColor,
                 intensityScale = blurConfig.intensity,
                 overlay = usesNavigationLiquidOverlay(isNavigationSurface),
                 frostDp = blur.liquidFrostDp
@@ -521,23 +410,8 @@ internal fun GlassContainerSurface(
         if (!isNavigationSurface || isLiquidObsidianDarkDock || blur.blurStyle == BlurEngineStyle.OFF) {
             Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         } else if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) {
-            val alpha = if (!blur.isBlurActive) {
-                0.03f
-            } else {
-                (blur.blurStyle.highlightStrength * (if (blur.isDark) 0.08f else 0.20f)).coerceIn(0.03f, 0.34f)
-            }
-            val veilAlpha = if (blur.isBlurActive && !isMenu) {
-                (blur.blurStyle.frostVeilStrength * (if (blur.isDark) 0.06f else 0.12f)).coerceIn(0f, 0.16f)
-            } else {
-                0f
-            }
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = (alpha + veilAlpha).coerceAtMost(0.38f)),
-                    Color.White.copy(alpha = veilAlpha * 0.35f),
-                    Color.Transparent
-                )
-            )
+            // Fletch supplies its own glossy highlight; a white top veil makes the nav look frosted.
+            Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         } else {
             Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Transparent))
         }
@@ -646,32 +520,28 @@ internal fun GlassContainerSurface(
     }
 
     Box(
-        modifier = Modifier
-            .glassCaptureSkipOverlay(capturePass)
-            .then(modifier)
+        modifier = modifier
             .then(liquidModifier)
             .then(
-                Modifier.nativeBackdropBlur(
-                    holder = nativeBackdropHolder,
-                    shape = shape,
-                    surfaceOffsetState = surfaceOffsetState,
-                    backdropOriginState = nativeBackdropOriginState,
-                    radiusPx = nativeBackdropRadiusPx,
-                    includeContent = requestContentCapture,
-                    saturation = backdropSaturation,
-                    surfaceType = if (isNavigationSurface) {
-                        VisualBlurSurfaceType.BOTTOM_NAVIGATION
-                    } else {
-                        VisualBlurSurfaceType.TRAY
-                    },
-                    isCapturePass = { capturePass.isCapturingUnderlay }
-                )
+                // Do not layer native backdrop blur on top of Fletch optics.
+                if (blur.useFletchLiquid) {
+                    Modifier
+                } else {
+                    Modifier.nativeBackdropBlur(
+                        holder = nativeBackdropHolder,
+                        shape = shape,
+                        surfaceOffsetState = surfaceOffsetState,
+                        backdropOriginState = nativeBackdropOriginState,
+                        radiusPx = nativeBackdropRadiusPx,
+                        includeContent = !isMenu,
+                        saturation = backdropSaturation
+                    )
+                }
             )
             .onGloballyPositioned { coords -> surfaceOffsetState.value = coords.positionInWindow() }
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
             .then(signatureModifier)
-            .then(depthTintModifier)
             .then(borderModifier)
     ) {
         // Redundant self-blur removed: surfaces now sample the shared pre-blurred backdrop layer.
@@ -682,48 +552,13 @@ internal fun GlassContainerSurface(
         )
 
         // Distinctive optical signature overlay per blur preset, navigation-only.
-        val navPrimary = MaterialTheme.colorScheme.primary
         if (isNavigationSurface && !isLiquidObsidianDarkDock) {
             when (blur.blurStyle) {
                 BlurEngineStyle.OFF -> Unit
                 BlurEngineStyle.ACRYLIC_PRO -> {
-                    // Directional acrylic sheet: a restrained diagonal tonal wash plus a crisp
-                    // top rim keeps the material visible over low-detail cleared backgrounds.
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (blur.isDark) 0.12f else 0.20f),
-                                    navPrimary.copy(alpha = if (blur.isDark) 0.07f else 0.10f),
-                                    Color.Transparent
-                                ),
-                                start = Offset(0f, 0f),
-                                end = Offset(size.width, size.height)
-                            )
-                        )
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = if (blur.isDark) 0.10f else 0.04f)
-                                ),
-                                startY = size.height * 0.45f,
-                                endY = size.height
-                            )
-                        )
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = if (blur.isDark) 0.42f else 0.58f),
-                                    Color.Transparent
-                                )
-                            ),
-                            start = Offset(0f, 1.dp.toPx()),
-                            end = Offset(size.width, 1.dp.toPx()),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
+                    // Clean acrylic relies on tonal density, saturation boost and its
+                    // primary-tinted border; no artificial scanline/streak overlay.
+                    Unit
                 }
                 BlurEngineStyle.SOFT_GLASS -> {
                     // Airy, sheer, nearly clear: crisp top specular hairline so the live backdrop stays clear
@@ -759,27 +594,9 @@ internal fun GlassContainerSurface(
                     )
                 }
                 BlurEngineStyle.FROSTED_GLASS -> {
-                    // Soft milky diffusion: no painted speckle/noise dots.
+                    // Smooth, velvety matte diffusion only: no painted speckle/noise dots.
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (blur.isDark) 0.18f else 0.26f),
-                                    Color.White.copy(alpha = if (blur.isDark) 0.10f else 0.16f),
-                                    Color.White.copy(alpha = if (blur.isDark) 0.05f else 0.09f)
-                                )
-                            )
-                        )
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    navPrimary.copy(alpha = if (blur.isDark) 0.05f else 0.07f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.22f, size.height * 0.12f),
-                                radius = size.maxDimension * 0.85f
-                            )
-                        )
+                        drawRect(Color.White.copy(alpha = if (blur.isDark) 0.08f else 0.14f))
                     }
                 }
                 BlurEngineStyle.MORPH -> {
