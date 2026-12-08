@@ -2,37 +2,11 @@ package com.aistudio.netgate.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.DataUsageSubTab
-
-@Composable
-private fun BottomNavTabId.resolveDestinationAction(
-    onSelectFirewall: () -> Unit,
-    onSelectWebsites: () -> Unit,
-    onSelectDataUsage: () -> Unit,
-    onSelectDnsProtection: () -> Unit,
-    onSelectHotspot: () -> Unit,
-    onSelectVpnGuard: () -> Unit,
-    onSelectSniDpi: () -> Unit,
-    onSelectWifi: () -> Unit,
-    onSelectSpeedTest: () -> Unit,
-    onSelectSystemPerformance: () -> Unit = {},
-    onSelectTools: () -> Unit = {}
-): () -> Unit = when (this) {
-    BottomNavTabId.FIREWALL -> onSelectFirewall
-    BottomNavTabId.AD_BLOCKER -> onSelectWebsites
-    BottomNavTabId.SNI_DPI -> onSelectSniDpi
-    BottomNavTabId.VPN -> onSelectVpnGuard
-    BottomNavTabId.DNS -> onSelectDnsProtection
-    BottomNavTabId.HOTSPOT -> onSelectHotspot
-    BottomNavTabId.USAGE -> onSelectDataUsage
-    BottomNavTabId.WIFI -> onSelectWifi
-    BottomNavTabId.SPEED_TEST -> onSelectSpeedTest
-    BottomNavTabId.SYSTEM_PERF -> onSelectSystemPerformance
-    BottomNavTabId.TOOLS -> onSelectTools
-}
 
 private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
     BottomNavTabId.FIREWALL -> "Firewall"
@@ -94,27 +68,46 @@ fun FloatingFrostedNavBar(
         else -> BottomNavTabId.FIREWALL
     }
 
-    val items = visibleTabs.map { tabId ->
-        GlassTabItem(
-            activeIcon = tabId.resolveIcon(),
-            label = tabId.title,
-            contentDescription = tabId.contentDescriptionText(),
-            testTag = tabId.testTag,
-            accentColor = if (tabId == BottomNavTabId.VPN && vpnAccentColor != null) vpnAccentColor else accentColor,
-            onClick = tabId.resolveDestinationAction(
-                onSelectFirewall = onSelectFirewall,
-                onSelectWebsites = onSelectWebsites,
-                onSelectDataUsage = onSelectDataUsage,
-                onSelectDnsProtection = onSelectDnsProtection,
-                onSelectHotspot = onSelectHotspot,
-                onSelectVpnGuard = onSelectVpnGuard,
-                onSelectSniDpi = onSelectSniDpi,
-                onSelectWifi = onSelectWifi,
-                onSelectSpeedTest = onSelectSpeedTest,
-                onSelectSystemPerformance = onSelectSystemPerformance,
-                onSelectTools = onSelectTools
+    val tabIcons = visibleTabs.map { it.resolveIcon() }
+    val items = remember(
+        visibleTabs,
+        tabIcons,
+        accentColor,
+        vpnAccentColor,
+        onSelectFirewall,
+        onSelectWebsites,
+        onSelectDataUsage,
+        onSelectDnsProtection,
+        onSelectHotspot,
+        onSelectVpnGuard,
+        onSelectSniDpi,
+        onSelectWifi,
+        onSelectSpeedTest,
+        onSelectSystemPerformance,
+        onSelectTools
+    ) {
+        visibleTabs.mapIndexed { idx, tabId ->
+            GlassTabItem(
+                activeIcon = tabIcons[idx],
+                label = tabId.title,
+                contentDescription = tabId.contentDescriptionText(),
+                testTag = tabId.testTag,
+                accentColor = if (tabId == BottomNavTabId.VPN && vpnAccentColor != null) vpnAccentColor else accentColor,
+                onClick = when (tabId) {
+                    BottomNavTabId.FIREWALL -> onSelectFirewall
+                    BottomNavTabId.AD_BLOCKER -> onSelectWebsites
+                    BottomNavTabId.SNI_DPI -> onSelectSniDpi
+                    BottomNavTabId.VPN -> onSelectVpnGuard
+                    BottomNavTabId.DNS -> onSelectDnsProtection
+                    BottomNavTabId.HOTSPOT -> onSelectHotspot
+                    BottomNavTabId.USAGE -> onSelectDataUsage
+                    BottomNavTabId.WIFI -> onSelectWifi
+                    BottomNavTabId.SPEED_TEST -> onSelectSpeedTest
+                    BottomNavTabId.SYSTEM_PERF -> onSelectSystemPerformance
+                    BottomNavTabId.TOOLS -> onSelectTools
+                }
             )
-        )
+        }
     }
 
     val selectedIndex = visibleTabs.indexOf(activeTabId)

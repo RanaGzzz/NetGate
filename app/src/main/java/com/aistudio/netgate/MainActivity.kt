@@ -66,7 +66,8 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val viewModel: FirewallViewModel = viewModel()
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val appPreferences by viewModel.appPreferencesFlow.collectAsStateWithLifecycle()
+            val isVpnServiceRunning by viewModel.vpnServiceRunningFlow.collectAsStateWithLifecycle()
             val bottomNavConfig by BottomNavConfigManager.configFlow.collectAsStateWithLifecycle()
 
             LaunchedEffect(pendingDestination) {
@@ -76,30 +77,30 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            LaunchedEffect(uiState.preferences.excludeFromRecents) {
-                latestExcludeFromRecents = uiState.preferences.excludeFromRecents
+            LaunchedEffect(appPreferences.excludeFromRecents) {
+                latestExcludeFromRecents = appPreferences.excludeFromRecents
                 BackgroundPowerHelper.applyExcludeFromRecents(
                     this@MainActivity,
-                    uiState.preferences.excludeFromRecents
+                    appPreferences.excludeFromRecents
                 )
             }
 
             NetGateTheme(
-                themeMode = uiState.preferences.themeMode,
-                themeStyle = uiState.preferences.themeStyle,
-                dynamicColor = uiState.preferences.useDynamicColor,
-                blurEngineStyle = uiState.preferences.blurEngineStyle,
-                blurIntensity = uiState.preferences.blurIntensity,
-                blurAnimationEnabled = uiState.preferences.isBlurAnimationEnabled,
-                visualPerformancePriority = uiState.preferences.visualPerformancePriority,
-                lowPowerMode = uiState.preferences.lowPowerMode,
+                themeMode = appPreferences.themeMode,
+                themeStyle = appPreferences.themeStyle,
+                dynamicColor = appPreferences.useDynamicColor,
+                blurEngineStyle = appPreferences.blurEngineStyle,
+                blurIntensity = appPreferences.blurIntensity,
+                blurAnimationEnabled = appPreferences.isBlurAnimationEnabled,
+                visualPerformancePriority = appPreferences.visualPerformancePriority,
+                lowPowerMode = appPreferences.lowPowerMode,
                 hapticConfig = com.aistudio.netgate.ui.haptics.NetGateHapticConfig(
-                    enabled = uiState.preferences.hapticFeedbackEnabled,
-                    strength = uiState.preferences.hapticFeedbackStrength,
-                    navEnabled = uiState.preferences.hapticNavEnabled,
-                    controlsEnabled = uiState.preferences.hapticControlsEnabled,
-                    alertsEnabled = uiState.preferences.hapticAlertsEnabled,
-                    cardTouchEnabled = uiState.preferences.hapticCardTouchEnabled
+                    enabled = appPreferences.hapticFeedbackEnabled,
+                    strength = appPreferences.hapticFeedbackStrength,
+                    navEnabled = appPreferences.hapticNavEnabled,
+                    controlsEnabled = appPreferences.hapticControlsEnabled,
+                    alertsEnabled = appPreferences.hapticAlertsEnabled,
+                    cardTouchEnabled = appPreferences.hapticCardTouchEnabled
                 )
             ) {
                 CompositionLocalProvider(
@@ -206,8 +207,8 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                LaunchedEffect(uiState.preferences.isFirewallEnabled) {
-                    if (uiState.preferences.isFirewallEnabled &&
+                LaunchedEffect(appPreferences.isFirewallEnabled) {
+                    if (appPreferences.isFirewallEnabled &&
                         !NetGateVpnService.runtimeState.value.isServiceRunning &&
                         VpnService.prepare(this@MainActivity) == null
                     ) {
@@ -215,8 +216,8 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                LaunchedEffect(uiState.preferences.isStatusBarSpeedEnabled) {
-                    if (uiState.preferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
+                LaunchedEffect(appPreferences.isStatusBarSpeedEnabled) {
+                    if (appPreferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
                         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                             ContextCompat.checkSelfPermission(
                                 this@MainActivity,
@@ -232,7 +233,7 @@ class MainActivity : FragmentActivity() {
                 androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                     // Live throughput is sampled only while this screen can show it.
                     viewModel.setLiveTelemetryVisible(true)
-                    if (uiState.preferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
+                    if (appPreferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
                         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                             ContextCompat.checkSelfPermission(
                                 this@MainActivity,
@@ -261,7 +262,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 var startupReplayNonce by remember { mutableIntStateOf(0) }
-                val activeThemeStyle = uiState.preferences.themeStyle
+                val activeThemeStyle = appPreferences.themeStyle
                 val effectivePriority = com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority.current
                 val reducedMotion = com.aistudio.netgate.ui.theme.LocalReducedMotion.current
                 val contentScale by animateFloatAsState(
@@ -308,8 +309,8 @@ class MainActivity : FragmentActivity() {
                     if (showStartupAnimation) {
                         key(startupReplayNonce) {
                             StartupSplashOverlay(
-                                isFirewallActive = uiState.preferences.isFirewallEnabled &&
-                                    uiState.vpnRuntimeState.isServiceRunning,
+                                isFirewallActive = appPreferences.isFirewallEnabled &&
+                                    isVpnServiceRunning,
                                 onDismissed = { showStartupAnimation = false }
                             )
                         }

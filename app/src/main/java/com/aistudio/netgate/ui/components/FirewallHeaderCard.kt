@@ -3,14 +3,11 @@ package com.aistudio.netgate.ui.components
 import com.aistudio.netgate.R
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithCache
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -98,6 +95,7 @@ fun FirewallHeaderCard(
     isAdBlockerEnabled: Boolean = false,
     blockedAdsCount: Long = 0L,
     liveTelemetry: LiveNetworkTelemetry = LiveNetworkTelemetry(),
+    liveTelemetryFlow: StateFlow<LiveNetworkTelemetry>? = null,
     isGlobalWifiBlocked: Boolean = false,
     isHotspotProxyActive: Boolean = false,
     isVpnGuardActive: Boolean = false,
@@ -126,7 +124,6 @@ fun FirewallHeaderCard(
     val motionSpec = LocalExpressiveMotion.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val reducedMotion = LocalReducedMotion.current
-    val motionActive by rememberMotionActive(blurConfig.animateMotion)
     val primaryColor = MaterialTheme.colorScheme.primary
     // The card follows the same theme rule as every other card: Cyber Slate / Liquid Glass show a hue
     // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
@@ -183,12 +180,6 @@ fun FirewallHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val orbitProgress = rememberLifecycleMotionProgress(
-                        active = motionActive && !reducedMotion && effectivePriority.allowAnimatedGlows,
-                        durationMillis = 3600,
-                        initialPhase = 0.25f,
-                        label = "shieldReactorOrbit"
-                    )
                     val statusColor = if (isFirewallActive) EmeraldPrimary else BlockedRed
 
                     Surface(
@@ -204,26 +195,30 @@ fun FirewallHeaderCard(
                                 intensity = if (isFirewallActive) 0.85f else 0.50f,
                                 blurRadius = 10.dp
                             )
-                            .drawBehind {
-                                val angle = orbitProgress.value * 360f
+                            .drawWithCache {
                                 val pad = 3.dp.toPx()
                                 val arcSize = Size(size.width + pad * 2f, size.height + pad * 2f)
                                 val topLeft = Offset(-pad, -pad)
-                                drawArc(
-                                    brush = Brush.sweepGradient(
-                                        colors = listOf(
-                                            statusColor.copy(alpha = if (isFirewallActive) 0.90f else 0.75f),
-                                            statusColor.copy(alpha = 0.35f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    startAngle = angle,
-                                    sweepAngle = if (isFirewallActive) 125f else 95f,
-                                    useCenter = false,
-                                    topLeft = topLeft,
-                                    size = arcSize,
-                                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                val ringBrush = Brush.sweepGradient(
+                                    colors = listOf(
+                                        statusColor.copy(alpha = if (isFirewallActive) 0.90f else 0.75f),
+                                        statusColor.copy(alpha = 0.35f),
+                                        Color.Transparent
+                                    )
                                 )
+                                val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                val sweep = if (isFirewallActive) 125f else 95f
+                                onDrawBehind {
+                                    drawArc(
+                                        brush = ringBrush,
+                                        startAngle = 90f,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        topLeft = topLeft,
+                                        size = arcSize,
+                                        style = stroke
+                                    )
+                                }
                             }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -353,55 +348,17 @@ fun FirewallHeaderCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 4. Live Network Speed & Today Usage Strip
-            val innerTileColor = if (isDark) {
-                Color.Black.copy(alpha = 0.22f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
-            }
-            val innerTileBorder = if (isDark) {
-                Color.White.copy(alpha = 0.10f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-            }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = innerTileColor,
-                border = BorderStroke(1.dp, innerTileBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onOpenNetworkMonitor() })
-                    .testTag("header_live_monitor_strip")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    val speedText =
-                        "↓ ${formatSpeedBytesPerSec(liveTelemetry.downloadBytesPerSec)}  ↑ ${formatSpeedBytesPerSec(liveTelemetry.uploadBytesPerSec)}"
-                    val usageText = "${formatDataBytes(liveTelemetry.todayTotalBytes)} Today"
-                    Text(
-                        text = speedText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = usageText,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = primaryColor,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+            // 4. Live Network Speed & Today Usage Strip (isolated so 1 Hz ticks only recompose this strip)
+            LiveMonitorStripCard(
+                liveTelemetryFlow = liveTelemetryFlow,
+                fallbackTelemetry = liveTelemetry,
+                isDark = isDark,
+                primaryColor = primaryColor,
+                onClick = {
+                    haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                    onOpenNetworkMonitor()
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -747,6 +704,65 @@ private fun QuickInfoPill(
                     modifier = Modifier.size(14.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveMonitorStripCard(
+    liveTelemetryFlow: StateFlow<LiveNetworkTelemetry>?,
+    fallbackTelemetry: LiveNetworkTelemetry,
+    isDark: Boolean,
+    primaryColor: Color,
+    onClick: () -> Unit
+) {
+    val liveTelemetry = liveTelemetryFlow?.collectAsStateWithLifecycle()?.value ?: fallbackTelemetry
+    val innerTileColor = if (isDark) {
+        Color.Black.copy(alpha = 0.22f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
+    }
+    val innerTileBorder = if (isDark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = innerTileColor,
+        border = BorderStroke(1.dp, innerTileBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("header_live_monitor_strip")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val speedText =
+                "↓ ${formatSpeedBytesPerSec(liveTelemetry.downloadBytesPerSec)}  ↑ ${formatSpeedBytesPerSec(liveTelemetry.uploadBytesPerSec)}"
+            val usageText = "${formatDataBytes(liveTelemetry.todayTotalBytes)} Today"
+            Text(
+                text = speedText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = usageText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = primaryColor,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

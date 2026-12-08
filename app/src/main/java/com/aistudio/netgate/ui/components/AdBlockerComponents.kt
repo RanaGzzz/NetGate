@@ -1126,6 +1126,9 @@ fun AdFilterListRow(
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
         borderAccent = if (item.isEnabled) accent.copy(alpha = 0.45f) else null,
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("ad_filter_list_row_${item.id}")
@@ -1366,8 +1369,8 @@ fun DnsLogsFilterCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             val dnsFilters = DnsLogFilter.entries
-            GlassChipFlowGroup(
-                items = dnsFilters.map { filter ->
+            val dnsFilterItems = remember(dnsFilters, showFilterCounts, totalLogsCount, blockedCount, allowedCount) {
+                dnsFilters.map { filter ->
                     val badge = if (showFilterCounts) {
                         when (filter) {
                             DnsLogFilter.ALL -> totalLogsCount.toString()
@@ -1389,7 +1392,10 @@ fun DnsLogsFilterCard(
                         accentColor = accentColor,
                         testTag = "dns_log_filter_${filter.name.lowercase()}"
                     )
-                },
+                }
+            }
+            GlassChipFlowGroup(
+                items = dnsFilterItems,
                 selectedIndex = dnsFilters.indexOf(selectedFilter).takeIf { it >= 0 },
                 onSelect = { index -> onSelectFilter(dnsFilters[index]) },
                 modifier = Modifier.fillMaxWidth()
@@ -1422,6 +1428,9 @@ fun DnsQueryLogRow(
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
         borderAccent = accent.copy(alpha = 0.35f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("dns_log_row_${entry.id}")

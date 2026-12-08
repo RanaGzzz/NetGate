@@ -3,7 +3,7 @@ package com.aistudio.netgate.ui.theme
 import android.content.ComponentCallbacks
 import android.content.res.Configuration
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,8 +21,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.composed
@@ -410,74 +413,101 @@ private fun animateColorSchemeCrossFade(
     style: NetGateThemeStyle,
     reducedMotion: Boolean = false
 ): ColorScheme {
-    val colorSpring: androidx.compose.animation.core.FiniteAnimationSpec<Color> = if (reducedMotion) {
-        androidx.compose.animation.core.snap()
-    } else {
-        spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = if (style == NetGateThemeStyle.MATERIAL_YOU_LITE) Spring.StiffnessMedium else Spring.StiffnessMediumLow
-        )
-    }
-    val primary by animateColorAsState(target.primary, colorSpring, label = "themePrimary")
-    val onPrimary by animateColorAsState(target.onPrimary, colorSpring, label = "themeOnPrimary")
-    val primaryContainer by animateColorAsState(target.primaryContainer, colorSpring, label = "themePrimaryContainer")
-    val onPrimaryContainer by animateColorAsState(target.onPrimaryContainer, colorSpring, label = "themeOnPrimaryContainer")
-    val secondary by animateColorAsState(target.secondary, colorSpring, label = "themeSecondary")
-    val onSecondary by animateColorAsState(target.onSecondary, colorSpring, label = "themeOnSecondary")
-    val secondaryContainer by animateColorAsState(target.secondaryContainer, colorSpring, label = "themeSecondaryContainer")
-    val onSecondaryContainer by animateColorAsState(target.onSecondaryContainer, colorSpring, label = "themeOnSecondaryContainer")
-    val tertiary by animateColorAsState(target.tertiary, colorSpring, label = "themeTertiary")
-    val onTertiary by animateColorAsState(target.onTertiary, colorSpring, label = "themeOnTertiary")
-    val tertiaryContainer by animateColorAsState(target.tertiaryContainer, colorSpring, label = "themeTertiaryContainer")
-    val onTertiaryContainer by animateColorAsState(target.onTertiaryContainer, colorSpring, label = "themeOnTertiaryContainer")
-    val error by animateColorAsState(target.error, colorSpring, label = "themeError")
-    val onError by animateColorAsState(target.onError, colorSpring, label = "themeOnError")
-    val errorContainer by animateColorAsState(target.errorContainer, colorSpring, label = "themeErrorContainer")
-    val onErrorContainer by animateColorAsState(target.onErrorContainer, colorSpring, label = "themeOnErrorContainer")
-    val background by animateColorAsState(target.background, colorSpring, label = "themeBackground")
-    val onBackground by animateColorAsState(target.onBackground, colorSpring, label = "themeOnBackground")
-    val surface by animateColorAsState(target.surface, colorSpring, label = "themeSurface")
-    val onSurface by animateColorAsState(target.onSurface, colorSpring, label = "themeOnSurface")
-    val surfaceVariant by animateColorAsState(target.surfaceVariant, colorSpring, label = "themeSurfaceVariant")
-    val onSurfaceVariant by animateColorAsState(target.onSurfaceVariant, colorSpring, label = "themeOnSurfaceVariant")
-    val surfaceContainerLowest by animateColorAsState(target.surfaceContainerLowest, colorSpring, label = "themeSurfaceContainerLowest")
-    val surfaceContainerLow by animateColorAsState(target.surfaceContainerLow, colorSpring, label = "themeSurfaceContainerLow")
-    val surfaceContainer by animateColorAsState(target.surfaceContainer, colorSpring, label = "themeSurfaceContainer")
-    val surfaceContainerHigh by animateColorAsState(target.surfaceContainerHigh, colorSpring, label = "themeSurfaceContainerHigh")
-    val surfaceContainerHighest by animateColorAsState(target.surfaceContainerHighest, colorSpring, label = "themeSurfaceContainerHighest")
-    val outline by animateColorAsState(target.outline, colorSpring, label = "themeOutline")
-    val outlineVariant by animateColorAsState(target.outlineVariant, colorSpring, label = "themeOutlineVariant")
+    var fromScheme by remember { mutableStateOf(target) }
+    var activeTarget by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
 
-    return target.copy(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        secondary = secondary,
-        onSecondary = onSecondary,
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = onSecondaryContainer,
-        tertiary = tertiary,
-        onTertiary = onTertiary,
-        tertiaryContainer = tertiaryContainer,
-        onTertiaryContainer = onTertiaryContainer,
-        error = error,
-        onError = onError,
-        errorContainer = errorContainer,
-        onErrorContainer = onErrorContainer,
-        background = background,
-        onBackground = onBackground,
-        surface = surface,
-        onSurface = onSurface,
-        surfaceVariant = surfaceVariant,
-        onSurfaceVariant = onSurfaceVariant,
-        surfaceContainerLowest = surfaceContainerLowest,
-        surfaceContainerLow = surfaceContainerLow,
-        surfaceContainer = surfaceContainer,
-        surfaceContainerHigh = surfaceContainerHigh,
-        surfaceContainerHighest = surfaceContainerHighest,
-        outline = outline,
-        outlineVariant = outlineVariant
+    LaunchedEffect(target, style, reducedMotion) {
+        if (colorSchemesEqual(target, activeTarget)) return@LaunchedEffect
+        val currentT = progress.value.coerceIn(0f, 1f)
+        fromScheme = if (currentT >= 0.999f) activeTarget else lerpColorScheme(fromScheme, activeTarget, currentT)
+        activeTarget = target
+        if (reducedMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = if (style == NetGateThemeStyle.MATERIAL_YOU_LITE) Spring.StiffnessMedium else Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    val t = progress.value.coerceIn(0f, 1f)
+    return if (t >= 0.999f || reducedMotion || colorSchemesEqual(fromScheme, activeTarget)) {
+        target
+    } else {
+        lerpColorScheme(fromScheme, activeTarget, t)
+    }
+}
+
+private fun colorSchemesEqual(a: ColorScheme, b: ColorScheme): Boolean {
+    if (a === b) return true
+    return a.primary == b.primary &&
+        a.onPrimary == b.onPrimary &&
+        a.primaryContainer == b.primaryContainer &&
+        a.onPrimaryContainer == b.onPrimaryContainer &&
+        a.secondary == b.secondary &&
+        a.onSecondary == b.onSecondary &&
+        a.secondaryContainer == b.secondaryContainer &&
+        a.onSecondaryContainer == b.onSecondaryContainer &&
+        a.tertiary == b.tertiary &&
+        a.onTertiary == b.onTertiary &&
+        a.tertiaryContainer == b.tertiaryContainer &&
+        a.onTertiaryContainer == b.onTertiaryContainer &&
+        a.error == b.error &&
+        a.onError == b.onError &&
+        a.errorContainer == b.errorContainer &&
+        a.onErrorContainer == b.onErrorContainer &&
+        a.background == b.background &&
+        a.onBackground == b.onBackground &&
+        a.surface == b.surface &&
+        a.onSurface == b.onSurface &&
+        a.surfaceVariant == b.surfaceVariant &&
+        a.onSurfaceVariant == b.onSurfaceVariant &&
+        a.surfaceContainerLowest == b.surfaceContainerLowest &&
+        a.surfaceContainerLow == b.surfaceContainerLow &&
+        a.surfaceContainer == b.surfaceContainer &&
+        a.surfaceContainerHigh == b.surfaceContainerHigh &&
+        a.surfaceContainerHighest == b.surfaceContainerHighest &&
+        a.outline == b.outline &&
+        a.outlineVariant == b.outlineVariant
+}
+
+private fun lerpColorScheme(start: ColorScheme, stop: ColorScheme, fraction: Float): ColorScheme {
+    return stop.copy(
+        primary = lerp(start.primary, stop.primary, fraction),
+        onPrimary = lerp(start.onPrimary, stop.onPrimary, fraction),
+        primaryContainer = lerp(start.primaryContainer, stop.primaryContainer, fraction),
+        onPrimaryContainer = lerp(start.onPrimaryContainer, stop.onPrimaryContainer, fraction),
+        secondary = lerp(start.secondary, stop.secondary, fraction),
+        onSecondary = lerp(start.onSecondary, stop.onSecondary, fraction),
+        secondaryContainer = lerp(start.secondaryContainer, stop.secondaryContainer, fraction),
+        onSecondaryContainer = lerp(start.onSecondaryContainer, stop.onSecondaryContainer, fraction),
+        tertiary = lerp(start.tertiary, stop.tertiary, fraction),
+        onTertiary = lerp(start.onTertiary, stop.onTertiary, fraction),
+        tertiaryContainer = lerp(start.tertiaryContainer, stop.tertiaryContainer, fraction),
+        onTertiaryContainer = lerp(start.onTertiaryContainer, stop.onTertiaryContainer, fraction),
+        error = lerp(start.error, stop.error, fraction),
+        onError = lerp(start.onError, stop.onError, fraction),
+        errorContainer = lerp(start.errorContainer, stop.errorContainer, fraction),
+        onErrorContainer = lerp(start.onErrorContainer, stop.onErrorContainer, fraction),
+        background = lerp(start.background, stop.background, fraction),
+        onBackground = lerp(start.onBackground, stop.onBackground, fraction),
+        surface = lerp(start.surface, stop.surface, fraction),
+        onSurface = lerp(start.onSurface, stop.onSurface, fraction),
+        surfaceVariant = lerp(start.surfaceVariant, stop.surfaceVariant, fraction),
+        onSurfaceVariant = lerp(start.onSurfaceVariant, stop.onSurfaceVariant, fraction),
+        surfaceContainerLowest = lerp(start.surfaceContainerLowest, stop.surfaceContainerLowest, fraction),
+        surfaceContainerLow = lerp(start.surfaceContainerLow, stop.surfaceContainerLow, fraction),
+        surfaceContainer = lerp(start.surfaceContainer, stop.surfaceContainer, fraction),
+        surfaceContainerHigh = lerp(start.surfaceContainerHigh, stop.surfaceContainerHigh, fraction),
+        surfaceContainerHighest = lerp(start.surfaceContainerHighest, stop.surfaceContainerHighest, fraction),
+        outline = lerp(start.outline, stop.outline, fraction),
+        outlineVariant = lerp(start.outlineVariant, stop.outlineVariant, fraction)
     )
 }
 
@@ -537,67 +567,71 @@ fun NetGateTheme(
         ThemeMode.DARK -> true
     }
 
-    val dynamicPalette = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        null
+    val dynamicPalette = remember(context, dynamicColor, darkTheme) {
+        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            null
+        }
     }
 
-    val targetColorScheme = when (themeStyle) {
-        NetGateThemeStyle.LIQUID_OBSIDIAN -> {
-            val base = if (darkTheme) LiquidGlassDarkColorScheme else LiquidGlassLightColorScheme
-            if (dynamicPalette != null) {
-                base.copy(
-                    primary = dynamicPalette.primary,
-                    onPrimary = dynamicPalette.onPrimary,
-                    primaryContainer = dynamicPalette.primaryContainer,
-                    onPrimaryContainer = dynamicPalette.onPrimaryContainer,
-                    secondary = dynamicPalette.secondary,
-                    onSecondary = dynamicPalette.onSecondary,
-                    secondaryContainer = dynamicPalette.secondaryContainer,
-                    onSecondaryContainer = dynamicPalette.onSecondaryContainer,
-                    tertiary = dynamicPalette.tertiary,
-                    onTertiary = dynamicPalette.onTertiary,
-                    tertiaryContainer = dynamicPalette.tertiaryContainer,
-                    onTertiaryContainer = dynamicPalette.onTertiaryContainer
-                )
-            } else {
-                base
+    val targetColorScheme = remember(themeStyle, darkTheme, dynamicPalette) {
+        when (themeStyle) {
+            NetGateThemeStyle.LIQUID_OBSIDIAN -> {
+                val base = if (darkTheme) LiquidGlassDarkColorScheme else LiquidGlassLightColorScheme
+                if (dynamicPalette != null) {
+                    base.copy(
+                        primary = dynamicPalette.primary,
+                        onPrimary = dynamicPalette.onPrimary,
+                        primaryContainer = dynamicPalette.primaryContainer,
+                        onPrimaryContainer = dynamicPalette.onPrimaryContainer,
+                        secondary = dynamicPalette.secondary,
+                        onSecondary = dynamicPalette.onSecondary,
+                        secondaryContainer = dynamicPalette.secondaryContainer,
+                        onSecondaryContainer = dynamicPalette.onSecondaryContainer,
+                        tertiary = dynamicPalette.tertiary,
+                        onTertiary = dynamicPalette.onTertiary,
+                        tertiaryContainer = dynamicPalette.tertiaryContainer,
+                        onTertiaryContainer = dynamicPalette.onTertiaryContainer
+                    )
+                } else {
+                    base
+                }
             }
-        }
-        NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
-            dynamicPalette ?: if (darkTheme) ExpressiveDarkColorScheme else ExpressiveLightColorScheme
-        }
-        NetGateThemeStyle.MATERIAL_YOU_LITE -> {
-            dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
-        }
-        NetGateThemeStyle.NETGATE_DEFAULT -> {
-            val base = if (darkTheme) PacketMeshDarkColorScheme else PacketMeshLightColorScheme
-            if (dynamicPalette != null) {
-                base.copy(
-                    primary = dynamicPalette.primary,
-                    onPrimary = dynamicPalette.onPrimary,
-                    primaryContainer = dynamicPalette.primaryContainer,
-                    onPrimaryContainer = dynamicPalette.onPrimaryContainer,
-                    secondary = dynamicPalette.secondary,
-                    onSecondary = dynamicPalette.onSecondary,
-                    secondaryContainer = dynamicPalette.secondaryContainer,
-                    onSecondaryContainer = dynamicPalette.onSecondaryContainer,
-                    tertiary = dynamicPalette.tertiary,
-                    onTertiary = dynamicPalette.onTertiary,
-                    tertiaryContainer = dynamicPalette.tertiaryContainer,
-                    onTertiaryContainer = dynamicPalette.onTertiaryContainer
-                )
-            } else {
-                base
+            NetGateThemeStyle.MATERIAL_3_EXPRESSIVE -> {
+                dynamicPalette ?: if (darkTheme) ExpressiveDarkColorScheme else ExpressiveLightColorScheme
             }
+            NetGateThemeStyle.MATERIAL_YOU_LITE -> {
+                dynamicPalette ?: if (darkTheme) YouLiteDarkColorScheme else YouLiteLightColorScheme
+            }
+            NetGateThemeStyle.NETGATE_DEFAULT -> {
+                val base = if (darkTheme) PacketMeshDarkColorScheme else PacketMeshLightColorScheme
+                if (dynamicPalette != null) {
+                    base.copy(
+                        primary = dynamicPalette.primary,
+                        onPrimary = dynamicPalette.onPrimary,
+                        primaryContainer = dynamicPalette.primaryContainer,
+                        onPrimaryContainer = dynamicPalette.onPrimaryContainer,
+                        secondary = dynamicPalette.secondary,
+                        onSecondary = dynamicPalette.onSecondary,
+                        secondaryContainer = dynamicPalette.secondaryContainer,
+                        onSecondaryContainer = dynamicPalette.onSecondaryContainer,
+                        tertiary = dynamicPalette.tertiary,
+                        onTertiary = dynamicPalette.onTertiary,
+                        tertiaryContainer = dynamicPalette.tertiaryContainer,
+                        onTertiaryContainer = dynamicPalette.onTertiaryContainer
+                    )
+                } else {
+                    base
+                }
+            }
+            NetGateThemeStyle.CYBER_SLATE -> {
+                dynamicPalette ?: if (darkTheme) CyberSlateDarkColorScheme else LightColorScheme
+            }
+            // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
+            NetGateThemeStyle.MIDNIGHT_GLASS,
+            NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
         }
-        NetGateThemeStyle.CYBER_SLATE -> {
-            dynamicPalette ?: if (darkTheme) CyberSlateDarkColorScheme else LightColorScheme
-        }
-        // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
-        NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
     }
 
     val reduceTransparencyState = rememberReduceTransparencyState()

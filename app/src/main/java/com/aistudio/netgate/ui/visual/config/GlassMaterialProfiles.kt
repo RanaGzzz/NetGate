@@ -142,12 +142,12 @@ object GlassMaterialProfiles {
         kind = GlassMaterialKind.LIQUID,
         style = BlurEngineStyle.LIQUID_GLASS,
         displayName = "Liquid Glass",
-        surfaceDepth = 0.34f,
+        surfaceDepth = 0.42f,
         saturationChain = true,
-        backdropSaturation = 1.38f,
-        cardFrostOverride = 8f,
-        navFrostOverride = 6f,
-        ambientBlurOverride = 8f,
+        backdropSaturation = 1.42f,
+        cardFrostOverride = 4.0f,
+        navFrostOverride = 2.5f,
+        ambientBlurOverride = 6f,
     )
 
     val DISABLED = profile(

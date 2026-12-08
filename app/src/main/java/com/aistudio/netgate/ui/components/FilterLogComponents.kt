@@ -108,6 +108,9 @@ fun FilterLogEntryCard(
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
         borderAccent = accent.copy(alpha = 0.35f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("filter_log_entry_${entry.id}")

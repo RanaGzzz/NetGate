@@ -45,11 +45,12 @@ object LiquidGlassMaterial : GlassMaterial {
         overlay: Boolean = false,
         frostDp: Dp? = null
     ): LiquidGlassRecipe = LiquidGlassRecipe(
-        frost = frostDp ?: (profile.cardFrostDp * intensityScale).coerceAtLeast(0f).dp,
-        refraction = (if (overlay) 0.30f else 0.22f) * profile.refraction,
-        curve = if (overlay) 0.34f else 0.28f,
-        edge = if (overlay) 0.09f else 0.06f,
-        dispersion = (if (overlay) 0.040f else 0.025f) * profile.dispersion,
+        frost = frostDp ?: ((if (overlay) profile.navFrostDp else profile.cardFrostDp) * intensityScale)
+            .coerceAtLeast(0f).dp,
+        refraction = (if (overlay) 0.34f else 0.24f) * profile.refraction,
+        curve = if (overlay) 0.36f else 0.30f,
+        edge = if (overlay) 0.11f else 0.08f,
+        dispersion = (if (overlay) 0.045f else 0.030f) * profile.dispersion,
         tint = tint
     )
 }

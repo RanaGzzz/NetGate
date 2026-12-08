@@ -587,6 +587,9 @@ private fun SiteConnectionCard(
             ConnectionRiskLevel.CRITICAL, ConnectionRiskLevel.SUSPICIOUS -> BlockedRed.copy(alpha = 0.6f)
             else -> actionAccent.copy(alpha = 0.50f)
         },
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("site_connection_card_${record.domain}")
@@ -614,7 +617,7 @@ private fun SiteConnectionCard(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).autoMarquee()
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))

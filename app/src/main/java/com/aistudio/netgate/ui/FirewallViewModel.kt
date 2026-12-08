@@ -317,6 +317,21 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     )
 
     private val nowMillisFlow = MutableStateFlow(System.currentTimeMillis())
+    val clockMillisFlow: StateFlow<Long> = nowMillisFlow.asStateFlow()
+    val liveTelemetryFlow: StateFlow<LiveNetworkTelemetry> = SystemNetworkMonitor.telemetryFlow
+    val appPreferencesFlow: StateFlow<FirewallPreferencesState> = repository.preferencesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = FirewallPreferencesState()
+    )
+    val vpnServiceRunningFlow: StateFlow<Boolean> = NetGateVpnService.runtimeState
+        .map { it.isServiceRunning }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
 
     /**
      * Whether the UI can currently see live throughput. Starts true for the first frame and is
@@ -748,11 +763,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val baseDataFlow = combine(
         computedAppsFlow,
         isLoadingAppsFlow,
-        nowMillisFlow,
         repository.preferencesFlow,
         NetGateVpnService.runtimeState
-    ) { (managedApps, filteredApps), loading, nowMs, prefs, vpnState ->
-        BaseSnapshot(managedApps, filteredApps, loading, nowMs, prefs, vpnState)
+    ) { (managedApps, filteredApps), loading, prefs, vpnState ->
+        BaseSnapshot(managedApps, filteredApps, loading, prefs, vpnState)
     }
 
     private val uiInteractionFlow = combine(
@@ -1093,10 +1107,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             currentDestinationFlow,
             usageStateFlow,
             websiteAndAdRepoFlow,
-            SystemNetworkMonitor.telemetryFlow,
             combine(hotspotAndIdleFlow, vpnGuardUiFlow) { hi, vg -> hi to vg }
-        ) { dest, usage, webAndAd, liveTelemetry, (hi, vpnGuard) ->
-            TailSnapshot(dest, usage, webAndAd, liveTelemetry, hi.first, hi.second, vpnGuard)
+        ) { dest, usage, webAndAd, (hi, vpnGuard) ->
+            TailSnapshot(dest, usage, webAndAd, hi.first, hi.second, vpnGuard)
         }
     ) { base, interaction, connDetails, sheets, tail ->
         val destination = tail.destination
@@ -1107,7 +1120,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val isSyncingAds = webAndAd.isSyncingAds
         val analytics = webAndAd.analytics
         val perfStats = webAndAd.perfStats
-        val liveTelemetry = tail.liveTelemetry
         val hotspotState = tail.hotspotProxyState
         val idleStatus = tail.wifiIdleStatus
         val vpnGuardState = tail.vpnGuardState
@@ -1205,7 +1217,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             speedTestState = sheets.speedTestState,
             dataUsageState = dataUsage,
             websiteBlockerState = websiteState,
-            liveTelemetry = liveTelemetry,
             hotspotProxyState = hotspotState,
             wifiIdleStatus = idleStatus,
             vpnGuardState = vpnGuardState,
@@ -1213,8 +1224,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             isChangelogOpen = sheets.diagnostics.isChangelogOpen,
             vpnDpiLogs = sheets.diagnostics.vpnDpiLogs,
             isVpnDpiLogsOpen = sheets.diagnostics.isVpnDpiLogsOpen,
-            vpnDpiLogsInitialCategory = sheets.diagnostics.vpnDpiLogsInitialCategory,
-            nowMillis = base.nowMillis
+            vpnDpiLogsInitialCategory = sheets.diagnostics.vpnDpiLogsInitialCategory
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1494,7 +1504,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         iconCache.get(packageName)?.let { return it }
         val drawable = repository.loadAppIcon(packageName) ?: return null
         val bitmap = withContext(Dispatchers.Default) {
-            drawable.toSafeBitmap(96).asImageBitmap()
+            drawable.toSafeBitmap(96).asImageBitmap().also { bmp ->
+                com.aistudio.netgate.ui.theme.computeAndCacheIconAccent(bmp)
+            }
         }
         iconCache.put(packageName, bitmap)
         return bitmap
@@ -3533,7 +3545,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val managedApps: List<ManagedApp>,
         val filteredApps: List<ManagedApp>,
         val loading: Boolean,
-        val nowMillis: Long,
         val prefs: FirewallPreferencesState,
         val vpnState: VpnRuntimeState
     )
@@ -3631,7 +3642,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val destination: AppDestination,
         val dataUsage: DataUsageUiState,
         val webAndAd: WebAndAdSnapshot,
-        val liveTelemetry: LiveNetworkTelemetry,
         val hotspotProxyState: HotspotProxyRuntimeState,
         val wifiIdleStatus: WifiIdleStatus,
         val vpnGuardState: VpnGuardUiState

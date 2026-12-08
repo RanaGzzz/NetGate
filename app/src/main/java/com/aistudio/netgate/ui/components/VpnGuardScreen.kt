@@ -1063,14 +1063,17 @@ fun VpnGuardContent(
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    val sortModes = VpnGateSortMode.entries
-                                    GlassTabs(
-                                        items = sortModes.map { mode ->
+                                    val sortModes = remember { VpnGateSortMode.entries }
+                                    val sortTabItems = remember(sortModes) {
+                                        sortModes.map { mode ->
                                             GlassTabItem(
                                                 label = mode.label,
                                                 showSelectedCheckmark = false
                                             )
-                                        },
+                                        }
+                                    }
+                                    GlassTabs(
+                                        items = sortTabItems,
                                         selectedIndex = sortModes.indexOf(state.vpnGateSortMode),
                                         onSelect = { index -> onVpnGateSortChange(sortModes[index]) },
                                         variant = GlassTabVariant.CHIP,
@@ -1271,6 +1274,9 @@ private fun VpnGuardProfileCard(
                 else -> 0.40f
             }
         ),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
@@ -1307,7 +1313,7 @@ private fun VpnGuardProfileCard(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().autoMarquee()
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1331,7 +1337,7 @@ private fun VpnGuardProfileCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).autoMarquee()
+                            modifier = Modifier.weight(1f)
                         )
                     }
                     if (KeystoreSecretBox.isUnreadable(profile.rawConfig)) {
@@ -1523,6 +1529,9 @@ private fun VpnGateServerCard(
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1578,7 +1587,7 @@ private fun VpnGateServerCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().autoMarquee()
+                modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1834,6 +1843,9 @@ private fun RemoteVpnServerCard(
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
+        pressFeedback = false,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1889,7 +1901,7 @@ private fun RemoteVpnServerCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().autoMarquee()
+                modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(10.dp))

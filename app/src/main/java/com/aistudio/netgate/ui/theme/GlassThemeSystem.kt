@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -155,45 +156,19 @@ fun GlassBackdrop(
     content: @Composable (BoxScope.() -> Unit)? = null
 ) {
     val tokens = remember(style, darkTheme) { glassTokensFor(style, darkTheme) }
-    val infiniteTransition = rememberInfiniteTransition(label = "glassBackdropMotion")
-    val driftProgress by if (animate) {
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "glassBackdropDrift"
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val width = size.width
-            val height = size.height
-            val maxDim = size.maxDimension
-
-            val phase = (driftProgress * 2.0 * PI)
-            val drift1X = sin(phase).toFloat() * width * 0.08f
-            val drift1Y = cos(phase * 0.85).toFloat() * height * 0.07f
-            val breath = 1f + 0.08f * sin(phase * 1.4).toFloat()
-
-            // 1. Primary drifting glow orb (top-left quadrant)
-            val orb1Center = Offset(
-                x = width * 0.22f + drift1X,
-                y = height * 0.20f + drift1Y
-            )
-            val orb1Radius = maxDim * 0.72f * breath
-            val orb1Alpha = if (darkTheme) 0.32f else 0.22f
-            drawCircle(
-                brush = Brush.radialGradient(
+            .drawWithCache {
+                val width = size.width
+                val height = size.height
+                val maxDim = size.maxDimension
+                val orb1Center = Offset(x = width * 0.22f, y = height * 0.20f)
+                val orb1Radius = maxDim * 0.72f
+                val orb1Alpha = if (darkTheme) 0.32f else 0.22f
+                val orb1Brush = Brush.radialGradient(
                     colorStops = arrayOf(
                         0.0f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha),
                         0.45f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha * 0.40f),
@@ -202,20 +177,12 @@ fun GlassBackdrop(
                     ),
                     center = orb1Center,
                     radius = orb1Radius
-                ),
-                center = orb1Center,
-                radius = orb1Radius
-            )
+                )
 
-            // 2. Secondary drifting glow orb (bottom-right quadrant)
-            val orb2Center = Offset(
-                x = width * 0.82f - drift1X * 0.9f,
-                y = height * 0.75f - drift1Y * 0.9f
-            )
-            val orb2Radius = maxDim * 0.68f * (2f - breath)
-            val orb2Alpha = if (darkTheme) 0.28f else 0.18f
-            drawCircle(
-                brush = Brush.radialGradient(
+                val orb2Center = Offset(x = width * 0.82f, y = height * 0.75f)
+                val orb2Radius = maxDim * 0.68f
+                val orb2Alpha = if (darkTheme) 0.28f else 0.18f
+                val orb2Brush = Brush.radialGradient(
                     colorStops = arrayOf(
                         0.0f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha),
                         0.48f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha * 0.38f),
@@ -224,29 +191,31 @@ fun GlassBackdrop(
                     ),
                     center = orb2Center,
                     radius = orb2Radius
-                ),
-                center = orb2Center,
-                radius = orb2Radius
-            )
-
-            // 3. Subtle floating particles
-            staticParticleSeeds.forEach { seed ->
-                val particlePhase = phase * seed.speed + seed.phaseOffset
-                val dy = (sin(particlePhase).toFloat() * 24.dp.toPx())
-                val dx = (cos(particlePhase * 0.8).toFloat() * 16.dp.toPx())
-                val px = (width * seed.xNorm + dx).mod(width)
-                val py = (height * seed.yNorm + dy).mod(height)
-                val pAlpha = (if (darkTheme) 0.28f else 0.18f) * seed.alphaScale * (0.6f + 0.4f * sin(particlePhase).toFloat())
-                val radiusPx = seed.radiusDp.dp.toPx()
-
-                drawCircle(
-                    color = tokens.particleTint.copy(alpha = pAlpha.coerceIn(0.04f, 0.45f)),
-                    radius = radiusPx,
-                    center = Offset(px, py)
                 )
-            }
-        }
 
+                val particleCenters = staticParticleSeeds.map { seed ->
+                    val dy = sin(seed.phaseOffset.toDouble()).toFloat() * 14.dp.toPx()
+                    val dx = cos(seed.phaseOffset * 0.8).toFloat() * 10.dp.toPx()
+                    val px = (width * seed.xNorm + dx).mod(width.coerceAtLeast(1f))
+                    val py = (height * seed.yNorm + dy).mod(height.coerceAtLeast(1f))
+                    val pAlpha = ((if (darkTheme) 0.28f else 0.18f) * seed.alphaScale * 0.75f)
+                        .coerceIn(0.04f, 0.45f)
+                    Triple(
+                        Offset(px, py),
+                        seed.radiusDp.dp.toPx(),
+                        tokens.particleTint.copy(alpha = pAlpha)
+                    )
+                }
+
+                onDrawBehind {
+                    drawCircle(brush = orb1Brush, center = orb1Center, radius = orb1Radius)
+                    drawCircle(brush = orb2Brush, center = orb2Center, radius = orb2Radius)
+                    for ((center, radiusPx, color) in particleCenters) {
+                        drawCircle(color = color, radius = radiusPx, center = center)
+                    }
+                }
+            }
+    ) {
         content?.invoke(this)
     }
 }

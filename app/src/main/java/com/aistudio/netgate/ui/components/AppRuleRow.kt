@@ -65,6 +65,12 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.rememberIconAccent
 import com.aistudio.netgate.ui.theme.WarningAmber
 
+import androidx.compose.foundation.border
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.scale
+import com.aistudio.netgate.data.model.AppCountdownTimer
+import kotlinx.coroutines.flow.StateFlow
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppRuleRow(
@@ -74,6 +80,7 @@ fun AppRuleRow(
     isSelectionMode: Boolean,
     isSelected: Boolean,
     nowMillis: Long = System.currentTimeMillis(),
+    clockMillisFlow: StateFlow<Long>? = null,
     loadIcon: suspend (String) -> ImageBitmap?,
     cachedIcon: (String) -> ImageBitmap? = { null },
     onToggleWifi: () -> Unit,
@@ -160,28 +167,11 @@ fun AppRuleRow(
         else -> greenAccent.copy(alpha = if (isDark) 0.05f else 0.03f)
     }
 
-    val effectivePriority = LocalEffectivePerformancePriority.current
-    val reducedMotion = LocalReducedMotion.current
     val rowInteraction = remember { MutableInteractionSource() }
-    val isRowPressed by rowInteraction.collectIsPressedAsState()
-    val rowScale by animateFloatAsState(
-        targetValue = if (isRowPressed) 0.982f else 1f,
-        animationSpec = MotionTokens.emphasisSpring(
-            priority = effectivePriority,
-            damping = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-            isReducedMotion = reducedMotion
-        ),
-        label = "appRowPressScale"
-    )
 
     FrostedSurface(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = rowScale
-                scaleY = rowScale
-            }
             .clip(RoundedCornerShape(20.dp))
             .combinedClickable(
                 interactionSource = rowInteraction,
@@ -194,6 +184,9 @@ fun AppRuleRow(
         tintColor = glassTint,
         borderAccent = borderAccent,
         borderBrushOverride = borderBrushOverride,
+        pressFeedback = false,
+        enableBackdropBlur = false,
+        publishDiagnostics = false,
         glowAccent = if (isSelected) MaterialTheme.colorScheme.primary else null
     ) {
         Row(
@@ -240,7 +233,7 @@ fun AppRuleRow(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).autoMarquee()
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (app.isSystemApp) {
                         Surface(
@@ -278,35 +271,12 @@ fun AppRuleRow(
                 )
 
                 if (activeTimer != null) {
-                    val remaining = activeTimer.remainingMillis(nowMillis)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = WarningAmber.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .testTag("app_timer_badge_${app.packageName}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = null,
-                                tint = WarningAmber,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "${formatCountdownTimer(remaining)} → ${activeTimer.targetLabel()} Off",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WarningAmber,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    AppTimerBadge(
+                        packageName = app.packageName,
+                        activeTimer = activeTimer,
+                        fallbackNowMillis = nowMillis,
+                        clockMillisFlow = clockMillisFlow
+                    )
                 }
             }
 
@@ -354,6 +324,45 @@ fun AppRuleRow(
 }
 
 @Composable
+private fun AppTimerBadge(
+    packageName: String,
+    activeTimer: AppCountdownTimer,
+    fallbackNowMillis: Long,
+    clockMillisFlow: StateFlow<Long>?
+) {
+    val nowMillis = clockMillisFlow?.collectAsState()?.value ?: fallbackNowMillis
+    val remaining = activeTimer.remainingMillis(nowMillis)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = WarningAmber.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .testTag("app_timer_badge_$packageName")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Timer,
+                contentDescription = null,
+                tint = WarningAmber,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = "${formatCountdownTimer(remaining)} → ${activeTimer.targetLabel()} Off",
+                style = MaterialTheme.typography.labelSmall,
+                color = WarningAmber,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun NetworkRuleToggleButton(
     isBlocked: Boolean,
     label: String,
@@ -364,46 +373,19 @@ private fun NetworkRuleToggleButton(
     // High-contrast states: label always uses the normal text colour (never green-on-green);
     // the state is carried by a status dot, a tinted fill/border and a strike-through when blocked.
     val isDark = LocalIsDarkTheme.current
-    val effectivePriority = LocalEffectivePerformancePriority.current
-    val reducedMotion = LocalReducedMotion.current
     val stateColor = if (!isBlocked) EmeraldPrimary else BlockedRed
-    val containerColor by animateColorAsState(
-        targetValue = stateColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-        animationSpec = MotionTokens.emphasisSpring(
-            priority = effectivePriority,
-            damping = 0.88f,
-            stiffness = Spring.StiffnessMedium,
-            isReducedMotion = reducedMotion
-        ),
-        label = "toggleBg"
-    )
+    val containerColor = stateColor.copy(alpha = if (isDark) 0.22f else 0.14f)
     val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.78f)
     val borderColor = stateColor.copy(alpha = 0.70f)
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val buttonScale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = MotionTokens.emphasisSpring(
-            priority = effectivePriority,
-            damping = 0.68f,
-            stiffness = 550f,
-            isReducedMotion = reducedMotion
-        ),
-        label = "togglePressScale"
-    )
+    val pillShape = RoundedCornerShape(10.dp)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .graphicsLayer {
-                scaleX = buttonScale
-                scaleY = buttonScale
-            }
             .clip(RoundedCornerShape(12.dp))
             .clickable(
-                interactionSource = interactionSource,
+                interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(),
                 role = Role.Switch,
                 onClick = onClick
@@ -411,34 +393,32 @@ private fun NetworkRuleToggleButton(
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag)
     ) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = containerColor,
-            border = BorderStroke(1.dp, borderColor),
-            modifier = Modifier.height(34.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .height(34.dp)
+                .clip(pillShape)
+                .background(containerColor)
+                .border(1.dp, borderColor, pillShape)
+                .padding(horizontal = 10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(stateColor)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        textDecoration = if (isBlocked) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                    color = contentColor,
-                    maxLines = 1
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(stateColor)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = if (isBlocked) TextDecoration.LineThrough else TextDecoration.None
+                ),
+                color = contentColor,
+                maxLines = 1
+            )
         }
     }
 }

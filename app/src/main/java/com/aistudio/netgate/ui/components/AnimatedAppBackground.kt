@@ -120,10 +120,9 @@ fun AnimatedAppBackground(
     val alphaScale = if (isDark) 1f else 0.85f
     val lineWidth = 1.6.dp
 
+    val reusablePath = remember { Path() }
     Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        modifier = modifier.fillMaxSize()
     ) {
         val t = clockAccumulator.sample(
             currentPhase = phase.value,
@@ -134,9 +133,9 @@ fun AnimatedAppBackground(
             when (resolved) {
                 BackgroundAnimationStyle.CIRCLES -> drawCircles(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.RINGS -> drawRings(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
-                BackgroundAnimationStyle.MESH -> drawMesh(t, primary, secondary, tertiary, alphaScale)
+                BackgroundAnimationStyle.MESH -> drawMesh(t, primary, secondary, tertiary, alphaScale, reusablePath)
                 BackgroundAnimationStyle.SPACE -> drawSpace(t, primary, secondary, tertiary, alphaScale)
-                BackgroundAnimationStyle.SHAPES -> drawShapes(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
+                BackgroundAnimationStyle.SHAPES -> drawShapes(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx(), reusablePath)
                 BackgroundAnimationStyle.SNOW -> drawSnow(t, primary, secondary, alphaScale)
                 BackgroundAnimationStyle.GRID -> drawGrid(t, primary, secondary, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.PARTICLES -> drawParticles(t, primary, secondary, alphaScale, lineWidth.toPx())
@@ -278,7 +277,8 @@ private fun DrawScope.drawMesh(
     primary: Color,
     secondary: Color,
     tertiary: Color,
-    alphaScale: Float
+    alphaScale: Float,
+    path: Path
 ) {
     data class MeshOrb(val color: Color, val baseX: Float, val baseY: Float, val freqX: Float, val freqY: Float, val radius: Float)
     val orbs = listOf(
@@ -311,7 +311,7 @@ private fun DrawScope.drawMesh(
     repeat(3) { band ->
         val bandY = size.height * (0.28f + band * 0.24f)
         val amplitude = size.height * 0.075f
-        val path = Path()
+        path.reset()
         val steps = 16
         for (step in 0..steps) {
             val fraction = step / steps.toFloat()
@@ -336,6 +336,15 @@ private fun DrawScope.drawMesh(
     }
 }
 
+private val spaceStarBaseX = FloatArray(85).also { arr ->
+    val r = Random(2026)
+    for (i in arr.indices) arr[i] = r.nextFloat()
+}
+private val spaceStarBaseY = FloatArray(85).also { arr ->
+    val r = Random(2027)
+    for (i in arr.indices) arr[i] = r.nextFloat()
+}
+
 private fun DrawScope.drawSpace(
     t: Float,
     primary: Color,
@@ -343,10 +352,9 @@ private fun DrawScope.drawSpace(
     tertiary: Color,
     alphaScale: Float
 ) {
-    val random = Random(2026)
     repeat(85) { index ->
-        val baseX = random.nextFloat()
-        val baseY = random.nextFloat()
+        val baseX = spaceStarBaseX[index]
+        val baseY = spaceStarBaseY[index]
         val depth = 0.35f + (index % 4) * 0.25f
         // Continuous diagonal starfield drift with clean wrap-around (no jump).
         val normX = (baseX - t * 0.022f * depth).mod(1f)
@@ -421,7 +429,8 @@ private fun DrawScope.drawShapes(
     secondary: Color,
     tertiary: Color,
     alphaScale: Float,
-    strokeWidth: Float
+    strokeWidth: Float,
+    path: Path
 ) {
     val twoPi = (2.0 * PI).toFloat()
     val colors = listOf(primary, secondary, tertiary)
@@ -435,7 +444,7 @@ private fun DrawScope.drawShapes(
         val baseY = (0.16f + row * 0.30f - t * (0.032f + (index % 3) * 0.012f)).mod(1.16f) - 0.08f
         val cx = size.width * (baseX + 0.07f * cos(t * 0.55f + index * 1.1f))
         val cy = size.height * baseY
-        val path = Path()
+        path.reset()
         repeat(sides) { corner ->
             val angle = twoPi * corner / sides - (PI / 2).toFloat()
             val px = cx + radius * cos(angle)
@@ -461,17 +470,28 @@ private fun DrawScope.drawShapes(
     }
 }
 
+private val snowBaseX = FloatArray(75)
+private val snowBaseY = FloatArray(75)
+private val snowDepth = FloatArray(75)
+private val initSnowSeeds = run {
+    val r = Random(1201)
+    for (i in 0 until 75) {
+        snowBaseX[i] = r.nextFloat()
+        snowBaseY[i] = r.nextFloat()
+        snowDepth[i] = 0.4f + r.nextFloat() * 0.8f
+    }
+}
+
 private fun DrawScope.drawSnow(
     t: Float,
     primary: Color,
     secondary: Color,
     alphaScale: Float
 ) {
-    val random = Random(1201)
     repeat(75) { index ->
-        val startX = random.nextFloat()
-        val startY = random.nextFloat()
-        val depth = 0.4f + random.nextFloat() * 0.8f
+        val startX = snowBaseX[index]
+        val startY = snowBaseY[index]
+        val depth = snowDepth[index]
         // Full viewport fall in ~5-12 seconds at 1.0x speed, smoothly wrapping top/bottom.
         val fallSpeed = 0.08f + depth * 0.11f
         val normY = (startY + t * fallSpeed).mod(1.08f) - 0.04f
@@ -543,6 +563,16 @@ private fun DrawScope.drawGrid(
     }
 }
 
+private val particleBaseX = FloatArray(28)
+private val particleBaseY = FloatArray(28)
+private val initParticleSeeds = run {
+    val r = Random(4049)
+    for (i in 0 until 28) {
+        particleBaseX[i] = r.nextFloat()
+        particleBaseY[i] = r.nextFloat()
+    }
+}
+
 private fun DrawScope.drawParticles(
     t: Float,
     primary: Color,
@@ -550,10 +580,9 @@ private fun DrawScope.drawParticles(
     alphaScale: Float,
     strokeWidth: Float
 ) {
-    val random = Random(4049)
     val points = List(28) { index ->
-        val baseX = random.nextFloat()
-        val baseY = random.nextFloat()
+        val baseX = particleBaseX[index]
+        val baseY = particleBaseY[index]
         val fx = 0.42f + (index % 4) * 0.14f
         val fy = 0.36f + ((index + 2) % 4) * 0.12f
         Offset(

@@ -390,11 +390,16 @@ internal fun GlassContainerSurface(
     }
 
     val liquidModifier = if (blur.useFletchLiquid && blur.liquidState != null && !isMenu) {
+        val neutralGlassBase = if (blur.isDark) Color(0xFF0B1220) else Color.White
+        val whisperTint = androidx.compose.ui.graphics.lerp(
+            neutralGlassBase,
+            MaterialTheme.colorScheme.primary,
+            0.18f
+        ).copy(alpha = if (blur.isDark) 0.07f else 0.08f)
         Modifier.liquidGlassSurface(
             state = blur.liquidState!!,
             recipe = com.aistudio.netgate.ui.visual.materials.LiquidGlassMaterial.liquidRecipe(
-                // Fletch tint should be a whisper of the theme accent, not the full surface color (which reads as milky).
-                tint = if (blur.useFletchLiquid) MaterialTheme.colorScheme.primary.copy(alpha = if (blur.isDark) 0.06f else 0.05f) else bgColor,
+                tint = whisperTint,
                 intensityScale = blurConfig.intensity,
                 overlay = usesNavigationLiquidOverlay(isNavigationSurface),
                 frostDp = blur.liquidFrostDp
@@ -501,19 +506,33 @@ internal fun GlassContainerSurface(
                 ),
                 shape = shape
             )
-            BlurEngineStyle.LIQUID_GLASS -> Modifier.border(
-                width = 1.35.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF67E8F9).copy(alpha = 0.50f),
-                        Color(0xFF818CF8).copy(alpha = 0.40f),
-                        Color(0xFFF472B6).copy(alpha = 0.35f),
-                        Color(0xFF5EEAD4).copy(alpha = 0.45f),
-                        Color.White.copy(alpha = 0.55f)
-                    )
-                ),
-                shape = shape
-            )
+            BlurEngineStyle.LIQUID_GLASS -> if (blur.useFletchLiquid) {
+                Modifier.border(
+                    width = 0.85.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (blur.isDark) 0.44f else 0.76f),
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (blur.isDark) 0.16f else 0.30f)
+                        )
+                    ),
+                    shape = shape
+                )
+            } else {
+                Modifier.border(
+                    width = 1.35.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF67E8F9).copy(alpha = 0.50f),
+                            Color(0xFF818CF8).copy(alpha = 0.40f),
+                            Color(0xFFF472B6).copy(alpha = 0.35f),
+                            Color(0xFF5EEAD4).copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.55f)
+                        )
+                    ),
+                    shape = shape
+                )
+            }
         }
     } else {
         Modifier.border(width = blur.containerBorderWidth, color = borderColor, shape = shape)
@@ -538,7 +557,13 @@ internal fun GlassContainerSurface(
                     )
                 }
             )
-            .onGloballyPositioned { coords -> surfaceOffsetState.value = coords.positionInWindow() }
+            .then(
+                if (blur.useFletchLiquid || nativeBackdropRadiusPx <= 0f) {
+                    Modifier
+                } else {
+                    Modifier.onGloballyPositioned { coords -> surfaceOffsetState.value = coords.positionInWindow() }
+                }
+            )
             .clip(shape)
             .background(if (blur.useFletchLiquid && !isMenu) Color.Transparent else bgColor)
             .then(signatureModifier)
@@ -645,16 +670,20 @@ internal fun GlassContainerSurface(
                     }
                 }
                 BlurEngineStyle.LIQUID_GLASS -> {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF67E8F9).copy(alpha = if (blur.isDark) 0.16f else 0.22f),
-                                    Color.Transparent,
-                                    Color(0xFFF472B6).copy(alpha = if (blur.isDark) 0.12f else 0.16f)
+                    // When Fletch Liquid is active, let real optical refraction and dispersion show
+                    // without painting a tinted gradient veil across the glass.
+                    if (!blur.useFletchLiquid) {
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF67E8F9).copy(alpha = if (blur.isDark) 0.16f else 0.22f),
+                                        Color.Transparent,
+                                        Color(0xFFF472B6).copy(alpha = if (blur.isDark) 0.12f else 0.16f)
+                                    )
                                 )
                             )
-                        )
+                        }
                     }
                 }
             }
