@@ -42,7 +42,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.health.HealthCheckItem
@@ -427,7 +427,7 @@ private fun IntegratedResourceWarningsPanel(
     val criticalCount = warnings.count { it.severity == ResourceWarningSeverity.CRITICAL }
     val warningCount = warnings.count { it.severity == ResourceWarningSeverity.WARNING }
     var showDiagnostics by remember { mutableStateOf(false) }
-    val diagnosticSession by CpuDiagnosticEngine.diagnosticSession.collectAsState()
+    val diagnosticSession by CpuDiagnosticEngine.diagnosticSession.collectAsStateWithLifecycle()
     DisposableEffect(Unit) {
         onDispose { CpuDiagnosticEngine.cancelDiagnosticSession() }
     }

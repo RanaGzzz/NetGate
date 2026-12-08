@@ -1728,13 +1728,17 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 currentVersionName = BuildConfig.VERSION_NAME,
                 currentVersionCode = BuildConfig.VERSION_CODE
             )
-            val includeBeta = uiState.value.preferences.includeBetaUpdates
-            val github = runCatching {
-                GitHubReleaseUpdateChecker.checkForUpdates(
-                    currentVersionName = BuildConfig.VERSION_NAME,
-                    includePrereleases = includeBeta
-                )
-            }.getOrNull()?.getOrNull()
+            val github = if (otaResult.isFailure) {
+                val includeBeta = uiState.value.preferences.includeBetaUpdates
+                runCatching {
+                    GitHubReleaseUpdateChecker.checkForUpdates(
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        includePrereleases = includeBeta
+                    )
+                }.getOrNull()?.getOrNull()
+            } else {
+                null
+            }
 
             otaResult.onSuccess { ota ->
                 val release = github?.latestRelease ?: GitHubReleaseInfo(

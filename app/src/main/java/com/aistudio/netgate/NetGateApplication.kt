@@ -1,10 +1,13 @@
 package com.aistudio.netgate
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import com.aistudio.netgate.selftest.SelfTestChecks
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.service.CrashLogRecorder
+import com.aistudio.netgate.service.GeoIpResolver
 import com.aistudio.netgate.service.ServiceEventLog
+import com.aistudio.netgate.service.dns.DnsResponseCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +34,15 @@ class NetGateApplication : Application() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            DnsResponseCache.clear()
+            GeoIpResolver.clearCache()
+            AppLogCollector.trimToLast(TRIM_LOG_ENTRIES)
+        }
+    }
+
     /**
      * Installs the local-only crash handlers exactly once per process.
      *
@@ -49,6 +61,7 @@ class NetGateApplication : Application() {
     }
 
     private companion object {
+        private const val TRIM_LOG_ENTRIES = 100
         private val installLock = Any()
 
         @Volatile

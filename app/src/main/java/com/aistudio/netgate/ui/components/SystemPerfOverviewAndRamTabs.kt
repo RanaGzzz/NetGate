@@ -57,7 +57,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -303,19 +306,26 @@ private fun CpuProcessHealthCard(
 @Composable
 private fun LivePillAndUpdated(perfState: SystemPerformanceState) {
     val reduced = LocalReducedMotion.current
-    val infinite = rememberInfiniteTransition(label = "livePill")
-    val pulse by infinite.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "livePulse"
-    )
-    val dotAlpha = if (reduced) 1f else pulse
+    val dotAlpha = if (reduced) {
+        1f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "livePill")
+        val pulse by infinite.animateFloat(
+            initialValue = 0.5f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+            label = "livePulse"
+        )
+        pulse
+    }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(1000)
-            now = System.currentTimeMillis()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                now = System.currentTimeMillis()
+            }
         }
     }
     val last = perfState.history.lastOrNull()?.timestampMs

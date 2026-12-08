@@ -1,5 +1,6 @@
 package com.aistudio.netgate.selftest
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -39,6 +40,19 @@ class SelfTestReportTest {
         val redacted = SelfTestReport.redact(text)
         assertTrue(redacted.contains("<host>"))
         assertTrue(!redacted.contains("amazon-tam"))
+    }
+
+    @Test
+    fun `redact masks mac addresses and wifi identities`() {
+        val text = "BSSID aa:bb:cc:dd:ee:ff SSID: HomeNetwork MAC 11:22:33:44:55:66"
+        val redacted = SelfTestReport.redact(text)
+
+        assertTrue(redacted.contains("<bssid>"))
+        assertTrue(redacted.contains("<ssid>"))
+        assertTrue(redacted.contains("<mac>"))
+        assertFalse(redacted.contains("aa:bb:cc:dd:ee:ff"))
+        assertFalse(redacted.contains("HomeNetwork"))
+        assertFalse(redacted.contains("11:22:33:44:55:66"))
     }
 
     @Test

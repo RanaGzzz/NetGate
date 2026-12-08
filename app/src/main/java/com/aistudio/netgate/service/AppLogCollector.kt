@@ -1,9 +1,14 @@
 package com.aistudio.netgate.service
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
+import android.os.SystemClock
 import com.aistudio.netgate.BuildConfig
+import com.aistudio.netgate.selftest.SelfTestReport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,7 +16,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.File
@@ -49,6 +53,7 @@ data class AppLogEntry(
 object AppLogCollector {
 
     const val MAX_ENTRIES = 500
+    private const val PUBLISH_INTERVAL_MS = 250L
 
     private val ALLOWED_TAGS = setOf(
         "AdBlockFilterEngine",
@@ -64,11 +69,22 @@ object AppLogCollector {
         "AssetManager2",
         "WindowOnBackDispatcher"
     )
+    private val LOGCAT_TAGS = (ALLOWED_TAGS + "AndroidRuntime").toTypedArray()
 
     private val nextId = AtomicLong(1L)
     private val initialized = AtomicBoolean(false)
-    private val logcatStarted = AtomicBoolean(false)
+    private val lifecycleRegistered = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val collectionLock = Any()
+    private var startedActivityCount = 0
+    private val runningServices = mutableSetOf<String>()
+
+    private val logcatLock = Any()
+    private var logcatRunning = false
+    private var logcatGeneration = 0L
+    @Volatile
+    private var logcatProcess: java.lang.Process? = null
 
     private val lock = Any()
     private val buffer = ArrayDeque<AppLogEntry>(MAX_ENTRIES)
@@ -77,6 +93,9 @@ object AppLogCollector {
     // Lightweight count for badge consumers that must not recompose the whole screen on every log append.
     private val _count = MutableStateFlow(0)
     val count: StateFlow<Int> = _count.asStateFlow()
+    internal val entriesPublishCount = AtomicLong(0L)
+    private var entriesPublishScheduled = false
+    private var lastEntriesPublishAtMs = 0L
 
     fun init(context: Context) {
         val appContext = context.applicationContext
@@ -88,7 +107,10 @@ object AppLogCollector {
             )
             seedStoredCrashes(appContext)
         }
-        startLogcatCollectorIfSupported()
+        if (lifecycleRegistered.compareAndSet(false, true)) {
+            registerActivityLifecycleCallbacks(appContext)
+        }
+        refreshLogcatCollection()
     }
 
     private fun seedStoredCrashes(context: Context) {
@@ -116,49 +138,122 @@ object AppLogCollector {
         }
     }
 
+    /**
+     * Keeps the logcat child alive only while the UI is visible or a NetGate service is running.
+     */
+    private fun registerActivityLifecycleCallbacks(context: Context) {
+        val app = context.applicationContext as? Application ?: return
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) {
+                synchronized(collectionLock) { startedActivityCount++ }
+                refreshLogcatCollection()
+            }
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) {
+                synchronized(collectionLock) {
+                    if (startedActivityCount > 0) startedActivityCount--
+                }
+                refreshLogcatCollection()
+            }
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+
+    fun onServiceStarted(serviceName: String) {
+        synchronized(collectionLock) { runningServices.add(serviceName) }
+        refreshLogcatCollection()
+    }
+
+    fun onServiceStopped(serviceName: String) {
+        synchronized(collectionLock) { runningServices.remove(serviceName) }
+        refreshLogcatCollection()
+    }
+
+    private fun shouldCollectLogcat(): Boolean = synchronized(collectionLock) {
+        startedActivityCount > 0 || runningServices.isNotEmpty()
+    }
+
+    private fun refreshLogcatCollection() {
+        if (shouldCollectLogcat()) {
+            startLogcatCollectorIfSupported()
+        } else {
+            stopLogcatCollector()
+        }
+    }
+
     private fun startLogcatCollectorIfSupported() {
         val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
-        if (isRobolectric) return
-        if (!logcatStarted.compareAndSet(false, true)) return
+        if (isRobolectric || !shouldCollectLogcat()) return
+        val generation = synchronized(logcatLock) {
+            if (logcatRunning) return
+            logcatRunning = true
+            ++logcatGeneration
+        }
+        scope.launch { runLogcatCollector(generation) }
+    }
 
-        scope.launch {
-            var process: java.lang.Process? = null
-            runCatching {
-                val pid = Process.myPid().toString()
-                process = ProcessBuilder(
-                    "logcat",
-                    "-v",
-                    "threadtime",
-                    "--pid=$pid",
-                    "-T",
-                    "80"
-                ).redirectErrorStream(true).start()
+    private fun stopLogcatCollector() {
+        val process = synchronized(logcatLock) {
+            if (!logcatRunning && logcatProcess == null) return
+            logcatRunning = false
+            ++logcatGeneration
+            logcatProcess.also { logcatProcess = null }
+        }
+        process?.let { runCatching { it.destroy() } }
+    }
 
-                BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                    while (isActive) {
-                        val line = reader.readLine() ?: break
-                        parseThreadtimeLine(line, targetPid = pid)?.let { (level, tag, msg) ->
-                            if (
-                                tag in ALLOWED_TAGS &&
-                                tag != BuildConfig.APPLICATION_ID.takeLast(15) &&
-                                tag !in EXCLUDED_TAGS
-                            ) {
-                                append(
-                                    level = level,
-                                    tag = tag.ifBlank { "Logcat" },
-                                    title = tag.ifBlank { "System Log" },
-                                    message = msg,
-                                    stackTrace = null,
-                                    timestampMs = System.currentTimeMillis()
-                                )
-                            }
+    private suspend fun runLogcatCollector(generation: Long) {
+        var process: java.lang.Process? = null
+        try {
+            if (!shouldCollectLogcat()) return
+            val pid = Process.myPid().toString()
+            process = ProcessBuilder(
+                "logcat",
+                "-v",
+                "threadtime",
+                "--pid=$pid",
+                "-T",
+                "80",
+                "-s",
+                *LOGCAT_TAGS
+            ).redirectErrorStream(true).start()
+            synchronized(logcatLock) {
+                if (generation != logcatGeneration || !logcatRunning) {
+                    runCatching { process?.destroy() }
+                    return
+                }
+                logcatProcess = process
+            }
+
+            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                while (shouldCollectLogcat()) {
+                    val line = reader.readLine() ?: break
+                    parseThreadtimeLine(line, targetPid = pid)?.let { (level, tag, msg) ->
+                        if (tag in ALLOWED_TAGS && tag !in EXCLUDED_TAGS) {
+                            append(
+                                level = level,
+                                tag = tag.ifBlank { "Logcat" },
+                                title = tag.ifBlank { "System Log" },
+                                message = msg,
+                                stackTrace = null,
+                                timestampMs = System.currentTimeMillis()
+                            )
                         }
                     }
                 }
-            }.onFailure {
-                logcatStarted.set(false)
             }
-            // Always reap the child, even when the read loop throws or the scope is cancelled.
+        } catch (_: Throwable) {
+            // logcat can be unavailable or die when the process is torn down; no retry loop here.
+        } finally {
+            synchronized(logcatLock) {
+                if (generation == logcatGeneration) {
+                    logcatRunning = false
+                    logcatProcess = null
+                }
+            }
             process?.let { runCatching { it.destroy() } }
         }
     }
@@ -273,15 +368,34 @@ object AppLogCollector {
             message = message.trim(),
             stackTrace = stackTrace?.trim()?.takeIf { it.isNotEmpty() }
         )
-        val snapshot = synchronized(lock) {
+        val count = synchronized(lock) {
             if (buffer.size >= MAX_ENTRIES) {
                 buffer.removeFirst()
             }
             buffer.addLast(entry)
-            buffer.toList()
+            buffer.size
         }
-        _entries.value = snapshot
-        _count.value = snapshot.size
+        _count.value = count
+        scheduleEntriesPublish()
+    }
+
+    private fun scheduleEntriesPublish() {
+        val delayMs = synchronized(lock) {
+            if (entriesPublishScheduled) return
+            entriesPublishScheduled = true
+            val elapsed = SystemClock.elapsedRealtime() - lastEntriesPublishAtMs
+            (PUBLISH_INTERVAL_MS - elapsed).coerceAtLeast(0L)
+        }
+        scope.launch {
+            delay(delayMs)
+            val snapshot = synchronized(lock) {
+                entriesPublishScheduled = false
+                lastEntriesPublishAtMs = SystemClock.elapsedRealtime()
+                buffer.toList()
+            }
+            _entries.value = snapshot
+            entriesPublishCount.incrementAndGet()
+        }
     }
 
     fun clear(context: Context? = null) {
@@ -293,6 +407,17 @@ object AppLogCollector {
         if (context != null) {
             CrashLogRecorder.clear(context)
         }
+    }
+
+    fun trimToLast(maxEntries: Int) {
+        val keep = maxEntries.coerceAtLeast(0)
+        val snapshot = synchronized(lock) {
+            while (buffer.size > keep) buffer.removeFirst()
+            lastEntriesPublishAtMs = SystemClock.elapsedRealtime()
+            buffer.toList()
+        }
+        _entries.value = snapshot
+        _count.value = snapshot.size
     }
 
     fun deviceAndAppMetadata(): String {
@@ -307,11 +432,7 @@ object AppLogCollector {
      */
     fun sanitizeBrowsingHostnames(text: String): String {
         if (text.isEmpty()) return text
-        val domainPattern = Regex(
-            """(?<![a-zA-Z0-9_.])(?!(?:com\.aistudio|android|androidx|kotlinx|java|javax)\b)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:com|org|net|io|edu|gov|co|app|dev|me|info|biz|uk|de|jp|fr|ru|br|it|nl|ca|in|xyz|top|live|site|online|tech|store|news|club|space|pro|tv|cc|ly|to|ai|is|gg|[a-z]{2})(?![a-zA-Z0-9_])""",
-            RegexOption.IGNORE_CASE
-        )
-        return domainPattern.replace(text) { matchResult ->
+        return DOMAIN_REGEX.replace(text) { matchResult ->
             val domain = matchResult.value
             if (domain.startsWith("com.aistudio.") || domain.startsWith("android.") || domain.startsWith("androidx.")) {
                 domain
@@ -335,11 +456,11 @@ object AppLogCollector {
             } else {
                 list.forEach { entry ->
                     val ts = fmt.format(Date(entry.timestampMs))
-                    val safeTitle = sanitizeBrowsingHostnames(entry.title)
-                    val safeMsg = sanitizeBrowsingHostnames(entry.message)
+                    val safeTitle = sanitizeBrowsingHostnames(SelfTestReport.redact(entry.title))
+                    val safeMsg = sanitizeBrowsingHostnames(SelfTestReport.redact(entry.message))
                     appendLine("[$ts] [${entry.level.shortCode}] [${entry.tag}] $safeTitle — $safeMsg")
                     if (!entry.stackTrace.isNullOrBlank()) {
-                        appendLine(sanitizeBrowsingHostnames(entry.stackTrace))
+                        appendLine(sanitizeBrowsingHostnames(SelfTestReport.redact(entry.stackTrace)))
                     }
                 }
             }
@@ -361,6 +482,11 @@ object AppLogCollector {
             file
         }.getOrNull()
     }
+
+    private val DOMAIN_REGEX = Regex(
+        """(?<![a-zA-Z0-9_.])(?!(?:com\.aistudio|android|androidx|kotlinx|java|javax)\b)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:com|org|net|io|edu|gov|co|app|dev|me|info|biz|uk|de|jp|fr|ru|br|it|nl|ca|in|xyz|top|live|site|online|tech|store|news|club|space|pro|tv|cc|ly|to|ai|is|gg|[a-z]{2})(?![a-zA-Z0-9_])""",
+        RegexOption.IGNORE_CASE
+    )
 
     private val THREADTIME_REGEX =
         Regex("""^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3}\s+(\d+)\s+(\d+)\s+([VDIWEAF])\s+([^:]+):\s*(.*)$""")

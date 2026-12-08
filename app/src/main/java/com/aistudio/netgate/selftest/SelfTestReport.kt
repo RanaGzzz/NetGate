@@ -62,6 +62,10 @@ object SelfTestReport {
     // A hyphenated prefix (e.g. "amazon-tam-") must not let the trailing dotted suffix be
     // redacted on its own, leaving "amazon-tam-<package>" behind.
     private val PACKAGE_NAME = Regex("(?<!-)\\b(?:[A-Za-z][A-Za-z0-9_]*\\.){2,}[A-Za-z][A-Za-z0-9_]*\\b")
+    private val MAC_ADDRESS = Regex("(?i)\\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\\b")
+    private val WIFI_IDENTITY = Regex(
+        "(?i)\\b(BSSID|SSID)\\b(\\s*[:=]?\\s*)(\"[^\"]*\"|'[^']*'|[^\\s,;]+)"
+    )
     private val HOSTNAME = Regex(
         "\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}\\b",
         RegexOption.IGNORE_CASE
@@ -88,6 +92,12 @@ object SelfTestReport {
 
     /** Replaces anything that could identify a site, resolver or installed app. */
     fun redact(text: String): String = text
+        .replace(WIFI_IDENTITY) { match ->
+            val label = match.groupValues[1].uppercase()
+            val placeholder = if (label == "BSSID") "<bssid>" else "<ssid>"
+            "$label: $placeholder"
+        }
+        .replace(MAC_ADDRESS) { "<mac>" }
         .replace(IPV4) { "<ip>" }
         .replace(IPV6) { "<ip>" }
         .replace(PACKAGE_NAME) { match ->

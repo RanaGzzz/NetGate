@@ -30,6 +30,7 @@ class VpnGuardService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLogCollector.onServiceStarted("VpnGuardService")
         createNotificationChannel(this)
         channelReady.set(true)
     }
@@ -95,6 +96,7 @@ class VpnGuardService : Service() {
     }
 
     override fun onDestroy() {
+        AppLogCollector.onServiceStopped("VpnGuardService")
         isForegroundStarted.set(false)
         pendingStop.set(false)
         ServiceEventLog.record(

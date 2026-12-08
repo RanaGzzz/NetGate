@@ -404,6 +404,7 @@ class NetGateVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLogCollector.onServiceStarted("NetGateVpnService")
         preferences = FirewallPreferences(applicationContext)
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         createNotificationChannel()
@@ -581,6 +582,7 @@ class NetGateVpnService : VpnService() {
 
     override fun onDestroy() {
         stopping = true
+        AppLogCollector.onServiceStopped("NetGateVpnService")
         AppLogCollector.info("Service", "NetGateVpnService destroyed", "Released wakelock and closed TUN interface")
         ServiceEventLog.record(
             LiveServiceId.VPN_SERVICE,

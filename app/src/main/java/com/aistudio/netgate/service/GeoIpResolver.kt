@@ -317,10 +317,15 @@ object GeoIpResolver {
         }
     }
 
-    /** Test seam: forget every cached answer and cooldown. */
-    internal fun clearLookupState() {
+    /** Drops cached answers and failure cooldowns; in-flight lookups finish normally. */
+    fun clearCache() {
         cache.clear()
         failures.clear()
+    }
+
+    /** Test seam: forget every cached answer, cooldown and in-flight marker. */
+    internal fun clearLookupState() {
+        clearCache()
         inFlight.clear()
     }
 

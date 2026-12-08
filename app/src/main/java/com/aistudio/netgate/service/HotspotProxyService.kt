@@ -56,6 +56,7 @@ class HotspotProxyService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLogCollector.onServiceStarted("HotspotProxyService")
         preferences = FirewallPreferences(applicationContext)
         advancedPreferences = AdvancedPreferences(applicationContext)
         createNotificationChannel()
@@ -86,6 +87,7 @@ class HotspotProxyService : Service() {
     }
 
     override fun onDestroy() {
+        AppLogCollector.onServiceStopped("HotspotProxyService")
         configJob?.cancel()
         refreshJob?.cancel()
         advancedJob?.cancel()

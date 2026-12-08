@@ -448,6 +448,9 @@ class NetGateUiFixesTest {
         repeat(AppLogCollector.MAX_ENTRIES + 50) { idx ->
             AppLogCollector.info(tag = "Firewall", title = "Rule #$idx", message = "Processed rule $idx")
         }
+        composeRule.waitUntil(2_000L) {
+            AppLogCollector.entries.value.size == AppLogCollector.MAX_ENTRIES
+        }
         assertEquals(AppLogCollector.MAX_ENTRIES, AppLogCollector.entries.value.size)
 
         // Reset and verify structured logs + crash report capture + Logcat parser
@@ -457,6 +460,7 @@ class NetGateUiFixesTest {
         AppLogCollector.error("VPN Guard", "Handshake timeout", "Endpoint timed out", RuntimeException("boom"))
         CrashLogRecorder.writeCrashReport(context, Thread.currentThread(), IllegalStateException("Test fatal crash"))
 
+        composeRule.waitUntil(2_000L) { AppLogCollector.entries.value.size == 4 }
         val recorded = AppLogCollector.entries.value
         assertEquals(4, recorded.size)
         assertTrue(recorded.any { it.level == AppLogLevel.CRASH && (it.stackTrace?.contains("Test fatal crash") == true) })
@@ -538,6 +542,56 @@ class NetGateUiFixesTest {
             targetPid = "1234"
         )
         assertNull(gcLog)
+    }
+
+    @Test
+    fun `AppLogCollector coalesces burst entries and caps the ring buffer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppLogCollector.clear(context)
+        val publishesBefore = AppLogCollector.entriesPublishCount.get()
+
+        repeat(1_000) { index ->
+            AppLogCollector.info(
+                tag = "Burst",
+                title = "Entry $index",
+                message = "Message $index"
+            )
+        }
+
+        assertEquals(AppLogCollector.MAX_ENTRIES, AppLogCollector.count.value)
+        composeRule.waitUntil(2_000L) {
+            AppLogCollector.entries.value.size == AppLogCollector.MAX_ENTRIES
+        }
+        val publishes = AppLogCollector.entriesPublishCount.get() - publishesBefore
+        assertTrue("expected at most a few publishes, got $publishes", publishes <= 5)
+        assertEquals(AppLogCollector.MAX_ENTRIES, AppLogCollector.entries.value.size)
+        AppLogCollector.clear(context)
+    }
+
+    @Test
+    fun `diagnostics export redacts ips macs wifi identities and other app packages`() {
+        val entry = AppLogEntry(
+            id = 1L,
+            timestampMs = 1_750_000_000_000L,
+            level = AppLogLevel.INFO,
+            tag = "DNS",
+            title = "Connected to 192.0.2.1",
+            message = "BSSID aa:bb:cc:dd:ee:ff SSID HomeNetwork com.example.otherapp",
+            stackTrace = "at com.example.otherapp.Foo.bar(Foo.kt:5) via api.example-site.com"
+        )
+
+        val export = AppLogCollector.formatForExport(listOf(entry))
+
+        assertFalse(export.contains("192.0.2.1"))
+        assertFalse(export.contains("aa:bb:cc:dd:ee:ff"))
+        assertFalse(export.contains("HomeNetwork"))
+        assertFalse(export.contains("com.example.otherapp"))
+        assertFalse(export.contains("api.example-site.com"))
+        assertTrue(export.contains("<ip>"))
+        assertTrue(export.contains("<bssid>"))
+        assertTrue(export.contains("<ssid>"))
+        assertTrue(export.contains("<package>"))
+        assertTrue(export.contains("<host>"))
     }
 
     @Test

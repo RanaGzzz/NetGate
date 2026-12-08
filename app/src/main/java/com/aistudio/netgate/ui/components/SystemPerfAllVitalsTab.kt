@@ -2,7 +2,9 @@ package com.aistudio.netgate.ui.components
 
 import android.content.Context
 import android.os.SystemClock
-import kotlinx.coroutines.isActive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -617,10 +619,17 @@ private fun DeviceHeroCard(
     }
 
     if (showUptimeDialog) {
-        val uptimeNow by produceState(initialValue = SystemClock.elapsedRealtime(), showUptimeDialog) {
-            while (isActive) {
-                kotlinx.coroutines.delay(1000)
-                value = SystemClock.elapsedRealtime()
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val uptimeNow by produceState(
+            initialValue = SystemClock.elapsedRealtime(),
+            showUptimeDialog,
+            lifecycleOwner
+        ) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    kotlinx.coroutines.delay(1000)
+                    value = SystemClock.elapsedRealtime()
+                }
             }
         }
         val now = System.currentTimeMillis()

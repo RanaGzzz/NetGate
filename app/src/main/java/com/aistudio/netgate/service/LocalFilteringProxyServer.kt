@@ -1075,7 +1075,12 @@ class LocalFilteringProxyServer(
                         val elapsedMs = System.currentTimeMillis() - startedAt
                         val sleepMs = (expectedMs - elapsedMs).coerceIn(0L, 250L)
                         if (sleepMs > 0L) {
-                            runCatching { Thread.sleep(sleepMs) }
+                            try {
+                                Thread.sleep(sleepMs)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return
+                            }
                         }
                     }
                 }

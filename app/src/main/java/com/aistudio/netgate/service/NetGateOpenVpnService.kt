@@ -55,6 +55,7 @@ class NetGateOpenVpnService : VpnService() {
     private val isForeground = AtomicBoolean(false)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AppLogCollector.onServiceStarted("NetGateOpenVpnService")
         if (intent?.getBooleanExtra(EXTRA_START_FOREGROUND, false) == true && !isForeground.get()) {
             promoteForegroundSafely()
         }
@@ -75,6 +76,7 @@ class NetGateOpenVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        AppLogCollector.onServiceStopped("NetGateOpenVpnService")
         activeServiceRef.compareAndSet(this, null)
         stopSelfSafe()
         super.onDestroy()

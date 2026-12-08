@@ -77,6 +77,7 @@ class NetworkMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLogCollector.onServiceStarted("NetworkMonitorService")
         preferences = FirewallPreferences(applicationContext)
         createNotificationChannel()
         screenMonitor = ScreenStateMonitor(this).also { it.start() }
@@ -108,6 +109,7 @@ class NetworkMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        AppLogCollector.onServiceStopped("NetworkMonitorService")
         monitorJob?.cancel()
         prefsJob?.cancel()
         screenMonitor.stop()
