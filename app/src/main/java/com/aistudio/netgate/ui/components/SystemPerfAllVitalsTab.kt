@@ -34,15 +34,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.MiscellaneousServices
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +70,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
@@ -91,9 +100,12 @@ import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Complete, standalone screen implementation for the "All Vitals" dashboard tab
@@ -194,28 +206,11 @@ internal fun AllVitalsTabContent(
             .testTag("sysperf_all_vitals_content"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .defaultMinSize(minHeight = 192.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            DeviceHeroCard(
-                deviceInfo = d,
-                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
-                modifier = Modifier
-                    .weight(0.55f)
-                    .fillMaxHeight()
-            )
-            AllVitalsRingsCard(
-                battery = b,
-                thermal = t,
-                modifier = Modifier
-                    .weight(0.45f)
-                    .fillMaxHeight()
-            )
-        }
+        DeviceAndVitalsHeroCard(
+            perfState = perfState,
+            onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         RuntimeStatusCard(
             uiState = uiState,
@@ -425,17 +420,22 @@ private fun fmtTemp(value: Float?): String =
     value?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"
 
 // -----------------------------------------------------------------------------
-// 1. DEVICE HERO CARD: three live gauges + build facts
+// 1. UNIFIED DEVICE & BUILD + LIVE VITALS HERO CARD
 // -----------------------------------------------------------------------------
 
 @Composable
-private fun DeviceHeroCard(
-    deviceInfo: DeviceInfo?,
+private fun DeviceAndVitalsHeroCard(
+    perfState: SystemPerformanceState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val haptics = LocalNetGateHaptics.current
+    val isDark = LocalIsDarkTheme.current
+    val deviceInfo = perfState.deviceInfo
+    val battery = perfState.battery
+    val thermal = perfState.thermal
+
     val copyToClipboard: (String) -> Unit = { text ->
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         if (cm != null) {
@@ -445,141 +445,330 @@ private fun DeviceHeroCard(
             android.widget.Toast.makeText(context, "Clipboard unavailable", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    val manufacturer = deviceInfo?.manufacturer ?: android.os.Build.MANUFACTURER.orEmpty().ifBlank { "Android" }
-    val model = deviceInfo?.model ?: android.os.Build.MODEL.orEmpty()
-    val androidText = deviceInfo?.androidVersion ?: android.os.Build.VERSION.RELEASE
+
+    val rawManufacturer = (deviceInfo?.manufacturer ?: android.os.Build.MANUFACTURER).orEmpty().trim()
+    val manufacturer = rawManufacturer.ifBlank { "Android" }
+    val model = (deviceInfo?.model ?: android.os.Build.MODEL).orEmpty().trim()
+    val titleText = when {
+        model.isBlank() -> manufacturer
+        model.startsWith(manufacturer, ignoreCase = true) -> model
+        else -> "$manufacturer $model"
+    }
+    val androidText = (deviceInfo?.androidVersion ?: android.os.Build.VERSION.RELEASE).ifBlank { "—" }
+    val apiLevel = deviceInfo?.apiLevel ?: android.os.Build.VERSION.SDK_INT
     val rawKernel = deviceInfo?.kernelVersion ?: System.getProperty("os.version")
     val shortKernel = rawKernel?.substringBefore("-")?.ifBlank { null } ?: "—"
-    val appVersion = deviceInfo?.appVersion ?: "—"
+    val appVersion = deviceInfo?.appVersion?.ifBlank { null } ?: "—"
     val uptimeMs = deviceInfo?.uptimeMs ?: SystemClock.elapsedRealtime()
     val uptimeShort = formatUptimeShort(uptimeMs)
     val totalHoursText = formatUptimeHours(uptimeMs)
 
     val brandAccent = MaterialTheme.colorScheme.primary
-
-    val titleText = "$manufacturer $model".trim()
+    val statusAccent = if (perfState.monitoringActive) EmeraldPrimary else WarningAmber
+    val boardLabel = remember {
+        android.os.Build.HARDWARE.ifBlank { android.os.Build.BOARD }.ifBlank { "ARM64" }.uppercase(Locale.US)
+    }
 
     var showKernelDialog by remember { mutableStateOf(false) }
     var showUptimeDialog by remember { mutableStateOf(false) }
 
+    @Composable
+    fun tempColor(value: Float?): Color = when {
+        value == null -> MaterialTheme.colorScheme.outline
+        value < 45f -> EmeraldPrimary
+        value <= 65f -> WarningAmber
+        else -> BlockedRed
+    }
+
+    val cpuSamples = remember(perfState.history) {
+        perfState.history.takeLast(18).mapNotNull { it.cpuTempC }
+    }
+    val gpuSamples = remember(perfState.history) {
+        perfState.history.takeLast(18).mapNotNull { it.gpuTempC }
+    }
+    val tempSamples = remember(perfState.history) {
+        perfState.history.takeLast(18).mapNotNull { it.batteryTempC }
+    }
+
     PerfSectionCard(
-        accent = MaterialTheme.colorScheme.primary,
+        accent = brandAccent,
         testTag = "sysperf_device_overview_card",
         onClick = onClick,
         modifier = modifier
     ) {
-        SysPerfCardHeader(
-            title = titleText,
-            subtitle = "Device & Build",
-            icon = Icons.Rounded.PhoneAndroid,
-            accent = MaterialTheme.colorScheme.primary,
-            titleFontSize = 14.sp,
-            titleMaxLines = 2,
-            titleSoftWrap = true,
-            titleOverflow = TextOverflow.Clip,
-            titleAutoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 14.sp, stepSize = 1.sp)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PerfMetricTile(
+        // 1. Top Header Row: Phone Icon Badge + Device Name & Subtitle + Online Pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = brandAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                border = BorderStroke(1.2.dp, brandAccent.copy(alpha = 0.45f)),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhoneAndroid,
+                        contentDescription = null,
+                        tint = brandAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 18.sp, stepSize = 1.sp)
+                )
+                Text(
+                    text = "Device & Build",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                SysPerfStatusPill(
+                    label = if (perfState.monitoringActive) "Online" else "Standby",
+                    accent = statusAccent
+                )
+                Text(
+                    text = "API $apiLevel • ${if (perfState.monitoringActive) "Live" else "Paused"}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // 2. 4-Tile Strip: Android, App, Uptime (with info), Kernel (with info)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DeviceBuildStatTile(
+                icon = Icons.Rounded.Android,
                 label = "Android",
                 value = androidText,
                 accent = brandAccent,
-                horizontalPadding = 8.dp,
-                valueSoftWrap = false,
-                valueOverflow = TextOverflow.Clip,
-                valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
-                labelSoftWrap = false,
-                labelOverflow = TextOverflow.Clip,
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
-            PerfMetricTile(
+            DeviceBuildStatTile(
+                icon = Icons.Rounded.Apps,
                 label = "App",
                 value = appVersion,
-                accent = MaterialTheme.colorScheme.primary,
-                horizontalPadding = 8.dp,
-                valueSoftWrap = false,
-                valueOverflow = TextOverflow.Clip,
-                valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
-                labelSoftWrap = false,
-                labelOverflow = TextOverflow.Clip,
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp)
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
+                accent = brandAccent,
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clickable {
-                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
-                        showUptimeDialog = true
-                    }
+                    .fillMaxHeight()
+            )
+            DeviceBuildStatTile(
+                icon = Icons.Rounded.Schedule,
+                label = "Uptime",
+                value = uptimeShort,
+                accent = WifiAccent,
+                showInfoIcon = true,
+                infoContentDescription = "Uptime details",
+                onClick = {
+                    haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                    showUptimeDialog = true
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
                     .semantics { contentDescription = "Uptime tile: $uptimeShort. Tap for details." }
                     .testTag("sysperf_device_uptime_tile")
-            ) {
-                PerfMetricTile(
-                    label = "Uptime",
-                    value = uptimeShort,
-                    accent = WifiAccent,
-                    horizontalPadding = 8.dp,
-                    valueSoftWrap = false,
-                    valueOverflow = TextOverflow.Clip,
-                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
-                    labelSoftWrap = false,
-                    labelOverflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = "Uptime details",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(12.dp)
-                )
-            }
-            Box(
+            )
+            DeviceBuildStatTile(
+                icon = Icons.Rounded.Terminal,
+                label = "Kernel",
+                value = shortKernel,
+                accent = DataAccent,
+                emphasizedTint = true,
+                showInfoIcon = true,
+                infoContentDescription = "Kernel details",
+                onClick = {
+                    haptics.perform(NetGateHapticCue.CARD_TOUCH)
+                    showKernelDialog = true
+                },
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clickable {
-                        haptics.perform(NetGateHapticCue.CARD_TOUCH)
-                        showKernelDialog = true
-                    }
+                    .fillMaxHeight()
                     .semantics { contentDescription = "Kernel tile: $shortKernel. Tap for details." }
                     .testTag("sysperf_device_kernel_tile")
+            )
+        }
+
+        // 3. Live Vitals Section Divider
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+            )
+            Text(
+                text = "Live Vitals",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+            )
+        }
+
+        // 4. Three Live Vitals Capsule Rows (CPU, GPU, TEMP) with Waveforms & %
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiveVitalSparkRow(
+                icon = Icons.Rounded.DeveloperBoard,
+                label = "CPU",
+                tempCelsius = thermal.cpuTemperatureCelsius,
+                historySamples = cpuSamples,
+                accent = tempColor(thermal.cpuTemperatureCelsius),
+                phaseOffset = 0.0f
+            )
+            LiveVitalSparkRow(
+                icon = Icons.Rounded.Memory,
+                label = "GPU",
+                tempCelsius = thermal.gpuTemperatureCelsius,
+                historySamples = gpuSamples,
+                accent = tempColor(thermal.gpuTemperatureCelsius),
+                phaseOffset = 1.6f
+            )
+            LiveVitalSparkRow(
+                icon = Icons.Rounded.Thermostat,
+                label = "TEMP",
+                tempCelsius = battery.temperatureCelsius,
+                historySamples = tempSamples,
+                accent = tempColor(battery.temperatureCelsius),
+                phaseOffset = 3.1f
+            )
+        }
+
+        // 5. Footer Row: Dynamic Device Hardware & Telemetry Specs (never hardcoded to one brand)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                PerfMetricTile(
-                    label = "Kernel",
-                    value = shortKernel,
-                    accent = DataAccent,
-                    horizontalPadding = 8.dp,
-                    valueSoftWrap = false,
-                    valueOverflow = TextOverflow.Clip,
-                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
-                    labelSoftWrap = false,
-                    labelOverflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = "Kernel details",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(12.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = brandAccent.copy(alpha = if (isDark) 0.14f else 0.10f),
+                    border = BorderStroke(1.dp, brandAccent.copy(alpha = 0.30f)),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = brandAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Column {
+                    val ramText = deviceInfo?.takeIf { it.totalRamBytes > 0L }?.let {
+                        formatBytes(it.totalRamBytes) + " RAM"
+                    }
+                    Text(
+                        text = listOfNotNull(ramText, "${thermal.statusLabel} thermal").joinToString(" • "),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${deviceInfo?.threadCount ?: 0} threads • ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.55f else 0.85f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = manufacturer,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = boardLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
 
-
     if (showKernelDialog) {
         val kernelVersion = System.getProperty("os.version").orEmpty()
         val arch = System.getProperty("os.arch").orEmpty()
-        val fullKernel = remember(showKernelDialog) { runCatching { java.io.File("/proc/version").readText().trim() }.getOrNull().orEmpty() }
+        val fullKernel = remember(showKernelDialog) {
+            runCatching { java.io.File("/proc/version").readText().trim() }.getOrNull().orEmpty()
+        }
         val abiList = android.os.Build.SUPPORTED_ABIS?.joinToString(", ").orEmpty()
         val rows = mutableListOf<Pair<String, String>>()
         if (kernelVersion.isNotBlank()) rows += "Kernel version" to kernelVersion
@@ -686,6 +875,231 @@ private fun DeviceHeroCard(
     }
 }
 
+@Composable
+private fun DeviceBuildStatTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    emphasizedTint: Boolean = false,
+    showInfoIcon: Boolean = false,
+    infoContentDescription: String? = null,
+    onClick: (() -> Unit)? = null
+) {
+    val isDark = LocalIsDarkTheme.current
+    val shape = RoundedCornerShape(14.dp)
+    val bgColor = when {
+        emphasizedTint -> accent.copy(alpha = if (isDark) 0.14f else 0.10f)
+        else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.42f else 0.72f)
+    }
+    val borderColor = accent.copy(alpha = if (emphasizedTint) 0.48f else 0.28f)
+
+    Surface(
+        shape = shape,
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .defaultMinSize(minHeight = 82.dp)
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (showInfoIcon) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = infoContentDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(12.dp)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.5.sp, stepSize = 0.5.sp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveVitalSparkRow(
+    icon: ImageVector,
+    label: String,
+    tempCelsius: Float?,
+    historySamples: List<Float>,
+    accent: Color,
+    phaseOffset: Float
+) {
+    val isDark = LocalIsDarkTheme.current
+    val fraction = tempCelsius?.let { (it / 95f).coerceIn(0f, 1f) }
+    val tempText = tempCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"
+    val pctText = fraction?.let { "${(it * 100f).roundToInt()}%" } ?: "—"
+
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.42f else 0.72f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (isDark) 0.34f else 0.28f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(21.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(36.dp)
+            )
+            Text(
+                text = tempText,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.5.sp, maxFontSize = 13.5.sp, stepSize = 0.5.sp),
+                modifier = Modifier.width(58.dp)
+            )
+            VitalInlineSparklineCanvas(
+                samples = historySamples,
+                fraction = fraction,
+                accent = accent,
+                phaseOffset = phaseOffset,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(26.dp)
+            )
+            Text(
+                text = pctText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(34.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VitalInlineSparklineCanvas(
+    samples: List<Float>,
+    fraction: Float?,
+    accent: Color,
+    phaseOffset: Float,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val padY = 3.dp.toPx()
+        val usableH = (h - padY * 2f).coerceAtLeast(1f)
+        val path = Path()
+        val fill = Path()
+        fill.moveTo(0f, h)
+
+        if (samples.size >= 2) {
+            val minV = (samples.min() - 4f).coerceAtLeast(0f)
+            val maxV = (samples.max() + 4f).coerceAtLeast(minV + 6f)
+            val range = (maxV - minV).coerceAtLeast(1f)
+            val stepX = w / (samples.size - 1).coerceAtLeast(1)
+            samples.forEachIndexed { idx, v ->
+                val x = idx * stepX
+                val ratio = ((v - minV) / range).coerceIn(0.08f, 0.95f)
+                val y = padY + usableH * (1f - ratio)
+                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                fill.lineTo(x, y)
+            }
+            fill.lineTo(w, h)
+        } else {
+            val steps = 32
+            val level = (fraction ?: 0.25f).coerceIn(0.15f, 0.85f)
+            val base = padY + usableH * (1f - level * 0.65f)
+            val amp = usableH * if (fraction != null) 0.26f else 0.10f
+            for (i in 0..steps) {
+                val x = w * i / steps
+                val t = (i / steps.toFloat()) * 4.2f * Math.PI.toFloat() + phaseOffset
+                val env = 0.45f + 0.55f * sin((i / steps.toFloat()) * Math.PI).toFloat()
+                val y = (base - amp * env * sin(t.toDouble()).toFloat()).coerceIn(padY, h - padY)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                fill.lineTo(x, y)
+            }
+            fill.lineTo(w, h)
+        }
+        fill.close()
+
+        drawPath(
+            path = fill,
+            brush = Brush.verticalGradient(
+                colors = listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.0f))
+            )
+        )
+        drawPath(
+            path = path,
+            color = accent,
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
 private fun formatUptimeShort(ms: Long): String {
     val totalSec = ms / 1000
     val days = totalSec / 86400
@@ -718,141 +1132,6 @@ private fun formatUptimeHours(ms: Long): String {
     val hours = totalSec / 3600
     val minutes = (totalSec % 3600) / 60
     return "${hours}h ${minutes}m"
-}
-@Composable
-private fun AllVitalsRingsCard(
-    battery: BatteryMetrics,
-    thermal: ThermalMetrics,
-    modifier: Modifier = Modifier
-) {
-    @Composable
-    fun tempColor(value: Float?): Color = when {
-        value == null -> MaterialTheme.colorScheme.outline
-        value < 45f -> EmeraldPrimary
-        value <= 65f -> WarningAmber
-        else -> BlockedRed
-    }
-
-    PerfSectionCard(
-        accent = MaterialTheme.colorScheme.primary,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SysPerfCardHeader(
-                title = "Live vitals",
-                subtitle = null,
-                icon = null,
-                accent = MaterialTheme.colorScheme.primary,
-                titleFontSize = 14.sp
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
-                VitalMeterRow(
-                    icon = Icons.Rounded.DeveloperBoard,
-                    label = "CPU",
-                    value = thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—",
-                    fraction = thermal.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0f, 1f) },
-                    accent = tempColor(thermal.cpuTemperatureCelsius)
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
-                VitalMeterRow(
-                    icon = Icons.Rounded.Memory,
-                    label = "GPU",
-                    value = thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—",
-                    fraction = thermal.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0f, 1f) },
-                    accent = tempColor(thermal.gpuTemperatureCelsius)
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
-                VitalMeterRow(
-                    icon = Icons.Rounded.Thermostat,
-                    label = "Temp",
-                    value = battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—",
-                    fraction = battery.temperatureCelsius?.let { (it / 95f).coerceIn(0f, 1f) },
-                    accent = tempColor(battery.temperatureCelsius)
-                )
-            }
-        }
-    }
-}
-}
-
-@Composable
-private fun VitalMeterRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    fraction: Float?,
-    accent: Color
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            Text(text = value, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
-        }
-        val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-        Canvas(modifier = Modifier.fillMaxWidth().height(6.dp)) {
-            val r = size.height / 2f
-            drawRoundRect(color = trackColor, size = size, cornerRadius = CornerRadius(r, r))
-            val frac = (fraction ?: 0f).coerceIn(0f, 1f)
-            if (frac > 0.004f) {
-                val fillW = (size.width * frac).coerceAtLeast(size.height)
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(colors = listOf(accent.copy(alpha = 0.55f), accent), endX = fillW),
-                    size = Size(fillW, size.height),
-                    cornerRadius = CornerRadius(r, r)
-                )
-            }
-        }
-    }
-}
-@Composable
-private fun HeroGauge(
-    fraction: Float?,
-    accent: Color,
-    centerText: String,
-    caption: String
-) {
-    PerfRingGauge(
-        fraction = fraction,
-        accent = accent,
-        centerText = centerText,
-        caption = caption,
-        size = 92.dp,
-        strokeWidth = 9.dp
-    )
 }
 
 // -----------------------------------------------------------------------------
