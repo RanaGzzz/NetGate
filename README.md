@@ -100,7 +100,7 @@ Release builds use the keystore configured in `app/build.gradle.kts`; supply `ST
 
 ### Native library alignment
 
-The release workflow runs Android's `check_elf_alignment.sh` on every release APK and prints the alignment of each packaged `.so` file. The step reports only; it does not fail the release. In the `v3.10.0` universal APK, `libandroidx.graphics.path.so`, `libdatastore_shared_counter.so` and `libovpn3.so` were 16 KB aligned on all ABIs; `libmmkv.so` was 16 KB aligned on 64-bit ABIs and 4 KB aligned on 32-bit ABIs. The WireGuard libraries `libwg-go.so`, `libwg-quick.so` and `libwg.so` were 4 KB aligned on every ABI.
+The release workflow runs Android's `check_elf_alignment.sh` on every release APK and prints the alignment of each packaged `.so` file. The step reports only; it does not fail the release. In the `v3.10.0` universal APK, `libandroidx.graphics.path.so`, `libdatastore_shared_counter.so` and `libovpn3.so` were 16 KB aligned on all ABIs; `libmmkv.so` was 16 KB aligned on 64-bit ABIs and 4 KB aligned on 32-bit ABIs. The WireGuard libraries `libwg-go.so`, `libwg-quick.so` and `libwg.so` were 4 KB aligned on every ABI in that build. After the bump to `com.wireguard.android:tunnel:1.0.20260102`, all three are 16 KB aligned on both packaged ABIs (`arm64-v8a` and `x86_64`).
 
 ### Beta releases
 
