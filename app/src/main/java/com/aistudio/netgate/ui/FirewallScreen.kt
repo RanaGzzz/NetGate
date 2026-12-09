@@ -1540,6 +1540,8 @@ fun FirewallScreen(
             onExportSettings = viewModel::exportSettingsTo,
             onImportSettings = viewModel::importSettingsFrom,
             onOpenSelfTest = { showSelfTest = true },
+            selfTestScheduleEnabled = uiState.preferences.selfTestScheduleEnabled,
+            onSelfTestScheduleToggle = viewModel::setSelfTestScheduleEnabled,
             onShareDiagnostics = {
                 coroutineScope.launch {
                     val exportedFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

@@ -879,6 +879,7 @@ data class FirewallPreferencesState(
     val lowPowerMode: Boolean = false,
     /** Include pre-release builds when checking GitHub for updates. */
     val includeBetaUpdates: Boolean = false,
+    val selfTestScheduleEnabled: Boolean = false,
     /**
      * When true (the default) per-app blocks are enforced by the kernel sinkhole. Android can only
      * route one app set per VPN session, so that takes the tunnel away from the DNS/ad filter; set

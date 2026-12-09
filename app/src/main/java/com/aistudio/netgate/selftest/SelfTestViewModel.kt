@@ -228,53 +228,20 @@ class SelfTestViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun persistRun(startedAtMs: Long, results: List<TestResult>) {
-        runCatching {
-            val array = JSONArray()
-            results.forEach { result ->
-                array.put(
-                    JSONObject()
-                        .put("id", result.id)
-                        .put("group", result.group)
-                        .put("name", result.name)
-                        .put("status", result.status.name)
-                        .put("durationMs", result.durationMs)
-                        .put("startedAtMs", result.startedAtMs)
-                        .put("message", result.message)
-                        .put("detail", result.detail ?: "")
-                        .put("description", result.description ?: "")
-                        .put("recommendation", result.recommendation ?: "")
+        persistRun(getApplication(), startedAtMs, results)
+        val summary = TestSummary.of(results)
+        _runHistory.value = buildList {
+            add(
+                SelfTestRunSummary(
+                    startedAtMs = startedAtMs,
+                    pass = summary.pass,
+                    fail = summary.fail,
+                    warn = summary.warn,
+                    skip = summary.skip,
+                    notSupported = summary.notSupported
                 )
-            }
-            prefs.edit().putString(KEY_LAST_RUN, array.toString()).apply()
-
-            val summary = TestSummary.of(results)
-            val historyEntry = JSONObject()
-                .put("startedAtMs", startedAtMs)
-                .put("pass", summary.pass)
-                .put("fail", summary.fail)
-                .put("warn", summary.warn)
-                .put("skip", summary.skip)
-                .put("notSupported", summary.notSupported)
-            val historyArray = JSONArray(prefs.getString(KEY_HISTORY, "[]"))
-            val next = JSONArray()
-            next.put(historyEntry)
-            for (index in 0 until minOf(historyArray.length(), HISTORY_CAP - 1)) {
-                next.put(historyArray.optJSONObject(index))
-            }
-            prefs.edit().putString(KEY_HISTORY, next.toString()).apply()
-            _runHistory.value = buildList {
-                add(
-                    SelfTestRunSummary(
-                        startedAtMs = startedAtMs,
-                        pass = summary.pass,
-                        fail = summary.fail,
-                        warn = summary.warn,
-                        skip = summary.skip,
-                        notSupported = summary.notSupported
-                    )
-                )
-                addAll(_runHistory.value.take(HISTORY_CAP - 1))
-            }
+            )
+            addAll(_runHistory.value.take(HISTORY_CAP - 1))
         }
     }
 
@@ -296,5 +263,46 @@ class SelfTestViewModel(application: Application) : AndroidViewModel(application
         private const val MAX_LOG_LINES = 80
 
         private val globalRunning = AtomicBoolean(false)
+
+        fun isRunning(): Boolean = globalRunning.get()
+
+        fun persistRun(context: Context, startedAtMs: Long, results: List<TestResult>) {
+            runCatching {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val array = JSONArray()
+                results.forEach { result ->
+                    array.put(
+                        JSONObject()
+                            .put("id", result.id)
+                            .put("group", result.group)
+                            .put("name", result.name)
+                            .put("status", result.status.name)
+                            .put("durationMs", result.durationMs)
+                            .put("startedAtMs", result.startedAtMs)
+                            .put("message", result.message)
+                            .put("detail", result.detail ?: "")
+                            .put("description", result.description ?: "")
+                            .put("recommendation", result.recommendation ?: "")
+                    )
+                }
+                prefs.edit().putString(KEY_LAST_RUN, array.toString()).apply()
+
+                val summary = TestSummary.of(results)
+                val historyEntry = JSONObject()
+                    .put("startedAtMs", startedAtMs)
+                    .put("pass", summary.pass)
+                    .put("fail", summary.fail)
+                    .put("warn", summary.warn)
+                    .put("skip", summary.skip)
+                    .put("notSupported", summary.notSupported)
+                val historyArray = JSONArray(prefs.getString(KEY_HISTORY, "[]"))
+                val next = JSONArray()
+                next.put(historyEntry)
+                for (index in 0 until minOf(historyArray.length(), HISTORY_CAP - 1)) {
+                    next.put(historyArray.optJSONObject(index))
+                }
+                prefs.edit().putString(KEY_HISTORY, next.toString()).apply()
+            }
+        }
     }
 }

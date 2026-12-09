@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -136,6 +137,8 @@ fun FirewallSettingsSheet(
     onImportSettings: (Uri) -> Unit = {},
     onOpenSelfTest: () -> Unit = {},
     onShareDiagnostics: () -> Unit = {},
+    selfTestScheduleEnabled: Boolean = false,
+    onSelfTestScheduleToggle: (Boolean) -> Unit = {},
     onClearAllRules: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -675,6 +678,28 @@ fun FirewallSettingsSheet(
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.selftest_schedule_title),
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.selftest_schedule_summary),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = selfTestScheduleEnabled,
+                                            onCheckedChange = onSelfTestScheduleToggle,
+                                            modifier = Modifier.testTag("settings_selftest_schedule_toggle")
                                         )
                                     }
                                 }

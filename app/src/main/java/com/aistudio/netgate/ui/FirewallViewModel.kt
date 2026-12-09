@@ -1250,6 +1250,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     init {
         observeLiveNetworkTelemetry()
+        viewModelScope.launch {
+            val enabled = repository.preferences.preferencesFlow.first().selfTestScheduleEnabled
+            if (enabled) {
+                com.aistudio.netgate.selftest.SelfTestScheduler.enable(getApplication())
+            } else {
+                com.aistudio.netgate.selftest.SelfTestScheduler.disable(getApplication())
+            }
+        }
     }
 
     fun refreshConnectionDetails() {
@@ -1496,6 +1504,17 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.clearTrafficHistory()
             _snackbarMessages.trySend("Cleared Room historical traffic records")
+        }
+    }
+
+    fun setSelfTestScheduleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setSelfTestScheduleEnabled(enabled)
+            if (enabled) {
+                com.aistudio.netgate.selftest.SelfTestScheduler.enable(getApplication())
+            } else {
+                com.aistudio.netgate.selftest.SelfTestScheduler.disable(getApplication())
+            }
         }
     }
 
