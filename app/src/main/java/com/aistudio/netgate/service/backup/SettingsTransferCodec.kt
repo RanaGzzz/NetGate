@@ -108,7 +108,7 @@ object SettingsTransferCodec {
         require(providedIntegrity.isBlank() || computedIntegrity.equals(providedIntegrity, ignoreCase = true)) {
             "Settings export integrity check failed: computed=$computedIntegrity provided=$providedIntegrity"
         }
-        val format = root.optString("format", "")
+        val format = root.optString("format", "")
         require(format == FORMAT) { "This file is not a NetGate settings export." }
         val version = root.optInt("schemaVersion", -1)
         require(version in 1..SCHEMA_VERSION) {

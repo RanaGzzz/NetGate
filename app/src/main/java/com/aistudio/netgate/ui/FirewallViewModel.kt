@@ -397,7 +397,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         hasUsageAccessFlow,
         repository.appUsageTodayFlow()
     ) { hasAccess, usage ->
-        if (hasAccess) usage else emptyMap()
+        FirewallRepository.gateUsage(hasAccess, usage)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

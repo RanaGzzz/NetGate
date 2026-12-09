@@ -1537,6 +1537,11 @@ class FirewallRepository(
     /** Window in which a completed usage sync is reused instead of re-querying the OS. */
     internal companion object {
         internal const val USAGE_SYNC_REUSE_WINDOW_MS = 60_000L
+
+        fun gateUsage(
+            hasAccess: Boolean,
+            map: Map<String, AppUsageToday>
+        ): Map<String, AppUsageToday> = if (hasAccess) map else emptyMap()
     }
 
     private fun queryRxTxByUid(
@@ -1573,6 +1578,7 @@ class FirewallRepository(
         }
         return result
     }
+
 }
 
 /**

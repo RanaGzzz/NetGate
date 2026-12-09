@@ -1,5 +1,7 @@
 package com.aistudio.netgate.service
 
+import com.aistudio.netgate.service.AppLogCollector
+
 import com.aistudio.netgate.data.network.LocalNetworkPermission
 
 import android.app.usage.NetworkStats
@@ -81,6 +83,9 @@ internal fun isOsTetheringCacheFresh(
 ): Boolean = cachedAtElapsedMs != 0L && nowElapsedMs - cachedAtElapsedMs in 0 until windowMs
 
 object HotspotProxyManager {
+
+    @Volatile
+    private var loggedMissingNetstats = false
 
     private data class MutableClientStats(
         val clientIp: String,
@@ -648,7 +653,20 @@ object HotspotProxyManager {
     @Suppress("DEPRECATION")
     private fun queryOsTetheringBytesToday(context: Context): Long {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return -1L
-        val nsm = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager ?: return -1L
+        val nsm = runCatching {
+            context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
+        }.getOrNull()
+        if (nsm == null) {
+            if (!loggedMissingNetstats) {
+                loggedMissingNetstats = true
+                AppLogCollector.warn(
+                    tag = "HotspotProxyManager",
+                    title = "OS tethering stats unavailable",
+                    message = "NetworkStatsManager service missing"
+                )
+            }
+            return 0L
+        }
         val endMs = System.currentTimeMillis()
         val startMs = endMs - 24L * 60L * 60L * 1000L
         return runCatching {
@@ -669,6 +687,18 @@ object HotspotProxyManager {
                 stats.close()
             }
             total
-        }.getOrDefault(-1L)
+        }.getOrElse { e ->
+            if (e is SecurityException) {
+                if (!loggedMissingNetstats) {
+                    loggedMissingNetstats = true
+                    AppLogCollector.warn(
+                        tag = "HotspotProxyManager",
+                        title = "OS tethering stats unavailable",
+                        message = e.message ?: "SecurityException"
+                    )
+                }
+            }
+            0L
+        }
     }
 }
