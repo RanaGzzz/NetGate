@@ -434,7 +434,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         readOtaManifestUrl = suspend { advancedPreferencesStore.snapshot().otaManifestUrl },
         readIncludeBeta = { uiState.value.preferences.includeBetaUpdates }
     )
-    private val appUpdateStateFlow = updateController.state
+        private val appUpdateStateFlow = updateController.state
+    private val hotspotActionsController = com.aistudio.netgate.ui.hotspot.HotspotActionsController(
+        appContext = appContext,
+        scope = viewModelScope,
+        advancedPreferencesStore = advancedPreferencesStore,
+        readPreferences = { preferences },
+        sendSnackbar = { message -> _snackbarMessages.trySend(message) }
+    )
+
     val advancedPreferences: StateFlow<AdvancedPreferencesState> =
         advancedPreferencesStore.flow.stateIn(
             viewModelScope,
@@ -1731,51 +1739,30 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { advancedPreferencesStore.setTrustedWifi(ssid, trusted) }
     }
 
-    fun setHotspotShareActiveTunnel(enabled: Boolean) {
-        viewModelScope.launch {
-            advancedPreferencesStore.setHotspotShareActiveTunnel(enabled)
-            HotspotProxyManager.refreshEnvironment(appContext)
-        }
-    }
+        fun setHotspotShareActiveTunnel(enabled: Boolean) {
+        hotspotActionsController.setHotspotShareActiveTunnel(enabled)
+    }
+
+    fun setHotspotRequireApproval(enabled: Boolean) {
+        hotspotActionsController.setHotspotRequireApproval(enabled)
+    }
+
+    fun approveHotspotClient(clientIp: String) {
+        hotspotActionsController.approveHotspotClient(clientIp)
+    }
+
+    fun blockHotspotClient(clientIp: String) {
+        hotspotActionsController.blockHotspotClient(clientIp)
+    }
+
+    fun setHotspotClientProfile(clientIp: String, profile: HotspotFilterProfile) {
+        hotspotActionsController.setHotspotClientProfile(clientIp, profile)
+    }
+
+    fun setHotspotClientSpeedLimit(clientIp: String, bytesPerSec: Long) {
+        hotspotActionsController.setHotspotClientSpeedLimit(clientIp, bytesPerSec)
+    }
 
-    fun setHotspotRequireApproval(enabled: Boolean) {
-        viewModelScope.launch {
-            advancedPreferencesStore.setHotspotRequireApproval(enabled)
-            HotspotProxyManager.refreshEnvironment(appContext)
-        }
-    }
-
-    fun approveHotspotClient(clientIp: String) {
-        viewModelScope.launch {
-            advancedPreferencesStore.approveHotspotClient(clientIp)
-            preferences.setHotspotClientBlocked(clientIp, false)
-            HotspotProxyManager.refreshEnvironment(appContext)
-            _snackbarMessages.trySend("Device $clientIp approved")
-        }
-    }
-
-    fun blockHotspotClient(clientIp: String) {
-        viewModelScope.launch {
-            advancedPreferencesStore.revokeHotspotClient(clientIp)
-            preferences.setHotspotClientBlocked(clientIp, true)
-            HotspotProxyManager.refreshEnvironment(appContext)
-            _snackbarMessages.trySend("Device $clientIp blocked")
-        }
-    }
-
-    fun setHotspotClientProfile(clientIp: String, profile: HotspotFilterProfile) {
-        viewModelScope.launch {
-            advancedPreferencesStore.setHotspotClientProfile(clientIp, profile)
-            HotspotProxyManager.refreshEnvironment(appContext)
-        }
-    }
-
-    fun setHotspotClientSpeedLimit(clientIp: String, bytesPerSec: Long) {
-        viewModelScope.launch {
-            advancedPreferencesStore.setHotspotClientSpeedLimit(clientIp, bytesPerSec)
-            HotspotProxyManager.refreshEnvironment(appContext)
-        }
-    }
 
     fun applySplitTunnelPreset(profileId: String, preset: SplitTunnelPreset) {
         viewModelScope.launch {
@@ -2821,64 +2808,38 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setHotspotApplyNetGateFilters(enabled: Boolean) {
-        viewModelScope.launch {
-            preferences.setHotspotApplyNetGateFilters(enabled)
-            _snackbarMessages.trySend(
-                if (enabled) "Hotspot clients will share NetGate ad & site filters"
-                else "Hotspot Proxy switched to Direct Relay"
-            )
-        }
-    }
+        fun setHotspotApplyNetGateFilters(enabled: Boolean) {
+        hotspotActionsController.setHotspotApplyNetGateFilters(enabled)
+    }
+
+    fun toggleHotspotClientBlocked(clientIp: String, blocked: Boolean) {
+        hotspotActionsController.toggleHotspotClientBlocked(clientIp, blocked)
+    }
+
+    fun setHotspotClientDataCap(clientIp: String, capBytes: Long) {
+        hotspotActionsController.setHotspotClientDataCap(clientIp, capBytes)
+    }
+
+    fun setHotspotClientLabel(clientIp: String, label: String) {
+        hotspotActionsController.setHotspotClientLabel(clientIp, label)
+    }
+
+    fun resetHotspotClientStats(clientIp: String) {
+        hotspotActionsController.resetHotspotClientStats(clientIp)
+    }
+
+    fun clearAllHotspotStats() {
+        hotspotActionsController.clearAllHotspotStats()
+    }
+
+    fun refreshHotspotEnvironment() {
+        hotspotActionsController.refreshHotspotEnvironment()
+    }
+
+    fun notifyCopiedHotspotEndpoint(endpoint: String) {
+        hotspotActionsController.notifyCopiedHotspotEndpoint(endpoint)
+    }
 
-    fun toggleHotspotClientBlocked(clientIp: String, blocked: Boolean) {
-        viewModelScope.launch {
-            preferences.setHotspotClientBlocked(clientIp, blocked)
-            _snackbarMessages.trySend(
-                if (blocked) "Blocked Hotspot client $clientIp"
-                else "Allowed Hotspot client $clientIp"
-            )
-        }
-    }
-
-    fun setHotspotClientDataCap(clientIp: String, capBytes: Long) {
-        viewModelScope.launch {
-            preferences.setHotspotClientDataCap(clientIp, capBytes)
-            _snackbarMessages.trySend(
-                if (capBytes > 0L) {
-                    "Set cap on $clientIp to ${com.aistudio.netgate.data.model.formatDataBytes(capBytes)}"
-                } else {
-                    "Removed data cap on $clientIp"
-                }
-            )
-        }
-    }
-
-    fun setHotspotClientLabel(clientIp: String, label: String) {
-        viewModelScope.launch {
-            preferences.setHotspotClientLabel(clientIp, label)
-        }
-    }
-
-    fun resetHotspotClientStats(clientIp: String) {
-        HotspotProxyManager.resetClientStats(clientIp)
-        _snackbarMessages.trySend("Cleared usage counter for $clientIp")
-    }
-
-    fun clearAllHotspotStats() {
-        HotspotProxyManager.clearAllClientStats()
-        _snackbarMessages.trySend("Cleared Hotspot client session stats")
-    }
-
-    fun refreshHotspotEnvironment() {
-        viewModelScope.launch(Dispatchers.IO) {
-            HotspotProxyManager.refreshEnvironment(getApplication())
-        }
-    }
-
-    fun notifyCopiedHotspotEndpoint(endpoint: String) {
-        _snackbarMessages.trySend("Copied Hotspot proxy $endpoint")
-    }
 
     fun setGlobalWifiBlocked(blocked: Boolean) {
         viewModelScope.launch {
