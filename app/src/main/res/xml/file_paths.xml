@@ -12,4 +12,7 @@
     <cache-path
         name="selftest_reports"
         path="selftest/" />
+    <cache-path
+        name="diagnostics"
+        path="diagnostics/" />
 </paths>

@@ -169,6 +169,9 @@
     <string name="firewall_settings_open_diagnostics_logs_count">Open Diagnostics Logs (%1$d)</string>
     <string name="firewall_settings_open_diagnostics_logs">Open Diagnostics Logs</string>
     <string name="firewall_settings_run_self_test">Run in-app self-test</string>
+    <string name="diagnostics_share_button">Share diagnostics</string>
+    <string name="diagnostics_chooser_title">Share diagnostics report</string>
+    <string name="diagnostics_export_failed">Unable to write diagnostics file</string>
     <string name="firewall_settings_app_lock_title">App Lock</string>
     <string name="firewall_settings_app_lock_summary">Require biometric or device credential to open NetGate</string>
     <string name="firewall_settings_enabled">Enabled</string>

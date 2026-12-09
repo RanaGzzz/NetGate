@@ -204,6 +204,8 @@ fun FirewallScreen(
     val appLogsCount by AppLogCollector.count.collectAsStateWithLifecycle()
     val settingsImportPending by viewModel.settingsImportPending.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val diagnosticsChooserTitle = stringResource(R.string.diagnostics_chooser_title)
+    val diagnosticsExportFailed = stringResource(R.string.diagnostics_export_failed)
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     var appLockAreaProtected by remember { mutableStateOf(false) }
@@ -1535,6 +1537,40 @@ fun FirewallScreen(
             onExportSettings = viewModel::exportSettingsTo,
             onImportSettings = viewModel::importSettingsFrom,
             onOpenSelfTest = { showSelfTest = true },
+            onShareDiagnostics = {
+                coroutineScope.launch {
+                    val exportedFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val reportText = com.aistudio.netgate.service.DiagnosticsReportBuilder.build(
+                            logs = AppLogCollector.entries.value,
+                            selfTestResults = selfTestViewModel.results.value
+                        )
+                        AppLogCollector.exportDiagnosticsToCacheFile(context, reportText)
+                    }
+                    if (exportedFile != null) {
+                        runCatching {
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                exportedFile
+                            )
+                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "NetGate Diagnostics Report")
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            val chooser = android.content.Intent.createChooser(shareIntent, diagnosticsChooserTitle).apply {
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(chooser)
+                        }.onFailure {
+                            android.widget.Toast.makeText(context, diagnosticsExportFailed, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        android.widget.Toast.makeText(context, diagnosticsExportFailed, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onClearAllRules = viewModel::clearAllRules,
             onDismiss = viewModel::closeSettings
         )

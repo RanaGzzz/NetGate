@@ -170,6 +170,12 @@ class SelfTestViewModel(application: Application) : AndroidViewModel(application
         val json = File(directory, "netgate-selftest-$stamp.json")
         markdown.writeText(buildMarkdownReport())
         json.writeText(buildJsonReport())
+        // Keep cache directory tidy (latest 5 exports)
+        directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("netgate-selftest-") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(5)
+            ?.forEach { runCatching { it.delete() } }
         markdown
     }.getOrNull()
 

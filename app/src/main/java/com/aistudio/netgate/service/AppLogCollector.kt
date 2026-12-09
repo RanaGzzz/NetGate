@@ -483,6 +483,22 @@ object AppLogCollector {
         }.getOrNull()
     }
 
+    fun exportDiagnosticsToCacheFile(context: Context, content: String): File? {
+        return runCatching {
+            val dir = File(context.cacheDir, "diagnostics").apply { if (!exists()) mkdirs() }
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val file = File(dir, "netgate-diagnostics-$stamp.txt")
+            file.writeText(content)
+            // Keep cache directory tidy (latest 5 exports)
+            dir.listFiles()
+                ?.filter { it.isFile && it.name.startsWith("netgate-diagnostics-") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(5)
+                ?.forEach { runCatching { it.delete() } }
+            file
+        }.getOrNull()
+    }
+
     private val DOMAIN_REGEX = Regex(
         """(?<![a-zA-Z0-9_.])(?!(?:com\.aistudio|android|androidx|kotlinx|java|javax)\b)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:com|org|net|io|edu|gov|co|app|dev|me|info|biz|uk|de|jp|fr|ru|br|it|nl|ca|in|xyz|top|live|site|online|tech|store|news|club|space|pro|tv|cc|ly|to|ai|is|gg|[a-z]{2})(?![a-zA-Z0-9_])""",
         RegexOption.IGNORE_CASE
