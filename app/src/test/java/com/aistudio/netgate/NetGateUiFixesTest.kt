@@ -769,31 +769,41 @@ class NetGateUiFixesTest {
     }
 
     @Test
-    fun `AdvancedProtectionSheet renders Encrypted Backup Export and Choose File buttons cleanly`() {
+    fun `FirewallSettingsSheet renders unified Backup and Restore and App Lock controls cleanly`() {
         composeRule.setContent {
             NetGateTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
-                AdvancedProtectionSheet(
-                    advanced = AdvancedPreferencesState(),
+                FirewallSettingsSheet(
+                    preferences = FirewallPreferencesState(),
+                    onThemeModeChange = {},
+                    onToggleDynamicColor = {},
+                    onBlurStyleChange = {},
+                    onToggleBlurAnimation = {},
+                    onToggleShowSystemApps = {},
+                    onToggleShowOfflineApps = {},
+                    onToggleStatusBarSpeed = {},
+                    onToggleDeepMonitor = {},
                     backupState = BackupUiState(),
-                    appUpdateState = AppUpdateUiState(),
-                    currentSsid = null,
-                    onToggleKillSwitch = {},
-                    onToggleAutoReconnect = {},
-                    onToggleAutoVpnUnknownWifi = {},
-                    onSetWifiTrusted = { _, _ -> },
-                    onRequestBatteryExemption = {},
-                    onCheckUpdates = {},
-                    onDownloadUpdate = {},
                     onExportBackup = {},
                     onImportBackup = { _, _ -> },
                     onClearBackupState = {},
-                    onOpenNotificationSettings = {},
+                    onOpenSecurityAudit = {},
+                    onClearAllRules = {},
                     onDismiss = {}
                 )
             }
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_backup_header")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_export_json_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_import_json_button")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("advanced_backup_export_button")
             .performScrollTo()
             .assertIsDisplayed()
@@ -802,6 +812,26 @@ class NetGateUiFixesTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Choose File").assertIsDisplayed()
         composeRule.onNodeWithText("Export").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_app_lock_header")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("biometric_area_app_lock")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("biometric_area_settings_import")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("biometric_area_backup_export")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("biometric_area_backup_import")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_security_audit_button")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test

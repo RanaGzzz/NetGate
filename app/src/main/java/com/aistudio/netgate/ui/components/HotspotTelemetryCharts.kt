@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,14 +30,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsEthernet
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
@@ -165,101 +170,128 @@ internal fun HotspotProxyBentoHeroCard(
             .testTag("hotspot_proxy_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Option 2 Header: Title + Mode Pill on left; Interface Pill + Proxy Switch on right
+            // Header Row: Icon Badge + Single-Line Heading
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.WifiTethering,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Hotspot Proxy Sharing",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 22.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Controls Row: Stopped/Active pill on left, Interface Standby in middle, Proxy toggle on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Hotspot Proxy Sharing",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (active) "Active • ${hotspotState.shareModeLabel}" else hotspotState.shareModeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active && isDark) EmeraldBright else accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
+                    border = BorderStroke(1.dp, ifaceColor.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
+                    ) {
+                        Text(
+                            text = "Interface",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = ifaceColor.copy(alpha = if (isDark) 0.20f else 0.12f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (active) "Active • ${hotspotState.shareModeLabel}" else hotspotState.shareModeLabel,
+                                text = ifaceLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (active && isDark) EmeraldBright else accent,
+                                color = ifaceColor,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
-                        border = BorderStroke(1.dp, ifaceColor.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
-                        ) {
-                            Text(
-                                text = "Interface",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = ifaceColor.copy(alpha = if (isDark) 0.20f else 0.12f)
-                            ) {
-                                Text(
-                                    text = ifaceLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ifaceColor,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Proxy",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Switch(
-                            checked = preferences.hotspotProxyEnabled,
-                            onCheckedChange = onToggleHotspotProxy,
-                            modifier = Modifier.testTag("hotspot_proxy_switch")
-                        )
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Proxy",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Switch(
+                        checked = preferences.hotspotProxyEnabled,
+                        onCheckedChange = onToggleHotspotProxy,
+                        modifier = Modifier.testTag("hotspot_proxy_switch")
+                    )
                 }
             }
 
@@ -465,32 +497,52 @@ internal fun HotspotProxyBentoHeroCard(
 
                             val presetPorts = listOf(8890, 8080, 3128)
                             val isCustomPort = preferences.hotspotProxyPort !in presetPorts
-                            Row(
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                presetPorts.forEach { port ->
-                                    val selected = preferences.hotspotProxyPort == port
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(8890, 8080).forEach { port ->
+                                        val selected = preferences.hotspotProxyPort == port
+                                        BentoCompactPill(
+                                            label = ":$port",
+                                            selected = selected,
+                                            accent = accent,
+                                            onClick = { onSelectHotspotPort(port) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("hotspot_port_$port")
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val selected3128 = preferences.hotspotProxyPort == 3128
                                     BentoCompactPill(
-                                        label = ":$port",
-                                        selected = selected,
+                                        label = ":3128",
+                                        selected = selected3128,
                                         accent = accent,
-                                        onClick = { onSelectHotspotPort(port) },
+                                        onClick = { onSelectHotspotPort(3128) },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .testTag("hotspot_port_$port")
+                                            .testTag("hotspot_port_3128")
+                                    )
+                                    BentoCompactPill(
+                                        label = if (isCustomPort) ":${preferences.hotspotProxyPort}" else "Custom",
+                                        selected = isCustomPort,
+                                        accent = accent,
+                                        onClick = onOpenCustomPortDialog,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("hotspot_port_custom")
                                     )
                                 }
-                                BentoCompactPill(
-                                    label = if (isCustomPort) ":${preferences.hotspotProxyPort}" else "Custom",
-                                    selected = isCustomPort,
-                                    accent = accent,
-                                    onClick = onOpenCustomPortDialog,
-                                    modifier = Modifier
-                                        .weight(1.08f)
-                                        .testTag("hotspot_port_custom")
-                                )
                             }
                         }
                     }
@@ -510,11 +562,10 @@ internal fun HotspotProxyBentoHeroCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Option 2 Bottom 3-Pill Strip: Ad & Site Filters ON/OFF | Hotspot Settings | Setup Guide
-            Row(
+            // Bottom Action Controls: Ad & Site Filters full width + Settings & Setup Guide row (uncropped)
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val filterOn = preferences.hotspotApplyNetGateFilters
                 Surface(
@@ -527,8 +578,8 @@ internal fun HotspotProxyBentoHeroCard(
                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                     ),
                     modifier = Modifier
-                        .weight(1.25f)
-                        .height(48.dp)
+                        .fillMaxWidth()
+                        .height(46.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(role = Role.Switch) {
                             onToggleApplyNetGateFilters(!filterOn)
@@ -538,7 +589,7 @@ internal fun HotspotProxyBentoHeroCard(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
@@ -546,9 +597,9 @@ internal fun HotspotProxyBentoHeroCard(
                             imageVector = Icons.Rounded.FilterAlt,
                             contentDescription = null,
                             tint = if (filterOn) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = buildAnnotatedString {
                                 append("Ad & Site Filters ")
@@ -561,88 +612,94 @@ internal fun HotspotProxyBentoHeroCard(
                                     append(if (filterOn) "ON" else "OFF")
                                 }
                             },
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button, onClick = onOpenHotspotSettings)
-                        .testTag("open_hotspot_settings_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(role = Role.Button, onClick = onOpenHotspotSettings)
+                            .testTag("open_hotspot_settings_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Hotspot Settings",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Hotspot Settings",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                }
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (showGuide) WifiAccent.copy(alpha = if (isDark) 0.16f else 0.10f)
-                    else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (showGuide) WifiAccent.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                    ),
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button) { showGuide = !showGuide }
-                        .testTag("hotspot_guide_toggle")
-                ) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (showGuide) WifiAccent.copy(alpha = if (isDark) 0.16f else 0.10f)
+                        else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (showGuide) WifiAccent.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                        ),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(role = Role.Button) { showGuide = !showGuide }
+                            .testTag("hotspot_guide_toggle")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = if (showGuide) WifiAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (showGuide) "Hide Guide" else "Setup Guide",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = if (showGuide) WifiAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (showGuide) "Hide Guide" else "Setup Guide",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -705,18 +762,18 @@ private fun BentoCompactPill(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .minimumInteractiveComponentSize()
+            .height(34.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) accent.copy(alpha = if (isDark) 0.24f else 0.16f)
                 else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.40f else 0.60f)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 7.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -858,23 +915,44 @@ internal fun HotspotClientComparisonCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Client Data Comparison Bar Chart",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (hotspotState.osTetheringBytes >= 0L) {
-                            "${clients.size} tracked/connected device(s) • OS Tethering: ${formatDataBytes(hotspotState.osTetheringBytes)}"
-                        } else {
-                            "${clients.size} tracked/connected device(s) • Real-time relay ranking"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = WifiAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.38f)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.BarChart,
+                                contentDescription = null,
+                                tint = WifiAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Client Data Comparison Bar Chart",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (hotspotState.osTetheringBytes >= 0L) {
+                                "${clients.size} tracked/connected device(s) • OS Tethering: ${formatDataBytes(hotspotState.osTetheringBytes)}"
+                            } else {
+                                "${clients.size} tracked/connected device(s) • Real-time relay ranking"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1148,40 +1226,61 @@ internal fun HotspotClientBentoCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = client.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "(${client.clientIp})",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = cardAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.38f)),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Devices,
+                                contentDescription = null,
+                                tint = cardAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
-                    if (client.lastHost.isNotBlank() || client.macAddress.isNotBlank() || (client.isHotspotConnected && !client.hasProxyTraffic)) {
-                        Text(
-                            text = buildString {
-                                if (client.lastHost.isNotBlank()) append("Last: ${client.lastHost}")
-                                else if (client.isHotspotConnected && !client.hasProxyTraffic) append("Connected on Hotspot • Set proxy to route & filter")
-                                if (client.macAddress.isNotBlank()) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append(client.macAddress)
-                                }
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = client.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "(${client.clientIp})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (client.lastHost.isNotBlank() || client.macAddress.isNotBlank() || (client.isHotspotConnected && !client.hasProxyTraffic)) {
+                            Text(
+                                text = buildString {
+                                    if (client.lastHost.isNotBlank()) append("Last: ${client.lastHost}")
+                                    else if (client.isHotspotConnected && !client.hasProxyTraffic) append("Connected on Hotspot • Set proxy to route & filter")
+                                    if (client.macAddress.isNotBlank()) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append(client.macAddress)
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 

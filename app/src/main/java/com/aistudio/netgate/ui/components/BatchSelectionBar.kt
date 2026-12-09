@@ -1,6 +1,7 @@
 package com.aistudio.netgate.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,9 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.BatchAction
-import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
-import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
-import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.useBlurStyle
 
 @Composable
 fun BatchSelectionBar(
@@ -48,30 +47,32 @@ fun BatchSelectionBar(
     onApplyBatchAction: (BatchAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsDarkTheme.current
-    val dockTint = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
-    }
+    val blur = useBlurStyle(
+        accentColor = MaterialTheme.colorScheme.primary,
+        useOverlayLiquid = true
+    )
+    val barShape = RoundedCornerShape(26.dp)
 
-    FrostedSurface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("batch_selection_bar"),
-        shape = RoundedCornerShape(26.dp),
-        tintColor = dockTint,
-        borderAccent = MaterialTheme.colorScheme.primary,
-        elevation = 12.dp,
-        liquidStateOverride = LocalOverlayLiquidState.current ?: LocalBackdropLiquidState.current
     ) {
-        Column(
+        GlassContainerSurface(
+            blur = blur,
+            shape = barShape,
+            isMenu = false,
+            isNavigationBar = false,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp)
+                .testTag("batch_selection_bar")
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -163,6 +164,7 @@ fun BatchSelectionBar(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
         }
     }
 }

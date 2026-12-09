@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
@@ -412,48 +413,41 @@ private fun WifiAutomationCard(
                     )
                 )
         ) {
-            // Option 2 Header: Bold Title + Glowing Status Pill on left; Lock Switch on right
+            // Header: Icon + Uncropped Bold Title on left; Lock Switch on right; Status Pill beneath
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Global Wi-Fi Traffic Lock",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = cardAccent.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.52f))
+                        shape = CircleShape,
+                        color = cardAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(38.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(cardAccent)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = statusBadgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (cardAccent == EmeraldPrimary && isDark) EmeraldBright else cardAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isLocked) Icons.Rounded.WifiLock else Icons.Rounded.Wifi,
+                                contentDescription = null,
+                                tint = cardAccent,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Global Wi-Fi Traffic Lock",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -472,6 +466,34 @@ private fun WifiAutomationCard(
                         modifier = Modifier
                             .semantics { contentDescription = wifiLockLabel }
                             .testTag("wifi_global_lock_switch")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = cardAccent.copy(alpha = if (isDark) 0.22f else 0.14f),
+                border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.52f))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(cardAccent)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = statusBadgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (cardAccent == EmeraldPrimary && isDark) EmeraldBright else cardAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -579,7 +601,7 @@ private fun WifiAutomationCard(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isLocked) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -673,7 +695,7 @@ private fun WifiAutomationCard(
                             Text(
                                 text = buildString {
                                     append(if (preferences.autoBlockWifiOnWifiEnabled) "Any-WiFi ON" else "Any-WiFi OFF")
-                                    append(" • ")
+                                    append("\n")
                                     append(
                                         if (preferences.autoBlockWifiOnIdleEnabled) {
                                             "Idle ${preferences.autoBlockWifiIdleMinutes}m"
@@ -682,10 +704,13 @@ private fun WifiAutomationCard(
                                         }
                                     )
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp
+                                ),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

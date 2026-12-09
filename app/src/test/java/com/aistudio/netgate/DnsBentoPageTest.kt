@@ -142,6 +142,8 @@ class DnsBentoPageTest {
         composeRule.onNodeWithTag("test_cloudflare_doh_button").performScrollTo().performClick()
         assertTrue(dohProbeClicked)
 
+        composeRule.onNodeWithTag("toggle_upstream_providers").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("upstream_dns_google_dns").performScrollTo().performClick()
         assertEquals(UpstreamDnsServer.GOOGLE_DNS, selectedUpstream)
 
@@ -167,6 +169,8 @@ class DnsBentoPageTest {
 
         // 6. Private DNS DoT Bridge & Presets
         composeRule.onNodeWithTag("copy_and_open_dns_settings_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_private_dns_hostnames").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("dns_preset_cloudflare_fast").performScrollTo().assertIsDisplayed()
     }
 }

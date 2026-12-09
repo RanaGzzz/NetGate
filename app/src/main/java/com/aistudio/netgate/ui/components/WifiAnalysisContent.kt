@@ -195,17 +195,7 @@ fun WifiAnalysisContent(
             )
         }
 
-        if (state.savedNetworks.isEmpty()) {
-            item(key = "wifi_saved_empty") {
-                EmptyWifiListCard(
-                    hasLocationPermission = state.hasLocationPermission,
-                    onGrantLocation = {
-                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                    },
-                    onOpenSystemWifiSettings = { openSystemWifiSettings(context) }
-                )
-            }
-        } else {
+        if (state.savedNetworks.isNotEmpty()) {
             items(
                 items = state.savedNetworks,
                 key = { "saved_${it.ssid.lowercase()}" }
@@ -288,6 +278,7 @@ private fun SavedWifiAccessCard(
     onOpenSystemWifiSettings: () -> Unit,
     onClearObserved: () -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
@@ -300,22 +291,43 @@ private fun SavedWifiAccessCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Saved Wi-Fi on Device (${state.savedNetworks.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = when (state.accessStatus) {
-                            WifiSavedAccessStatus.FULL_OS_LIST -> "System configured & live signal profiles"
-                            WifiSavedAccessStatus.SCOPED_ANDROID_10_PLUS -> "Connected, device-saved & NetGate observed profiles"
-                            WifiSavedAccessStatus.PERMISSION_NEEDED -> "Location permission needed to reveal SSIDs & scans"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = WifiAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.38f)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (state.savedNetworks.isEmpty()) Icons.Rounded.SignalWifiBad else Icons.Rounded.Wifi,
+                                contentDescription = null,
+                                tint = WifiAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Saved Wi-Fi on Device (${state.savedNetworks.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when (state.accessStatus) {
+                                WifiSavedAccessStatus.FULL_OS_LIST -> "System configured & live signal profiles"
+                                WifiSavedAccessStatus.SCOPED_ANDROID_10_PLUS -> "Connected, device-saved & NetGate observed profiles"
+                                WifiSavedAccessStatus.PERMISSION_NEEDED -> "Location permission needed to reveal SSIDs & scans"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 if (state.savedNetworks.any { !it.isCurrentlyConnected }) {
                     IconButton(onClick = onClearObserved) {
@@ -328,13 +340,40 @@ private fun SavedWifiAccessCard(
                 }
             }
 
-            if (state.statusNote.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = state.statusNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (state.statusNote.isNotBlank() || state.savedNetworks.isEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.45f else 0.72f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (state.savedNetworks.isEmpty()) {
+                            Text(
+                                text = "No saved profiles captured yet",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        val noteText = state.statusNote.ifBlank {
+                            if (!state.hasLocationPermission) {
+                                "Grant Wi-Fi Location access so NetGate can inspect your connected network's SSID, band, standard, and record real device Wi-Fi profiles."
+                            } else {
+                                "Connect to a Wi-Fi network to capture its Standard, Frequency Band, Signal Strength, Link Speed, and Quality rating."
+                            }
+                        }
+                        Text(
+                            text = noteText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -347,7 +386,7 @@ private fun SavedWifiAccessCard(
                         onClick = onGrantLocation,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .height(48.dp)
+                            .height(44.dp)
                             .testTag("wifi_grant_location_button")
                     ) {
                         Icon(
@@ -363,7 +402,7 @@ private fun SavedWifiAccessCard(
                     onClick = onOpenSystemWifiSettings,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(44.dp)
                         .testTag("wifi_open_system_settings_button")
                 ) {
                     Icon(
@@ -374,57 +413,6 @@ private fun SavedWifiAccessCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Android Saved Wi-Fi")
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyWifiListCard(
-    hasLocationPermission: Boolean,
-    onGrantLocation: () -> Unit,
-    onOpenSystemWifiSettings: () -> Unit
-) {
-    FrostedSurface(
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SignalWifiBad,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(36.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "No Saved Wi-Fi Profiles Captured Yet",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (!hasLocationPermission) {
-                    "Grant Wi-Fi Location access so NetGate can inspect your connected network's SSID, band, standard, and record real device Wi-Fi profiles."
-                } else {
-                    "Connect to a Wi-Fi network to capture its Standard, Frequency Band, Signal Strength, Link Speed, and Quality rating."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            FilledTonalButton(
-                onClick = if (!hasLocationPermission) onGrantLocation else onOpenSystemWifiSettings,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text(if (!hasLocationPermission) "Grant Location Access" else "Open Wi-Fi Settings")
             }
         }
     }

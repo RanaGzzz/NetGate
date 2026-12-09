@@ -800,14 +800,14 @@ fun DpiNetworkGuardsCard(
                             text = "Protocol Hardening & Guards",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "QUIC downgrade, anti-poison & socket keep-alive",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -911,26 +911,6 @@ private fun DpiGuardsAndActionsBody(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text("Flush DNS & Reset")
-    }
-
-    if (onOpenVpnDpiLogs != null) {
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = onOpenVpnDpiLogs,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("dpi_open_logs_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Terminal,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("View DPI Bypass & VPN Logs")
-        }
     }
 }
 

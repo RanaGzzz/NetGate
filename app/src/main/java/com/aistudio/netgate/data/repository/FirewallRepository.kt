@@ -1166,7 +1166,7 @@ class FirewallRepository(
         }
 
         val connectedWifi = if (details.isWifiConnected) {
-            val resolvedSsid = details.wifiSsid ?: "Connected Wi-Fi (SSID Hidden)"
+            val resolvedSsid = details.wifiSsid ?: "SSID Hidden"
             val scanMatch = details.wifiSsid?.let { bestScanBySsid[it.lowercase()] }
                 ?: details.wifiBssid?.let { bestScanByBssid[it.trim().lowercase()] }
             val observedMatch = details.wifiSsid?.let { ssid ->

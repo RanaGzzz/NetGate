@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,7 @@ fun ConnectivityDiagnosticsCard(
         isActive = state.isRunning,
         hasError = hasIssues,
         cardTestTag = "connectivity_diagnostics_card",
+        icon = Icons.Rounded.NetworkCheck,
         modifier = modifier
     ) {
         if (state.isRunning) {
@@ -174,7 +176,7 @@ private fun DiagnosticTargetPill(
     }
     Surface(
         shape = CircleShape,
-        color = ToolsDarkPillFill.copy(alpha = 0.88f),
+        color = toolsPillSurfaceColor(),
         border = BorderStroke(
             0.85.dp,
             when (passed) {
@@ -183,7 +185,7 @@ private fun DiagnosticTargetPill(
                 null -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
             }
         ),
-        modifier = modifier.height(30.dp)
+        modifier = modifier.height(34.dp)
     ) {
         Row(
             modifier = Modifier

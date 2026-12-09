@@ -3,13 +3,14 @@ package com.aistudio.netgate.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
@@ -32,9 +35,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,7 +68,6 @@ import kotlin.math.sin
  * Features live latency waveform canvas on the left, stacked resolver status tiles and DoH switch
  * on the right, prominent Connected DNS check button, live verified exit node card, and system fallbacks.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DnsBentoHeroCard(
     dnsCheckState: DnsCheckState,
@@ -71,6 +78,7 @@ internal fun DnsBentoHeroCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    var dnsServersExpanded by rememberSaveable { mutableStateOf(false) }
     val accent = when {
         dnsCheckState.errorMessage != null -> BlockedRed
         dnsCheckState.isEncrypted -> EmeraldPrimary
@@ -336,43 +344,97 @@ internal fun DnsBentoHeroCard(
                 }
             }
 
-            // Telemetry Badges Row
-            if (dnsCheckState.transportLabel.isNotBlank() || dnsCheckState.resolutionLatencyMs != null || isFirewallActive) {
+            // Telemetry Badges Row — always aligned on 1 horizontal line with zero cropping
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val transportValue = dnsCheckState.transportLabel.ifBlank {
+                    if (preferences.useDohUpstream) "DoH (RFC 8484)" else "UDP/53"
+                }
+                LeakTelemetryBadge(
+                    label = "DNS Transport",
+                    value = transportValue,
+                    accent = WifiAccent,
+                    compact = true,
+                    maxValueLines = 2,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                dnsCheckState.resolutionLatencyMs?.let { ms ->
+                    LeakTelemetryBadge(
+                        label = "Lookup RTT",
+                        value = "$ms ms",
+                        accent = EmeraldPrimary,
+                        compact = true,
+                        maxValueLines = 1,
+                        modifier = Modifier.fillMaxHeight()
+                    )
+                }
+                LeakTelemetryBadge(
+                    label = "Firewall Tunnel",
+                    value = if (isFirewallActive) "Active" else "Standby",
+                    accent = if (isFirewallActive) EmeraldPrimary else WarningAmber,
+                    compact = true,
+                    maxValueLines = 1,
+                    modifier = Modifier.fillMaxHeight()
+                )
+            }
+
+            // Collapsible Detected DNS Servers list (keeps Check Connected DNS button always visible below)
+            if (dnsCheckState.systemDnsServers.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                val serverCount = dnsCheckState.systemDnsServers.size
+                val encryptedCount = dnsCheckState.systemDnsServers.count { it.isEncrypted }
+                val serversShape = RoundedCornerShape(12.dp)
+                Surface(
+                    shape = serversShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(serversShape)
+                        .clickable { dnsServersExpanded = !dnsServersExpanded }
+                        .testTag("toggle_detected_dns_servers")
                 ) {
-                    if (dnsCheckState.transportLabel.isNotBlank()) {
-                        LeakTelemetryBadge(
-                            label = "Transport",
-                            value = dnsCheckState.transportLabel,
-                            accent = WifiAccent
-                        )
-                    }
-                    dnsCheckState.resolutionLatencyMs?.let { ms ->
-                        LeakTelemetryBadge(
-                            label = "Lookup RTT",
-                            value = "$ms ms",
-                            accent = EmeraldPrimary
-                        )
-                    }
-                    if (isFirewallActive) {
-                        LeakTelemetryBadge(
-                            label = "Firewall Tunnel",
-                            value = "Active",
-                            accent = EmeraldPrimary
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Detected DNS Servers ($serverCount)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "$encryptedCount encrypted • ${serverCount - encryptedCount} interface",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (dnsServersExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = if (dnsServersExpanded) "Collapse DNS servers" else "Expand DNS servers",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-            }
-
-            // System DNS Servers fallback list
-            if (dnsCheckState.systemDnsServers.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    dnsCheckState.systemDnsServers.forEach { server ->
-                        DnsServerIdentityRow(server = server)
+                AnimatedVisibility(visible = dnsServersExpanded) {
+                    Column(
+                        modifier = Modifier.padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        dnsCheckState.systemDnsServers.forEach { server ->
+                            DnsServerIdentityRow(server = server)
+                        }
                     }
                 }
             }

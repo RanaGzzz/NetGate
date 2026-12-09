@@ -1057,13 +1057,19 @@ private fun NetChart(
                 }
 
             }
-            // x labels
+            // x labels (spaced evenly across plotW with collision guard)
             val labelCount = xLabels.size.coerceAtLeast(2)
+            var prevRight = Float.NEGATIVE_INFINITY
             xLabels.forEachIndexed { li, lab ->
-                val dataIdx = firstDataIndex + (li.toFloat() / (labelCount - 1) * dataSpan).toInt().coerceIn(0, dataSpan)
-                val tx = x(dataIdx)
+                val frac = li.toFloat() / (labelCount - 1).toFloat()
+                val tx = leftPad + frac * plotW
                 val res = textMeasurer.measure(lab, style = TextStyle(fontSize = 10.sp, color = colorScheme.onSurfaceVariant))
-                drawText(res, topLeft = Offset(tx - res.size.width / 2f, h - bottomPad + 2.dp.toPx()))
+                val drawX = (tx - res.size.width / 2f)
+                    .coerceIn(leftPad, (w - rightPad - res.size.width).coerceAtLeast(leftPad))
+                if (drawX >= prevRight + 4.dp.toPx()) {
+                    drawText(res, topLeft = Offset(drawX, h - bottomPad + 2.dp.toPx()))
+                    prevRight = drawX + res.size.width
+                }
             }
 
             // series

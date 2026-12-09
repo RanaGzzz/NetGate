@@ -270,9 +270,6 @@ fun WebsiteBlockerContent(
                                     item(key = "ad_analytics_dashboard_card") {
                                         AdAnalyticsDashboardCard(analytics = state.analytics)
                                     }
-                                    item(key = "add_custom_filter_cta_dashboard") {
-                                        AddCustomFilterButton(onClick = { isAddFilterDialogOpen = true })
-                                    }
                                 }
                             }
                         } else {
@@ -330,9 +327,6 @@ fun WebsiteBlockerContent(
                                     }
                                     item(key = "ad_analytics_dashboard_card") {
                                         AdAnalyticsDashboardCard(analytics = state.analytics)
-                                    }
-                                    item(key = "add_custom_filter_cta_dashboard") {
-                                        AddCustomFilterButton(onClick = { isAddFilterDialogOpen = true })
                                     }
                                 }
                             }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,20 +45,27 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 
 internal val ToolsNeonCyan = Color(0xFF18E2FF)
 internal val ToolsNeonEmerald = Color(0xFF22E58B)
-internal val ToolsDarkPillFill = Color(0xFF0B131E)
 internal val ToolsDarkButtonText = Color(0xFF04131B)
+
+@Composable
+internal fun toolsPillSurfaceColor(): Color {
+    val isDark = LocalIsDarkTheme.current
+    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.50f else 0.72f)
+}
 
 internal fun toolsBorderGradient(
     accent: Color,
@@ -77,9 +86,8 @@ internal fun toolsBorderGradient(
 }
 
 /**
- * Clean Cyber Slate mockup card shell matching the approved Option 1 screenshot:
- * - Thin cyan-to-emerald glowing perimeter border
- * - Crisp title + concise 1-line subtitle (no bulky left icon circle or Ready clutter)
+ * Clean Tools card shell matching the NetGate theme glass surface with thin cyan-to-emerald
+ * perimeter border, circular icon badge, and optional trailing header control.
  */
 @Composable
 internal fun ToolsMockupCardShell(
@@ -90,15 +98,17 @@ internal fun ToolsMockupCardShell(
     hasError: Boolean,
     cardTestTag: String,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val isDark = LocalIsDarkTheme.current
     val borderBrush = toolsBorderGradient(accent = accent, isActive = isActive, hasError = hasError)
 
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
-        tintColor = Color(0xFF0D1520).copy(alpha = 0.78f),
+        tintColor = null,
         borderAccent = if (hasError) BlockedRed.copy(alpha = 0.72f) else accent.copy(alpha = 0.62f),
         borderBrushOverride = borderBrush,
         glowAccent = if (isActive) accent else null,
@@ -109,33 +119,56 @@ internal fun ToolsMockupCardShell(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 13.dp)
                 .animateContentSize(
                     animationSpec = MotionTokens.emphasisSpring(isReducedMotion = reducedMotion)
                 ),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (icon != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (headerTrailing != null) {
                     Spacer(modifier = Modifier.width(8.dp))
@@ -148,7 +181,7 @@ internal fun ToolsMockupCardShell(
 }
 
 /**
- * Compact 38dp dark rounded pill text input matching the mockup (`[ Host  1.1.1.1 ]`).
+ * Roomy 44dp rounded pill text input matching the NetGate glass UI (`[ Host  1.1.1.1 ]`).
  */
 @Composable
 internal fun ToolsCompactInputPill(
@@ -172,22 +205,22 @@ internal fun ToolsCompactInputPill(
 
     Surface(
         shape = CircleShape,
-        color = ToolsDarkPillFill.copy(alpha = 0.84f),
+        color = toolsPillSurfaceColor(),
         border = BorderStroke(1.dp, borderColor),
-        modifier = modifier.height(38.dp)
+        modifier = modifier.height(44.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp),
+                .padding(horizontal = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (prefix.isNotEmpty()) {
                 Text(
                     text = prefix,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -199,7 +232,7 @@ internal fun ToolsCompactInputPill(
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -210,7 +243,7 @@ internal fun ToolsCompactInputPill(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     ),
@@ -228,7 +261,7 @@ internal fun ToolsCompactInputPill(
 }
 
 /**
- * Compact segmented pill capsule matching `[ Auto | IPv4 | IPv6 ]` in the mockup.
+ * Segmented pill capsule matching `[ Auto | IPv4 | IPv6 ]`.
  */
 @Composable
 internal fun <T> ToolsCompactSegmentedCapsule(
@@ -238,13 +271,14 @@ internal fun <T> ToolsCompactSegmentedCapsule(
     testTagFor: (T) -> String,
     accent: Color,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    equalWidthItems: Boolean = false
 ) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = toolsPillSurfaceColor(),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
-        modifier = modifier.height(38.dp)
+        modifier = modifier.height(42.dp)
     ) {
         Row(
             modifier = Modifier.padding(3.dp),
@@ -256,20 +290,25 @@ internal fun <T> ToolsCompactSegmentedCapsule(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(32.dp)
+                        .then(if (equalWidthItems) Modifier.weight(1f) else Modifier)
+                        .height(36.dp)
                         .clip(CircleShape)
                         .background(
                             if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent
                         )
                         .clickable { onSelect(option) }
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 9.dp)
                         .testTag(testTagFor(option))
                 ) {
                     Text(
                         text = labelFor(option),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Clip
@@ -281,7 +320,7 @@ internal fun <T> ToolsCompactSegmentedCapsule(
 }
 
 /**
- * Vivid glowing cyan or emerald pill button with crisp dark text matching the mockup.
+ * Vivid glowing cyan or emerald pill button with crisp dark text.
  */
 @Composable
 internal fun ToolsVibrantActionPill(
@@ -311,10 +350,10 @@ internal fun ToolsVibrantActionPill(
             disabledContainerColor = accent.copy(alpha = 0.45f),
             disabledContentColor = ToolsDarkButtonText.copy(alpha = 0.72f)
         ),
-        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
         modifier = modifier
-            .defaultMinSize(minHeight = 38.dp)
-            .height(38.dp)
+            .defaultMinSize(minHeight = 44.dp)
+            .height(44.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -322,12 +361,12 @@ internal fun ToolsVibrantActionPill(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
-            autoSize = TextAutoSize.StepBased(minFontSize = 10.5.sp, maxFontSize = 12.5.sp, stepSize = 0.5.sp)
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.5.sp, maxFontSize = 13.sp, stepSize = 0.5.sp)
         )
     }
 }

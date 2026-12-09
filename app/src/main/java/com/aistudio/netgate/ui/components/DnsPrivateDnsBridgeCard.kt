@@ -3,6 +3,7 @@ package com.aistudio.netgate.ui.components
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -32,6 +35,10 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +79,7 @@ internal fun DnsPrivateDnsBridgeCard(
         isAnyPrivateActive -> EmeraldPrimary
         else -> WifiAccent
     }
+    var hostnamesExpanded by rememberSaveable { mutableStateOf(false) }
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
@@ -164,70 +172,108 @@ internal fun DnsPrivateDnsBridgeCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "Android Private DNS (DoT) Hostnames",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            val hostnamesShape = RoundedCornerShape(14.dp)
+            Surface(
+                shape = hostnamesShape,
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(hostnamesShape)
+                    .clickable { hostnamesExpanded = !hostnamesExpanded }
+                    .testTag("toggle_private_dns_hostnames")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Android Private DNS (DoT) Hostnames",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Selected: ${selectedPreset.title} (${selectedPreset.hostname})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = if (hostnamesExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (hostnamesExpanded) "Collapse DoT hostnames" else "Expand DoT hostnames",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DnsProviderPreset.entries.forEach { preset ->
-                    val selected = selectedPreset == preset
-                    val presetAccent = preset.providerAccent()
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = presetAccent.copy(alpha = if (selected) (if (isDark) 0.20f else 0.12f) else (if (isDark) 0.08f else 0.04f)),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = presetAccent.copy(alpha = if (selected) 0.85f else 0.30f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectPreset(preset) }
-                            .testTag("dns_preset_${preset.name.lowercase()}")
-                    ) {
-                        Row(
+            AnimatedVisibility(visible = hostnamesExpanded) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DnsProviderPreset.entries.forEach { preset ->
+                        val selected = selectedPreset == preset
+                        val presetAccent = preset.providerAccent()
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = presetAccent.copy(alpha = if (selected) (if (isDark) 0.20f else 0.12f) else (if (isDark) 0.08f else 0.04f)),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = presetAccent.copy(alpha = if (selected) 0.85f else 0.30f)
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectPreset(preset) }
+                                .testTag("dns_preset_${preset.name.lowercase()}")
                         ) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = { onSelectPreset(preset) },
-                                colors = RadioButtonDefaults.colors(selectedColor = presetAccent)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = preset.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = presetAccent
-                                )
-                                Text(
-                                    text = preset.hostname,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = presetAccent
-                                )
-                                Text(
-                                    text = preset.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = { onCopyPreset(preset.hostname) },
-                                modifier = Modifier.testTag("copy_dns_${preset.name.lowercase()}")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy ${preset.hostname}",
-                                    tint = presetAccent,
-                                    modifier = Modifier.size(18.dp)
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { onSelectPreset(preset) },
+                                    colors = RadioButtonDefaults.colors(selectedColor = presetAccent)
                                 )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = preset.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = presetAccent
+                                    )
+                                    Text(
+                                        text = preset.hostname,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = presetAccent
+                                    )
+                                    Text(
+                                        text = preset.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCopyPreset(preset.hostname) },
+                                    modifier = Modifier.testTag("copy_dns_${preset.name.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy ${preset.hostname}",
+                                        tint = presetAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }

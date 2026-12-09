@@ -258,23 +258,35 @@ fun DnsProtectionContent(
 internal fun LeakTelemetryBadge(
     label: String,
     value: String,
-    accent: Color
+    accent: Color,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    maxValueLines: Int = Int.MAX_VALUE
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = 6.dp
+            )
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = accent
+                color = accent,
+                maxLines = maxValueLines
             )
         }
     }

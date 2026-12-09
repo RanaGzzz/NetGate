@@ -150,8 +150,12 @@ internal fun ConnectedWifiHeroCard(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        val heroName = connected?.ssid
+                            ?.removePrefix("Connected Wi-Fi ")
+                            ?.removeSurrounding("(", ")")
+                            ?.takeIf { it.isNotBlank() }
                         Text(
-                            text = connected?.ssid ?: if (state.isWifiEnabled) {
+                            text = heroName ?: if (state.isWifiEnabled) {
                                 "Wi-Fi On • Not Connected"
                             } else {
                                 "Wi-Fi Radio Off"
@@ -159,7 +163,7 @@ internal fun ConnectedWifiHeroCard(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(4.dp))

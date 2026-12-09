@@ -1426,7 +1426,7 @@ fun FrostedSurface(
             ),
         shape = shape,
         color = if (useFletchLiquid || isLiquidObsidianDark || isFuturisticGlass) Color.Transparent else glassFill,
-        shadowElevation = elevation,
+        shadowElevation = if (useFletchLiquid) 0.dp else elevation,
         border = BorderStroke(
             width = borderWidth,
             brush = borderBrush

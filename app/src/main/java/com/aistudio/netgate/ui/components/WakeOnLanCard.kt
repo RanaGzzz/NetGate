@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,11 +71,12 @@ fun WakeOnLanCard(
         isActive = state.sendingDeviceId != null,
         hasError = error,
         cardTestTag = "wake_on_lan_card",
+        icon = Icons.Rounded.PowerSettingsNew,
         headerTrailing = if (state.editingId != null || state.draft != WolDraft()) {
             {
                 Surface(
                     shape = CircleShape,
-                    color = ToolsDarkPillFill.copy(alpha = 0.84f),
+                    color = toolsPillSurfaceColor(),
                     border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .height(30.dp)
@@ -114,58 +116,64 @@ fun WakeOnLanCard(
             }
         }
 
-        // Compact quick-add / edit row matching the mockup `[ Name ] [ MAC ] [ + ] [ Save ]`
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ToolsCompactInputPill(
                 value = state.draft.name,
                 onValueChange = viewModel::onNameChanged,
-                prefix = "",
+                prefix = "Device",
                 placeholder = "Device name",
                 accent = accent,
                 inputTestTag = "wol_name_input",
-                modifier = Modifier.weight(0.42f)
+                modifier = Modifier.fillMaxWidth()
             )
             ToolsCompactInputPill(
                 value = state.draft.mac,
                 onValueChange = viewModel::onMacChanged,
-                prefix = "",
+                prefix = "MAC",
                 placeholder = "AA:BB:CC:DD:EE:FF",
                 accent = accent,
                 inputTestTag = "wol_mac_input",
-                modifier = Modifier.weight(0.58f)
+                modifier = Modifier.fillMaxWidth()
             )
-            Surface(
-                shape = CircleShape,
-                color = ToolsDarkPillFill.copy(alpha = 0.86f),
-                border = BorderStroke(
-                    1.dp,
-                    if (showAdvancedOptions) accent.copy(alpha = 0.70f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .clickable { showAdvancedOptions = !showAdvancedOptions }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Toggle broadcast and port",
-                        tint = if (showAdvancedOptions) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = toolsPillSurfaceColor(),
+                    border = BorderStroke(
+                        1.dp,
+                        if (showAdvancedOptions) accent.copy(alpha = 0.70f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable { showAdvancedOptions = !showAdvancedOptions }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Toggle broadcast and port",
+                            tint = if (showAdvancedOptions) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
+                ToolsVibrantActionPill(
+                    label = if (state.editingId != null) "Save" else "Add",
+                    onClick = { viewModel.saveDraft() },
+                    accent = ToolsNeonEmerald,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("wol_save")
+                )
             }
-            ToolsVibrantActionPill(
-                label = if (state.editingId != null) "Save" else "Add",
-                onClick = { viewModel.saveDraft() },
-                accent = ToolsNeonEmerald,
-                modifier = Modifier.testTag("wol_save")
-            )
         }
 
         AnimatedVisibility(
@@ -175,9 +183,9 @@ fun WakeOnLanCard(
             exit = fadeOut(MotionTokens.cleanTween(100, isReducedMotion = reducedMotion)) +
                 shrinkVertically(MotionTokens.emphasisSpring(isReducedMotion = reducedMotion))
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ToolsCompactInputPill(
                     value = state.draft.broadcast,
@@ -186,7 +194,7 @@ fun WakeOnLanCard(
                     placeholder = WolConfig.DEFAULT_BROADCAST,
                     accent = accent,
                     inputTestTag = "wol_broadcast_input",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
                 ToolsCompactInputPill(
                     value = state.draft.port,
@@ -196,7 +204,7 @@ fun WakeOnLanCard(
                     accent = accent,
                     inputTestTag = "wol_port_input",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.width(90.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

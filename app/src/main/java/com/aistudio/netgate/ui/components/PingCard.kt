@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NetworkPing
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,6 +73,7 @@ fun PingCard(
         isActive = state.isRunning,
         hasError = hasError,
         cardTestTag = "ping_card",
+        icon = Icons.Rounded.NetworkPing,
         headerTrailing = {
             ToolsCompactSegmentedCapsule(
                 options = TracerouteFamily.entries,
@@ -83,33 +86,27 @@ fun PingCard(
         },
         modifier = modifier
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ToolsCompactInputPill(
-                value = state.hostInput,
-                onValueChange = viewModel::onHostChanged,
-                prefix = stringResource(R.string.pingcard_host_prefix),
-                placeholder = stringResource(R.string.pingcard_host_placeholder),
-                accent = accent,
-                inputTestTag = "ping_host_input",
-                isError = state.inputError != null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { viewModel.ping() }),
-                modifier = Modifier.weight(0.50f)
-            )
-            PingMiniWave(
-                result = state.result,
-                isRunning = state.isRunning,
-                accent = accent,
-                reducedMotion = reducedMotion,
-                modifier = Modifier
-                    .weight(0.50f)
-                    .height(42.dp)
-            )
-        }
+        ToolsCompactInputPill(
+            value = state.hostInput,
+            onValueChange = viewModel::onHostChanged,
+            prefix = stringResource(R.string.pingcard_host_prefix),
+            placeholder = stringResource(R.string.pingcard_host_placeholder),
+            accent = accent,
+            inputTestTag = "ping_host_input",
+            isError = state.inputError != null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { viewModel.ping() }),
+            modifier = Modifier.fillMaxWidth()
+        )
+        PingMiniWave(
+            result = state.result,
+            isRunning = state.isRunning,
+            accent = accent,
+            reducedMotion = reducedMotion,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+        )
 
         state.inputError?.let { message ->
             Text(message, style = MaterialTheme.typography.labelSmall, color = BlockedRed)

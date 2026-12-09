@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
@@ -594,12 +596,12 @@ private fun OptimizationSwitchTile(
     switchTag: String,
     modifier: Modifier = Modifier
 ) {
-    val accent = if (checked) EmeraldPrimary else MaterialTheme.colorScheme.outline
+    val accent = if (checked) EmeraldPrimary else BlockedRed
     val switchLabel = stringResource(R.string.cd_sysperf_optimization_switch, title)
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = accent.copy(alpha = if (checked) 0.11f else 0.06f),
-        border = BorderStroke(1.dp, accent.copy(alpha = if (checked) 0.35f else 0.24f)),
+        color = accent.copy(alpha = if (checked) 0.11f else 0.09f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (checked) 0.35f else 0.48f)),
         modifier = modifier
     ) {
         Row(
@@ -612,22 +614,28 @@ private fun OptimizationSwitchTile(
             Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (checked) "On" else "Off",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (checked) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
                     maxLines = 1
                 )
             }
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    uncheckedThumbColor = BlockedRed,
+                    uncheckedTrackColor = BlockedRed.copy(alpha = 0.20f),
+                    uncheckedBorderColor = BlockedRed.copy(alpha = 0.65f)
+                ),
                 modifier = Modifier
                     .semantics { contentDescription = switchLabel }
                     .testTag(switchTag)

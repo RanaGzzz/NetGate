@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -93,6 +95,7 @@ fun BufferbloatCard(
         isActive = state.isRunning,
         hasError = state.result?.error != null || state.result?.grade == BufferbloatGrade.F,
         cardTestTag = "bufferbloat_card",
+        icon = Icons.Rounded.Speed,
         headerTrailing = {
             ToolsMockupStatusChip(
                 label = gradeLabel,
@@ -149,11 +152,11 @@ fun BufferbloatCard(
 
             Surface(
                 shape = CircleShape,
-                color = ToolsDarkPillFill.copy(alpha = 0.88f),
+                color = toolsPillSurfaceColor(),
                 border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp)
+                    .height(44.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.CenterStart,

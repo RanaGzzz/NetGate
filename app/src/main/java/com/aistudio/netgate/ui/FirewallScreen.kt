@@ -127,6 +127,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.ui.visual.engine.LocalNativeContentLayer
 import com.aistudio.netgate.ui.visual.engine.LocalNativeContentOrigin
 import androidx.lifecycle.Lifecycle
@@ -228,14 +229,14 @@ fun FirewallScreen(
     var isBackupRestoreDialogOpen by rememberSaveable { mutableStateOf(false) }
     var exportRulesPayload by rememberSaveable { mutableStateOf("") }
     var exportBackupPayload by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(context, showAdvancedProtection) {
+    LaunchedEffect(context, showAdvancedProtection, uiState.isSettingsOpen) {
         val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock") to
                 com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
         }
         appLockAreaProtected = protected
         biometricAvailable = available
-        if (protected) viewModel.lockApp() else viewModel.unlockApp()
+        if (!protected) viewModel.unlockApp()
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
@@ -382,6 +383,7 @@ fun FirewallScreen(
                 ),
                 topBar = {
                     CenterAlignedTopAppBar(
+                        expandedHeight = 76.dp,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -449,12 +451,15 @@ fun FirewallScreen(
                                             AppDestination.TOOLS.name -> stringResource(R.string.tools_subtitle)
                                             else -> stringResource(R.string.firewall_top_subtitle)
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
-                                        maxLines = 1,
+                                        maxLines = 2,
+                                        softWrap = true,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp)
                                     )
                                 }
                             }
@@ -1540,6 +1545,55 @@ fun FirewallScreen(
             onOpenVpnDpiLogs = { viewModel.openVpnDpiLogs(VpnDpiLogCategory.ALL) },
             onExportSettings = viewModel::exportSettingsTo,
             onImportSettings = viewModel::importSettingsFrom,
+            backupState = backupState,
+            onExportBackup = { password ->
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
+                    enabled = true,
+                    areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "backup_export"),
+                    available = available
+                )
+                if (needsLock && activity != null) {
+                    com.aistudio.netgate.security.BiometricLockController.authenticate(
+                        activity,
+                        "Confirm backup export"
+                    ) { success ->
+                        if (success) viewModel.exportEncryptedBackup(password)
+                        else com.aistudio.netgate.security.SecurityEventLog.record(
+                            "BIOMETRIC_AUTH_FAILED",
+                            "backup export"
+                        )
+                    }
+                } else {
+                    viewModel.exportEncryptedBackup(password)
+                }
+            },
+            onImportBackup = { payload, password ->
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+                val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
+                    enabled = true,
+                    areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "backup_import"),
+                    available = available
+                )
+                if (needsLock && activity != null) {
+                    com.aistudio.netgate.security.BiometricLockController.authenticate(
+                        activity,
+                        "Confirm backup import"
+                    ) { success ->
+                        if (success) viewModel.importEncryptedBackup(payload, password)
+                        else com.aistudio.netgate.security.SecurityEventLog.record(
+                            "BIOMETRIC_AUTH_FAILED",
+                            "backup import"
+                        )
+                    }
+                } else {
+                    viewModel.importEncryptedBackup(payload, password)
+                }
+            },
+            onClearBackupState = viewModel::clearBackupState,
+            onOpenSecurityAudit = { showSecurityAudit = true },
             onOpenSelfTest = { showSelfTest = true },
             selfTestScheduleEnabled = uiState.preferences.selfTestScheduleEnabled,
             onSelfTestScheduleToggle = viewModel::setSelfTestScheduleEnabled,

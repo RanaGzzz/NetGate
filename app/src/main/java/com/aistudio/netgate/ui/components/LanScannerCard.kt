@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,6 +64,7 @@ fun LanScannerCard(
         isActive = state.isScanning,
         hasError = hasError,
         cardTestTag = "lan_scanner_card",
+        icon = Icons.Rounded.Radar,
         modifier = modifier
     ) {
         val localIp = state.network.localIp
@@ -69,29 +74,29 @@ fun LanScannerCard(
             "No local network address"
         }
 
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = CircleShape,
-                color = ToolsDarkPillFill.copy(alpha = 0.86f),
+                shape = RoundedCornerShape(16.dp),
+                color = toolsPillSurfaceColor(),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.CenterStart,
-                    modifier = Modifier.padding(horizontal = 13.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(
                         text = subnetLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
+                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -100,7 +105,9 @@ fun LanScannerCard(
                 label = if (state.isScanning) "Stop" else "Scan",
                 onClick = { if (state.isScanning) viewModel.cancel() else viewModel.scan() },
                 accent = if (state.isScanning) WarningAmber else ToolsNeonCyan,
-                modifier = Modifier.testTag("lan_scanner_action")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lan_scanner_action")
             )
         }
 

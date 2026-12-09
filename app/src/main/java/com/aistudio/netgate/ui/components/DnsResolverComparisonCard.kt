@@ -22,12 +22,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +93,7 @@ internal fun DnsResolverComparisonCard(
     var customUdpInput by remember(preferences.customUdpDnsIp) {
         mutableStateOf(preferences.customUdpDnsIp)
     }
+    var providersExpanded by rememberSaveable { mutableStateOf(false) }
 
     // Benchmark comparison entries matching Option 2 Mockup
     val benchmarks = remember(probeState.latencyMs, preferences.selectedUpstreamDns) {
@@ -289,29 +294,35 @@ internal fun DnsResolverComparisonCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // DoH Latency Probe Button
-            OutlinedButton(
+            // DoH Latency Probe Button — matches DNS Bento primary action buttons
+            Button(
                 onClick = onTestCloudflareDoh,
                 enabled = !probeState.isTesting,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
+                colors = ButtonDefaults.buttonColors(containerColor = headerAccent),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("test_cloudflare_doh_button")
             ) {
                 if (probeState.isTesting) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Testing ${preferences.selectedUpstreamDns.title} DoH…")
+                    Text(
+                        text = "Testing ${preferences.selectedUpstreamDns.title} DoH…",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Speed,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -322,7 +333,9 @@ internal fun DnsResolverComparisonCard(
                                 "Retry DoH Latency Check"
                             else -> "Ping ${preferences.selectedUpstreamDns.title} DoH"
                         },
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -338,100 +351,137 @@ internal fun DnsResolverComparisonCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Upstream Resolver Radio Grid
-            Text(
-                text = "Select Upstream Provider",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            // Collapsible Upstream Resolver Radio List
+            val providersShape = RoundedCornerShape(14.dp)
+            Surface(
+                shape = providersShape,
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.35f else 0.70f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(providersShape)
+                    .clickable { providersExpanded = !providersExpanded }
+                    .testTag("toggle_upstream_providers")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Select Upstream Provider",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Active: ${preferences.selectedUpstreamDns.title}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = headerAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = if (providersExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (providersExpanded) "Collapse upstream providers" else "Expand upstream providers",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                UpstreamDnsServer.entries.forEach { server ->
-                    val selected = preferences.selectedUpstreamDns == server
-                    val providerAccent = server.providerAccent()
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = providerAccent.copy(alpha = if (selected) (if (isDark) 0.20f else 0.12f) else (if (isDark) 0.08f else 0.04f)),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = providerAccent.copy(alpha = if (selected) 0.85f else 0.30f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectUpstreamDns(server) }
-                            .testTag("upstream_dns_${server.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = { onSelectUpstreamDns(server) },
-                                colors = RadioButtonDefaults.colors(selectedColor = providerAccent)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = server.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = providerAccent
-                                )
-                                Text(
-                                    text = server.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (server != UpstreamDnsServer.CUSTOM_DNS) {
-                                    Text(
-                                        text = "${server.primaryUdpIp} • ${server.dohUrl}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = providerAccent.copy(alpha = 0.85f)
+            AnimatedVisibility(visible = providersExpanded) {
+                Column(modifier = Modifier.padding(top = 8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UpstreamDnsServer.entries.forEach { server ->
+                            val selected = preferences.selectedUpstreamDns == server
+                            val providerAccent = server.providerAccent()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = providerAccent.copy(alpha = if (selected) (if (isDark) 0.20f else 0.12f) else (if (isDark) 0.08f else 0.04f)),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = providerAccent.copy(alpha = if (selected) 0.85f else 0.30f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectUpstreamDns(server) }
+                                    .testTag("upstream_dns_${server.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { onSelectUpstreamDns(server) },
+                                        colors = RadioButtonDefaults.colors(selectedColor = providerAccent)
                                     )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = server.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = providerAccent
+                                        )
+                                        Text(
+                                            text = server.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (server != UpstreamDnsServer.CUSTOM_DNS) {
+                                            Text(
+                                                text = "${server.primaryUdpIp} • ${server.dohUrl}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = providerAccent.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // Custom Upstream DNS inputs
-            if (preferences.selectedUpstreamDns == UpstreamDnsServer.CUSTOM_DNS) {
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = customDohInput,
-                    onValueChange = { customDohInput = it },
-                    label = { Text("Custom DoH Endpoint URL") },
-                    placeholder = { Text("https://dns.nextdns.io/your-id") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_doh_url_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = customUdpInput,
-                    onValueChange = { customUdpInput = it },
-                    label = { Text("Fallback UDP DNS IP") },
-                    placeholder = { Text("1.1.1.1") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_udp_ip_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(
-                    onClick = { onSaveCustomDns(customDohInput, customUdpInput) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .testTag("save_custom_dns_button")
-                ) {
-                    Text("Save Custom Upstream DNS")
+                    // Custom Upstream DNS inputs
+                    if (preferences.selectedUpstreamDns == UpstreamDnsServer.CUSTOM_DNS) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = customDohInput,
+                            onValueChange = { customDohInput = it },
+                            label = { Text("Custom DoH Endpoint URL") },
+                            placeholder = { Text("https://dns.nextdns.io/your-id") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_doh_url_input")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = customUdpInput,
+                            onValueChange = { customUdpInput = it },
+                            label = { Text("Fallback UDP DNS IP") },
+                            placeholder = { Text("1.1.1.1") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_udp_ip_input")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = { onSaveCustomDns(customDohInput, customUdpInput) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("save_custom_dns_button")
+                        ) {
+                            Text("Save Custom Upstream DNS")
+                        }
+                    }
                 }
             }
         }

@@ -383,9 +383,10 @@ class DpiBypassTest {
             .performScrollToNode(hasTestTag("ad_analytics_dashboard_card"))
         composeRule.onNodeWithTag("ad_analytics_dashboard_card").assertIsDisplayed()
 
-        // Websites & SNI/DPI moved out of Adblocker Hub
+        // Websites, SNI/DPI, and Dashboard Custom Filter CTA hidden/moved out of Adblocker Dashboard
         composeRule.onNodeWithTag("website_mode_control_card").assertDoesNotExist()
         composeRule.onNodeWithTag("dpi_bypass_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("open_add_custom_filter_button").assertDoesNotExist()
 
         // Advanced tab renders Filter Lists
         composeRule.onNodeWithTag("ad_blocker_tab_advanced").performClick()
@@ -795,7 +796,6 @@ class DpiBypassTest {
     @Test
     fun `sni dpi gate bento redesign preserves all controls on both tabs`() {
         var copiedEndpoint = ""
-        var openedVpnLogs = false
         var clearedLogs = false
         val sampleLogs = listOf(
             com.aistudio.netgate.data.model.DnsQueryLogEntry(
@@ -844,7 +844,7 @@ class DpiBypassTest {
                     onCopiedProxyEndpoint = { copiedEndpoint = it },
                     onClearDnsLogs = { clearedLogs = true },
                     onRequestEnableFirewall = {},
-                    onOpenDpiLogs = { openedVpnLogs = true },
+                    onOpenDpiLogs = {},
                     onAllowDomainTemporarily = { _, _ -> },
                     onAllowDomainPermanently = {},
                     onBlockDomainPermanently = {},
@@ -860,8 +860,8 @@ class DpiBypassTest {
 
         composeRule.onNodeWithTag("sni_dpi_settings_list")
             .performScrollToNode(hasTestTag("dpi_network_guards_card"))
-        composeRule.onNodeWithTag("dpi_open_logs_button").performScrollTo().performClick()
-        assertTrue(openedVpnLogs)
+        composeRule.onNodeWithTag("dpi_network_guards_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("dpi_open_logs_button").assertDoesNotExist()
 
         // Tab 2: Live Logs Stream Hero + Compact Search/Filter + Log Cards
         composeRule.onNodeWithTag("sni_dpi_tab_live_logs").performClick()

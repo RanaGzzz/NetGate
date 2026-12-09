@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +54,17 @@ fun PortCheckerCard(
     }
     val reducedMotion = LocalReducedMotion.current
 
+    val resultChipText = state.result?.outcome?.let { outcome ->
+        val base = when (outcome) {
+            PortCheckOutcome.OPEN -> stringResource(R.string.portchecker_status_open)
+            PortCheckOutcome.CLOSED -> stringResource(R.string.portchecker_status_closed)
+            PortCheckOutcome.FILTERED -> stringResource(R.string.portchecker_status_filtered)
+        }
+        state.result?.rttMs?.let { rtt ->
+            stringResource(R.string.portchecker_status_with_rtt, base, rtt)
+        } ?: base
+    }
+
     ToolsMockupCardShell(
         title = stringResource(R.string.portchecker_title),
         description = stringResource(R.string.portchecker_description),
@@ -59,25 +72,34 @@ fun PortCheckerCard(
         isActive = state.isRunning,
         hasError = hasError,
         cardTestTag = "port_checker_card",
+        icon = Icons.Rounded.Router,
+        headerTrailing = if (resultChipText != null) {
+            {
+                ToolsMockupStatusChip(
+                    label = resultChipText,
+                    accent = accent,
+                    modifier = Modifier.testTag("port_checker_status")
+                )
+            }
+        } else null,
         modifier = modifier
     ) {
+        ToolsCompactInputPill(
+            value = state.hostInput,
+            onValueChange = viewModel::onHostChanged,
+            prefix = stringResource(R.string.portchecker_host_prefix),
+            placeholder = stringResource(R.string.portchecker_host_placeholder),
+            accent = accent,
+            inputTestTag = "port_checker_host_input",
+            isError = state.inputError != null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth()
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToolsCompactInputPill(
-                value = state.hostInput,
-                onValueChange = viewModel::onHostChanged,
-                prefix = stringResource(R.string.portchecker_host_prefix),
-                placeholder = stringResource(R.string.portchecker_host_placeholder),
-                accent = accent,
-                inputTestTag = "port_checker_host_input",
-                isError = state.inputError != null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { viewModel.check() }),
-                modifier = Modifier.weight(1f)
-            )
             ToolsCompactInputPill(
                 value = state.portInput,
                 onValueChange = viewModel::onPortChanged,
@@ -90,25 +112,8 @@ fun PortCheckerCard(
                     imeAction = ImeAction.Go
                 ),
                 keyboardActions = KeyboardActions(onGo = { viewModel.check() }),
-                modifier = Modifier.width(86.dp)
+                modifier = Modifier.weight(1f)
             )
-            val resultChipText = state.result?.outcome?.let { outcome ->
-                val base = when (outcome) {
-                    PortCheckOutcome.OPEN -> stringResource(R.string.portchecker_status_open)
-                    PortCheckOutcome.CLOSED -> stringResource(R.string.portchecker_status_closed)
-                    PortCheckOutcome.FILTERED -> stringResource(R.string.portchecker_status_filtered)
-                }
-                state.result?.rttMs?.let { rtt ->
-                    stringResource(R.string.portchecker_status_with_rtt, base, rtt)
-                } ?: base
-            }
-            if (resultChipText != null) {
-                ToolsMockupStatusChip(
-                    label = resultChipText,
-                    accent = accent,
-                    modifier = Modifier.testTag("port_checker_status")
-                )
-            }
             ToolsVibrantActionPill(
                 label = if (state.isRunning) {
                     stringResource(R.string.portchecker_action_cancel)

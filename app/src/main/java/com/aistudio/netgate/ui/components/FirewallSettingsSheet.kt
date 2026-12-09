@@ -14,16 +14,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
@@ -31,9 +34,10 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
@@ -47,9 +51,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -68,6 +74,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -77,6 +85,7 @@ import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.AppUpdateStatus
 import com.aistudio.netgate.data.model.AppUpdateUiState
+import com.aistudio.netgate.data.model.BackupUiState
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HapticFeedbackStrength
@@ -84,6 +93,8 @@ import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.formatDataBytes
+import com.aistudio.netgate.security.BiometricAreaSettings
+import com.aistudio.netgate.security.BiometricLockController
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -135,6 +146,11 @@ fun FirewallSettingsSheet(
     onOpenVpnDpiLogs: () -> Unit = {},
     onExportSettings: (Uri) -> Unit = {},
     onImportSettings: (Uri) -> Unit = {},
+    backupState: BackupUiState = BackupUiState(),
+    onExportBackup: (String) -> Unit = {},
+    onImportBackup: (String, String) -> Unit = { _, _ -> },
+    onClearBackupState: () -> Unit = {},
+    onOpenSecurityAudit: () -> Unit = {},
     onOpenSelfTest: () -> Unit = {},
     onShareDiagnostics: () -> Unit = {},
     selfTestScheduleEnabled: Boolean = false,
@@ -144,8 +160,11 @@ fun FirewallSettingsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
-    val appLockProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock")
-    val appLockBiometricAvailable = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
+    var biometricAppLock by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "app_lock")) }
+    var biometricSettingsImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "settings_import")) }
+    var biometricBackupExport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "backup_export")) }
+    var biometricBackupImport by remember { mutableStateOf(BiometricAreaSettings.isProtected(context, "backup_import")) }
+    val appLockBiometricAvailable = remember(context) { BiometricLockController.isAvailable(context) }
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(BackgroundPowerHelper.isIgnoringBatteryOptimizations(context))
     }
@@ -161,6 +180,7 @@ fun FirewallSettingsSheet(
     var architectureExpanded by rememberSaveable { mutableStateOf(false) }
     var logsExpanded by rememberSaveable { mutableStateOf(false) }
     var protectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var backupExpanded by rememberSaveable { mutableStateOf(false) }
     var appLockExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable {
         mutableStateOf(appUpdateState.status == AppUpdateStatus.UPDATE_AVAILABLE)
@@ -168,12 +188,48 @@ fun FirewallSettingsSheet(
     var resetExpanded by rememberSaveable { mutableStateOf(false) }
     var alwaysOnExpanded by rememberSaveable { mutableStateOf(false) }
 
+    var backupPassword by remember { mutableStateOf("") }
+    var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingImportPayload by remember { mutableStateOf<String?>(null) }
+    var pendingImportName by rememberSaveable { mutableStateOf("") }
+
     val exportSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> if (uri != null) onExportSettings(uri) }
     val importSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) onImportSettings(uri) }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            pendingExportUri = uri
+            onExportBackup(backupPassword)
+        }
+    }
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingImportPayload = readBackupTextFromUri(context, uri)
+            pendingImportName = uri.lastPathSegment?.substringAfterLast('/') ?: "backup"
+        }
+    }
+
+    LaunchedEffect(backupState.exportPayload, pendingExportUri) {
+        val payload = backupState.exportPayload
+        val uri = pendingExportUri
+        if (payload != null && uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(payload.toByteArray(Charsets.UTF_8))
+                }
+            }
+            pendingExportUri = null
+            onClearBackupState()
+        }
+    }
 
     LaunchedEffect(appUpdateState.status) {
         if (appUpdateState.status == AppUpdateStatus.UPDATE_AVAILABLE) {
@@ -705,43 +761,46 @@ fun FirewallSettingsSheet(
                                 }
                             }
 
+                            Spacer(modifier = Modifier.height(12.dp))
+
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_app_lock_title),
                                 summary = stringResource(R.string.firewall_settings_app_lock_summary),
                                 icon = Icons.Rounded.Lock,
                                 iconAccent = MaterialTheme.colorScheme.primary,
-                                statusLabel = if (appLockProtected) {
+                                statusLabel = if (biometricAppLock) {
                                     stringResource(R.string.firewall_settings_enabled)
                                 } else {
                                     stringResource(R.string.firewall_settings_disabled)
                                 },
-                                statusAccent = if (appLockProtected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                statusAccent = if (biometricAppLock) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 expanded = appLockExpanded,
                                 onToggleExpand = { appLockExpanded = !appLockExpanded },
                                 modifier = Modifier.testTag("settings_app_lock"),
-                                headerModifier = Modifier
+                                headerModifier = Modifier.testTag("settings_app_lock_header")
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                                                                    text = stringResource(
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
                                                 R.string.firewall_settings_app_lock_status,
-                                                if (appLockProtected) {
+                                                if (biometricAppLock) {
                                                     stringResource(R.string.firewall_settings_enabled)
                                                 } else {
                                                     stringResource(R.string.firewall_settings_disabled)
                                                 }
                                             ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.testTag("settings_app_lock_status")
-                                    )
-                                    Text(
-                                                                                    text = stringResource(
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("settings_app_lock_status")
+                                        )
+                                        Text(
+                                            text = stringResource(
                                                 R.string.firewall_settings_app_lock_biometric,
                                                 if (appLockBiometricAvailable) {
                                                     stringResource(R.string.firewall_settings_available)
@@ -749,34 +808,76 @@ fun FirewallSettingsSheet(
                                                     stringResource(R.string.firewall_settings_unavailable)
                                                 }
                                             ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    SettingsCardDivider()
+                                    CompactSwitchRow(
+                                        title = "App lock",
+                                        summary = "Require biometric or device credential to use NetGate after launch or resume",
+                                        checked = biometricAppLock,
+                                        icon = Icons.Rounded.Lock,
+                                        onCheckedChange = { value ->
+                                            biometricAppLock = value
+                                            BiometricAreaSettings.setProtected(context, "app_lock", value)
+                                        },
+                                        testTag = "biometric_area_app_lock"
                                     )
-                                    FilledTonalButton(
-                                        onClick = onOpenAdvancedProtection,
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                    SettingsCardDivider()
+                                    CompactSwitchRow(
+                                        title = "Settings import",
+                                        summary = "Require biometric/device credential before applying imported settings",
+                                        checked = biometricSettingsImport,
+                                        onCheckedChange = { value ->
+                                            biometricSettingsImport = value
+                                            BiometricAreaSettings.setProtected(context, "settings_import", value)
+                                        },
+                                        testTag = "biometric_area_settings_import"
+                                    )
+                                    SettingsCardDivider()
+                                    CompactSwitchRow(
+                                        title = "Backup export",
+                                        summary = "Require biometric/device credential before exporting encrypted backups",
+                                        checked = biometricBackupExport,
+                                        onCheckedChange = { value ->
+                                            biometricBackupExport = value
+                                            BiometricAreaSettings.setProtected(context, "backup_export", value)
+                                        },
+                                        testTag = "biometric_area_backup_export"
+                                    )
+                                    SettingsCardDivider()
+                                    CompactSwitchRow(
+                                        title = "Backup import",
+                                        summary = "Require biometric/device credential before importing encrypted backups",
+                                        checked = biometricBackupImport,
+                                        onCheckedChange = { value ->
+                                            biometricBackupImport = value
+                                            BiometricAreaSettings.setProtected(context, "backup_import", value)
+                                        },
+                                        testTag = "biometric_area_backup_import"
+                                    )
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Lock,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = stringResource(R.string.firewall_settings_open_app_lock),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenSecurityAudit()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("settings_security_audit_button")
+                                        ) {
+                                            Text("Security Audit Log", maxLines = 1)
+                                        }
                                     }
                                 }
                             }
-
-                            Spacer(modifier = Modifier.height(12.dp))
 
                             Spacer(modifier = Modifier.height(12.dp))
 
@@ -825,10 +926,35 @@ fun FirewallSettingsSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            SettingsAccordionCard(
+                                title = stringResource(R.string.firewall_settings_backup_title),
+                                summary = stringResource(R.string.firewall_settings_backup_summary),
+                                icon = Icons.Rounded.Backup,
+                                iconAccent = MaterialTheme.colorScheme.primary,
+                                statusLabel = stringResource(R.string.firewall_settings_backup_badge),
+                                statusAccent = MaterialTheme.colorScheme.primary,
+                                expanded = backupExpanded,
+                                onToggleExpand = { backupExpanded = !backupExpanded },
+                                modifier = Modifier.testTag("settings_backup_card"),
+                                headerModifier = Modifier.testTag("settings_backup_header")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    // 1. App Backup (JSON)
                                     Text(
-                                        text = stringResource(R.string.firewall_settings_file_note),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = stringResource(R.string.firewall_settings_app_backup_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -842,7 +968,7 @@ fun FirewallSettingsSheet(
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("settings_export_json_button")
                                         ) {
                                             Text(
@@ -858,7 +984,7 @@ fun FirewallSettingsSheet(
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("settings_import_json_button")
                                         ) {
                                             Text(
@@ -868,6 +994,135 @@ fun FirewallSettingsSheet(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.firewall_settings_file_note),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    SettingsCardDivider()
+
+                                    // 2. Encrypted Backup (AES-256)
+                                    Text(
+                                        text = stringResource(R.string.firewall_settings_encrypted_backup_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    OutlinedTextField(
+                                        value = backupPassword,
+                                        onValueChange = { backupPassword = it },
+                                        label = { Text("Backup password") },
+                                        placeholder = { Text("Min 8 characters") },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("advanced_backup_password")
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                                createBackupLauncher.launch("netgate-backup-$stamp.ngeb")
+                                            },
+                                            enabled = backupPassword.length >= 8 && !backupState.isWorking,
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("advanced_backup_export_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Backup,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Export",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { openBackupLauncher.launch(arrayOf("*/*")) },
+                                            enabled = !backupState.isWorking,
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("advanced_backup_choose_file_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Restore,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Choose File",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.firewall_settings_encrypted_backup_note),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (pendingImportPayload != null) {
+                                        Text(
+                                            text = "Selected: $pendingImportName",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Button(
+                                            onClick = {
+                                                pendingImportPayload?.let { payload ->
+                                                    onImportBackup(payload, backupPassword)
+                                                }
+                                            },
+                                            enabled = backupPassword.isNotEmpty() && !backupState.isWorking,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Decrypt & Restore", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                    backupState.message?.let {
+                                        Text(
+                                            text = it,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    backupState.error?.let {
+                                        Text(
+                                            text = it,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    if (backupState.isWorking) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                     }
                                 }
                             }
@@ -1246,3 +1501,7 @@ private fun buildIdentityText(): String? {
     }
     return if (parts.isEmpty()) null else parts.joinToString(" \u00b7 ")
 }
+
+private fun readBackupTextFromUri(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+}.getOrNull()
