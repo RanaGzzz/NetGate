@@ -77,6 +77,7 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 fun AppRuleRow(
     app: ManagedApp,
+    usageToday: (String) -> com.aistudio.netgate.data.model.AppUsageToday? = { null },
     activeNetworkType: ActiveNetworkType,
     isFirewallActive: Boolean,
     isSelectionMode: Boolean,
@@ -258,6 +259,13 @@ fun AppRuleRow(
                     app.blockMobileData -> "Wi-Fi allowed • Data blocked"
                     else -> "Full network access"
                 }
+                val usage = usageToday(app.packageName)
+                val usageTotal = (usage?.wifiBytes ?: 0L) + (usage?.mobileBytes ?: 0L)
+                val statusWithUsage = if (usage != null && usageTotal > 0L) {
+                    "$statusText • ${stringResource(R.string.appusage_today, com.aistudio.netgate.data.model.formatDataBytes(usageTotal))}"
+                } else {
+                    statusText
+                }
                 val statusColor = when {
                     isBlockedRightNow -> MaterialTheme.colorScheme.error
                     app.isAnyBlocked -> MaterialTheme.colorScheme.onSurface
@@ -265,7 +273,7 @@ fun AppRuleRow(
                 }
 
                 Text(
-                    text = statusText,
+                    text = statusWithUsage,
                     style = MaterialTheme.typography.bodySmall,
                     color = statusColor,
                     maxLines = 1,

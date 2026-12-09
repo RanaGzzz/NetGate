@@ -172,6 +172,7 @@
     <string name="diagnostics_share_button">Share diagnostics</string>
     <string name="diagnostics_chooser_title">Share diagnostics report</string>
     <string name="diagnostics_export_failed">Unable to write diagnostics file</string>
+    <string name="appusage_today">%1$s today</string>
     <string name="firewall_settings_app_lock_title">App Lock</string>
     <string name="firewall_settings_app_lock_summary">Require biometric or device credential to open NetGate</string>
     <string name="firewall_settings_enabled">Enabled</string>

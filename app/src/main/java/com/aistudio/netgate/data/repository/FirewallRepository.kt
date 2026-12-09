@@ -41,6 +41,7 @@ import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AdFilterListItem
 import com.aistudio.netgate.data.model.AppCountdownTimer
+import com.aistudio.netgate.data.model.AppUsageToday
 import com.aistudio.netgate.data.model.BatchAction
 import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.security.WifiSafetyChecker
@@ -248,6 +249,31 @@ class FirewallRepository(
         }
     val trafficUsageWithRulesFlow: Flow<List<AppTrafficWithRuleTuple>> =
         trafficUsageDao.observeUsageJoinedWithRules()
+
+    fun appUsageTodayFlow(epochDay: Long = todayEpochDay()): Flow<Map<String, AppUsageToday>> =
+        trafficUsageDao.observeAppUsageForDay(epochDay).map { rows ->
+            rows.associate { row ->
+                row.packageName to AppUsageToday(
+                    wifiBytes = row.wifiTotalBytes,
+                    mobileBytes = row.mobileTotalBytes
+                )
+            }
+        }
+
+    fun observeAppUsageToday(epochDay: Long = todayEpochDay()): Flow<Map<String, AppUsageToday>> =
+        appUsageTodayFlow(epochDay)
+
+    private fun todayEpochDay(): Long {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayMidnightMs = cal.timeInMillis
+        val tzOffsetMs = cal.timeZone.getOffset(System.currentTimeMillis()).toLong()
+        return (todayMidnightMs + tzOffsetMs) / 86_400_000L
+    }
     val dailyTrafficHistoryFlow: Flow<List<DailyTrafficHistoryPoint>> =
         trafficUsageDao.observeDailyTrafficHistory(limit = 14)
             .map { rows ->

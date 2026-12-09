@@ -202,6 +202,7 @@ fun FirewallScreen(
     val advancedPreferences by viewModel.advancedPreferences.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
     val appLogsCount by AppLogCollector.count.collectAsStateWithLifecycle()
+    val appUsageToday by viewModel.appUsageToday.collectAsStateWithLifecycle()
     val settingsImportPending by viewModel.settingsImportPending.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val diagnosticsChooserTitle = stringResource(R.string.diagnostics_chooser_title)
@@ -1196,7 +1197,8 @@ fun FirewallScreen(
                                                         uiState = uiState,
                                                         isGrid = true,
                                                         viewModel = viewModel,
-                                                        bottomPadding = if (uiState.isSelectionMode) 168.dp else 24.dp
+                                                        bottomPadding = if (uiState.isSelectionMode) 168.dp else 24.dp,
+                                                        appUsageToday = appUsageToday
                                                     )
                                                 } else {
                                                     LazyColumn(
@@ -1314,6 +1316,7 @@ fun FirewallScreen(
                                                         bottomPadding = rememberBottomNavClearancePadding(
                                                             extraPadding = if (uiState.isSelectionMode) 56.dp else 0.dp
                                                         ),
+                                                        appUsageToday = appUsageToday,
                                                         headerContent = {
                                                             firewallHeaderBlock()
                                                         },
@@ -1983,6 +1986,7 @@ private fun AppsCollectionContent(
     isGrid: Boolean,
     viewModel: FirewallViewModel,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    appUsageToday: Map<String, com.aistudio.netgate.data.model.AppUsageToday> = emptyMap(),
     headerContent: (@Composable () -> Unit)? = null,
     searchFiltersContent: (@Composable () -> Unit)? = null
 ) {
@@ -2052,6 +2056,7 @@ private fun AppsCollectionContent(
                         clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
+                        usageToday = { packageName -> appUsageToday[packageName] },
                         onToggleWifi = { viewModel.toggleWifiBlock(app) },
                         onToggleData = { viewModel.toggleDataBlock(app) },
                         onRowClick = {
@@ -2129,6 +2134,7 @@ private fun AppsCollectionContent(
                         clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
+                        usageToday = { packageName -> appUsageToday[packageName] },
                         onToggleWifi = { viewModel.toggleWifiBlock(app) },
                         onToggleData = { viewModel.toggleDataBlock(app) },
                         onRowClick = {

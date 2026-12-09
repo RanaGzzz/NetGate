@@ -140,6 +140,9 @@ interface AppTrafficUsageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHistoryEntries(items: List<AppTrafficHistoryEntity>)
 
+    @Query("SELECT * FROM app_traffic_history WHERE dateEpochDay = :epochDay")
+    fun observeAppUsageForDay(epochDay: Long): Flow<List<AppTrafficHistoryEntity>>
+
     @Query("DELETE FROM app_traffic_usage")
     suspend fun clearAll()
 

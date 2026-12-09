@@ -525,6 +525,11 @@ data class AppCountdownTimer(
     }
 }
 
+data class AppUsageToday(
+    val wifiBytes: Long,
+    val mobileBytes: Long
+)
+
 data class ManagedApp(
     val packageName: String,
     val appName: String,
