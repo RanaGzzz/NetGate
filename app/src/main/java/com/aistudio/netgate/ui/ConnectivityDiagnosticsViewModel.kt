@@ -51,7 +51,8 @@ class ConnectivityDiagnosticsViewModel(application: Application) : AndroidViewMo
         val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val net = cm?.activeNetwork ?: return null
         val lp: LinkProperties = cm.getLinkProperties(net) ?: return null
-        return lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress
+        val gateway = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress
+        return ConnectivityDiagnosticsEngine.scopeLinkLocalGateway(gateway, lp.interfaceName)
     }
 
     private fun dnsServers(): List<String> {

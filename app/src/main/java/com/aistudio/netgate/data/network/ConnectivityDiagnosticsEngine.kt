@@ -99,4 +99,19 @@ class ConnectivityDiagnosticsEngine(
 
         return ConnectivityDiagnosticsResult(checks = checks, ranAtMs = nowMs())
     }
+
+    companion object {
+        /**
+         * Link-local IPv6 gateways (fe80::/10) are only reachable when the address carries the
+         * scope id of the interface it belongs to (e.g. "fe80::1%wlan0"). Plain host addresses
+         * returned by [java.net.LinkProperties] often omit it, so append it when missing.
+         */
+        fun scopeLinkLocalGateway(host: String?, interfaceName: String?): String? {
+            if (host.isNullOrBlank()) return host
+            if (host.contains('%')) return host
+            if (!host.startsWith("fe80:", ignoreCase = true)) return host
+            if (interfaceName.isNullOrBlank()) return host
+            return "$host%$interfaceName"
+        }
+    }
 }
