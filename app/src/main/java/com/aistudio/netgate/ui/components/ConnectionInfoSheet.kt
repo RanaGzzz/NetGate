@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.SignalCellularOff
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +46,8 @@ import com.aistudio.netgate.ui.theme.WifiAccent
 fun ConnectionInfoSheet(
     details: ConnectionDetails,
     onRefresh: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRunPublicWifiSafety: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -159,6 +161,39 @@ fun ConnectionInfoSheet(
                         }
                         details.wifiSafetyLevel?.let { level ->
                             InfoRow("Wi-Fi safety", "$level: ${details.wifiSafetyReason ?: ""}")
+                        }
+                        details.publicWifiSafetyVerdict?.let { verdict ->
+                            InfoRow("Public Wi-Fi safety", verdict)
+                        }
+                        if (details.publicWifiSafetyReasons.isNotEmpty()) {
+                            details.publicWifiSafetyReasons.forEach { reason ->
+                                Text(
+                                    text = "• $reason",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (details.publicWifiSafetyActions.isNotEmpty()) {
+                            Text(
+                                text = "Actions: ${details.publicWifiSafetyActions.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                        }
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier.testTag("run_public_wifi_safety_check")
+                        ) {
+                            Button(
+                                onClick = onRunPublicWifiSafety,
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .testTag("public_wifi_safety_run")
+                            ) {
+                                Text("Run safety check")
+                            }
                         }
                         details.networkExposureLevel?.let { level ->
                             InfoRow("Network exposure", "$level: ${details.networkExposureReason ?: ""}")

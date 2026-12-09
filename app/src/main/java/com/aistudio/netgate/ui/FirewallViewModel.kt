@@ -388,6 +388,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val speedTestRunner = SpeedTestRunner()
     private val speedTestStateFlow = MutableStateFlow(SpeedTestState())
     private var speedTestJob: Job? = null
+    private var publicWifiSafetyJob: Job? = null
     private val connectionDetailsFlow = MutableStateFlow(ConnectionDetails())
 
     private val dataUsageSubTabFlow = MutableStateFlow(DataUsageSubTab.OVERVIEW)
@@ -1270,6 +1271,25 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }
         }
     }
+
+    fun runPublicWifiSafetyCheck() {
+        publicWifiSafetyJob?.cancel()
+        publicWifiSafetyJob = viewModelScope.launch(Dispatchers.IO) {
+            val details = connectionDetailsFlow.value
+            runCatching {
+                repository.analyzePublicWifiSafety(
+                    securityType = details.wifiSecurityLabel,
+                    openNetwork = details.wifiSecurityLabel == "Open",
+                    captivePortal = details.wifiCaptivePortal
+                )
+            }
+            refreshConnectionDetails()
+        }
+    }
+
+    fun checkPublicWifiSafety() = runPublicWifiSafetyCheck()
+    fun analyzePublicWifiSafety() = runPublicWifiSafetyCheck()
+    fun runPublicWifiSafetyAnalysis() = runPublicWifiSafetyCheck()
 
     fun refreshInstalledApps() {
         viewModelScope.launch {

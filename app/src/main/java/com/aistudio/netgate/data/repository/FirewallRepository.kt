@@ -45,6 +45,8 @@ import com.aistudio.netgate.data.model.AppUsageToday
 import com.aistudio.netgate.data.model.BatchAction
 import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.security.WifiSafetyChecker
+import com.aistudio.netgate.security.PublicWifiSafetyAnalyzer
+import com.aistudio.netgate.security.PublicWifiProbes
 import com.aistudio.netgate.data.model.DailyTrafficHistoryPoint
 import com.aistudio.netgate.data.model.DataUsageSummary
 import com.aistudio.netgate.data.model.DeviceSecurityAuditReport
@@ -770,7 +772,13 @@ class FirewallRepository(
             isWifiRadioEnabled = isWifiRadioOn || previous.isWifiRadioEnabled,
             isMobileDataEnabled = isMobileDataSettingOn || previous.isMobileDataEnabled,
             allInterfaces = previous.allInterfaces,
-            publicIp = previous.publicIp
+            publicIp = previous.publicIp,
+            wifiSafetyLevel = previous.wifiSafetyLevel,
+            wifiSafetyReason = previous.wifiSafetyReason,
+            wifiCaptivePortal = previous.wifiCaptivePortal,
+            publicWifiSafetyVerdict = previous.publicWifiSafetyVerdict,
+            publicWifiSafetyReasons = previous.publicWifiSafetyReasons,
+            publicWifiSafetyActions = previous.publicWifiSafetyActions
         )
     }
 
@@ -782,6 +790,70 @@ class FirewallRepository(
             } ?: emptyList()
         }.getOrDefault(emptyList())
     }
+
+    /**
+     * Runs the bounded public Wi-Fi safety probes and the pure analyzer, stores the result for later
+     * reads, and returns it. Safe to call repeatedly; failures degrade to inconclusive results.
+     */
+    suspend fun analyzePublicWifiSafety(
+        securityType: String? = null,
+        openNetwork: Boolean = false,
+        captivePortal: Boolean = false,
+        channelCongested: Boolean = false,
+        localDeviceCount: Int = 0
+    ): PublicWifiSafetyAnalyzer.Result {
+        val dnsHijacked = try { PublicWifiProbes.checkDnsHijacked() } catch (e: Throwable) { null }
+        val certState = try { PublicWifiProbes.checkTls() } catch (e: Throwable) { PublicWifiSafetyAnalyzer.CertState.UNSUPPORTED_OR_INCONCLUSIVE }
+        val congested = channelCongested || try { PublicWifiProbes.isChannelCongested(context) } catch (e: Throwable) { false }
+        val result = PublicWifiSafetyAnalyzer.evaluate(
+            PublicWifiSafetyAnalyzer.Input(
+                securityType = securityType,
+                openNetwork = openNetwork,
+                captivePortal = captivePortal,
+                dnsHijacked = dnsHijacked,
+                certState = certState,
+                channelCongested = congested,
+                localDeviceCount = localDeviceCount
+            )
+        )
+        lastPublicWifiSafetyResult = result
+        return result
+    }
+
+    suspend fun runPublicWifiSafetyCheck(
+        securityType: String? = null,
+        openNetwork: Boolean = false,
+        captivePortal: Boolean = false,
+        channelCongested: Boolean = false,
+        localDeviceCount: Int = 0
+    ): PublicWifiSafetyAnalyzer.Result =
+        analyzePublicWifiSafety(securityType, openNetwork, captivePortal, channelCongested, localDeviceCount)
+
+    suspend fun checkPublicWifiSafety(
+        securityType: String? = null,
+        openNetwork: Boolean = false,
+        captivePortal: Boolean = false,
+        channelCongested: Boolean = false,
+        localDeviceCount: Int = 0
+    ): PublicWifiSafetyAnalyzer.Result =
+        analyzePublicWifiSafety(securityType, openNetwork, captivePortal, channelCongested, localDeviceCount)
+
+    suspend fun analyzePublicWifiSafety(): PublicWifiSafetyAnalyzer.Result =
+        analyzePublicWifiSafety(null, false, false, false, 0)
+
+    suspend fun runPublicWifiSafetyAnalysis(
+        securityType: String? = null,
+        openNetwork: Boolean = false,
+        captivePortal: Boolean = false,
+        channelCongested: Boolean = false,
+        localDeviceCount: Int = 0
+    ): PublicWifiSafetyAnalyzer.Result =
+        analyzePublicWifiSafety(securityType, openNetwork, captivePortal, channelCongested, localDeviceCount)
+
+    @Volatile
+    private var lastPublicWifiSafetyResult: PublicWifiSafetyAnalyzer.Result? = null
+
+    fun lastPublicWifiSafetyResult(): PublicWifiSafetyAnalyzer.Result? = lastPublicWifiSafetyResult
 
     fun detectConnectionDetails(): ConnectionDetails {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -937,6 +1009,7 @@ class FirewallRepository(
         val securityLabel = resolveWifiSecurityLabel(wifiInfo)
         val wifiCaptivePortal = wifiCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
         val wifiSafety = WifiSafetyChecker.evaluate(securityLabel, securityLabel == "Open", wifiCaptivePortal)
+        val publicWifiSafety = lastPublicWifiSafetyResult
         val privateDnsActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             linkProps?.isPrivateDnsActive == true
         } else {
@@ -997,6 +1070,10 @@ class FirewallRepository(
                 wifiSecurityLabel = securityLabel,
                                 wifiSafetyLevel = wifiSafety.level.name,
                 wifiSafetyReason = wifiSafety.reason,
+                wifiCaptivePortal = wifiCaptivePortal,
+                publicWifiSafetyVerdict = publicWifiSafety?.verdict?.name,
+                publicWifiSafetyReasons = publicWifiSafety?.reasons ?: emptyList(),
+                publicWifiSafetyActions = publicWifiSafety?.actions ?: emptyList(),
                 networkExposureLevel = networkExposure.level.name,
                 networkExposureReason = networkExposure.reason,
                 allInterfaces = enumerateNetworkInterfaces()

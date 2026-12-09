@@ -583,8 +583,12 @@ data class ConnectionDetails(
     val wifiBandLabel: String? = null,
     val wifiStandardLabel: String? = null,
     val wifiSecurityLabel: String? = null,
+    val wifiCaptivePortal: Boolean = false,
     val wifiSafetyLevel: String? = null,
     val wifiSafetyReason: String? = null,
+    val publicWifiSafetyVerdict: String? = null,
+    val publicWifiSafetyReasons: List<String> = emptyList(),
+    val publicWifiSafetyActions: List<String> = emptyList(),
     val networkExposureLevel: String? = null,
     val networkExposureReason: String? = null
 ) {

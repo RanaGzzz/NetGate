@@ -157,7 +157,7 @@ class NetGateHapticsController(
                 )
                 NetGateHapticCue.CARD_TOUCH -> HapticWaveformSpec(
                     timingsMs = longArrayOf(0L, dur(15L)),
-                    amplitudes = intArrayOf(0, amp(220))
+                    amplitudes = intArrayOf(0, amp(130))
                 )
                 NetGateHapticCue.REORDER_STEP -> HapticWaveformSpec(
                     timingsMs = longArrayOf(0L, dur(11L)),

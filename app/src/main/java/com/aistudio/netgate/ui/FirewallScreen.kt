@@ -1488,7 +1488,8 @@ fun FirewallScreen(
         ConnectionInfoSheet(
             details = uiState.connectionDetails,
             onRefresh = viewModel::refreshConnectionDetails,
-            onDismiss = viewModel::closeConnectionInfo
+            onDismiss = viewModel::closeConnectionInfo,
+            onRunPublicWifiSafety = viewModel::runPublicWifiSafetyCheck
         )
     }
 
