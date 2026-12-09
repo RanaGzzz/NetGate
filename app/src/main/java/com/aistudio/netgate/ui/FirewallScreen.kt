@@ -532,10 +532,10 @@ fun FirewallScreen(
                                 icon = {
                                     Icon(
                                         imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = "DPI Bypass"
+                                        contentDescription = stringResource(R.string.sni_dpi_title)
                                     )
                                 },
-                                label = { Text("DPI Bypass") },
+                                label = { Text(stringResource(R.string.sni_dpi_title)) },
                                 modifier = Modifier.testTag("nav_rail_sni_dpi")
                             )
                             NavigationRailItem(
@@ -601,10 +601,10 @@ fun FirewallScreen(
                                 icon = {
                                     Icon(
                                         imageVector = Icons.Rounded.Wifi,
-                                        contentDescription = "Wi-Fi"
+                                        contentDescription = stringResource(R.string.wifi_title)
                                     )
                                 },
-                                label = { Text("Wi-Fi") },
+                                label = { Text(stringResource(R.string.wifi_title)) },
                                 modifier = Modifier.testTag("nav_rail_wifi")
                             )
                             NavigationRailItem(
@@ -617,10 +617,10 @@ fun FirewallScreen(
                                 icon = {
                                     Icon(
                                         imageVector = Icons.Rounded.Speed,
-                                        contentDescription = "Speed Test"
+                                        contentDescription = stringResource(R.string.speed_test_title)
                                     )
                                 },
-                                label = { Text("Speed Test") },
+                                label = { Text(stringResource(R.string.speed_test_title)) },
                                 modifier = Modifier.testTag("nav_rail_speed_test")
                             )
                             NavigationRailItem(
@@ -758,10 +758,13 @@ fun FirewallScreen(
                                         }
                                     }
                                     val activeNetLabel = when (uiState.effectiveNetworkType) {
-                                        ActiveNetworkType.WIFI -> "Wi-Fi"
-                                        ActiveNetworkType.MOBILE_DATA -> "Mobile Data"
-                                        ActiveNetworkType.OTHER -> "Ethernet / Other"
-                                        ActiveNetworkType.NONE -> "Offline"
+                                        ActiveNetworkType.WIFI -> stringResource(R.string.wifi_title)
+                                        ActiveNetworkType.MOBILE_DATA ->
+                                            stringResource(R.string.firewall_screen_network_mobile)
+                                        ActiveNetworkType.OTHER ->
+                                            stringResource(R.string.firewall_screen_network_other)
+                                        ActiveNetworkType.NONE ->
+                                            stringResource(R.string.firewall_screen_network_offline)
                                     }
                                     DataUsageContent(
                                         state = scopedDataUsageState,
@@ -1089,16 +1092,27 @@ fun FirewallScreen(
                                     }
                                     val websiteRulesBadge = when {
                                         websiteState.filterMode == WebsiteFilterMode.WHITELIST_ONLY ->
-                                            "$activeWhitelistCount Allowed"
+                                            stringResource(
+                                                R.string.firewall_screen_whitelist_count,
+                                                activeWhitelistCount
+                                            )
                                         activeBlocklistCount == 0 && activeWhitelistCount > 0 ->
-                                            "$activeWhitelistCount Allowed"
+                                            stringResource(
+                                                R.string.firewall_screen_whitelist_count,
+                                                activeWhitelistCount
+                                            )
                                         else ->
-                                            "$activeBlocklistCount Blocked"
+                                            stringResource(
+                                                R.string.firewall_screen_blocklist_count,
+                                                activeBlocklistCount
+                                            )
                                     }
                                     val dnsSummary = if (
                                         uiState.preferences.selectedUpstreamDns == UpstreamDnsServer.CUSTOM_DNS
                                     ) {
-                                        uiState.preferences.customUdpDnsIp.ifBlank { "Custom DNS" }
+                                        uiState.preferences.customUdpDnsIp.ifBlank {
+                                            stringResource(R.string.firewall_screen_custom_dns)
+                                        }
                                     } else {
                                         uiState.preferences.selectedUpstreamDns.primaryUdpIp
                                     }
@@ -1529,13 +1543,9 @@ fun FirewallScreen(
     if (settingsImportPending) {
         FrostedAlertDialog(
             onDismissRequest = viewModel::dismissSettingsImport,
-            title = { Text("Apply imported settings?") },
+            title = { Text(stringResource(R.string.firewall_screen_import_apply_title)) },
             text = {
-                Text(
-                    "This replaces your per-app rules and website rules with the imported ones, " +
-                        "then reloads filtering. VPN profiles, usage history and hotspot details are " +
-                        "not affected."
-                )
+                Text(stringResource(R.string.firewall_screen_import_apply_body))
             },
                                 confirmButton = {
                 TextButton(
@@ -1564,12 +1574,12 @@ fun FirewallScreen(
                     },
                     modifier = Modifier.testTag("settings_import_apply_confirm")
                 ) {
-                    Text("Apply & reload")
+                    Text(stringResource(R.string.firewall_screen_import_apply_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissSettingsImport) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.firewall_screen_import_cancel))
                 }
             }
         )
@@ -1774,17 +1784,19 @@ private fun FirewallSegmentedTabToggle(
     modifier: Modifier = Modifier
 ) {
     val tabs = FirewallContentTab.entries
-    val tabItems = remember(totalAppsCount) {
+    val allAppsLabel = stringResource(R.string.firewall_screen_tab_all_apps, totalAppsCount)
+    val websitesLabel = stringResource(R.string.firewall_screen_tab_websites)
+    val tabItems = remember(totalAppsCount, allAppsLabel, websitesLabel) {
         tabs.map { tab ->
             when (tab) {
                 FirewallContentTab.ALL_APPS -> GlassTabItem(
-                    label = "All Apps ($totalAppsCount)",
+                    label = allAppsLabel,
                     testTag = "firewall_tab_all_apps",
                     activeIcon = Icons.Rounded.Apps,
                     inactiveIcon = Icons.Outlined.Apps
                 )
                 FirewallContentTab.WEBSITES -> GlassTabItem(
-                    label = "Websites",
+                    label = websitesLabel,
                     testTag = "firewall_tab_websites",
                     activeIcon = Icons.Rounded.Public,
                     inactiveIcon = Icons.Outlined.Public
@@ -1857,7 +1869,7 @@ private fun SearchAndFiltersBlock(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear search",
+                            contentDescription = stringResource(R.string.firewall_screen_cd_clear_search),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1916,9 +1928,9 @@ private fun SearchAndFiltersBlock(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (uiState.isSelectionMode) {
-                        "Tap apps to select, then apply Wi-Fi or Data rules below."
+                        stringResource(R.string.firewall_screen_hint_selection)
                     } else {
-                        "Tap an app for Countdown Timer  •  Long-press to select  •  Tap Wi-Fi / Data to toggle"
+                        stringResource(R.string.firewall_screen_hint_idle)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1960,7 +1972,7 @@ private fun AppsCollectionContent(
                     CircularProgressIndicator()
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Scanning installed apps…",
+                        text = stringResource(R.string.firewall_screen_scanning),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2125,7 +2137,10 @@ private fun AppLockOverlay(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("NetGate is locked", style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.firewall_screen_locked_title),
+                style = MaterialTheme.typography.titleLarge
+            )
             Spacer(modifier = Modifier.height(12.dp))
             androidx.compose.material3.Button(
                 onClick = {
@@ -2145,7 +2160,7 @@ private fun AppLockOverlay(
             },
                 enabled = com.aistudio.netgate.security.BiometricLockController.isAvailable(context) &&
                 !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
-            ) { Text("Unlock") }
+            ) { Text(stringResource(R.string.firewall_screen_unlock)) }
         }
     }
 }
@@ -2175,16 +2190,20 @@ private fun EmptyAppsPlaceholder(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = if (hasFilters) "No matching apps" else "No apps found",
+                text = if (hasFilters) {
+                    stringResource(R.string.firewall_screen_no_matching)
+                } else {
+                    stringResource(R.string.firewall_screen_no_apps)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = if (hasFilters) {
-                    "Try clearing your search or switching back to All Apps."
+                    stringResource(R.string.firewall_screen_empty_hint_filters)
                 } else {
-                    "Long-press an app to multi-select, or tap Wi-Fi / Data toggles."
+                    stringResource(R.string.firewall_screen_empty_hint_all)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2197,7 +2216,7 @@ private fun EmptyAppsPlaceholder(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("reset_filters_button")
                 ) {
-                    Text("Show All Apps")
+                    Text(stringResource(R.string.firewall_screen_show_all_apps))
                 }
             }
         }

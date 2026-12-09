@@ -37,11 +37,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.network.PingProbeOutcome
 import com.aistudio.netgate.data.network.PingResult
 import com.aistudio.netgate.data.network.TracerouteFamily
@@ -63,8 +65,8 @@ fun PingCard(
     val reducedMotion = LocalReducedMotion.current
 
     ToolsMockupCardShell(
-        title = "Ping",
-        description = "Measure ICMP round-trip latency & loss",
+        title = stringResource(R.string.pingcard_title),
+        description = stringResource(R.string.pingcard_description),
         accent = accent,
         isActive = state.isRunning,
         hasError = hasError,
@@ -89,8 +91,8 @@ fun PingCard(
             ToolsCompactInputPill(
                 value = state.hostInput,
                 onValueChange = viewModel::onHostChanged,
-                prefix = "Host",
-                placeholder = "cloudflare.com",
+                prefix = stringResource(R.string.pingcard_host_prefix),
+                placeholder = stringResource(R.string.pingcard_host_placeholder),
                 accent = accent,
                 inputTestTag = "ping_host_input",
                 isError = state.inputError != null,
@@ -127,21 +129,32 @@ fun PingCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PingInlineMetric(
-                    label = "min",
-                    value = res?.minRttMs?.let { "${it}ms" } ?: if (state.isRunning) "…" else "—"
+                    label = stringResource(R.string.pingcard_metric_min),
+                    value = res?.minRttMs?.let { stringResource(R.string.pingcard_rtt_ms, it) }
+                        ?: if (state.isRunning) {
+                            stringResource(R.string.pingcard_running_placeholder)
+                        } else {
+                            stringResource(R.string.pingcard_empty_placeholder)
+                        }
                 )
                 PingInlineMetric(
-                    label = "avg",
-                    value = res?.avgRttMs?.let { "${it}ms" } ?: "—"
+                    label = stringResource(R.string.pingcard_metric_avg),
+                    value = res?.avgRttMs?.let { stringResource(R.string.pingcard_rtt_ms, it) }
+                        ?: stringResource(R.string.pingcard_empty_placeholder)
                 )
                 PingInlineMetric(
-                    label = "max",
-                    value = res?.maxRttMs?.let { "${it}ms" } ?: "—"
+                    label = stringResource(R.string.pingcard_metric_max),
+                    value = res?.maxRttMs?.let { stringResource(R.string.pingcard_rtt_ms, it) }
+                        ?: stringResource(R.string.pingcard_empty_placeholder)
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
             ToolsVibrantActionPill(
-                label = if (state.isRunning) "Cancel" else "Ping",
+                label = if (state.isRunning) {
+                    stringResource(R.string.pingcard_cancel)
+                } else {
+                    stringResource(R.string.pingcard_title)
+                },
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.ping() },
                 accent = if (state.isRunning) WarningAmber else ToolsNeonCyan,
                 modifier = Modifier.testTag("ping_action")
@@ -280,7 +293,12 @@ private fun PingResultBody(result: PingResult) {
             text = listOfNotNull(
                 result.targetAddress,
                 result.familyLabel,
-                "${result.received}/${result.sent} received • ${result.lossPercent}% loss"
+                stringResource(
+                    R.string.pingcard_summary,
+                    result.received,
+                    result.sent,
+                    result.lossPercent
+                )
             ).joinToString(" • "),
             style = MaterialTheme.typography.labelSmall,
             color = if (result.lossPercent == 0) ToolsNeonEmerald else MaterialTheme.colorScheme.onSurfaceVariant
@@ -294,14 +312,17 @@ private fun PingResultBody(result: PingResult) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "seq ${probe.sequence}",
+                    text = stringResource(R.string.pingcard_seq, probe.sequence),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = when (probe.outcome) {
-                        is PingProbeOutcome.Timeout -> "timeout"
-                        is PingProbeOutcome.Reply -> "${probe.rttMs} ms"
+                        is PingProbeOutcome.Timeout -> stringResource(R.string.pingcard_timeout)
+                        is PingProbeOutcome.Reply -> stringResource(
+                            R.string.pingcard_reply_ms,
+                            (probe.outcome as PingProbeOutcome.Reply).rttMs
+                        )
                     },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
