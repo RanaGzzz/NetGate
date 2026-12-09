@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,10 +75,11 @@ fun SystemPerformanceContent(
     onResetNetworkStats: () -> Unit = {},
     advancedPreferences: AdvancedPreferencesState = AdvancedPreferencesState(),
     onHealthAction: (HealthAction) -> Unit = {},
+    monitorFactory: (Context) -> SystemPerformanceMonitor = { SystemPerformanceMonitor(it) },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val monitor = remember { SystemPerformanceMonitor(context) }
+    val monitor = remember { monitorFactory(context) }
     val perfState by monitor.state.collectAsStateWithLifecycle()
     val trendSamples by monitor.trendSamples.collectAsStateWithLifecycle()
     val hourlyRollups by monitor.hourlyRollups.collectAsStateWithLifecycle()
@@ -87,6 +90,9 @@ fun SystemPerformanceContent(
     DisposableEffect(monitor) {
         monitor.start()
         onDispose { monitor.destroy() }
+    }
+    LaunchedEffect(uiState.preferences.lowPowerMode) {
+        monitor.setUserLowPowerMode(uiState.preferences.lowPowerMode)
     }
 
     BackHandler(enabled = selectedTab != SystemPerfTab.ALL_VITALS) {

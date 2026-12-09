@@ -201,6 +201,65 @@ class DeviceStateSourceTest {
         gate.stop()
     }
 
+    @Test
+    fun `screen off broadcast marks the display noninteractive`() {
+        val gate = DeviceStateSource(context).also { source = it; it.start() }
+        shadowOf(powerManager).setIsInteractive(false)
+        deliver(Intent.ACTION_SCREEN_OFF)
+        assertFalse(gate.state.value.isScreenInteractive)
+    }
+
+    @Test
+    fun `screen on broadcast marks the display interactive again`() {
+        val gate = DeviceStateSource(context).also { source = it; it.start() }
+        shadowOf(powerManager).setIsInteractive(false)
+        deliver(Intent.ACTION_SCREEN_OFF)
+        assertFalse(gate.state.value.isScreenInteractive)
+
+        shadowOf(powerManager).setIsInteractive(true)
+        deliver(Intent.ACTION_SCREEN_ON)
+        assertTrue(gate.state.value.isScreenInteractive)
+    }
+
+    @Test
+    fun `initial screen state is read from the power manager`() {
+        shadowOf(powerManager).setIsInteractive(false)
+        source = DeviceStateSource(context)
+        assertFalse("a dark screen at construction must be reported", source!!.state.value.isScreenInteractive)
+
+        shadowOf(powerManager).setIsInteractive(true)
+        source = DeviceStateSource(context)
+        assertTrue(source!!.state.value.isScreenInteractive)
+    }
+
+    @Test
+    fun `repeated screen broadcasts keep one receiver and the latest state`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val gate = DeviceStateSource(context).also { source = it; it.start() }
+        val afterStart = shadowOf(application).registeredReceivers.size
+
+        repeat(5) {
+            shadowOf(powerManager).setIsInteractive(false)
+            deliver(Intent.ACTION_SCREEN_OFF)
+            shadowOf(powerManager).setIsInteractive(true)
+            deliver(Intent.ACTION_SCREEN_ON)
+        }
+
+        assertEquals(afterStart, shadowOf(application).registeredReceivers.size)
+        assertTrue(gate.state.value.isScreenInteractive)
+    }
+
+    @Test
+    fun `stopping releases the screen receiver`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val before = shadowOf(application).registeredReceivers.size
+        val gate = DeviceStateSource(context).also { source = it }
+        gate.start()
+        assertEquals(before + 1, shadowOf(application).registeredReceivers.size)
+        gate.stop()
+        assertEquals(before, shadowOf(application).registeredReceivers.size)
+    }
+
     private fun deliver(action: String) {
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .registeredReceivers

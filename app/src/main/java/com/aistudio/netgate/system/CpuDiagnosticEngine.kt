@@ -132,6 +132,13 @@ class CpuDiagnosticEngine(
     private val samplesLock = Any()
     private val maxSamples = 3600
 
+    // Serializes all reads/writes of the CPU measurement baseline so the regular monitoring
+    // loop and a diagnostic session can never mutate it concurrently.
+    private val baselineLock = Any()
+    // Serializes monitor start/stop so two callers cannot both launch a sampling job.
+    private val monitorLock = Any()
+    private val monitorRefCount = java.util.concurrent.atomic.AtomicInteger(0)
+
     @Volatile
     private var lastCpuTimeMs: Long = 0L
     @Volatile
@@ -150,6 +157,11 @@ class CpuDiagnosticEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var monitorJob: Job? = null
 
+    // Tracks whether the current diagnostic session started monitoring itself, so it can stop it
+    // on completion/cancellation instead of leaving an orphan sampling job behind. Atomic so the
+    // cancel path and the coroutine's finally path cannot both release the same reference.
+    private val diagnosticOwnsMonitoring = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private val _diagnosticSessionState = MutableStateFlow(CpuDiagnosticSessionState())
     val diagnosticSessionState: StateFlow<CpuDiagnosticSessionState> = _diagnosticSessionState.asStateFlow()
     val diagnosticSession: StateFlow<CpuDiagnosticSessionState> get() = diagnosticSessionState
@@ -164,15 +176,44 @@ class CpuDiagnosticEngine(
 
     // region CPU measurement
 
-    fun start(intervalMs: Long = 2_000L) {
-        if (isMonitoring) return
-        isMonitoring = true
-        resetBaseline()
-        monitorJob = scope.launch {
-            while (isActive) {
-                sampleNow()
-                delay(intervalMs.coerceAtLeast(250L))
+    /**
+     * Acquires one reference to the monitoring sampler. The sampling job is created only when the
+     * reference count transitions from 0 to 1, so multiple consumers can share one sampler. Returns
+     * true when this call created the job (and therefore owns the right to release it).
+     */
+    fun start(intervalMs: Long = 2_000L): Boolean {
+        synchronized(monitorLock) {
+            val created = monitorRefCount.get() == 0
+            if (created) {
+                isMonitoring = true
+                resetBaseline()
+                monitorJob = scope.launch {
+                    while (isActive) {
+                        sampleNow()
+                        delay(intervalMs.coerceAtLeast(250L))
+                    }
+                }
             }
+            monitorRefCount.incrementAndGet()
+            return created
+        }
+    }
+
+    private fun releaseMonitoring() {
+        synchronized(monitorLock) {
+            if (monitorRefCount.get() > 0) monitorRefCount.decrementAndGet()
+            if (monitorRefCount.get() == 0) {
+                isMonitoring = false
+                monitorJob?.cancel()
+                monitorJob = null
+            }
+        }
+    }
+
+    /** Releases the diagnostic's monitoring reference at most once, even across concurrent paths. */
+    private fun releaseDiagnosticMonitoring() {
+        if (diagnosticOwnsMonitoring.compareAndSet(true, false)) {
+            releaseMonitoring()
         }
     }
 
@@ -181,9 +222,7 @@ class CpuDiagnosticEngine(
     fun startMonitoringCpu(intervalMs: Long = 2_000L) = start(intervalMs)
 
     fun stop() {
-        isMonitoring = false
-        monitorJob?.cancel()
-        monitorJob = null
+        releaseMonitoring()
     }
 
     fun stopMonitoring() = stop()
@@ -207,9 +246,15 @@ class CpuDiagnosticEngine(
             status = "Running diagnostic…",
             startedAtMs = now
         )
+        diagnosticOwnsMonitoring.set(false)
         diagnosticJob = scope.launch {
             try {
-                if (!isMonitoring) start(sampleIntervalMs.coerceAtLeast(250L))
+                if (!isMonitoring) {
+                    diagnosticOwnsMonitoring.set(start(sampleIntervalMs.coerceAtLeast(250L)))
+                } else {
+                    // Already running: do not take ownership; another consumer may need it.
+                    diagnosticOwnsMonitoring.set(false)
+                }
                 val totalMs = durationMs.coerceAtLeast(sampleIntervalMs.coerceAtLeast(250L))
                 val interval = sampleIntervalMs.coerceAtLeast(250L)
                 val startWall = clock()
@@ -290,6 +335,7 @@ class CpuDiagnosticEngine(
                     status = "Diagnostic failed"
                 )
             } finally {
+                releaseDiagnosticMonitoring()
                 isDiagnosticRunning = false
                 diagnosticJob = null
             }
@@ -304,6 +350,7 @@ class CpuDiagnosticEngine(
 
     fun cancelDiagnosticSession() {
         diagnosticJob?.cancel()
+        releaseDiagnosticMonitoring()
         if (_diagnosticSessionState.value.isRunning) {
             _diagnosticSessionState.value = _diagnosticSessionState.value.copy(
                 isRunning = false,
@@ -340,52 +387,56 @@ class CpuDiagnosticEngine(
     }
 
     fun sampleNow(): CpuUsageMeasurement {
-        val cpuNow = cpuTimeProvider()
-        val wallNow = clock()
-        val validCpu = cpuNow >= 0L
-        val validWall = wallNow > 0L
-        val percent = if (hasBaseline && validCpu && validWall && wallNow > lastWallTimeMs) {
-            calculateCpuPercent(
-                cpuDeltaMs = cpuNow - lastCpuTimeMs,
-                wallDeltaMs = wallNow - lastWallTimeMs,
-                coreCount = 1
+        synchronized(baselineLock) {
+            val cpuNow = cpuTimeProvider()
+            val wallNow = clock()
+            val validCpu = cpuNow >= 0L
+            val validWall = wallNow > 0L
+            val percent = if (hasBaseline && validCpu && validWall && wallNow > lastWallTimeMs) {
+                calculateCpuPercent(
+                    cpuDeltaMs = cpuNow - lastCpuTimeMs,
+                    wallDeltaMs = wallNow - lastWallTimeMs,
+                    coreCount = 1
+                )
+            } else {
+                null
+            }
+            if (hasBaseline && validCpu && validWall && wallNow > lastWallTimeMs) {
+                sustainedDurationMs = computeSustainedDuration(SUSTAINED_CPU_THRESHOLD_PERCENT)
+            } else if (!validCpu || !validWall) {
+                sustainedDurationMs = 0L
+            }
+            if (validCpu && validWall) {
+                lastCpuTimeMs = cpuNow
+                lastWallTimeMs = wallNow
+                hasBaseline = true
+                recordSample(cpuNow, wallNow)
+            }
+            val measurement = CpuUsageMeasurement(
+                processCpuTimeMs = cpuNow,
+                wallTimeMs = wallNow,
+                cpuPercent = percent,
+                coreCount = coreCount,
+                sustainedDurationMs = sustainedDurationMs
             )
-        } else {
-            null
+            return measurement
         }
-        if (hasBaseline && validCpu && validWall && wallNow > lastWallTimeMs) {
-            sustainedDurationMs = computeSustainedDuration(SUSTAINED_CPU_THRESHOLD_PERCENT)
-        } else if (!validCpu || !validWall) {
-            sustainedDurationMs = 0L
-        }
-        if (validCpu && validWall) {
-            lastCpuTimeMs = cpuNow
-            lastWallTimeMs = wallNow
-            hasBaseline = true
-            recordSample(cpuNow, wallNow)
-        }
-        val measurement = CpuUsageMeasurement(
-            processCpuTimeMs = cpuNow,
-            wallTimeMs = wallNow,
-            cpuPercent = percent,
-            coreCount = coreCount,
-            sustainedDurationMs = sustainedDurationMs
-        )
-        return measurement
     }
 
     private fun resetBaseline() {
-        sustainedDurationMs = 0L
-        val cpuNow = cpuTimeProvider()
-        val wallNow = clock()
-        if (cpuNow >= 0L && wallNow > 0L) {
-            lastCpuTimeMs = cpuNow
-            lastWallTimeMs = wallNow
-            hasBaseline = true
-        } else {
-            lastCpuTimeMs = 0L
-            lastWallTimeMs = 0L
-            hasBaseline = false
+        synchronized(baselineLock) {
+            sustainedDurationMs = 0L
+            val cpuNow = cpuTimeProvider()
+            val wallNow = clock()
+            if (cpuNow >= 0L && wallNow > 0L) {
+                lastCpuTimeMs = cpuNow
+                lastWallTimeMs = wallNow
+                hasBaseline = true
+            } else {
+                lastCpuTimeMs = 0L
+                lastWallTimeMs = 0L
+                hasBaseline = false
+            }
         }
     }
 

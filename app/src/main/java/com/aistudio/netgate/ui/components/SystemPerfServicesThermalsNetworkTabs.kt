@@ -41,6 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -116,6 +117,7 @@ internal fun ServicesTabContent(
     val context = LocalContext.current
     val runtimeRows = buildRuntimeStatusEntries(uiState)
     LaunchedEffect(Unit) { CpuDiagnosticEngine.start() }
+    DisposableEffect(Unit) { onDispose { CpuDiagnosticEngine.stop() } }
     val diagnosticReport by produceState(initialValue = CpuDiagnosticEngine.generateReport()) {
         while (isActive) {
             value = CpuDiagnosticEngine.generateReport()

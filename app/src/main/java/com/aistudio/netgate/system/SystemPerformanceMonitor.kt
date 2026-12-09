@@ -12,7 +12,10 @@ import android.os.Process
 import android.os.SystemClock
 import com.aistudio.netgate.service.ServiceEventLog
 import com.aistudio.netgate.service.LiveServiceId
+import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
+import com.aistudio.netgate.service.power.DeviceStateSource
 import com.aistudio.netgate.service.ServiceEventKind
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,10 +110,14 @@ data class SystemPerformanceState(
     val history: List<SystemHistorySample> = emptyList()
 )
 
-class SystemPerformanceMonitor(private val context: Context) {
+class SystemPerformanceMonitor(
+    private val context: Context,
+    pollDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val thermalRootDir: File = File("/sys/class/thermal")
+) {
 
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + pollDispatcher)
     private val _state = MutableStateFlow(SystemPerformanceState())
     val state: StateFlow<SystemPerformanceState> = _state.asStateFlow()
 
@@ -129,8 +136,33 @@ class SystemPerformanceMonitor(private val context: Context) {
     private var lastRollupHour: Long = -1L
     private val appStartMs = SystemClock.elapsedRealtime()
 
+    private val deviceStateSource = DeviceStateSource(appContext)
+    @Volatile private var userLowPowerMode: Boolean = false
+
+    /** Read-only view of the applied Low Power Mode, for tests. */
+    internal val userLowPowerModeEnabled: Boolean get() = userLowPowerMode
+
+    // Cached static device metadata (computed once).
+    private var cachedManufacturer: String? = null
+    private var cachedModel: String? = null
+    private var cachedAndroidVersion: String? = null
+    private var cachedApiLevel: Int = 0
+    private var cachedKernelVersion: String? = null
+    private var cachedAppVersion: String? = null
+    private var cachedAppVersionCode: Long = 0L
+    private var staticInfoCached: Boolean = false
+
+    // Cached thermal zone file list + type metadata (discovered once).
+    private var cachedThermalZones: List<Pair<java.io.File, String>>? = null
+
+    // Throttle expensive thread/FD enumeration.
+    private var lastThreadFdSampleMs: Long = 0L
+    private var cachedThreadCount: Int = 0
+    private var cachedFdCount: Int = 0
+
     fun start() {
         _state.update { it.copy(monitoringActive = true) }
+        runCatching { deviceStateSource.start() }
         if (!batteryReceiverRegistered) {
             try {
                 val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -153,7 +185,12 @@ class SystemPerformanceMonitor(private val context: Context) {
                     if (_state.value.monitoringEnabled) {
                         refreshNonBattery()
                     }
-                    delay(2000L)
+                    val interval = AdaptiveLoadPolicy.sampleIntervalMs(
+                        userLowPowerMode = userLowPowerMode,
+                        state = deviceStateSource.state.value,
+                        isScreenInteractive = deviceStateSource.state.value.isScreenInteractive
+                    ).coerceAtLeast(250L)
+                    delay(interval)
                 }
             }
         }
@@ -186,6 +223,7 @@ class SystemPerformanceMonitor(private val context: Context) {
 
     fun stop() {
         _state.update { it.copy(monitoringActive = false) }
+        runCatching { deviceStateSource.stop() }
         pollJob?.cancel()
         pollJob = null
         trendJob?.cancel()
@@ -196,6 +234,10 @@ class SystemPerformanceMonitor(private val context: Context) {
         }
         batteryReceiver = null
         batteryReceiverRegistered = false
+    }
+
+    fun setUserLowPowerMode(enabled: Boolean) {
+        userLowPowerMode = enabled
     }
 
     fun setMonitoringEnabled(enabled: Boolean) {
@@ -378,24 +420,38 @@ class SystemPerformanceMonitor(private val context: Context) {
         val processPss = (procMem?.totalPss ?: 0) * 1024L
         val javaHeap = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()
         val nativeHeap = android.os.Debug.getNativeHeapAllocatedSize()
-        val threadCount = Thread.activeCount()
-        val fdCount = try {
-            java.io.File("/proc/self/fd").listFiles()?.size ?: 0
-        } catch (_: Exception) { 0 }
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastThreadFdSampleMs >= 10_000L || lastThreadFdSampleMs == 0L) {
+            cachedThreadCount = Thread.activeCount()
+            cachedFdCount = try {
+                java.io.File("/proc/self/fd").listFiles()?.size ?: 0
+            } catch (_: Exception) { 0 }
+            lastThreadFdSampleMs = nowMs
+        }
+        val threadCount = cachedThreadCount
+        val fdCount = cachedFdCount
 
-        // Device info
-        val pi = try { appContext.packageManager.getPackageInfo(appContext.packageName, 0) } catch (_: Exception) { null }
-        @Suppress("DEPRECATION")
-        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi?.longVersionCode ?: 0L else (pi?.versionCode ?: 0).toLong()
-        val kernel = readKernelVersion()
+        // Device info (static fields cached once)
+        if (!staticInfoCached) {
+            val pi = try { appContext.packageManager.getPackageInfo(appContext.packageName, 0) } catch (_: Exception) { null }
+            @Suppress("DEPRECATION")
+            cachedAppVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi?.longVersionCode ?: 0L else (pi?.versionCode ?: 0).toLong()
+            cachedKernelVersion = readKernelVersion()
+            cachedManufacturer = Build.MANUFACTURER ?: "Unavailable"
+            cachedModel = Build.MODEL ?: "Unavailable"
+            cachedAndroidVersion = Build.VERSION.RELEASE ?: "Unavailable"
+            cachedApiLevel = Build.VERSION.SDK_INT
+            cachedAppVersion = pi?.versionName ?: "Unavailable"
+            staticInfoCached = true
+        }
         val deviceInfo = DeviceInfo(
-            manufacturer = Build.MANUFACTURER ?: "Unavailable",
-            model = Build.MODEL ?: "Unavailable",
-            androidVersion = Build.VERSION.RELEASE ?: "Unavailable",
-            apiLevel = Build.VERSION.SDK_INT,
-            kernelVersion = kernel,
-            appVersion = pi?.versionName ?: "Unavailable",
-            appVersionCode = versionCode,
+            manufacturer = cachedManufacturer ?: "Unavailable",
+            model = cachedModel ?: "Unavailable",
+            androidVersion = cachedAndroidVersion ?: "Unavailable",
+            apiLevel = cachedApiLevel,
+            kernelVersion = cachedKernelVersion,
+            appVersion = cachedAppVersion ?: "Unavailable",
+            appVersionCode = cachedAppVersionCode,
             uptimeMs = SystemClock.uptimeMillis(),
             totalRamBytes = memInfo.totalMem,
             availableRamBytes = memInfo.availMem,
@@ -469,10 +525,19 @@ class SystemPerformanceMonitor(private val context: Context) {
         var skinZoneName: String? = null
         val otherByCategory = linkedMapOf<String, ThermalZoneReading>()
         try {
-            val thermalDir = File("/sys/class/thermal")
-            val zones = thermalDir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: emptyArray()
-            for (zone in zones) {
-                val rawType = try { File(zone, "type").readText().trim() } catch (_: Exception) { "" }
+            val thermalDir = thermalRootDir
+            val zoneFiles: List<Pair<File, String>> = if (cachedThermalZones != null) {
+                cachedThermalZones!!
+            } else {
+                val listed = thermalDir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: emptyArray()
+                val built = listed.map { zone ->
+                    val rawType = try { File(zone, "type").readText().trim() } catch (_: Exception) { "" }
+                    zone to rawType
+                }
+                if (built.isNotEmpty()) cachedThermalZones = built
+                built
+            }
+            for ((zone, rawType) in zoneFiles) {
                 val type = rawType.lowercase()
                 val tempRaw = try { File(zone, "temp").readText().trim() } catch (_: Exception) { "" }
                 val temp = tempRaw.toFloatOrNull()?.let { it / 1000f } // millidegrees

@@ -25,7 +25,8 @@ enum class ThermalPressure { NONE, LIGHT, MODERATE, SEVERE, CRITICAL }
 data class DeviceResourceState(
     val powerSave: Boolean = false,
     val deviceIdle: Boolean = false,
-    val thermal: ThermalPressure = ThermalPressure.NONE
+    val thermal: ThermalPressure = ThermalPressure.NONE,
+    val isScreenInteractive: Boolean = true
 ) {
 
     /**
@@ -139,6 +140,8 @@ internal class DeviceStateSource(context: Context) {
                 IntentFilter().apply {
                     addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
                     addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
@@ -185,7 +188,8 @@ internal class DeviceStateSource(context: Context) {
                     .getOrDefault(ThermalPressure.NONE)
             } else {
                 ThermalPressure.NONE
-            }
+            },
+            isScreenInteractive = runCatching { pm.isInteractive }.getOrDefault(true)
         )
     }
 }

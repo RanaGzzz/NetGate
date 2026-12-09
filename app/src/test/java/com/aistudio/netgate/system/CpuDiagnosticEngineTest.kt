@@ -173,4 +173,114 @@ class CpuDiagnosticEngineTest {
         val second = engine.sustainedDurationMs()
         assertEquals(first, second)
     }
+
+    @Test
+    fun repeatedStartKeepsOwnershipCountCorrect() {
+        val engine = CpuDiagnosticEngine()
+        assertTrue(engine.start())
+        assertFalse(engine.start())
+        assertFalse(engine.start())
+        assertTrue(engine.isMonitoring)
+        engine.stop()
+        assertTrue(engine.isMonitoring)
+        engine.stop()
+        assertTrue(engine.isMonitoring)
+        engine.stop()
+        assertFalse(engine.isMonitoring)
+        engine.stop()
+        assertFalse(engine.isMonitoring)
+    }
+
+    @Test
+    fun doubleReleaseDoesNotGoNegativeOrStopOtherConsumer() {
+        val engine = CpuDiagnosticEngine()
+        assertTrue(engine.start())
+        assertFalse(engine.start())
+        engine.stop()
+        assertTrue(engine.isMonitoring)
+        engine.stop()
+        assertFalse(engine.isMonitoring)
+        engine.stop()
+        engine.stop()
+        assertFalse(engine.isMonitoring)
+    }
+
+    @Test
+    fun concurrentStartAndReleaseIsSafe() {
+        val engine = CpuDiagnosticEngine()
+        val threads = 8
+        val latch = CountDownLatch(threads)
+        val executor = Executors.newFixedThreadPool(threads)
+        val errors = AtomicInteger(0)
+        repeat(threads) {
+            executor.submit {
+                try {
+                    repeat(50) {
+                        engine.start()
+                        engine.stop()
+                    }
+                } catch (t: Throwable) {
+                    errors.incrementAndGet()
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        assertTrue(latch.await(60, TimeUnit.SECONDS))
+        executor.shutdown()
+        assertEquals(0, errors.get())
+        assertFalse(engine.isMonitoring)
+    }
+
+    @Test
+    fun diagnosticCancellationReleasesOwnership() {
+        val engine = CpuDiagnosticEngine()
+        assertFalse(engine.isMonitoring)
+        engine.startDiagnosticSession(60_000L, 100L)
+        assertTrue(waitUntil(3_000L) { engine.isDiagnosticRunning && engine.isMonitoring })
+        engine.cancelDiagnosticSession()
+        assertTrue(waitUntil(3_000L) { !engine.isDiagnosticRunning })
+        assertTrue("cancellation must release monitoring", waitUntil(3_000L) { !engine.isMonitoring })
+    }
+
+    @Test
+    fun diagnosticExceptionReleasesOwnership() {
+        val calls = AtomicInteger(0)
+        val engine = CpuDiagnosticEngine(cpuTimeProvider = {
+            if (calls.incrementAndGet() >= 2) throw IllegalStateException("boom")
+            100L
+        })
+        engine.startDiagnosticSession(5_000L, 100L)
+        assertTrue(waitUntil(3_000L) { !engine.isDiagnosticRunning })
+        assertTrue("an exception must release monitoring", waitUntil(3_000L) { !engine.isMonitoring })
+    }
+
+    @Test
+    fun finalConsumerReleaseStopsSampler() {
+        val engine = CpuDiagnosticEngine()
+        assertTrue(engine.start())
+        assertTrue(engine.isMonitoring)
+        engine.stop()
+        assertFalse(engine.isMonitoring)
+    }
+
+    @Test
+    fun oneConsumerReleaseDoesNotStopWhileAnotherOwns() {
+        val engine = CpuDiagnosticEngine()
+        assertTrue(engine.start())
+        assertFalse(engine.start())
+        engine.stop()
+        assertTrue(engine.isMonitoring)
+        engine.stop()
+        assertFalse(engine.isMonitoring)
+    }
+
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(10)
+        }
+        return condition()
+    }
 }
