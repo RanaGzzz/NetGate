@@ -68,7 +68,7 @@ import com.aistudio.netgate.ui.theme.rememberIconAccent
 import com.aistudio.netgate.ui.theme.WarningAmber
 
 import androidx.compose.foundation.border
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.scale
 import com.aistudio.netgate.data.model.AppCountdownTimer
 import kotlinx.coroutines.flow.StateFlow
@@ -337,7 +337,7 @@ private fun AppTimerBadge(
     fallbackNowMillis: Long,
     clockMillisFlow: StateFlow<Long>?
 ) {
-    val nowMillis = clockMillisFlow?.collectAsState()?.value ?: fallbackNowMillis
+    val nowMillis = clockMillisFlow?.collectAsStateWithLifecycle()?.value ?: fallbackNowMillis
     val remaining = activeTimer.remainingMillis(nowMillis)
     Surface(
         shape = RoundedCornerShape(8.dp),
