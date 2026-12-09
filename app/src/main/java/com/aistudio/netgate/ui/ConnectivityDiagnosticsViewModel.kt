@@ -10,6 +10,8 @@ import com.aistudio.netgate.data.network.ConnectivityDiagnosticsEngine
 import com.aistudio.netgate.data.network.ConnectivityDiagnosticsResult
 import com.aistudio.netgate.data.repository.FirewallRepository
 import com.aistudio.netgate.service.VpnRuntimeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +42,7 @@ class ConnectivityDiagnosticsViewModel(application: Application) : AndroidViewMo
         if (_state.value.isRunning) return
         _state.value = ConnectivityDiagnosticsUiState(isRunning = true)
         viewModelScope.launch {
-            val result = engine.run()
+            val result = withContext(Dispatchers.IO) { engine.run() }
             _state.value = ConnectivityDiagnosticsUiState(isRunning = false, result = result)
         }
     }
