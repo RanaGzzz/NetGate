@@ -42,6 +42,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
@@ -192,6 +194,7 @@ fun ExportRulesDialog(
                                 .fillMaxWidth()
                                 .padding(12.dp)
                                 .verticalScroll(rememberScrollState())
+                                .semantics { contentDescription = "Selectable exported rules text" }
                         ) {
                             Text(
                                 text = exportedText.ifBlank { "# No rules to export yet" },
@@ -299,6 +302,7 @@ fun BackupAndRestoreRulesDialog(
                                     .fillMaxWidth()
                                     .padding(10.dp)
                                     .verticalScroll(rememberScrollState())
+                                    .semantics { contentDescription = "Selectable backup JSON text" }
                             ) {
                                 Text(
                                     text = backupJson,
