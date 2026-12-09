@@ -62,11 +62,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.ConnectionDetails
@@ -455,6 +459,7 @@ private fun WifiAutomationCard(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val wifiLockLabel = stringResource(R.string.cd_wifi_lock_switch)
                     Text(
                         text = "Lock",
                         style = MaterialTheme.typography.labelMedium,
@@ -464,7 +469,9 @@ private fun WifiAutomationCard(
                     Switch(
                         checked = isLocked,
                         onCheckedChange = onToggleGlobalWifiLock,
-                        modifier = Modifier.testTag("wifi_global_lock_switch")
+                        modifier = Modifier
+                            .semantics { contentDescription = wifiLockLabel }
+                            .testTag("wifi_global_lock_switch")
                     )
                 }
             }
@@ -857,10 +864,13 @@ private fun WifiAutomationCard(
                                 )
                             }
                         }
+                        val blockOnWifiLabel = stringResource(R.string.cd_block_wifi_on_wifi_switch)
                         Switch(
                             checked = preferences.autoBlockWifiOnWifiEnabled,
                             onCheckedChange = onToggleAutoBlockOnWifi,
-                            modifier = Modifier.testTag("wifi_network_auto_switch")
+                            modifier = Modifier
+                                .semantics { contentDescription = blockOnWifiLabel }
+                                .testTag("wifi_network_auto_switch")
                         )
                     }
 
@@ -919,10 +929,13 @@ private fun WifiAutomationCard(
                                 )
                             }
                         }
+                        val autoIdleLockLabel = stringResource(R.string.cd_auto_lock_wifi_idle_switch)
                         Switch(
                             checked = preferences.autoBlockWifiOnIdleEnabled,
                             onCheckedChange = onToggleAutoIdleLock,
-                            modifier = Modifier.testTag("wifi_idle_auto_switch")
+                            modifier = Modifier
+                                .semantics { contentDescription = autoIdleLockLabel }
+                                .testTag("wifi_idle_auto_switch")
                         )
                     }
 
@@ -995,10 +1008,13 @@ private fun WifiAutomationCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        val panelNotifyLabel = stringResource(R.string.cd_wifi_panel_notify_switch)
                         Switch(
                             checked = preferences.autoBlockWifiOpenPanelNotify,
                             onCheckedChange = onToggleOpenPanelNotify,
-                            modifier = Modifier.testTag("wifi_panel_notify_switch")
+                            modifier = Modifier
+                                .semantics { contentDescription = panelNotifyLabel }
+                                .testTag("wifi_panel_notify_switch")
                         )
                     }
                 }

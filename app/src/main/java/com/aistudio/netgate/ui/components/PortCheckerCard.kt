@@ -23,10 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.network.PortCheckOutcome
 import com.aistudio.netgate.data.network.PortCheckResult
 import com.aistudio.netgate.ui.PortCheckerViewModel
@@ -51,8 +53,8 @@ fun PortCheckerCard(
     val reducedMotion = LocalReducedMotion.current
 
     ToolsMockupCardShell(
-        title = "Port Checker",
-        description = "Test TCP reachability on a host & port",
+        title = stringResource(R.string.portchecker_title),
+        description = stringResource(R.string.portchecker_description),
         accent = accent,
         isActive = state.isRunning,
         hasError = hasError,
@@ -67,8 +69,8 @@ fun PortCheckerCard(
             ToolsCompactInputPill(
                 value = state.hostInput,
                 onValueChange = viewModel::onHostChanged,
-                prefix = "Host",
-                placeholder = "1.1.1.1",
+                prefix = stringResource(R.string.portchecker_host_prefix),
+                placeholder = stringResource(R.string.portchecker_host_placeholder),
                 accent = accent,
                 inputTestTag = "port_checker_host_input",
                 isError = state.inputError != null,
@@ -79,8 +81,8 @@ fun PortCheckerCard(
             ToolsCompactInputPill(
                 value = state.portInput,
                 onValueChange = viewModel::onPortChanged,
-                prefix = "Port",
-                placeholder = ":443",
+                prefix = stringResource(R.string.portchecker_port_prefix),
+                placeholder = stringResource(R.string.portchecker_port_placeholder),
                 accent = accent,
                 inputTestTag = "port_checker_port_input",
                 keyboardOptions = KeyboardOptions(
@@ -92,11 +94,13 @@ fun PortCheckerCard(
             )
             val resultChipText = state.result?.outcome?.let { outcome ->
                 val base = when (outcome) {
-                    PortCheckOutcome.OPEN -> "OPEN"
-                    PortCheckOutcome.CLOSED -> "CLOSED"
-                    PortCheckOutcome.FILTERED -> "FILTERED"
+                    PortCheckOutcome.OPEN -> stringResource(R.string.portchecker_status_open)
+                    PortCheckOutcome.CLOSED -> stringResource(R.string.portchecker_status_closed)
+                    PortCheckOutcome.FILTERED -> stringResource(R.string.portchecker_status_filtered)
                 }
-                state.result?.rttMs?.let { "$base • ${it}ms" } ?: base
+                state.result?.rttMs?.let { rtt ->
+                    stringResource(R.string.portchecker_status_with_rtt, base, rtt)
+                } ?: base
             }
             if (resultChipText != null) {
                 ToolsMockupStatusChip(
@@ -106,7 +110,11 @@ fun PortCheckerCard(
                 )
             }
             ToolsVibrantActionPill(
-                label = if (state.isRunning) "Cancel" else "Check",
+                label = if (state.isRunning) {
+                    stringResource(R.string.portchecker_action_cancel)
+                } else {
+                    stringResource(R.string.portchecker_action_check)
+                },
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.check() },
                 accent = if (state.isRunning) WarningAmber else ToolsNeonCyan,
                 modifier = Modifier.testTag("port_checker_action")
@@ -159,10 +167,15 @@ private fun PortCheckResultBody(result: PortCheckResult) {
             return@Column
         }
 
+        val unknownHost = stringResource(R.string.portchecker_unknown_host)
         val note = when (result.outcome) {
-            PortCheckOutcome.OPEN -> "TCP connection accepted on ${result.address ?: "host"}:${result.port}."
-            PortCheckOutcome.CLOSED -> "Connection refused on port ${result.port}."
-            PortCheckOutcome.FILTERED -> "No response — port ${result.port} may be filtered."
+            PortCheckOutcome.OPEN -> stringResource(
+                R.string.portchecker_note_open,
+                result.address ?: unknownHost,
+                result.port
+            )
+            PortCheckOutcome.CLOSED -> stringResource(R.string.portchecker_note_closed, result.port)
+            PortCheckOutcome.FILTERED -> stringResource(R.string.portchecker_note_filtered, result.port)
             null -> null
         }
         note?.let {

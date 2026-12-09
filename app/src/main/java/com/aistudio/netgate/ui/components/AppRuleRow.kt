@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.formatCountdownTimer
@@ -283,11 +285,16 @@ fun AppRuleRow(
             Spacer(modifier = Modifier.width(8.dp))
 
             if (isSelectionMode) {
+                val selectionLabel = stringResource(
+                    if (isSelected) R.string.cd_deselect_app else R.string.cd_select_app,
+                    app.appName
+                )
                 Checkbox(
                     checked = isSelected,
                     onCheckedChange = { onRowClick() },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .semantics { contentDescription = selectionLabel }
                         .testTag("app_select_checkbox_${app.packageName}")
                 )
             } else {

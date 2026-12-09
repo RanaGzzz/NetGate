@@ -58,10 +58,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.health.HealthAction
@@ -591,6 +595,7 @@ private fun OptimizationSwitchTile(
     modifier: Modifier = Modifier
 ) {
     val accent = if (checked) EmeraldPrimary else MaterialTheme.colorScheme.outline
+    val switchLabel = stringResource(R.string.cd_sysperf_optimization_switch, title)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = accent.copy(alpha = if (checked) 0.11f else 0.06f),
@@ -623,7 +628,9 @@ private fun OptimizationSwitchTile(
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                modifier = Modifier.testTag(switchTag)
+                modifier = Modifier
+                    .semantics { contentDescription = switchLabel }
+                    .testTag(switchTag)
             )
         }
     }

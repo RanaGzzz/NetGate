@@ -88,11 +88,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AppUsageBreakdownItem
 import com.aistudio.netgate.data.model.DataSpikeAlertState
 import com.aistudio.netgate.data.model.DataUsageLimitPeriod
@@ -1169,6 +1173,7 @@ private fun DataUsageLimitCard(
             if (limit.limitBytes <= 0L) "" else (limit.limitBytes / (1024L * 1024L)).toString()
         )
     }
+    val limitSwitchLabel = stringResource(R.string.cd_data_usage_limit_switch)
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
@@ -1208,7 +1213,9 @@ private fun DataUsageLimitCard(
                 Switch(
                     checked = limit.isEnabled,
                     onCheckedChange = onToggle,
-                    modifier = Modifier.testTag("data_usage_limit_switch")
+                    modifier = Modifier
+                        .semantics { contentDescription = limitSwitchLabel }
+                        .testTag("data_usage_limit_switch")
                 )
             }
 
@@ -1308,6 +1315,7 @@ private fun DataSpikeAlertCard(
     var thresholdText by remember(settings.thresholdMb) {
         mutableStateOf(settings.thresholdMb.toString())
     }
+    val spikeSwitchLabel = stringResource(R.string.cd_data_spike_switch)
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
@@ -1338,7 +1346,9 @@ private fun DataSpikeAlertCard(
                 Switch(
                     checked = settings.isEnabled,
                     onCheckedChange = onToggle,
-                    modifier = Modifier.testTag("data_spike_alert_switch")
+                    modifier = Modifier
+                        .semantics { contentDescription = spikeSwitchLabel }
+                        .testTag("data_spike_alert_switch")
                 )
             }
             OutlinedTextField(

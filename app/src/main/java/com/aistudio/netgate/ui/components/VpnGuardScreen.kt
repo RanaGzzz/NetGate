@@ -100,7 +100,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -2295,6 +2298,7 @@ private fun PasteVpnConfigDialog(
                             }
                         }
                 ) {
+                    val whatsappOnlyLabel = stringResource(R.string.cd_whatsapp_only)
                     Checkbox(
                         checked = whatsappOnly,
                         onCheckedChange = { checked ->
@@ -2304,7 +2308,8 @@ private fun PasteVpnConfigDialog(
                             } else {
                                 VpnGuardRoutingMode.WHOLE_SYSTEM
                             }
-                        }
+                        },
+                        modifier = Modifier.semantics { contentDescription = whatsappOnlyLabel }
                     )
                     Text(
                         text = "Route WhatsApp & Business Calls Only",
@@ -2545,6 +2550,7 @@ private fun SplitTunnelAppPickerSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        val appSelectLabel = stringResource(R.string.cd_select_app, app.appName)
                         Checkbox(
                             checked = checked,
                             onCheckedChange = { isNowChecked ->
@@ -2553,7 +2559,8 @@ private fun SplitTunnelAppPickerSheet(
                                 } else {
                                     selectedPackages - app.packageName
                                 }
-                            }
+                            },
+                            modifier = Modifier.semantics { contentDescription = appSelectLabel }
                         )
                     }
                 }

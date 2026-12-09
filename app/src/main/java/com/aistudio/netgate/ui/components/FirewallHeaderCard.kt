@@ -56,7 +56,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -229,9 +232,9 @@ fun FirewallHeaderCard(
                                     Icons.Rounded.Shield
                                 },
                                 contentDescription = if (isFirewallActive) {
-                                    "Firewall active"
+                                    stringResource(R.string.firewall_header_status_active)
                                 } else {
-                                    "Firewall paused"
+                                    stringResource(R.string.firewall_header_status_paused)
                                 },
                                 tint = statusColor,
                                 modifier = Modifier.size(22.dp)
@@ -243,15 +246,26 @@ fun FirewallHeaderCard(
 
                     Column {
                         Text(
-                            text = if (isFirewallActive) "Firewall Active" else "Firewall Paused",
+                            text = if (isFirewallActive) {
+                                stringResource(R.string.firewall_header_active_title)
+                            } else {
+                                stringResource(R.string.firewall_header_paused_title)
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = statusColor
                         )
                         Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = when {
-                                !isFirewallActive -> "Enable to enforce rules"
-                                else -> "$activeBlockedNowCount ${if (activeBlockedNowCount == 1) "app" else "apps"} blocked"
+                                !isFirewallActive -> stringResource(R.string.firewall_header_enable_hint)
+                                activeBlockedNowCount == 1 -> stringResource(
+                                    R.string.firewall_header_blocked_one,
+                                    activeBlockedNowCount
+                                )
+                                else -> stringResource(
+                                    R.string.firewall_header_blocked_many,
+                                    activeBlockedNowCount
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -264,13 +278,16 @@ fun FirewallHeaderCard(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 val haptics = LocalNetGateHaptics.current
+                val masterSwitchLabel = stringResource(R.string.cd_master_firewall_switch)
                 Switch(
                     checked = isFirewallActive,
                     onCheckedChange = { next ->
                         haptics.perform(NetGateHapticCue.FIREWALL_POWER)
                         onToggleFirewall(next)
                     },
-                    modifier = Modifier.testTag("master_firewall_switch"),
+                    modifier = Modifier
+                        .semantics { contentDescription = masterSwitchLabel }
+                        .testTag("master_firewall_switch"),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = EmeraldPrimary,
@@ -292,7 +309,11 @@ fun FirewallHeaderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioStatusChip(
-                    label = if (isWifiOn) "Wi-Fi ON" else "Wi-Fi OFF",
+                    label = if (isWifiOn) {
+                        stringResource(R.string.firewall_header_wifi_on)
+                    } else {
+                        stringResource(R.string.firewall_header_wifi_off)
+                    },
                     isOn = isWifiOn,
                     icon = if (isWifiOn) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                     activeAccent = primaryColor,
@@ -303,7 +324,11 @@ fun FirewallHeaderCard(
                 )
 
                 RadioStatusChip(
-                    label = if (isDataOn) "Data ON" else "Data OFF",
+                    label = if (isDataOn) {
+                        stringResource(R.string.firewall_header_data_on)
+                    } else {
+                        stringResource(R.string.firewall_header_data_off)
+                    },
                     isOn = isDataOn,
                     icon = if (isDataOn) Icons.Rounded.SignalCellularAlt else Icons.Rounded.SignalCellularOff,
                     activeAccent = primaryColor,
@@ -323,19 +348,19 @@ fun FirewallHeaderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatMetricTile(
-                    label = "WI-FI OFF",
+                    label = stringResource(R.string.firewall_header_stat_wifi_off),
                     count = wifiBlockedCount,
                     accent = if (wifiBlockedCount > 0) BlockedRed else primaryColor,
                     modifier = Modifier.weight(1f)
                 )
                 StatMetricTile(
-                    label = "DATA OFF",
+                    label = stringResource(R.string.firewall_header_stat_data_off),
                     count = dataBlockedCount,
                     accent = if (dataBlockedCount > 0) BlockedRed else primaryColor,
                     modifier = Modifier.weight(1f)
                 )
                 StatMetricTile(
-                    label = "ADBLOCK",
+                    label = stringResource(R.string.firewall_header_stat_adblock),
                     count = blockedAdsCount.toInt(),
                     accent = if (isAdBlockerEnabled) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -364,10 +389,11 @@ fun FirewallHeaderCard(
 
             // 5. Three Equal Quick Action Pills: Connection Band | DNS | Website Rules (Blocked)
             val conciseConnectionLabel = when (connectionDetails.activeNetworkType) {
-                ActiveNetworkType.WIFI -> connectionDetails.wifiBandLabel ?: "Wi-Fi"
-                ActiveNetworkType.MOBILE_DATA -> "Mobile"
-                ActiveNetworkType.OTHER -> "Active"
-                ActiveNetworkType.NONE -> "Offline"
+                ActiveNetworkType.WIFI -> connectionDetails.wifiBandLabel
+                    ?: stringResource(R.string.firewall_header_connection_wifi)
+                ActiveNetworkType.MOBILE_DATA -> stringResource(R.string.firewall_header_connection_mobile)
+                ActiveNetworkType.OTHER -> stringResource(R.string.firewall_header_connection_active)
+                ActiveNetworkType.NONE -> stringResource(R.string.firewall_header_connection_offline)
             }
 
             Row(
@@ -450,11 +476,11 @@ fun FirewallHeaderCard(
                             Text(
                                 text = when {
                                     isGlobalWifiBlocked && isHotspotProxyActive ->
-                                        "Global Wi-Fi Lock & Hotspot Proxy Active"
+                                        stringResource(R.string.firewall_header_hotspot_lock_proxy)
                                     isGlobalWifiBlocked ->
-                                        "Global Wi-Fi Lock Active • All app Wi-Fi blocked"
+                                        stringResource(R.string.firewall_header_hotspot_lock)
                                     else ->
-                                        "Hotspot Proxy Sharing Active"
+                                        stringResource(R.string.firewall_header_hotspot_proxy)
                                 },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = alertColor,
@@ -464,7 +490,7 @@ fun FirewallHeaderCard(
                         }
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Open Hotspot and Wi-Fi automation",
+                            contentDescription = stringResource(R.string.firewall_header_cd_open_hotspot),
                             tint = alertColor,
                             modifier = Modifier.size(16.dp)
                         )
@@ -491,16 +517,21 @@ fun FirewallHeaderCard(
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                    contentDescription = "Open VPN",
+                    contentDescription = stringResource(R.string.firewall_header_cd_open_vpn),
                     tint = vpnAccent,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (isVpnGuardActive) {
-                        "VPN • ${vpnGuardProfileLabel.ifBlank { "WireGuard & WARP" }} Active"
+                        stringResource(
+                            R.string.firewall_header_vpn_active,
+                            vpnGuardProfileLabel.ifBlank {
+                                stringResource(R.string.firewall_header_vpn_default_profile)
+                            }
+                        )
                     } else {
-                        "VPN • WireGuard & WARP"
+                        stringResource(R.string.firewall_header_vpn_idle)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isVpnGuardActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -533,7 +564,11 @@ fun FirewallHeaderCard(
             if (!isFirewallActive && (wifiBlockedCount > 0 || dataBlockedCount > 0)) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "${wifiBlockedCount + dataBlockedCount} rule(s) queued across $totalAppsCount apps — turn on Firewall to apply.",
+                    text = stringResource(
+                        R.string.firewall_header_queued_rules,
+                        wifiBlockedCount + dataBlockedCount,
+                        totalAppsCount
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = primaryColor
                 )
@@ -744,9 +779,15 @@ private fun LiveMonitorStripCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val speedText =
-                "↓ ${formatSpeedBytesPerSec(liveTelemetry.downloadBytesPerSec)}  ↑ ${formatSpeedBytesPerSec(liveTelemetry.uploadBytesPerSec)}"
-            val usageText = "${formatDataBytes(liveTelemetry.todayTotalBytes)} Today"
+            val speedText = stringResource(
+                R.string.firewall_header_speed,
+                formatSpeedBytesPerSec(liveTelemetry.downloadBytesPerSec),
+                formatSpeedBytesPerSec(liveTelemetry.uploadBytesPerSec)
+            )
+            val usageText = stringResource(
+                R.string.firewall_header_usage_today,
+                formatDataBytes(liveTelemetry.todayTotalBytes)
+            )
             Text(
                 text = speedText,
                 style = MaterialTheme.typography.labelMedium,

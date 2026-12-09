@@ -64,12 +64,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.aistudio.netgate.BuildConfig
+import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.AppUpdateStatus
 import com.aistudio.netgate.data.model.AppUpdateUiState
@@ -201,13 +203,13 @@ fun FirewallSettingsSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Settings",
+                            text = stringResource(R.string.firewall_settings_sheet_title),
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Appearance, background controls & protection",
+                            text = stringResource(R.string.firewall_settings_sheet_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -216,7 +218,7 @@ fun FirewallSettingsSheet(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     SettingsStatusPill(
-                        label = "v${BuildConfig.VERSION_NAME}",
+                        label = stringResource(R.string.firewall_settings_version_prefix, BuildConfig.VERSION_NAME),
                         accent = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -227,13 +229,18 @@ fun FirewallSettingsSheet(
                 // SECTION 1: PERSONALIZATION & SYSTEM MENUS
                 // ─────────────────────────────────────────────────────────────
                 SettingsSectionHeader(
-                    title = "Personalization & System",
+                    title = stringResource(R.string.firewall_settings_section_personalization),
                     icon = Icons.Rounded.Palette
                 )
 
                 SettingsAccordionCard(
-                    title = "Appearance",
-                    summary = "${preferences.themeMode.label} • ${preferences.themeStyle.title} • ${preferences.blurEngineStyle.title}",
+                    title = stringResource(R.string.firewall_settings_appearance_title),
+                    summary = stringResource(
+                        R.string.firewall_settings_appearance_summary,
+                        preferences.themeMode.label,
+                        preferences.themeStyle.title,
+                        preferences.blurEngineStyle.title
+                    ),
                     icon = Icons.Rounded.Palette,
                     statusLabel = preferences.themeStyle.badgeLabel,
                     expanded = appearanceExpanded,
@@ -260,11 +267,14 @@ fun FirewallSettingsSheet(
                 val hapticsActive = preferences.hapticFeedbackEnabled &&
                     preferences.hapticFeedbackStrength != HapticFeedbackStrength.OFF
                 SettingsAccordionCard(
-                    title = "Haptic Feedback",
+                    title = stringResource(R.string.firewall_settings_haptic_title),
                     summary = if (hapticsActive) {
-                        "Strength: ${preferences.hapticFeedbackStrength.title} • Tactile pulses active"
+                        stringResource(
+                            R.string.firewall_settings_haptic_summary_active,
+                            preferences.hapticFeedbackStrength.title
+                        )
                     } else {
-                        "Tactile pulses muted"
+                        stringResource(R.string.firewall_settings_haptic_summary_muted)
                     },
                     icon = Icons.Rounded.Vibration,
                     iconAccent = if (hapticsActive) {
@@ -272,7 +282,11 @@ fun FirewallSettingsSheet(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    statusLabel = if (hapticsActive) preferences.hapticFeedbackStrength.title else "Off",
+                    statusLabel = if (hapticsActive) {
+                        preferences.hapticFeedbackStrength.title
+                    } else {
+                        stringResource(R.string.firewall_settings_off)
+                    },
                     statusAccent = if (hapticsActive) {
                         EmeraldPrimary
                     } else {
@@ -302,15 +316,15 @@ fun FirewallSettingsSheet(
                     isIgnoringBatteryOptimizations
                 ).count { it }
                 SettingsAccordionCard(
-                    title = "Background & System",
-                    summary = "Status Bar Speed Icon • Exclude from Recents • Background & Battery",
+                    title = stringResource(R.string.firewall_settings_background_system_title),
+                    summary = stringResource(R.string.firewall_settings_background_system_summary),
                     icon = Icons.Rounded.Tune,
                     iconAccent = if (isIgnoringBatteryOptimizations) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         WarningAmber
                     },
-                    statusLabel = "$systemActiveCount/3",
+                    statusLabel = stringResource(R.string.firewall_settings_system_active_count, systemActiveCount),
                     statusAccent = if (isIgnoringBatteryOptimizations) {
                         EmeraldPrimary
                     } else {
@@ -340,7 +354,7 @@ fun FirewallSettingsSheet(
                             // SECTION 2: FIREWALL & MONITORING
                             // ─────────────────────────────────────────────────────────────
                             SettingsSectionHeader(
-                                title = "Firewall & Monitoring",
+                                title = stringResource(R.string.firewall_settings_section_firewall_monitoring),
                                 icon = Icons.Rounded.Shield
                             )
 
@@ -350,19 +364,31 @@ fun FirewallSettingsSheet(
                                 preferences.isDeepMonitorEnabled
                             ).count { it }
                             val monitorSummaryParts = buildList {
-                                if (preferences.showSystemApps) add("System")
-                                if (preferences.showOfflineApps) add("Offline")
-                                if (preferences.isDeepMonitorEnabled) add("Deep Monitor")
+                                if (preferences.showSystemApps) {
+                                    add(stringResource(R.string.firewall_settings_monitor_item_system))
+                                }
+                                if (preferences.showOfflineApps) {
+                                    add(stringResource(R.string.firewall_settings_monitor_item_offline))
+                                }
+                                if (preferences.isDeepMonitorEnabled) {
+                                    add(stringResource(R.string.firewall_settings_monitor_item_deep))
+                                }
                             }
                             SettingsAccordionCard(
-                                title = "App Visibility & Monitor",
+                                title = stringResource(R.string.firewall_settings_app_visibility_title),
                                 summary = if (monitorSummaryParts.isEmpty()) {
-                                    "User internet apps • Deep Monitor off"
+                                    stringResource(R.string.firewall_settings_app_visibility_summary_off)
                                 } else {
-                                    monitorSummaryParts.joinToString(" • ") + " enabled"
+                                    stringResource(
+                                        R.string.firewall_settings_app_visibility_summary_enabled,
+                                        monitorSummaryParts.joinToString(" • ")
+                                    )
                                 },
                                 icon = Icons.Rounded.Shield,
-                                statusLabel = "$enabledMonitorCount/3 On",
+                                statusLabel = stringResource(
+                                    R.string.firewall_settings_monitor_active_count,
+                                    enabledMonitorCount
+                                ),
                                 statusAccent = if (enabledMonitorCount > 0) {
                                     EmeraldPrimary
                                 } else {
@@ -375,8 +401,8 @@ fun FirewallSettingsSheet(
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     CompactSwitchRow(
-                                        title = "Show System Apps",
-                                        summary = "Include pre-installed Android system apps",
+                                        title = stringResource(R.string.firewall_settings_show_system_apps_title),
+                                        summary = stringResource(R.string.firewall_settings_show_system_apps_summary),
                                         checked = preferences.showSystemApps,
                                         icon = Icons.Rounded.Android,
                                         onCheckedChange = onToggleShowSystemApps,
@@ -384,8 +410,8 @@ fun FirewallSettingsSheet(
                                     )
                                     SettingsCardDivider()
                                     CompactSwitchRow(
-                                        title = "Show Offline Apps",
-                                        summary = "Include apps without INTERNET permission",
+                                        title = stringResource(R.string.firewall_settings_show_offline_apps_title),
+                                        summary = stringResource(R.string.firewall_settings_show_offline_apps_summary),
                                         checked = preferences.showOfflineApps,
                                         icon = Icons.Rounded.WifiOff,
                                         onCheckedChange = onToggleShowOfflineApps,
@@ -393,9 +419,9 @@ fun FirewallSettingsSheet(
                                     )
                                     SettingsCardDivider()
                                     CompactSwitchRow(
-                                        title = "Deep Site & Region Monitor",
-                                        summary = "Log contacted domains & GeoIP in Room",
-                                        expandedDescription = "Logs contacted domains, GeoIP countries, Rx/Tx byte counters, and threat scores locally in Room database.",
+                                        title = stringResource(R.string.firewall_settings_deep_monitor_title),
+                                        summary = stringResource(R.string.firewall_settings_deep_monitor_summary),
+                                        expandedDescription = stringResource(R.string.firewall_settings_deep_monitor_description),
                                         checked = preferences.isDeepMonitorEnabled,
                                         icon = Icons.Rounded.Public,
                                         onCheckedChange = onToggleDeepMonitor,
@@ -407,14 +433,18 @@ fun FirewallSettingsSheet(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             SettingsAccordionCard(
-                                title = "Blocking Priority",
+                                title = stringResource(R.string.firewall_settings_blocking_priority_title),
                                 summary = if (preferences.firewallPriority) {
-                                    "App blocks enforced by the kernel sinkhole"
+                                    stringResource(R.string.firewall_settings_blocking_priority_summary_on)
                                 } else {
-                                    "DNS & ad filtering kept, app blocks best-effort"
+                                    stringResource(R.string.firewall_settings_blocking_priority_summary_off)
                                 },
                                 icon = Icons.Rounded.Block,
-                                statusLabel = if (preferences.firewallPriority) "Blocks First" else "Filters First",
+                                statusLabel = if (preferences.firewallPriority) {
+                                    stringResource(R.string.firewall_settings_blocks_first)
+                                } else {
+                                    stringResource(R.string.firewall_settings_filters_first)
+                                },
                                 statusAccent = if (preferences.firewallPriority) {
                                     EmeraldPrimary
                                 } else {
@@ -426,9 +456,9 @@ fun FirewallSettingsSheet(
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     CompactSwitchRow(
-                                        title = "Block Apps Before Filtering",
-                                        summary = "Blocked apps are cut off at the VPN route level",
-                                        expandedDescription = "Android gives a VPN session to one app set at a time. With this on, the tunnel carries only the apps you blocked, so their traffic is rejected even over raw IPs, QUIC or DoH. While it is on, DNS ad & website filtering is paused because that needs every app's DNS. Turn it off to keep filtering and enforce app blocks through DNS and the local proxy instead.",
+                                        title = stringResource(R.string.firewall_settings_block_before_filter_title),
+                                        summary = stringResource(R.string.firewall_settings_block_before_filter_summary),
+                                        expandedDescription = stringResource(R.string.firewall_settings_block_before_filter_description),
                                         checked = preferences.firewallPriority,
                                         icon = Icons.Rounded.Block,
                                         onCheckedChange = onToggleFirewallPriority,
@@ -440,8 +470,8 @@ fun FirewallSettingsSheet(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             SettingsAccordionCard(
-                                title = "Always-on VPN",
-                                summary = "Keep filtering up after a reboot or crash",
+                                title = stringResource(R.string.firewall_settings_always_on_title),
+                                summary = stringResource(R.string.firewall_settings_always_on_summary),
                                 icon = Icons.Rounded.Shield,
                                 expanded = alwaysOnExpanded,
                                 onToggleExpand = { alwaysOnExpanded = !alwaysOnExpanded },
@@ -455,7 +485,7 @@ fun FirewallSettingsSheet(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Android's Always-on VPN asks the system to keep NetGate's VPN running after a reboot and reconnect it when the network changes. Turn it on for NetGate in the system VPN settings; NetGate itself does not need to be open.",
+                                        text = stringResource(R.string.firewall_settings_always_on_body),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -490,7 +520,7 @@ fun FirewallSettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Open System VPN Settings",
+                                            text = stringResource(R.string.firewall_settings_open_system_vpn),
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -502,13 +532,13 @@ fun FirewallSettingsSheet(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             SettingsAccordionCard(
-                                title = "Banking-Safe Architecture",
-                                summary = "Zero Accessibility • Local VPN sinkhole",
+                                title = stringResource(R.string.firewall_settings_banking_title),
+                                summary = stringResource(R.string.firewall_settings_banking_summary),
                                 icon = Icons.Rounded.VerifiedUser,
                                 iconAccent = EmeraldPrimary,
                                 tintColor = EmeraldPrimary.copy(alpha = 0.10f),
                                 borderAccent = EmeraldPrimary.copy(alpha = 0.65f),
-                                statusLabel = "Verified",
+                                statusLabel = stringResource(R.string.firewall_settings_verified),
                                 statusAccent = EmeraldPrimary,
                                 expanded = architectureExpanded,
                                 onToggleExpand = { architectureExpanded = !architectureExpanded },
@@ -522,12 +552,12 @@ fun FirewallSettingsSheet(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "• Zero Accessibility Services: NetGate never requests Accessibility permissions, screen overlays, or root access, so banking and payment apps remain unaffected.",
+                                        text = stringResource(R.string.firewall_settings_banking_zero_accessibility),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "• Local VPN Sinkhole: Only blocked apps are routed into the local sinkhole on the active network (Wi-Fi or Mobile Data), keeping allowed apps at full native speed. Android allows one active VPN at a time.",
+                                        text = stringResource(R.string.firewall_settings_banking_local_sinkhole),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -540,15 +570,19 @@ fun FirewallSettingsSheet(
                             // SECTION 3: PROTECTION, LOGS & UPDATES
                             // ─────────────────────────────────────────────────────────────
                             SettingsSectionHeader(
-                                title = "Protection, Logs & Updates",
+                                title = stringResource(R.string.firewall_settings_section_protection_logs),
                                 icon = Icons.Rounded.Terminal
                             )
 
                             SettingsAccordionCard(
-                                title = "Diagnostics & Crash Logs",
-                                summary = "Handshake, bypass & crash telemetry",
+                                title = stringResource(R.string.firewall_settings_diagnostics_title),
+                                summary = stringResource(R.string.firewall_settings_diagnostics_summary),
                                 icon = Icons.Rounded.Terminal,
-                                statusLabel = if (vpnDpiLogsCount > 0) "$vpnDpiLogsCount logs" else "Live",
+                                statusLabel = if (vpnDpiLogsCount > 0) {
+                                    stringResource(R.string.firewall_settings_logs_count, vpnDpiLogsCount)
+                                } else {
+                                    stringResource(R.string.firewall_settings_live)
+                                },
                                 expanded = logsExpanded,
                                 onToggleExpand = { logsExpanded = !logsExpanded },
                                 modifier = Modifier.testTag("settings_diagnostics_logs_card"),
@@ -561,7 +595,7 @@ fun FirewallSettingsSheet(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Inspect real-time WireGuard/VPN Guard handshakes, Firewall TUN events, QUIC downgrades, DPI packet split telemetry, and any crash recorded by NetGate. Copy an entry to share it for troubleshooting.",
+                                        text = stringResource(R.string.firewall_settings_diagnostics_body),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -585,9 +619,12 @@ fun FirewallSettingsSheet(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = if (vpnDpiLogsCount > 0) {
-                                                "Open Diagnostics Logs ($vpnDpiLogsCount)"
+                                                stringResource(
+                                                    R.string.firewall_settings_open_diagnostics_logs_count,
+                                                    vpnDpiLogsCount
+                                                )
                                             } else {
-                                                "Open Diagnostics Logs"
+                                                stringResource(R.string.firewall_settings_open_diagnostics_logs)
                                             },
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
@@ -610,7 +647,7 @@ fun FirewallSettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Run in-app self-test",
+                                            text = stringResource(R.string.firewall_settings_run_self_test),
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -620,11 +657,15 @@ fun FirewallSettingsSheet(
                             }
 
                             SettingsAccordionCard(
-                                title = "App Lock",
-                                summary = "Require biometric or device credential to open NetGate",
+                                title = stringResource(R.string.firewall_settings_app_lock_title),
+                                summary = stringResource(R.string.firewall_settings_app_lock_summary),
                                 icon = Icons.Rounded.Lock,
                                 iconAccent = MaterialTheme.colorScheme.primary,
-                                statusLabel = if (appLockProtected) "Enabled" else "Disabled",
+                                statusLabel = if (appLockProtected) {
+                                    stringResource(R.string.firewall_settings_enabled)
+                                } else {
+                                    stringResource(R.string.firewall_settings_disabled)
+                                },
                                 statusAccent = if (appLockProtected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 expanded = appLockExpanded,
                                 onToggleExpand = { appLockExpanded = !appLockExpanded },
@@ -638,13 +679,27 @@ fun FirewallSettingsSheet(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Status: ${if (appLockProtected) "Enabled" else "Disabled"}",
+                                                                                    text = stringResource(
+                                                R.string.firewall_settings_app_lock_status,
+                                                if (appLockProtected) {
+                                                    stringResource(R.string.firewall_settings_enabled)
+                                                } else {
+                                                    stringResource(R.string.firewall_settings_disabled)
+                                                }
+                                            ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.testTag("settings_app_lock_status")
                                     )
                                     Text(
-                                        text = "Biometric/device credential: ${if (appLockBiometricAvailable) "Available" else "Unavailable"}",
+                                                                                    text = stringResource(
+                                                R.string.firewall_settings_app_lock_biometric,
+                                                if (appLockBiometricAvailable) {
+                                                    stringResource(R.string.firewall_settings_available)
+                                                } else {
+                                                    stringResource(R.string.firewall_settings_unavailable)
+                                                }
+                                            ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -663,7 +718,7 @@ fun FirewallSettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Open App Lock Settings",
+                                            text = stringResource(R.string.firewall_settings_open_app_lock),
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -677,11 +732,11 @@ fun FirewallSettingsSheet(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             SettingsAccordionCard(
-                                title = "Kill Switch, Backup & Automation",
-                                summary = "Auto-reconnect, trusted Wi-Fi & AES-256 backup",
+                                title = stringResource(R.string.firewall_settings_advanced_title),
+                                summary = stringResource(R.string.firewall_settings_advanced_summary),
                                 icon = Icons.Rounded.Security,
                                 iconAccent = MaterialTheme.colorScheme.secondary,
-                                statusLabel = "Suite",
+                                statusLabel = stringResource(R.string.firewall_settings_suite),
                                 statusAccent = MaterialTheme.colorScheme.secondary,
                                 expanded = protectionExpanded,
                                 onToggleExpand = { protectionExpanded = !protectionExpanded },
@@ -695,7 +750,7 @@ fun FirewallSettingsSheet(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Configure Android VPN Kill Switch, trusted Wi-Fi automation rules, and encrypted AES-256 rule export & restore.",
+                                        text = stringResource(R.string.firewall_settings_advanced_body),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -715,14 +770,14 @@ fun FirewallSettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Open Kill Switch & Backup",
+                                            text = stringResource(R.string.firewall_settings_open_kill_switch),
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(
-                                        text = "Settings file (JSON): per-app rules, website rules, filter lists and preferences. VPN profiles, usage history and hotspot client details are never included.",
+                                        text = stringResource(R.string.firewall_settings_file_note),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -742,7 +797,7 @@ fun FirewallSettingsSheet(
                                                 .testTag("settings_export_json_button")
                                         ) {
                                             Text(
-                                                text = "Export settings",
+                                                text = stringResource(R.string.firewall_settings_export),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -758,7 +813,7 @@ fun FirewallSettingsSheet(
                                                 .testTag("settings_import_json_button")
                                         ) {
                                             Text(
-                                                text = "Import settings",
+                                                text = stringResource(R.string.firewall_settings_import),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -778,16 +833,24 @@ fun FirewallSettingsSheet(
                                 else -> MaterialTheme.colorScheme.primary
                             }
                             val updateBadgeLabel = when (appUpdateState.status) {
-                                AppUpdateStatus.IDLE -> "v${BuildConfig.VERSION_NAME}"
-                                AppUpdateStatus.CHECKING -> "Checking…"
-                                AppUpdateStatus.UP_TO_DATE -> "Up to date"
-                                AppUpdateStatus.UPDATE_AVAILABLE -> appUpdateState.latestRelease?.tagName.orEmpty().ifBlank { "Update" }
-                                AppUpdateStatus.ERROR -> "Check failed"
+                                AppUpdateStatus.IDLE -> stringResource(
+                                    R.string.firewall_settings_version_prefix,
+                                    BuildConfig.VERSION_NAME
+                                )
+                                AppUpdateStatus.CHECKING -> stringResource(R.string.firewall_settings_checking)
+                                AppUpdateStatus.UP_TO_DATE -> stringResource(R.string.firewall_settings_up_to_date)
+                                AppUpdateStatus.UPDATE_AVAILABLE -> appUpdateState.latestRelease?.tagName.orEmpty()
+                                    .ifBlank { stringResource(R.string.firewall_settings_update) }
+                                AppUpdateStatus.ERROR -> stringResource(R.string.firewall_settings_check_failed)
                             }
 
                             SettingsAccordionCard(
-                                title = "About & Updates",
-                                summary = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                                title = stringResource(R.string.firewall_settings_about_title),
+                                summary = stringResource(
+                                    R.string.firewall_settings_about_summary,
+                                    BuildConfig.VERSION_NAME,
+                                    BuildConfig.VERSION_CODE
+                                ),
                                 icon = Icons.Rounded.SystemUpdate,
                                 iconAccent = updateAccent,
                                 borderAccent = if (appUpdateState.status == AppUpdateStatus.UPDATE_AVAILABLE) {
@@ -829,7 +892,11 @@ fun FirewallSettingsSheet(
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
-                                                        text = "${release.title} (${release.tagName})",
+                                                        text = stringResource(
+                                                            R.string.firewall_settings_release_title,
+                                                            release.title,
+                                                            release.tagName
+                                                        ),
                                                         style = MaterialTheme.typography.labelLarge,
                                                         color = MaterialTheme.colorScheme.onSurface,
                                                         maxLines = 1,
@@ -837,7 +904,14 @@ fun FirewallSettingsSheet(
                                                     )
                                                 }
                                                 val metaParts = buildList {
-                                                    if (release.publishedAt.isNotBlank()) add("Released ${release.publishedAt}")
+                                                    if (release.publishedAt.isNotBlank()) {
+                                                        add(
+                                                            stringResource(
+                                                                R.string.firewall_settings_released_on,
+                                                                release.publishedAt
+                                                            )
+                                                        )
+                                                    }
                                                     if (!release.apkName.isNullOrBlank()) {
                                                         val size = if (release.apkSizeBytes > 0L) " (${formatDataBytes(release.apkSizeBytes)})" else ""
                                                         add("${release.apkName}$size")
@@ -866,7 +940,10 @@ fun FirewallSettingsSheet(
 
                                     if (appUpdateState.lastCheckedAtMs > 0L) {
                                         Text(
-                                            text = "Last checked ${formatCheckedTime(appUpdateState.lastCheckedAtMs)}",
+                                            text = stringResource(
+                                                R.string.firewall_settings_last_checked,
+                                                formatCheckedTime(appUpdateState.lastCheckedAtMs)
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -901,9 +978,9 @@ fun FirewallSettingsSheet(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = if (appUpdateState.status == AppUpdateStatus.CHECKING) {
-                                                    "Checking…"
+                                                    stringResource(R.string.firewall_settings_checking)
                                                 } else {
-                                                    "Check Updates"
+                                                    stringResource(R.string.firewall_settings_check_updates)
                                                 },
                                                 style = MaterialTheme.typography.labelLarge,
                                                 maxLines = 1,
@@ -930,7 +1007,7 @@ fun FirewallSettingsSheet(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "Changelog",
+                                                text = stringResource(R.string.firewall_settings_changelog),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -957,9 +1034,15 @@ fun FirewallSettingsSheet(
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
                                                     text = if (!release.apkName.isNullOrBlank()) {
-                                                        "Download ${release.tagName} APK"
+                                                        stringResource(
+                                                            R.string.firewall_settings_download_apk,
+                                                            release.tagName
+                                                        )
                                                     } else {
-                                                        "Open Release ${release.tagName}"
+                                                        stringResource(
+                                                            R.string.firewall_settings_open_release,
+                                                            release.tagName
+                                                        )
                                                     },
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -986,9 +1069,12 @@ fun FirewallSettingsSheet(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 if (appUpdateState.isDownloadingUpdate) {
-                                                    "Downloading ${appUpdateState.downloadProgress}%"
+                                                    stringResource(
+                                                        R.string.firewall_settings_downloading,
+                                                        appUpdateState.downloadProgress
+                                                    )
                                                 } else {
-                                                    "Download & install update"
+                                                    stringResource(R.string.firewall_settings_download_install)
                                                 }
                                             )
                                         }
@@ -1021,7 +1107,7 @@ fun FirewallSettingsSheet(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "GitHub Repository (RanaGzzz/NetGate)",
+                                            text = stringResource(R.string.firewall_settings_github_repository),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1033,12 +1119,12 @@ fun FirewallSettingsSheet(
 
                             // Reset All App Rules Accordion Card
                             SettingsAccordionCard(
-                                title = "Reset All App Rules",
-                                summary = "Restore default Wi-Fi & Mobile Data access",
+                                title = stringResource(R.string.firewall_settings_reset_title),
+                                summary = stringResource(R.string.firewall_settings_reset_summary),
                                 icon = Icons.Rounded.DeleteSweep,
                                 iconAccent = MaterialTheme.colorScheme.error,
                                 borderAccent = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
-                                statusLabel = "Reset",
+                                statusLabel = stringResource(R.string.firewall_settings_reset_status),
                                 statusAccent = MaterialTheme.colorScheme.error,
                                 expanded = resetExpanded,
                                 onToggleExpand = { resetExpanded = !resetExpanded },
@@ -1052,7 +1138,7 @@ fun FirewallSettingsSheet(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Clears every per-app Wi-Fi and Mobile Data block rule immediately and restores full network access for all installed apps.",
+                                        text = stringResource(R.string.firewall_settings_reset_body),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1077,7 +1163,7 @@ fun FirewallSettingsSheet(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Reset All App Rules")
+                                        Text(stringResource(R.string.firewall_settings_reset_title))
                                     }
                                 }
                             }
