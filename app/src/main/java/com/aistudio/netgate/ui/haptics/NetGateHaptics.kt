@@ -136,8 +136,8 @@ class NetGateHapticsController(
 
             return when (cue) {
                 NetGateHapticCue.NAV_TAB -> HapticWaveformSpec(
-                    timingsMs = longArrayOf(0L, dur(12L)),
-                    amplitudes = intArrayOf(0, amp(170))
+                    timingsMs = longArrayOf(0L, dur(16L)),
+                    amplitudes = intArrayOf(0, amp(220))
                 )
                 NetGateHapticCue.CHIP_SELECT -> HapticWaveformSpec(
                     timingsMs = longArrayOf(0L, dur(9L)),
@@ -156,8 +156,8 @@ class NetGateHapticsController(
                     amplitudes = intArrayOf(0, amp(100))
                 )
                 NetGateHapticCue.CARD_TOUCH -> HapticWaveformSpec(
-                    timingsMs = longArrayOf(0L, dur(11L)),
-                    amplitudes = intArrayOf(0, amp(150))
+                    timingsMs = longArrayOf(0L, dur(15L)),
+                    amplitudes = intArrayOf(0, amp(220))
                 )
                 NetGateHapticCue.REORDER_STEP -> HapticWaveformSpec(
                     timingsMs = longArrayOf(0L, dur(11L)),
@@ -267,7 +267,9 @@ private fun dispatchPlatformHaptic(
     // Fallback for legacy devices or devices without Vibrator hardware
     val feedbackConstant = when (cue) {
         NetGateHapticCue.FIREWALL_POWER,
-        NetGateHapticCue.WARNING_REJECT -> android.view.HapticFeedbackConstants.LONG_PRESS
+        NetGateHapticCue.WARNING_REJECT,
+        NetGateHapticCue.NAV_TAB,
+        NetGateHapticCue.CARD_TOUCH -> android.view.HapticFeedbackConstants.LONG_PRESS
         else -> android.view.HapticFeedbackConstants.KEYBOARD_TAP
     }
     val performedView = runCatching { view.performHapticFeedback(feedbackConstant) }.getOrDefault(false)
@@ -298,7 +300,7 @@ private fun buildCompositionEffect(
 
     val steps: List<Triple<Int, Float, Int>> = when (cue) {
         NetGateHapticCue.NAV_TAB -> listOf(
-            Triple(VibrationEffect.Composition.PRIMITIVE_CLICK, amp(0.82f), 0)
+            Triple(VibrationEffect.Composition.PRIMITIVE_CLICK, amp(1.0f), 0)
         )
         NetGateHapticCue.CHIP_SELECT -> listOf(
             Triple(VibrationEffect.Composition.PRIMITIVE_TICK, amp(0.70f), 0)
@@ -320,7 +322,7 @@ private fun buildCompositionEffect(
             listOf(Triple(prim, amp(0.58f), 0))
         }
         NetGateHapticCue.CARD_TOUCH -> listOf(
-            Triple(VibrationEffect.Composition.PRIMITIVE_CLICK, amp(0.85f), 0)
+            Triple(VibrationEffect.Composition.PRIMITIVE_CLICK, amp(1.0f), 0)
         )
         NetGateHapticCue.REORDER_STEP -> listOf(
             Triple(VibrationEffect.Composition.PRIMITIVE_TICK, amp(0.82f), 0)
