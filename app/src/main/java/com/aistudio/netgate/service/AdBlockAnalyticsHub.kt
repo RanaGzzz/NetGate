@@ -173,7 +173,7 @@ object AdBlockAnalyticsHub {
         // A min-heap keeps the 512 lowest-hit entries in O(n + k log k) time instead of sorting
         // every remembered entry on the event path.
         val coldest = selectLowest(
-            items = entryHitMap.entries.toList(),
+            items = ArrayList(entryHitMap.entries),
             count = HIT_MAP_EVICT_COUNT,
             comparator = compareBy { it.value.get() }
         )
@@ -184,7 +184,7 @@ object AdBlockAnalyticsHub {
 
     private fun trimLowestDomains() {
         val toRemove = selectLowest(
-            items = blockedDomainMap.values.toList(),
+            items = ArrayList(blockedDomainMap.values),
             count = 512,
             comparator = compareBy { it.hits.get() }
         )
