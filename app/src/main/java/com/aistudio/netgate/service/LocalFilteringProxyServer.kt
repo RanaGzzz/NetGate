@@ -170,13 +170,16 @@ class LocalFilteringProxyServer(
         boundPort = port
 
         // Close every in-flight client so relay loops blocked in read() return immediately.
-        for (client in activeClients.toList()) {
+        // Copy into a fresh list via the collection constructor (not `toList()`, which has a
+        // size==1 fast path that calls `first()` on a separate snapshot and can throw
+        // NoSuchElementException under concurrent modification even on a CopyOnWriteArraySet).
+        for (client in ArrayList(activeClients)) {
             runCatching { client.close() }
         }
         activeClients.clear()
 
         // Same for the far side of a relay: an interrupted pump still sits in a socket read.
-        for (upstream in activeUpstreams.toList()) {
+        for (upstream in ArrayList(activeUpstreams)) {
             runCatching { upstream.close() }
         }
         activeUpstreams.clear()

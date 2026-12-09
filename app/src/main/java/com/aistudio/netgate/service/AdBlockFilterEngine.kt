@@ -1222,7 +1222,7 @@ object AdBlockFilterEngine {
     fun closeDohConnections() {
         if (!dohClientCreated) return
         // Synchronous calls are not tracked by the dispatcher, so they are cancelled explicitly.
-        for (call in inFlightDohCalls.toList()) {
+        for (call in ArrayList(inFlightDohCalls)) {
             runCatching { call.cancel() }
         }
         inFlightDohCalls.clear()
