@@ -462,7 +462,8 @@ class NetGateUiFixesTest {
         composeRule.waitUntil(2_000L) { AppLogCollector.entries.value.size == 4 }
         val recorded = AppLogCollector.entries.value
         assertEquals(4, recorded.size)
-        assertTrue(recorded.any { it.level == AppLogLevel.CRASH && (it.stackTrace?.contains("Test fatal crash") == true) })
+        assertTrue(recorded.any { it.level == AppLogLevel.CRASH && (it.stackTrace?.contains("IllegalStateException") == true) })
+        assertFalse(recorded.any { it.level == AppLogLevel.CRASH && (it.stackTrace?.contains("Test fatal crash") == true) })
 
         val parsed = AppLogCollector.parseThreadtimeLine("11-26 01:02:03.456  1234  5678 W NetGateVpn: DNS fallback triggered")
         assertNotNull(parsed)

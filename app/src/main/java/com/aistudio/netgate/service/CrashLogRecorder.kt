@@ -29,6 +29,7 @@ object CrashLogRecorder {
     private const val MAX_REPORTS = 5
     private const val MAX_DETAIL_CHARS = 8_000
     private const val EXCEPTION_PREFIX = "exception: "
+    private const val REDACTED_MESSAGE = "<redacted>"
 
     @Volatile
     private var installed = false
@@ -69,14 +70,10 @@ object CrashLogRecorder {
                 @Suppress("DEPRECATION")
                 val threadId = thread.id
                 appendLine("thread: ${thread.name} (id $threadId)")
-                appendLine("$EXCEPTION_PREFIX${throwable.javaClass.name}: ${throwable.message}")
+                appendLine("$EXCEPTION_PREFIX${throwable.javaClass.name}: $REDACTED_MESSAGE")
                 appendLine()
-                appendLine(throwable.stackTraceToString().take(MAX_DETAIL_CHARS))
-                throwable.cause?.let { cause ->
-                    appendLine()
-                    appendLine("Caused by: ${cause.javaClass.name}: ${cause.message}")
-                    appendLine(cause.stackTraceToString().take(MAX_DETAIL_CHARS))
-                }
+                appendLine(sanitizedStackTrace(throwable).take(MAX_DETAIL_CHARS))
+                // Nested causes and suppressed exceptions are rendered by sanitizedStackTrace().
             }
             val file = File(dir, "$FILE_PREFIX$now.txt")
             file.writeText(text)
@@ -84,12 +81,40 @@ object CrashLogRecorder {
             AppLogCollector.crash(
                 tag = "Crash",
                 title = "App crash: ${throwable.javaClass.simpleName}",
-                message = "${throwable.javaClass.name}: ${throwable.message ?: "Uncaught exception"} on ${thread.name}",
-                stackTrace = text,
+                message = "${throwable.javaClass.name}: $REDACTED_MESSAGE on ${thread.name}",
+                stackTrace = sanitizedStackTrace(throwable),
                 timestampMs = now
             )
             file
         }.getOrNull()
+    }
+
+    /**
+     * Renders a throwable without its exception messages, while preserving the exception type and
+     * useful stack frames. Nested causes and suppressed exceptions are included without messages.
+     */
+    internal fun sanitizedStackTrace(throwable: Throwable): String {
+        val builder = StringBuilder()
+        renderThrowable(builder, throwable, "", "")
+        return builder.toString().trimEnd()
+    }
+
+    private fun renderThrowable(
+        out: StringBuilder,
+        throwable: Throwable,
+        indent: String,
+        prefix: String
+    ) {
+        out.append(indent).append(prefix).append(throwable.javaClass.name).appendLine()
+        for (frame in throwable.stackTrace) {
+            out.append(indent).append("\tat ").append(frame.toString()).appendLine()
+        }
+        for (suppressed in throwable.suppressed) {
+            renderThrowable(out, suppressed, "$indent  ", "Suppressed: ")
+        }
+        throwable.cause?.let { cause ->
+            renderThrowable(out, cause, indent, "Caused by: ")
+        }
     }
 
     /** Stored crashes, newest first. */
