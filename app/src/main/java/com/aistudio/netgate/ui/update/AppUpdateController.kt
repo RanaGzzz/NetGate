@@ -149,7 +149,7 @@ class AppUpdateController(
             targetVersionCode = build.versionCode
         )
         if (sourceCheck.isFailure) {
-            SecurityEventLog.record("UPDATE_SOURCE_REJECTED", sourceCheck.exceptionOrNull()?.message ?: "invalid source")
+            SecurityEventLog.record("UPDATE_SOURCE_REJECTED", "invalid source")
             sendSnackbar(sourceCheck.exceptionOrNull()?.message ?: "Update source rejected")
             return
         }
@@ -163,7 +163,7 @@ class AppUpdateController(
             ApkDownloadInstaller.download(appContext, build.apkUrl, build.sha256) { progress ->
                 _state.value = _state.value.copy(downloadProgress = progress)
             }.onSuccess { file ->
-                SecurityEventLog.record("UPDATE_DOWNLOADED", build.apkUrl)
+                SecurityEventLog.record("UPDATE_DOWNLOADED", "update downloaded")
                 val install = ApkDownloadInstaller.install(appContext, file)
                 _state.value = _state.value.copy(
                     isDownloadingUpdate = false,
@@ -178,7 +178,7 @@ class AppUpdateController(
                     }
                 )
             }.onFailure { err ->
-                SecurityEventLog.record("UPDATE_DOWNLOAD_FAILED", err.message ?: "unknown")
+                SecurityEventLog.record("UPDATE_DOWNLOAD_FAILED", "download failed")
                 _state.value = _state.value.copy(
                     isDownloadingUpdate = false,
                     errorMessage = err.message

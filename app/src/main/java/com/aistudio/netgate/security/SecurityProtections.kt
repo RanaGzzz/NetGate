@@ -54,8 +54,10 @@ object SecurityEventLog {
     private const val PREFS = "netgate_security_audit"
     private const val KEY_EVENTS = "events"
     private val events = ArrayDeque<SecurityEvent>()
+    @Volatile
     private var appContext: android.content.Context? = null
 
+    @Synchronized
     fun init(context: android.content.Context) {
         appContext = context.applicationContext
         load()

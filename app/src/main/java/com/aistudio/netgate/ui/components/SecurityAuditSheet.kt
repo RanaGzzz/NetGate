@@ -55,7 +55,7 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
             Text("Security Audit Log", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                "Events are persisted locally and redacted of IPs, hostnames and packages.",
+                "Events are stored locally. Counts, statuses and timestamps remain. IPs, hostnames, packages, SSIDs and MAC addresses are redacted when recorded.",
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall
             )
             Spacer(modifier = Modifier.height(12.dp))

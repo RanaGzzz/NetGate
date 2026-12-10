@@ -70,6 +70,7 @@ object SelfTestReport {
         "\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}\\b",
         RegexOption.IGNORE_CASE
     )
+    private val URL = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
 
     private val ALLOWED_PACKAGE_PREFIXES = listOf(
         "com.aistudio.netgate.",
@@ -92,6 +93,7 @@ object SelfTestReport {
 
     /** Replaces anything that could identify a site, resolver or installed app. */
     fun redact(text: String): String = text
+        .replace(URL) { "<url>" }
         .replace(WIFI_IDENTITY) { match ->
             val label = match.groupValues[1].uppercase()
             val placeholder = if (label == "BSSID") "<bssid>" else "<ssid>"
