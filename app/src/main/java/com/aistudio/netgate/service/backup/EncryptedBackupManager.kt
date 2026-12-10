@@ -8,9 +8,13 @@ import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.AppTimerEntity
 import com.aistudio.netgate.data.local.FirewallPreferences
+import androidx.room.withTransaction
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.VpnGuardProfileEntity
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
+import com.aistudio.netgate.data.local.WebsiteRuleType
+import com.aistudio.netgate.data.model.VpnGuardProviderType
+import com.aistudio.netgate.data.model.VpnGuardRoutingMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -37,6 +41,18 @@ object EncryptedBackupManager {
     private const val KEY_BITS = 256
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
+    private const val MIN_MTU = 576
+    private const val MAX_MTU = 65535
+
+    private val VPN_PROVIDER_TYPES = VpnGuardProviderType.entries.map { it.name }.toSet()
+    private val VPN_ROUTING_MODES = VpnGuardRoutingMode.entries.map { it.name }.toSet()
+
+    @Volatile
+    internal var forceTransactionFailureForTest: Boolean = false
+
+    /** Test-only entry point for malformed payloads; uses the production encryption format. */
+    internal fun encryptJsonForTest(json: String, password: CharArray): String =
+        encrypt(json.toByteArray(Charsets.UTF_8), password)
 
     data class BackupSummary(
         val appRules: Int = 0,
@@ -47,6 +63,258 @@ object EncryptedBackupManager {
         val settings: Int = 0,
         val advancedSettings: Int = 0
     )
+
+    private data class ParsedBackup(
+        val settings: Map<String, String>?,
+        val advancedSettings: Map<String, String>?,
+        val appRules: List<AppNetworkRuleEntity>?,
+        val websiteRules: List<WebsiteRuleEntity>?,
+        val timers: List<AppTimerEntity>?,
+        val filterLists: List<AdFilterListEntity>?,
+        val vpnProfiles: List<VpnGuardProfileEntity>?
+    )
+
+    private fun parseBackup(root: JSONObject): ParsedBackup {
+        val settings = root.requireObjectSection("settings")?.strictStringMap("settings")
+        val advancedSettings =
+            root.requireObjectSection("advancedSettings")?.strictStringMap("advancedSettings")
+
+        val appRules = root.requireArraySection("appRules")?.let { array ->
+            ArrayList<AppNetworkRuleEntity>(array.length()).apply {
+                for (i in 0 until array.length()) {
+                    val obj = array.requireObjectAt(i, "appRules")
+                    add(
+                        AppNetworkRuleEntity(
+                            packageName = obj.requiredString("packageName", "appRules"),
+                            blockWifi = obj.optionalBoolean("blockWifi", "appRules", false),
+                            blockMobileData = obj.optionalBoolean("blockMobileData", "appRules", false),
+                            updatedAt = obj.nonNegativeLong("updatedAt", "appRules", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }
+
+        val websiteRules = root.requireArraySection("websiteRules")?.let { array ->
+            ArrayList<WebsiteRuleEntity>(array.length()).apply {
+                for (i in 0 until array.length()) {
+                    val obj = array.requireObjectAt(i, "websiteRules")
+                    val ruleType = obj.optionalString("ruleType", "websiteRules", WebsiteRuleType.BLOCK)
+                    if (ruleType != WebsiteRuleType.BLOCK && ruleType != WebsiteRuleType.ALLOW) {
+                        invalidEntry("websiteRules")
+                    }
+                    add(
+                        WebsiteRuleEntity(
+                            domain = obj.requiredString("domain", "websiteRules"),
+                            ruleType = ruleType,
+                            isEnabled = obj.optionalBoolean("isEnabled", "websiteRules", true),
+                            createdAt = obj.nonNegativeLong("createdAt", "websiteRules", System.currentTimeMillis()),
+                            expiresAtMillis = obj.nonNegativeLong("expiresAtMillis", "websiteRules", 0L)
+                        )
+                    )
+                }
+            }
+        }
+
+        val timers = root.requireArraySection("timers")?.let { array ->
+            ArrayList<AppTimerEntity>(array.length()).apply {
+                for (i in 0 until array.length()) {
+                    val obj = array.requireObjectAt(i, "timers")
+                    add(
+                        AppTimerEntity(
+                            packageName = obj.requiredString("packageName", "timers"),
+                            blockWifiOnExpire = obj.optionalBoolean("blockWifiOnExpire", "timers", false),
+                            blockMobileDataOnExpire = obj.optionalBoolean("blockMobileDataOnExpire", "timers", false),
+                            durationMillis = obj.nonNegativeLong("durationMillis", "timers", 0L),
+                            expiresAtMillis = obj.nonNegativeLong("expiresAtMillis", "timers", 0L),
+                            createdAtMillis = obj.nonNegativeLong("createdAtMillis", "timers", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }
+
+        val filterLists = root.requireArraySection("filterLists")?.let { array ->
+            ArrayList<AdFilterListEntity>(array.length()).apply {
+                for (i in 0 until array.length()) {
+                    val obj = array.requireObjectAt(i, "filterLists")
+                    val id = obj.requiredString("id", "filterLists")
+                    add(
+                        AdFilterListEntity(
+                            id = id,
+                            title = obj.optionalString("title", "filterLists", id),
+                            description = obj.optionalString("description", "filterLists", ""),
+                            sourceUrl = obj.optionalString("sourceUrl", "filterLists", ""),
+                            category = obj.optionalString("category", "filterLists", "Custom"),
+                            isEnabled = obj.optionalBoolean("isEnabled", "filterLists", true),
+                            domainCount = obj.nonNegativeInt("domainCount", "filterLists", 0),
+                            lastSyncedAt = obj.nonNegativeLong("lastSyncedAt", "filterLists", 0L)
+                        )
+                    )
+                }
+            }
+        }
+
+        val vpnProfiles = root.requireArraySection("vpnProfiles")?.let { array ->
+            ArrayList<VpnGuardProfileEntity>(array.length()).apply {
+                for (i in 0 until array.length()) {
+                    val obj = array.requireObjectAt(i, "vpnProfiles")
+                    val id = obj.requiredString("id", "vpnProfiles")
+                    add(
+                        VpnGuardProfileEntity(
+                            id = id,
+                            name = obj.optionalString("name", "vpnProfiles", id),
+                            providerType = obj.optionalEnumName(
+                                "providerType",
+                                "vpnProfiles",
+                                VPN_PROVIDER_TYPES,
+                                VpnGuardProviderType.CUSTOM_WIREGUARD.name
+                            ),
+                            rawConfig = obj.optionalString("rawConfig", "vpnProfiles", ""),
+                            endpointHost = obj.optionalString("endpointHost", "vpnProfiles", ""),
+                            interfaceAddresses = obj.optionalString("interfaceAddresses", "vpnProfiles", ""),
+                            dnsServers = obj.optionalString("dnsServers", "vpnProfiles", "1.1.1.1"),
+                            mtu = obj.mtuValue("vpnProfiles"),
+                            routingMode = obj.optionalEnumName(
+                                "routingMode",
+                                "vpnProfiles",
+                                VPN_ROUTING_MODES,
+                                VpnGuardRoutingMode.WHOLE_SYSTEM.name
+                            ),
+                            targetPackagesCsv = obj.optionalString("targetPackagesCsv", "vpnProfiles", ""),
+                            createdAt = obj.nonNegativeLong("createdAt", "vpnProfiles", System.currentTimeMillis()),
+                            lastConnectedAt = obj.nonNegativeLong("lastConnectedAt", "vpnProfiles", 0L)
+                        )
+                    )
+                }
+            }
+        }
+
+        return ParsedBackup(
+            settings = settings,
+            advancedSettings = advancedSettings,
+            appRules = appRules,
+            websiteRules = websiteRules,
+            timers = timers,
+            filterLists = filterLists,
+            vpnProfiles = vpnProfiles
+        )
+    }
+
+    private fun JSONObject.requireArraySection(name: String): JSONArray? =
+        if (!has(name)) null else optJSONArray(name) ?: invalidSection(name)
+
+    private fun JSONObject.requireObjectSection(name: String): JSONObject? =
+        if (!has(name)) null else optJSONObject(name) ?: invalidSection(name)
+
+    private fun JSONArray.requireObjectAt(index: Int, section: String): JSONObject =
+        optJSONObject(index) ?: invalidEntry(section)
+
+    private fun invalidSection(name: String): Nothing =
+        throw IllegalArgumentException("Invalid backup section: $name")
+
+    private fun invalidEntry(section: String): Nothing =
+        throw IllegalArgumentException("Invalid backup entry in $section")
+
+    private inline fun <T> strictValue(section: String, block: () -> T): T =
+        try {
+            block()
+        } catch (_: org.json.JSONException) {
+            invalidEntry(section)
+        }
+
+    private fun JSONObject.strictString(field: String, section: String): String {
+        val value = strictValue(section) { get(field) }
+        if (value !is String) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.strictBoolean(field: String, section: String): Boolean {
+        val value = strictValue(section) { get(field) }
+        if (value !is Boolean) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.strictLong(field: String, section: String): Long {
+        val value = strictValue(section) { get(field) }
+        return when (value) {
+            is Int -> value.toLong()
+            is Long -> value
+            is Double -> {
+                if (!value.isFinite() || value % 1.0 != 0.0) invalidEntry(section)
+                if (value < Long.MIN_VALUE.toDouble() || value > Long.MAX_VALUE.toDouble()) {
+                    invalidEntry(section)
+                }
+                value.toLong()
+            }
+            else -> invalidEntry(section)
+        }
+    }
+
+    private fun JSONObject.strictInt(field: String, section: String): Int {
+        val value = strictLong(field, section)
+        if (value < Int.MIN_VALUE || value > Int.MAX_VALUE) invalidEntry(section)
+        return value.toInt()
+    }
+
+    private fun JSONObject.requiredString(field: String, section: String): String {
+        val value = strictString(field, section).trim()
+        if (value.isEmpty()) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.optionalString(field: String, section: String, default: String): String =
+        if (!has(field)) default else strictString(field, section)
+
+    private fun JSONObject.optionalBoolean(field: String, section: String, default: Boolean): Boolean =
+        if (!has(field)) default else strictBoolean(field, section)
+
+    private fun JSONObject.optionalLong(field: String, section: String, default: Long): Long =
+        if (!has(field)) default else strictLong(field, section)
+
+    private fun JSONObject.optionalInt(field: String, section: String, default: Int): Int =
+        if (!has(field)) default else strictInt(field, section)
+
+    private fun JSONObject.optionalEnumName(
+        field: String,
+        section: String,
+        allowed: Set<String>,
+        default: String
+    ): String {
+        val value = optionalString(field, section, default)
+        if (value !in allowed) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.nonNegativeLong(field: String, section: String, default: Long): Long {
+        val value = optionalLong(field, section, default)
+        if (value < 0L) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.nonNegativeInt(field: String, section: String, default: Int): Int {
+        val value = optionalInt(field, section, default)
+        if (value < 0) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.mtuValue(section: String): Int {
+        val value = optionalInt("mtu", section, 1280)
+        if (value !in MIN_MTU..MAX_MTU) invalidEntry(section)
+        return value
+    }
+
+    private fun JSONObject.strictStringMap(section: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val iterator = keys()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            val value = strictString(key, section)
+            if (key.isBlank()) invalidEntry(section)
+            out[key] = value
+        }
+        return out
+    }
 
     suspend fun export(context: Context, password: CharArray): Result<String> =
         withContext(Dispatchers.IO) {
@@ -170,124 +438,86 @@ object EncryptedBackupManager {
                 val root = JSONObject(String(plain, Charsets.UTF_8))
                 val db = NetGateDatabase.getInstance(appContext)
 
-                val settings = root.optJSONObject("settings")
-                if (settings != null) {
-                    FirewallPreferences(appContext).importRawSnapshot(settings.toStringMap())
-                }
-                val advanced = root.optJSONObject("advancedSettings")
-                if (advanced != null) {
-                    AdvancedPreferences(appContext).importRawSnapshot(advanced.toStringMap())
-                }
+                val parsed = parseBackup(root)
 
-                val appRules = root.optJSONArray("appRules") ?: JSONArray()
-                val appRuleEntities = ArrayList<AppNetworkRuleEntity>(appRules.length())
-                for (i in 0 until appRules.length()) {
-                    val obj = appRules.optJSONObject(i) ?: continue
-                    val pkg = obj.optString("packageName").trim()
-                    if (pkg.isEmpty()) continue
-                    appRuleEntities += AppNetworkRuleEntity(
-                        packageName = pkg,
-                        blockWifi = obj.optBoolean("blockWifi", false),
-                        blockMobileData = obj.optBoolean("blockMobileData", false),
-                        updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                val firewallPrefs = FirewallPreferences(appContext)
+                val advancedPrefs = AdvancedPreferences(appContext)
+                val firewallSnapshot = firewallPrefs.exportRawSnapshot()
+                val advancedSnapshot = advancedPrefs.exportRawSnapshot()
+
+                val settings = parsed.settings
+                val advanced = parsed.advancedSettings
+                val settingsApplied = settings != null
+                val advancedApplied = advanced != null
+
+                try {
+                    if (settings != null) {
+                        firewallPrefs.importRawSnapshot(settings)
+                    }
+                    if (advanced != null) {
+                        advancedPrefs.importRawSnapshot(advanced)
+                    }
+
+                    db.withTransaction {
+                        if (forceTransactionFailureForTest) {
+                            throw IllegalStateException("forced transaction failure")
+                        }
+                        parsed.appRules?.let { rules ->
+                            db.appNetworkRuleDao().clearAllRules()
+                            if (rules.isNotEmpty()) {
+                                db.appNetworkRuleDao().upsertRules(rules)
+                            }
+                        }
+                        parsed.websiteRules?.let { rules ->
+                            db.websiteRuleDao().clearAllRules()
+                            if (rules.isNotEmpty()) {
+                                db.websiteRuleDao().upsertRules(rules)
+                            }
+                        }
+                        parsed.timers?.let { timers ->
+                            db.appTimerDao().clearAllTimers()
+                            if (timers.isNotEmpty()) {
+                                db.appTimerDao().upsertTimers(timers)
+                            }
+                        }
+                        parsed.filterLists?.let { lists ->
+                            val existingFilterIds = db.adFilterListDao().getAllFilterListsOnce().map { it.id }
+                            if (existingFilterIds.isNotEmpty()) {
+                                db.adFilterListDao().deleteFilterListsByIds(existingFilterIds)
+                            }
+                            if (lists.isNotEmpty()) {
+                                db.adFilterListDao().upsertFilterLists(lists)
+                            }
+                        }
+                        parsed.vpnProfiles?.let { profiles ->
+                            db.vpnGuardProfileDao().getAllProfilesOnce().forEach { profile ->
+                                db.vpnGuardProfileDao().deleteProfile(profile.id)
+                            }
+                            profiles.forEach { profile ->
+                                db.vpnGuardProfileDao().upsertProfile(profile)
+                            }
+                        }
+                    }
+
+                    BackupSummary(
+                        appRules = parsed.appRules?.size ?: 0,
+                        websiteRules = parsed.websiteRules?.size ?: 0,
+                        timers = parsed.timers?.size ?: 0,
+                        filterLists = parsed.filterLists?.size ?: 0,
+                        vpnProfiles = parsed.vpnProfiles?.size ?: 0,
+                        settings = settings?.size ?: 0,
+                        advancedSettings = advanced?.size ?: 0
                     )
-                }
-                if (appRuleEntities.isNotEmpty()) {
-                    db.appNetworkRuleDao().upsertRules(appRuleEntities)
-                }
-
-                val websiteRules = root.optJSONArray("websiteRules") ?: JSONArray()
-                val websiteEntities = ArrayList<WebsiteRuleEntity>(websiteRules.length())
-                for (i in 0 until websiteRules.length()) {
-                    val obj = websiteRules.optJSONObject(i) ?: continue
-                    val domain = obj.optString("domain").trim()
-                    if (domain.isEmpty()) continue
-                    websiteEntities += WebsiteRuleEntity(
-                        domain = domain,
-                        ruleType = obj.optString("ruleType", "BLOCK"),
-                        isEnabled = obj.optBoolean("isEnabled", true),
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        expiresAtMillis = obj.optLong("expiresAtMillis", 0L)
-                    )
-                }
-                if (websiteEntities.isNotEmpty()) {
-                    db.websiteRuleDao().upsertRules(websiteEntities)
+                } catch (t: Throwable) {
+                    if (settingsApplied) {
+                        runCatching { firewallPrefs.importRawSnapshot(firewallSnapshot) }
+                    }
+                    if (advancedApplied) {
+                        runCatching { advancedPrefs.importRawSnapshot(advancedSnapshot) }
+                    }
+                    throw t
                 }
 
-                val timers = root.optJSONArray("timers") ?: JSONArray()
-                val timerEntities = ArrayList<AppTimerEntity>(timers.length())
-                for (i in 0 until timers.length()) {
-                    val obj = timers.optJSONObject(i) ?: continue
-                    val pkg = obj.optString("packageName").trim()
-                    if (pkg.isEmpty()) continue
-                    timerEntities += AppTimerEntity(
-                        packageName = pkg,
-                        blockWifiOnExpire = obj.optBoolean("blockWifiOnExpire", false),
-                        blockMobileDataOnExpire = obj.optBoolean("blockMobileDataOnExpire", false),
-                        durationMillis = obj.optLong("durationMillis", 0L),
-                        expiresAtMillis = obj.optLong("expiresAtMillis", 0L),
-                        createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
-                    )
-                }
-                if (timerEntities.isNotEmpty()) {
-                    db.appTimerDao().upsertTimers(timerEntities)
-                }
-
-                val filterLists = root.optJSONArray("filterLists") ?: JSONArray()
-                val filterEntities = ArrayList<AdFilterListEntity>(filterLists.length())
-                for (i in 0 until filterLists.length()) {
-                    val obj = filterLists.optJSONObject(i) ?: continue
-                    val id = obj.optString("id").trim()
-                    if (id.isEmpty()) continue
-                    filterEntities += AdFilterListEntity(
-                        id = id,
-                        title = obj.optString("title", id),
-                        description = obj.optString("description", ""),
-                        sourceUrl = obj.optString("sourceUrl", ""),
-                        category = obj.optString("category", "Custom"),
-                        isEnabled = obj.optBoolean("isEnabled", true),
-                        domainCount = obj.optInt("domainCount", 0),
-                        lastSyncedAt = obj.optLong("lastSyncedAt", 0L)
-                    )
-                }
-                if (filterEntities.isNotEmpty()) {
-                    db.adFilterListDao().upsertFilterLists(filterEntities)
-                }
-
-                val vpnProfiles = root.optJSONArray("vpnProfiles") ?: JSONArray()
-                var vpnCount = 0
-                for (i in 0 until vpnProfiles.length()) {
-                    val obj = vpnProfiles.optJSONObject(i) ?: continue
-                    val id = obj.optString("id").trim()
-                    if (id.isEmpty()) continue
-                    db.vpnGuardProfileDao().upsertProfile(
-                        VpnGuardProfileEntity(
-                            id = id,
-                            name = obj.optString("name", id),
-                            providerType = obj.optString("providerType", "CUSTOM_WIREGUARD"),
-                            rawConfig = obj.optString("rawConfig", ""),
-                            endpointHost = obj.optString("endpointHost", ""),
-                            interfaceAddresses = obj.optString("interfaceAddresses", ""),
-                            dnsServers = obj.optString("dnsServers", "1.1.1.1"),
-                            mtu = obj.optInt("mtu", 1280),
-                            routingMode = obj.optString("routingMode", "WHOLE_SYSTEM"),
-                            targetPackagesCsv = obj.optString("targetPackagesCsv", ""),
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            lastConnectedAt = obj.optLong("lastConnectedAt", 0L)
-                        )
-                    )
-                    vpnCount++
-                }
-
-                BackupSummary(
-                    appRules = appRuleEntities.size,
-                    websiteRules = websiteEntities.size,
-                    timers = timerEntities.size,
-                    filterLists = filterEntities.size,
-                    vpnProfiles = vpnCount,
-                    settings = settings?.length() ?: 0,
-                    advancedSettings = advanced?.length() ?: 0
-                )
             }
         }
 
@@ -336,14 +566,4 @@ object EncryptedBackupManager {
         }
     }
 
-    private fun JSONObject.toStringMap(): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        val iterator = keys()
-        while (iterator.hasNext()) {
-            val key = iterator.next()
-            val value = optString(key, "")
-            if (key.isNotBlank()) out[key] = value
-        }
-        return out
-    }
 }
