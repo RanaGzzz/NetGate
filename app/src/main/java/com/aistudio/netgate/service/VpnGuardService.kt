@@ -30,25 +30,47 @@ class VpnGuardService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Static companion state survives a service instance recreation within the same process.
+        // Reset only the per-instance foreground/notification flags. pendingStop is deliberately
+        // preserved so a stop requested before (or during) recreation is not erased.
+        synchronized(stateLock) {
+            isForegroundStarted.set(false)
+            lastNotificationSignature = null
+        }
         AppLogCollector.onServiceStarted("VpnGuardService")
         createNotificationChannel(this)
         channelReady.set(true)
     }
 
+    /**
+     * Clears per-instance companion state except [pendingStop], which is preserved across
+     * recreation. Called from [onCreate] and from tests. Channel registration is left alone.
+     */
+    internal fun resetLifecycleState() {
+        synchronized(stateLock) {
+            isForegroundStarted.set(false)
+            lastNotificationSignature = null
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                if (!isForegroundStarted.get()) {
+                val needsPromotion = synchronized(stateLock) { !isForegroundStarted.get() }
+                if (needsPromotion) {
                     promoteForegroundSafely(buildNotification(this, VpnGuardManager.runtimeState.value))
                 }
-                pendingStop.set(false)
-                isForegroundStarted.set(false)
+                synchronized(stateLock) {
+                    pendingStop.set(false)
+                    isForegroundStarted.set(false)
+                }
                 VpnGuardManager.disconnectAsync(applicationContext, restoreFirewallIfPaused = false)
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_NOTIFICATION -> {
-                if (!isForegroundStarted.get()) {
+                val needsPromotion = synchronized(stateLock) { !isForegroundStarted.get() }
+                if (needsPromotion) {
                     promoteForegroundSafely(buildNotification(this, VpnGuardManager.runtimeState.value))
                 } else {
                     runCatching {
@@ -62,11 +84,13 @@ class VpnGuardService : Service() {
                 ensureChannel(this)
                 val notification = buildNotification(this, VpnGuardManager.runtimeState.value)
                 val promoted = promoteForegroundSafely(notification)
-                isForegroundStarted.set(promoted)
-                // startForeground always posts; make the first stats update render again.
-                lastNotificationSignature = null
-                if (pendingStop.getAndSet(false) || !promoted) {
-                    isForegroundStarted.set(false)
+                val wasPending = synchronized(stateLock) {
+                    isForegroundStarted.set(promoted)
+                    lastNotificationSignature = null
+                    pendingStop.getAndSet(false)
+                }
+                if (wasPending || !promoted) {
+                    synchronized(stateLock) { isForegroundStarted.set(false) }
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -97,8 +121,11 @@ class VpnGuardService : Service() {
 
     override fun onDestroy() {
         AppLogCollector.onServiceStopped("VpnGuardService")
-        isForegroundStarted.set(false)
-        pendingStop.set(false)
+        synchronized(stateLock) {
+            isForegroundStarted.set(false)
+            pendingStop.set(false)
+            lastNotificationSignature = null
+        }
         ServiceEventLog.record(
             LiveServiceId.VPN_GUARD,
             ServiceEventKind.STOPPED,
@@ -123,24 +150,43 @@ class VpnGuardService : Service() {
         private const val ACTION_STOP = "com.aistudio.netgate.action.VPN_GUARD_STOP"
         private const val ACTION_UPDATE_NOTIFICATION = "com.aistudio.netgate.action.VPN_GUARD_UPDATE"
 
+        private val stateLock = Any()
+
         private val isForegroundStarted = AtomicBoolean(false)
         private val pendingStop = AtomicBoolean(false)
 
         /** Guards the one-time channel registration; it used to run on every stats notification. */
         private val channelReady = AtomicBoolean(false)
 
+        // Test-only accessors for the companion state, so lifecycle tests can assert that a
+        // recreated service does not inherit stale values.
+        internal fun isForegroundStartedForTesting(): Boolean = isForegroundStarted.get()
+
+        internal fun isPendingStopForTesting(): Boolean = pendingStop.get()
+
+        internal fun lastNotificationSignatureForTesting(): String? = lastNotificationSignature
+
         /** Rendered text of the last posted notification; see [updateNotification]. */
         @Volatile
         private var lastNotificationSignature: String? = null
 
         private fun ensureChannel(context: Context) {
-            if (channelReady.get()) return
+            if (channelReady.get()) {
+                // The channel may have been deleted by the system; recreate it in that case.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    if (mgr?.getNotificationChannel(CHANNEL_ID) == null) {
+                        runCatching { createNotificationChannel(context) }
+                    }
+                }
+                return
+            }
             runCatching { createNotificationChannel(context) }
             channelReady.set(true)
         }
 
         fun start(context: Context) {
-            pendingStop.set(false)
+            synchronized(stateLock) { pendingStop.set(false) }
             val intent = Intent(context, VpnGuardService::class.java).apply {
                 action = ACTION_START
             }
@@ -155,12 +201,14 @@ class VpnGuardService : Service() {
 
         fun updateNotification(context: Context, state: VpnGuardRuntimeState) {
             if (state.connectionState != VpnGuardConnectionState.CONNECTED) return
-            if (!isForegroundStarted.get()) return
+            val signature = vpnGuardNotificationSignature(state)
+            synchronized(stateLock) {
+                if (!isForegroundStarted.get()) return
+                if (signature == lastNotificationSignature) return
+                lastNotificationSignature = signature
+            }
             // The tunnel stats loop calls this once a second; skip the rebuild when the rendered text
             // did not change (idle tunnel, or the same KB/MB bucket) and the notify() binder call with it.
-            val signature = vpnGuardNotificationSignature(state)
-            if (signature == lastNotificationSignature) return
-            lastNotificationSignature = signature
             runCatching {
                 ensureChannel(context)
                 val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -169,8 +217,12 @@ class VpnGuardService : Service() {
         }
 
         fun stop(context: Context) {
-            pendingStop.set(true)
-            if (isForegroundStarted.get()) {
+            val shouldStopService: Boolean
+            synchronized(stateLock) {
+                pendingStop.set(true)
+                shouldStopService = isForegroundStarted.get()
+            }
+            if (shouldStopService) {
                 runCatching {
                     context.stopService(Intent(context, VpnGuardService::class.java))
                 }
