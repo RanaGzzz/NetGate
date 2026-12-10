@@ -2598,13 +2598,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                         // Validate before anything is written: nothing changes until the user confirms.
             val policyCheck = SettingsImportValidator.validate(raw)
             if (policyCheck.isFailure) {
-                SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", policyCheck.exceptionOrNull()?.message ?: "invalid payload")
+                SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", "invalid payload")
                 _snackbarMessages.trySend(policyCheck.exceptionOrNull()?.message ?: "Settings import failed")
                 return@launch
             }
             val decoded = SettingsTransferCodec.decode(raw)
             if (decoded.isFailure) {
-                SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", decoded.exceptionOrNull()?.message ?: "decode failed")
+                SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", "decode failed")
                 _snackbarMessages.trySend(
                     decoded.exceptionOrNull()?.message ?: "Settings import failed"
                 )

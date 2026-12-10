@@ -164,6 +164,7 @@ fun FirewallSettingsSheet(
     selfTestScheduleEnabled: Boolean = false,
     onSelfTestScheduleToggle: (Boolean) -> Unit = {},
     onClearAllRules: () -> Unit,
+    onAppLockChanged: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -827,8 +828,10 @@ fun FirewallSettingsSheet(
                                         checked = biometricAppLock,
                                         icon = Icons.Rounded.Lock,
                                         onCheckedChange = { value ->
+                                            if (value && !appLockBiometricAvailable) return@CompactSwitchRow
                                             biometricAppLock = value
                                             BiometricAreaSettings.setProtected(context, "app_lock", value)
+                                            onAppLockChanged(value)
                                         },
                                         testTag = "biometric_area_app_lock"
                                     )

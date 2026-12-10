@@ -1,53 +1,73 @@
 package com.aistudio.netgate.security
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
 object BiometricEnrollmentChecker {
+
     private const val KEY_ALIAS = "netgate_biometric_enrollment"
 
+    /**
+     * Returns true when the biometric enrollment changed since the last check.
+     *
+     * The key is bound to the current enrollment: enrolling, removing or replacing a biometric
+     * invalidates it, so [Cipher.init] then throws [KeyPermanentlyInvalidatedException] instead
+     * of [UserNotAuthenticatedException]. The key requires authentication for every use, which is
+     * what makes enrollment invalidation apply; we never relax that requirement.
+     *
+     * Authentication has not necessarily happened when this is called (startup / resume), so the
+     * normal (unchanged) case surfaces as [UserNotAuthenticatedException] and is treated as
+     * "not changed". No exception message is logged: messages can carry device or profile detail.
+     */
     fun hasEnrollmentChanged(context: Context): Boolean {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val keyStore = runCatching {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        }.getOrNull() ?: return false
+
         if (!keyStore.containsAlias(KEY_ALIAS)) {
-            generateKey()
-            return false
+            return generateKey(keyStore).let { false }
         }
+
+        val key = runCatching {
+            keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        }.getOrNull() ?: return false
+
         return try {
-            val key = keyStore.getKey(KEY_ALIAS, null) as SecretKey
             val cipher = Cipher.getInstance("AES/CBC/PKCS7Padding")
             cipher.init(Cipher.ENCRYPT_MODE, key)
             false
-        } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
-            // Enrollment changed or was removed; regenerate for next check.
-            keyStore.deleteEntry(KEY_ALIAS)
-            generateKey()
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            runCatching { keyStore.deleteEntry(KEY_ALIAS) }
+            generateKey(keyStore)
             true
+        } catch (e: UserNotAuthenticatedException) {
+            false
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun generateKey() {
-        try {
+    private fun generateKey(keyStore: KeyStore): Boolean {
+        return runCatching {
             val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            val spec = KeyGenParameterSpec.Builder(
+            val spec = android.security.keystore.KeyGenParameterSpec.Builder(
                 KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
                 .setUserAuthenticationRequired(true)
+                .setInvalidatedByBiometricEnrollment(true)
                 .build()
             generator.init(spec)
             generator.generateKey()
-        } catch (_: Exception) {
-            // No biometric enrolled (or keystore unavailable): leave the key absent
-            // and treat enrollment as unchanged so the app keeps running.
-        }
+            true
+        }.getOrDefault(false)
     }
 }

@@ -190,6 +190,29 @@ import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquefiable
 import kotlinx.coroutines.launch
 
+@Composable
+internal fun LockSensitiveUiEffect(
+    isAppLocked: Boolean,
+    viewModel: FirewallViewModel,
+    onClearLocalDialogs: () -> Unit
+) {
+    LaunchedEffect(isAppLocked) {
+        if (isAppLocked) {
+            onClearLocalDialogs()
+            dismissLockedUi(viewModel)
+        }
+    }
+}
+
+internal fun dismissLockedUi(viewModel: FirewallViewModel) {
+    viewModel.dismissSettingsImport()
+    viewModel.closeSettings()
+    viewModel.closeConnectionInfo()
+    viewModel.closeChangelog()
+    viewModel.closeVpnDpiLogs()
+    viewModel.closeAppDetails()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FirewallScreen(
@@ -228,6 +251,14 @@ fun FirewallScreen(
     var isBackupRestoreDialogOpen by rememberSaveable { mutableStateOf(false) }
     var exportRulesPayload by rememberSaveable { mutableStateOf("") }
     var exportBackupPayload by rememberSaveable { mutableStateOf("") }
+    LockSensitiveUiEffect(isAppLocked, viewModel) {
+        showBackgroundSheet = false
+        showSelfTest = false
+        showSecurityAudit = false
+        isImportRulesDialogOpen = false
+        isExportRulesDialogOpen = false
+        isBackupRestoreDialogOpen = false
+    }
     LaunchedEffect(context, uiState.isSettingsOpen) {
         val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock") to
@@ -1636,6 +1667,10 @@ fun FirewallScreen(
                 }
             },
             onClearAllRules = viewModel::clearAllRules,
+            onAppLockChanged = { enabled ->
+                appLockAreaProtected = enabled
+                if (!enabled) viewModel.unlockApp()
+            },
             onDismiss = viewModel::closeSettings
         )
     }
@@ -1758,6 +1793,12 @@ fun FirewallScreen(
             onNotifyCopied = viewModel::notifyFilterLogAction
         )
     }
+
+    AppLockOverlay(
+        isAppLocked = isAppLocked,
+        context = context,
+        viewModel = viewModel
+    )
 }
 
 private fun resolveActiveNavTabId(
@@ -2156,7 +2197,7 @@ private fun AppsCollectionContent(
 }
 
 @Composable
-private fun AppLockOverlay(
+internal fun AppLockOverlay(
     isAppLocked: Boolean,
     context: android.content.Context,
     viewModel: com.aistudio.netgate.ui.FirewallViewModel
