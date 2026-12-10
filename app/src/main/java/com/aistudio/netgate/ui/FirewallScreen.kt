@@ -1602,7 +1602,8 @@ fun FirewallScreen(
                     val exportedFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         val reportText = com.aistudio.netgate.service.DiagnosticsReportBuilder.build(
                             logs = AppLogCollector.entries.value,
-                            selfTestResults = selfTestViewModel.results.value
+                            selfTestResults = selfTestViewModel.results.value,
+                            backdropCaptureSummary = com.aistudio.netgate.ui.visual.diagnostics.BackdropCaptureDiagnostics.summaryText()
                         )
                         AppLogCollector.exportDiagnosticsToCacheFile(context, reportText)
                     }

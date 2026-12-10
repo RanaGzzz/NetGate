@@ -27,4 +27,19 @@ class DiagnosticsReportBuilderTest {
         assertFalse(report.contains("example.com"))
         assertTrue(report.contains("NetGate v${BuildConfig.VERSION_NAME}"))
     }
+
+    @Test
+    fun `optional backdrop capture summary is included when provided`() {
+        val report = DiagnosticsReportBuilder.build(backdropCaptureSummary = "Backdrop summary text")
+
+        assertTrue(report.contains("Backdrop capture:"))
+        assertTrue(report.contains("Backdrop summary text"))
+    }
+
+    @Test
+    fun `backdrop capture section is omitted when not provided`() {
+        val report = DiagnosticsReportBuilder.build()
+
+        assertFalse(report.contains("Backdrop capture:"))
+    }
 }

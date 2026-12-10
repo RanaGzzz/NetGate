@@ -90,6 +90,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.util.Locale
@@ -197,7 +198,11 @@ internal fun ServicesTabContent(
 
     val reducedMotion = LocalReducedMotion.current
     val effectivePriority = LocalEffectivePerformancePriority.current
-    val animateMotion = !reducedMotion && effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY
+    val motionActive by rememberMotionActive(
+        !reducedMotion && effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY
+    )
+    val animateMotion = motionActive && !reducedMotion &&
+        effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY
     val infinite = rememberInfiniteTransition(label = "servicesMotion")
     val wavePhase by if (animateMotion) {
         infinite.animateFloat(

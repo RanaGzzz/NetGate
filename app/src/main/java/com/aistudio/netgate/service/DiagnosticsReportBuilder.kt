@@ -14,6 +14,7 @@ object DiagnosticsReportBuilder {
         logs: List<AppLogEntry> = emptyList(),
         selfTestResults: List<TestResult> = emptyList(),
         selfTestSummary: SelfTestRunSummary? = null,
+        backdropCaptureSummary: String? = null,
         nowMs: Long = System.currentTimeMillis()
     ): String {
         val failedNames = selfTestResults.filter { it.isFailing }.map { it.name }
@@ -39,6 +40,10 @@ object DiagnosticsReportBuilder {
             appendLine(AppLogCollector.deviceAndAppMetadata())
             appendLine("Generated: ${formatter.format(Date(nowMs))}")
             appendLine(selfTestLine)
+            if (!backdropCaptureSummary.isNullOrBlank()) {
+                appendLine("Backdrop capture:")
+                appendLine(backdropCaptureSummary)
+            }
             appendLine("=================================")
             appendLine(AppLogCollector.formatForExport(logs))
         }

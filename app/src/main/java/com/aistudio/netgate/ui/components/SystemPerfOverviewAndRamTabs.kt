@@ -100,6 +100,7 @@ import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -306,7 +307,8 @@ private fun CpuProcessHealthCard(
 @Composable
 private fun LivePillAndUpdated(perfState: SystemPerformanceState) {
     val reduced = LocalReducedMotion.current
-    val dotAlpha = if (reduced) {
+    val motionActive by rememberMotionActive(!reduced)
+    val dotAlpha = if (reduced || !motionActive) {
         1f
     } else {
         val infinite = rememberInfiniteTransition(label = "livePill")

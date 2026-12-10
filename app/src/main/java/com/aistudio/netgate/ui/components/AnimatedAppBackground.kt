@@ -121,6 +121,28 @@ fun AnimatedAppBackground(
     val lineWidth = 1.6.dp
 
     val reusablePath = remember { Path() }
+    // Static per-theme collections: keyed on the colours so a theme change rebuilds them.
+    val palette = remember(primary, secondary, tertiary) { listOf(primary, secondary, tertiary) }
+    val meshOrbs = remember(primary, secondary, tertiary) {
+        listOf(
+            MeshOrb(primary, 0.24f, 0.22f, 0.34f, 0.27f, 0.58f),
+            MeshOrb(secondary, 0.78f, 0.36f, 0.26f, 0.35f, 0.56f),
+            MeshOrb(tertiary, 0.32f, 0.76f, 0.31f, 0.23f, 0.58f),
+            MeshOrb(primary, 0.74f, 0.80f, 0.24f, 0.30f, 0.48f)
+        )
+    }
+    val lavaBlobs = remember(primary, secondary, tertiary) {
+        listOf(
+            LavaBlob(primary, 0.24f, 0.15f, 0.065f, 0.85f, 0.24f),
+            LavaBlob(secondary, 0.72f, 0.42f, 0.052f, 0.72f, 0.27f),
+            LavaBlob(tertiary, 0.46f, 0.72f, 0.078f, 0.94f, 0.22f),
+            LavaBlob(primary, 0.80f, 0.88f, 0.058f, 0.68f, 0.20f),
+            LavaBlob(secondary, 0.18f, 0.60f, 0.048f, 0.80f, 0.25f),
+            LavaBlob(tertiary, 0.56f, 0.25f, 0.070f, 0.88f, 0.19f)
+        )
+    }
+    val particleXs = remember { FloatArray(PARTICLE_COUNT) }
+    val particleYs = remember { FloatArray(PARTICLE_COUNT) }
     Canvas(
         modifier = modifier.fillMaxSize()
     ) {
@@ -131,15 +153,15 @@ fun AnimatedAppBackground(
         )
         translate(parallax.x.dp.toPx(), parallax.y.dp.toPx()) {
             when (resolved) {
-                BackgroundAnimationStyle.CIRCLES -> drawCircles(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
+                BackgroundAnimationStyle.CIRCLES -> drawCircles(t, palette, alphaScale, lineWidth.toPx())
                 BackgroundAnimationStyle.RINGS -> drawRings(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx())
-                BackgroundAnimationStyle.MESH -> drawMesh(t, primary, secondary, tertiary, alphaScale, reusablePath)
+                BackgroundAnimationStyle.MESH -> drawMesh(t, palette, alphaScale, reusablePath, meshOrbs)
                 BackgroundAnimationStyle.SPACE -> drawSpace(t, primary, secondary, tertiary, alphaScale)
-                BackgroundAnimationStyle.SHAPES -> drawShapes(t, primary, secondary, tertiary, alphaScale, lineWidth.toPx(), reusablePath)
+                BackgroundAnimationStyle.SHAPES -> drawShapes(t, palette, alphaScale, lineWidth.toPx(), reusablePath)
                 BackgroundAnimationStyle.SNOW -> drawSnow(t, primary, secondary, alphaScale)
                 BackgroundAnimationStyle.GRID -> drawGrid(t, primary, secondary, alphaScale, lineWidth.toPx())
-                BackgroundAnimationStyle.PARTICLES -> drawParticles(t, primary, secondary, alphaScale, lineWidth.toPx())
-                BackgroundAnimationStyle.LAVA_LAMP -> drawLavaLamp(t, primary, secondary, tertiary, alphaScale)
+                BackgroundAnimationStyle.PARTICLES -> drawParticles(t, primary, secondary, alphaScale, lineWidth.toPx(), particleXs, particleYs)
+                BackgroundAnimationStyle.LAVA_LAMP -> drawLavaLamp(t, alphaScale, lavaBlobs)
                 BackgroundAnimationStyle.NONE, BackgroundAnimationStyle.RANDOM -> Unit
             }
         }
@@ -178,15 +200,32 @@ private fun rememberParallaxOffset(enabled: Boolean): Offset {
     return offset
 }
 
+private const val PARTICLE_COUNT = 28
+
+private data class MeshOrb(
+    val color: Color,
+    val baseX: Float,
+    val baseY: Float,
+    val freqX: Float,
+    val freqY: Float,
+    val radius: Float
+)
+
+private data class LavaBlob(
+    val color: Color,
+    val baseX: Float,
+    val startY: Float,
+    val riseSpeed: Float,
+    val wobbleFreq: Float,
+    val radiusScale: Float
+)
+
 private fun DrawScope.drawCircles(
     t: Float,
-    primary: Color,
-    secondary: Color,
-    tertiary: Color,
+    palette: List<Color>,
     alphaScale: Float,
     strokeWidth: Float
 ) {
-    val palette = listOf(primary, secondary, tertiary)
     repeat(10) { index ->
         val seed = index * 1.37f
         val freqX = 0.22f + (index % 3) * 0.08f
@@ -274,19 +313,11 @@ private fun DrawScope.drawRings(
 
 private fun DrawScope.drawMesh(
     t: Float,
-    primary: Color,
-    secondary: Color,
-    tertiary: Color,
+    ribbonColors: List<Color>,
     alphaScale: Float,
-    path: Path
+    path: Path,
+    orbs: List<MeshOrb>
 ) {
-    data class MeshOrb(val color: Color, val baseX: Float, val baseY: Float, val freqX: Float, val freqY: Float, val radius: Float)
-    val orbs = listOf(
-        MeshOrb(primary, 0.24f, 0.22f, 0.34f, 0.27f, 0.58f),
-        MeshOrb(secondary, 0.78f, 0.36f, 0.26f, 0.35f, 0.56f),
-        MeshOrb(tertiary, 0.32f, 0.76f, 0.31f, 0.23f, 0.58f),
-        MeshOrb(primary, 0.74f, 0.80f, 0.24f, 0.30f, 0.48f)
-    )
     orbs.forEachIndexed { index, orb ->
         val px = size.width * (orb.baseX + 0.16f * sin(t * orb.freqX + index * 1.4f))
         val py = size.height * (orb.baseY + 0.14f * cos(t * orb.freqY + index * 1.1f))
@@ -307,7 +338,6 @@ private fun DrawScope.drawMesh(
     }
 
     // Flowing mesh wave ribbons spanning full screen width so color interference visibly undulates.
-    val ribbonColors = listOf(primary, secondary, tertiary)
     repeat(3) { band ->
         val bandY = size.height * (0.28f + band * 0.24f)
         val amplitude = size.height * 0.075f
@@ -425,15 +455,12 @@ private fun DrawScope.drawSpace(
 
 private fun DrawScope.drawShapes(
     t: Float,
-    primary: Color,
-    secondary: Color,
-    tertiary: Color,
+    colors: List<Color>,
     alphaScale: Float,
     strokeWidth: Float,
     path: Path
 ) {
     val twoPi = (2.0 * PI).toFloat()
-    val colors = listOf(primary, secondary, tertiary)
     val count = 9
     repeat(count) { index ->
         val sides = 3 + (index % 4)
@@ -578,19 +605,20 @@ private fun DrawScope.drawParticles(
     primary: Color,
     secondary: Color,
     alphaScale: Float,
-    strokeWidth: Float
+    strokeWidth: Float,
+    xs: FloatArray,
+    ys: FloatArray
 ) {
-    val points = List(28) { index ->
+    for (index in xs.indices) {
         val baseX = particleBaseX[index]
         val baseY = particleBaseY[index]
         val fx = 0.42f + (index % 4) * 0.14f
         val fy = 0.36f + ((index + 2) % 4) * 0.12f
-        Offset(
-            x = size.width * ((baseX + 0.075f * sin(t * fx + index * 0.9f)).coerceIn(0.02f, 0.98f)),
-            y = size.height * ((baseY + 0.065f * cos(t * fy + index * 1.3f)).coerceIn(0.02f, 0.98f))
-        )
+        xs[index] = size.width * ((baseX + 0.075f * sin(t * fx + index * 0.9f)).coerceIn(0.02f, 0.98f))
+        ys[index] = size.height * ((baseY + 0.065f * cos(t * fy + index * 1.3f)).coerceIn(0.02f, 0.98f))
     }
-    points.forEachIndexed { index, point ->
+    for (index in xs.indices) {
+        val point = Offset(xs[index], ys[index])
         val color = if (index % 3 == 0) secondary else primary
         drawCircle(
             color = color.copy(alpha = 0.22f * alphaScale),
@@ -604,14 +632,16 @@ private fun DrawScope.drawParticles(
         )
     }
     val maxDistance = size.minDimension * 0.19f
-    for (first in points.indices) {
-        for (second in first + 1 until points.size) {
-            val distance = (points[first] - points[second]).getDistance()
+    for (first in xs.indices) {
+        for (second in first + 1 until xs.size) {
+            val dx = xs[first] - xs[second]
+            val dy = ys[first] - ys[second]
+            val distance = hypot(dx, dy)
             if (distance < maxDistance) {
                 drawLine(
                     color = primary.copy(alpha = 0.28f * (1f - distance / maxDistance) * alphaScale),
-                    start = points[first],
-                    end = points[second],
+                    start = Offset(xs[first], ys[first]),
+                    end = Offset(xs[second], ys[second]),
                     strokeWidth = strokeWidth * 0.65f
                 )
             }
@@ -621,28 +651,9 @@ private fun DrawScope.drawParticles(
 
 private fun DrawScope.drawLavaLamp(
     t: Float,
-    primary: Color,
-    secondary: Color,
-    tertiary: Color,
-    alphaScale: Float
+    alphaScale: Float,
+    blobs: List<LavaBlob>
 ) {
-    data class LavaBlob(
-        val color: Color,
-        val baseX: Float,
-        val startY: Float,
-        val riseSpeed: Float,
-        val wobbleFreq: Float,
-        val radiusScale: Float
-    )
-
-    val blobs = listOf(
-        LavaBlob(primary, 0.24f, 0.15f, 0.065f, 0.85f, 0.24f),
-        LavaBlob(secondary, 0.72f, 0.42f, 0.052f, 0.72f, 0.27f),
-        LavaBlob(tertiary, 0.46f, 0.72f, 0.078f, 0.94f, 0.22f),
-        LavaBlob(primary, 0.80f, 0.88f, 0.058f, 0.68f, 0.20f),
-        LavaBlob(secondary, 0.18f, 0.60f, 0.048f, 0.80f, 0.25f),
-        LavaBlob(tertiary, 0.56f, 0.25f, 0.070f, 0.88f, 0.19f)
-    )
     blobs.forEachIndexed { index, blob ->
         val normY = 1.24f - ((blob.startY + t * blob.riseSpeed).mod(1.48f))
         val x = size.width * (blob.baseX + 0.085f * sin(t * blob.wobbleFreq + index * 1.7f))

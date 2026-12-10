@@ -52,6 +52,7 @@ import com.aistudio.netgate.data.network.TracerouteFamily
 import com.aistudio.netgate.ui.PingViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 import kotlin.math.sin
@@ -202,7 +203,8 @@ private fun PingMiniWave(
         ?.mapNotNull { (it.outcome as? PingProbeOutcome.Reply)?.let { _ -> it.rttMs?.toFloat() } }
         ?: emptyList()
 
-    val shouldAnimate = isRunning && !reducedMotion && replyRtts.size < 2
+    val motionActive by rememberMotionActive(!reducedMotion)
+    val shouldAnimate = isRunning && !reducedMotion && replyRtts.size < 2 && motionActive
     val phase by if (shouldAnimate) {
         val infinite = rememberInfiniteTransition(label = "pingWaveTransition")
         infinite.animateFloat(

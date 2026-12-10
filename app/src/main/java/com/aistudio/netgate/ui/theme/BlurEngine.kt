@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,8 +71,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.visual.engine.BlurRenderer.glassBackdropBlur
+import kotlinx.coroutines.isActive
 
 data class BlurEngineConfig(
     val style: BlurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
@@ -729,10 +732,11 @@ private fun lerpGlassBlurStyle(start: GlassBlurStyle, stop: GlassBlurStyle, frac
 
 /**
  * Provides a normalized 0f..1f cyclic progress [State] that:
- * - Instantiates `rememberInfiniteTransition` unconditionally (safe under Compose test clocks).
- * - Pauses in place when [active] becomes false (backgrounded or "Remove animations" enabled),
- *   stopping frame reads so Canvas/DrawScope incurs zero background CPU/GPU drain.
- * - Resumes smoothly from the exact paused phase without jumping when [active] returns true.
+ * - Runs a `withFrameNanos` loop only while [active] is true, so no frames are requested while
+ *   backgrounded or when "Remove animations" is enabled.
+ * - Holds the exact last phase while inactive and resumes from it, excluding inactive time.
+ * - Uses the duration captured when the active session starts, so a live duration change does not
+ *   alter the rate or reset the phase.
  */
 @Composable
 fun rememberLifecycleMotionProgress(
@@ -741,43 +745,28 @@ fun rememberLifecycleMotionProgress(
     initialPhase: Float = 0.14f,
     label: String = "lifecycleMotion"
 ): State<Float> {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = label)
-    val runningPhase = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(
-                durationMillis = durationMillis,
-                easing = androidx.compose.animation.core.LinearEasing
-            ),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "${label}_phase"
-    )
-    val frozenPhase = remember { androidx.compose.runtime.mutableFloatStateOf(initialPhase) }
-    val phaseShift = remember { androidx.compose.runtime.mutableFloatStateOf(initialPhase) }
-    val wasActive = remember { androidx.compose.runtime.mutableStateOf(active) }
+    val phase = remember { mutableFloatStateOf(initialPhase.coerceIn(0f, 1f)) }
 
-    androidx.compose.runtime.LaunchedEffect(active) {
-        if (active && !wasActive.value) {
-            phaseShift.floatValue = (frozenPhase.floatValue - runningPhase.value + 2f) % 1f
-        } else if (!active && wasActive.value) {
-            frozenPhase.floatValue = (runningPhase.value + phaseShift.floatValue) % 1f
-        }
-        wasActive.value = active
-    }
-
-    return remember(active) {
-        androidx.compose.runtime.derivedStateOf {
-            if (active) {
-                val p = (runningPhase.value + phaseShift.floatValue) % 1f
-                frozenPhase.floatValue = p
-                p
-            } else {
-                frozenPhase.floatValue
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        val sessionDurationMs = durationMillis.coerceAtLeast(1)
+        var lastFrameNanos = -1L
+        while (isActive) {
+            withInfiniteAnimationFrameNanos { frameNanos ->
+                if (lastFrameNanos >= 0L) {
+                    val elapsedNanos = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
+                    if (elapsedNanos > 0L) {
+                        val delta = elapsedNanos / (sessionDurationMs * 1_000_000f)
+                        val next = (phase.floatValue + delta) % 1f
+                        if (next != phase.floatValue) phase.floatValue = next
+                    }
+                }
+                lastFrameNanos = frameNanos
             }
         }
     }
+
+    return phase
 }
 
 /**

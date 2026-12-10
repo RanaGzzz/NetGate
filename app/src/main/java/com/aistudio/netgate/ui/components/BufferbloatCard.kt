@@ -53,6 +53,7 @@ import com.aistudio.netgate.ui.BufferbloatUiState
 import com.aistudio.netgate.ui.BufferbloatViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 import kotlin.math.sin
@@ -239,7 +240,8 @@ private fun BufferbloatGraph(
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
 
-    val shouldAnimate = mode == BufferbloatGraphMode.RUNNING && !reducedMotion
+    val motionActive by rememberMotionActive(!reducedMotion)
+    val shouldAnimate = mode == BufferbloatGraphMode.RUNNING && !reducedMotion && motionActive
     val phase by if (shouldAnimate) {
         val infinite = rememberInfiniteTransition(label = "bb_wave_phase")
         infinite.animateFloat(

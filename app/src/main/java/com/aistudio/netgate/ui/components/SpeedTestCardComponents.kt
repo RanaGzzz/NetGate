@@ -104,6 +104,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -376,7 +377,8 @@ private fun LiveThroughputWaveform(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val shouldAnimate = state.isRunning && !reducedMotion
+    val motionActive by rememberMotionActive(!reducedMotion)
+    val shouldAnimate = state.isRunning && !reducedMotion && motionActive
     val phase by if (shouldAnimate) {
         val infinite = rememberInfiniteTransition(label = "heroWaveTransition")
         infinite.animateFloat(

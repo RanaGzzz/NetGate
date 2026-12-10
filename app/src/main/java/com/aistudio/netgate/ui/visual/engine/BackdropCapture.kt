@@ -36,9 +36,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
+import com.aistudio.netgate.BuildConfig
+import com.aistudio.netgate.ui.visual.diagnostics.BackdropCaptureDiagnostics
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.rememberLiquidState
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 @Composable
@@ -121,6 +125,133 @@ fun Modifier.nativeBackdropContentModifier(
         )
 }
 
+/**
+ * Immutable copy of the backdrop capture counters at one moment in time.
+ * Safe to read from any thread, safe to keep after later counters change.
+ */
+data class BackdropCaptureSnapshot(
+    val sourceRecordCount: Long,
+    val bucketRecordCount: Long,
+    val consumerInvalidationCount: Long,
+    val contentRecordCount: Long,
+    val activeBucketCount: Int,
+    val recordingTimeNanos: Long,
+    val sourceInvalidationCount: Long = 0L,
+    val contentInvalidationCount: Long = 0L,
+    val scrollInvalidationCount: Long = 0L,
+    /** True after release. The lifetime counters stay readable. */
+    val released: Boolean = false
+) {
+    val recordingTimeMillis: Long get() = recordingTimeNanos / 1_000_000L
+
+    /** False once [released], so a released holder is not read as an idle active holder. */
+    val isActive: Boolean get() = !released
+}
+
+/**
+ * Debug-only, low-overhead counters for one backdrop holder.
+ *
+ * Counting is off when [enabled] is false, which is the normal case for release builds. When it
+ * is off no clock call and no atomic update runs, only a volatile read per instrumented site.
+ *
+ * This class only observes. It never changes recording, invalidation, caching or rendering.
+ */
+class BackdropCaptureStats(
+    @Volatile var enabled: Boolean = BuildConfig.DEBUG
+) {
+    private val sourceRecords = AtomicLong(0L)
+    private val bucketRecords = AtomicLong(0L)
+    private val consumerInvalidations = AtomicLong(0L)
+    private val sourceInvalidations = AtomicLong(0L)
+    private val contentInvalidations = AtomicLong(0L)
+    private val scrollInvalidations = AtomicLong(0L)
+    private val contentRecords = AtomicLong(0L)
+    private val activeBuckets = AtomicInteger(0)
+    private val recordingNanos = AtomicLong(0L)
+    @Volatile
+    private var released = false
+
+    /**
+     * Returns a start stamp for a recording block, or 0 when counting is off.
+     * 0 makes the matching note call skip the clock read and the time add.
+     */
+    fun beginRecording(): Long = if (enabled) System.nanoTime() else 0L
+
+    fun noteSourceRecord(startNanos: Long) {
+        if (!enabled) return
+        sourceRecords.incrementAndGet()
+        addRecordingTime(startNanos)
+    }
+
+    fun noteBucketRecord(startNanos: Long) {
+        if (!enabled) return
+        bucketRecords.incrementAndGet()
+        addRecordingTime(startNanos)
+    }
+
+    fun noteContentRecord(startNanos: Long) {
+        if (!enabled) return
+        contentRecords.incrementAndGet()
+        addRecordingTime(startNanos)
+    }
+
+    /**
+     * Adds [count] consumer invalidations caused by a new source record.
+     * Non-positive counts are ignored.
+     */
+    fun noteSourceInvalidations(count: Int) {
+        if (!enabled || count <= 0) return
+        val n = count.toLong()
+        sourceInvalidations.addAndGet(n)
+        consumerInvalidations.addAndGet(n)
+    }
+
+    /** Adds [count] consumer invalidations caused by a new content record. */
+    fun noteContentInvalidations(count: Int) {
+        if (!enabled || count <= 0) return
+        val n = count.toLong()
+        contentInvalidations.addAndGet(n)
+        consumerInvalidations.addAndGet(n)
+    }
+
+    /** Adds [count] consumer invalidations caused by a scroll or fling recapture request. */
+    fun noteScrollInvalidations(count: Int) {
+        if (!enabled || count <= 0) return
+        val n = count.toLong()
+        scrollInvalidations.addAndGet(n)
+        consumerInvalidations.addAndGet(n)
+    }
+
+    /** Marks this stats object as belonging to a released holder. Counters are kept. */
+    fun markReleased() {
+        released = true
+    }
+
+    fun setActiveBucketCount(count: Int) {
+        if (!enabled) return
+        activeBuckets.set(count)
+    }
+
+    private fun addRecordingTime(startNanos: Long) {
+        if (startNanos == 0L) return
+        val elapsed = System.nanoTime() - startNanos
+        if (elapsed > 0L) recordingNanos.addAndGet(elapsed)
+    }
+
+    fun snapshot(): BackdropCaptureSnapshot = BackdropCaptureSnapshot(
+        sourceRecordCount = sourceRecords.get(),
+        bucketRecordCount = bucketRecords.get(),
+        consumerInvalidationCount = consumerInvalidations.get(),
+        contentRecordCount = contentRecords.get(),
+        activeBucketCount = activeBuckets.get(),
+        recordingTimeNanos = recordingNanos.get(),
+        sourceInvalidationCount = sourceInvalidations.get(),
+        contentInvalidationCount = contentInvalidations.get(),
+        scrollInvalidationCount = scrollInvalidations.get(),
+        released = released
+    )
+}
+
 class NativeBackdropBlurHolder(
     val sourceLayer: GraphicsLayer,
     val contentLayer: GraphicsLayer?,
@@ -138,6 +269,13 @@ class NativeBackdropBlurHolder(
         val includeContent: Boolean,
         val invalidate: () -> Unit
     )
+
+    /** Debug-only counters. Inspect with [BackdropCaptureStats.snapshot]. */
+    val stats = BackdropCaptureStats()
+
+    init {
+        BackdropCaptureDiagnostics.register(stats)
+    }
 
     val contentOriginState = mutableStateOf(Offset.Unspecified)
     var backdropOriginState: State<Offset> = mutableStateOf(Offset.Unspecified)
@@ -214,6 +352,7 @@ class NativeBackdropBlurHolder(
             if (surfaceConsumers.isEmpty()) emptyList() else surfaceConsumers.values.map { it.invalidate }
         }
         targets.forEach { it() }
+        stats.noteSourceInvalidations(targets.size)
     }
 
     fun notifyContentUpdated() {
@@ -221,6 +360,7 @@ class NativeBackdropBlurHolder(
             if (surfaceConsumers.isEmpty()) emptyList() else surfaceConsumers.values.filter { it.includeContent }.map { it.invalidate }
         }
         targets.forEach { it() }
+        stats.noteContentInvalidations(targets.size)
     }
 
     fun notifyContentNeedsRecapture() {
@@ -234,6 +374,7 @@ class NativeBackdropBlurHolder(
         }
         recorders.forEach { it() }
         consumers.forEach { it() }
+        stats.noteScrollInvalidations(consumers.size)
     }
 
     private fun toBucketPx(radiusPx: Float): Int = (radiusPx / 4f).roundToInt().coerceAtLeast(1) * 4
@@ -283,6 +424,7 @@ class NativeBackdropBlurHolder(
                 ownedBuckets.add(key)
             }
             if (consumerCount > 0) bucketTouchFrame[key] = currentFrameId
+            stats.setActiveBucketCount(buckets.size)
         }
     }
 
@@ -333,6 +475,7 @@ class NativeBackdropBlurHolder(
         val recordSize = sourceLayer.size
         // Touch the bucket so LRU eviction protects buckets still being rendered.
         buckets[key]
+        val recordStartNanos = stats.beginRecording()
         layer.record(density, layoutDirection, recordSize) {
             drawLayer(sourceLayer)
             if (includeContent) {
@@ -346,6 +489,8 @@ class NativeBackdropBlurHolder(
                 }
             }
         }
+        // Timing stops before effect creation: only the record call is measured.
+        stats.noteBucketRecord(recordStartNanos)
         if (key !in effectsSet) {
             val resolvedSat = satBucket / 10f
             layer.renderEffect = if (satBucket != 10) {
@@ -378,6 +523,7 @@ class NativeBackdropBlurHolder(
             effectsSet.clear()
             lastFrameToken.clear()
             bucketTouchFrame.clear()
+            stats.setActiveBucketCount(0)
         }
         synchronized(consumerLock) {
             surfaceConsumers.clear()
@@ -385,6 +531,11 @@ class NativeBackdropBlurHolder(
             sourceRecorders.clear()
             consumerCount = 0
         }
+        stats.markReleased()
+        // Remove the released holder from diagnostics after marking it released, so a stale
+        // entry cannot outlive the holder. Matching by stats identity ensures only this holder
+        // is removed; a newer holder with different stats stays registered.
+        BackdropCaptureDiagnostics.unregister(this)
     }
 }
 
@@ -451,9 +602,13 @@ private class NativeBackdropSourceNode(
                 size.width.toInt().coerceAtLeast(1),
                 size.height.toInt().coerceAtLeast(1)
             )
+            val stats = currentHolder?.stats
+            val recordStartNanos = stats?.beginRecording() ?: 0L
+            println("SOURCE_RECORDING size=" + targetSize + " holder=" + (currentHolder != null))
             layer.record(composeDensity, layoutDirection, targetSize) {
                 this@draw.drawContent()
             }
+            stats?.noteSourceRecord(recordStartNanos)
             currentHolder?.notifyBackdropUpdated()
         }
         drawContent()
@@ -522,9 +677,12 @@ private class NativeContentCaptureNode(
                 size.width.toInt().coerceAtLeast(1),
                 size.height.toInt().coerceAtLeast(1)
             )
+            val stats = currentHolder?.stats
+            val recordStartNanos = stats?.beginRecording() ?: 0L
             layer.record(composeDensity, layoutDirection, targetSize) {
                 this@draw.drawContent()
             }
+            stats?.noteContentRecord(recordStartNanos)
             currentHolder?.let {
                 it.currentContentFrameId += 1
                 it.notifyContentUpdated()
