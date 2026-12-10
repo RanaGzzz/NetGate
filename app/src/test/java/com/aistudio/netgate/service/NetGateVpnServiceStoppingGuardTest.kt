@@ -37,7 +37,7 @@ class NetGateVpnServiceStoppingGuardTest {
         val service = NetGateVpnService()
         val initialRuntimeState = NetGateVpnService.runtimeState.value
 
-        val stoppingField = NetGateVpnService::class.java.getDeclaredField("stopping")
+        val stoppingField = NetGateVpnService::class.java.getDeclaredField("stoppingState")
         stoppingField.isAccessible = true
         stoppingField.setBoolean(service, true)
 
@@ -60,7 +60,7 @@ class NetGateVpnServiceStoppingGuardTest {
         val service = NetGateVpnService()
         val initialRuntimeState = NetGateVpnService.runtimeState.value
 
-        val stoppingField = NetGateVpnService::class.java.getDeclaredField("stopping")
+        val stoppingField = NetGateVpnService::class.java.getDeclaredField("stoppingState")
         stoppingField.isAccessible = true
         stoppingField.setBoolean(service, true)
 

@@ -8,6 +8,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -194,6 +195,42 @@ class NetGateVpnServiceForegroundTest {
             "the promotion failure must not be swallowed",
             failure.exceptionOrNull() is SecurityException
         )
+    }
+
+    @Test
+    fun `rapid start stop start does not stop the service`() {
+        ShadowVpnService.setPrepareResult(null)
+
+        controller.get().onStartCommand(startIntent(), 0, 1)
+        controller.get().onStartCommand(stopIntent(), 0, 2)
+        controller.get().onStartCommand(startIntent(), 0, 3)
+
+        Thread.sleep(100)
+        val shadow = shadowOf(controller.get())
+        assertFalse("a newer start must survive a stale stop", shadow.isStoppedBySelf)
+        assertNotNull(shadow.lastForegroundNotification)
+    }
+
+    @Test
+    fun `stale stop completion after newer start does not demote or stop`() {
+        ShadowVpnService.setPrepareResult(null)
+        val service = controller.get()
+        service.onStartCommand(startIntent(), 0, 1)
+        service.onStartCommand(startIntent(), 0, 2)
+
+        assertFalse(service.finalizeStopIfCurrent(1))
+        val shadow = shadowOf(service)
+        assertFalse("a stale stop must not stop the service", shadow.isStoppedBySelf)
+        assertFalse("a stale stop must not remove the notification", shadow.isForegroundStopped)
+        assertNotNull(shadow.lastForegroundNotification)
+    }
+
+    @Test
+    fun `tunnel retry policy is bounded to three attempts`() {
+        assertEquals(1_000L, TunnelRetryPolicy.delayBeforeRetry(0))
+        assertEquals(3_000L, TunnelRetryPolicy.delayBeforeRetry(1))
+        assertEquals(10_000L, TunnelRetryPolicy.delayBeforeRetry(2))
+        assertNull(TunnelRetryPolicy.delayBeforeRetry(3))
     }
 
     private fun startIntent(): Intent =

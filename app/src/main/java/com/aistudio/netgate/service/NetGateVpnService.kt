@@ -316,7 +316,10 @@ class NetGateVpnService : VpnService() {
     private val pendingLifetimeAdsDelta = AtomicLong(0L)
     private val isFlushingLifetimeAds = AtomicBoolean(false)
     private val dnsLogSeq = AtomicLong(1L)
-    @Volatile private var stopping = false
+    @Volatile private var stoppingState = false
+    @Volatile private var stoppingGeneration = 0
+    private val stopping: Boolean
+        get() = stoppingState && stoppingGeneration == startGeneration.get()
 
     /**
      * Monotonic id of the newest start request delivered to this instance.
@@ -472,7 +475,7 @@ class NetGateVpnService : VpnService() {
             }
             else -> {
                 // A fresh firewall start supersedes any in-flight stop of a reused service instance.
-                stopping = false
+                stoppingState = false
                 if (prepare(this) != null) {
                     AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
                     serviceScope.launch {
@@ -550,7 +553,7 @@ class NetGateVpnService : VpnService() {
      */
     internal fun finalizeStopIfCurrent(generation: Int): Boolean {
         if (startGeneration.get() != generation) {
-            stopping = false
+            stoppingState = false
             return false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -581,7 +584,8 @@ class NetGateVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        stopping = true
+        stoppingState = true
+        stoppingGeneration = startGeneration.get()
         AppLogCollector.onServiceStopped("NetGateVpnService")
         AppLogCollector.info("Service", "NetGateVpnService destroyed", "Released wakelock and closed TUN interface")
         ServiceEventLog.record(
@@ -971,7 +975,8 @@ class NetGateVpnService : VpnService() {
     }
 
     private fun recomputeNetworkAndRebuild() {
-        if (stopping) return
+        val requestGeneration = startGeneration.get()
+        if (stopping || startGeneration.get() != requestGeneration) return
         val nextType = synchronized(this) {
             when {
                 wifiNetworks.isNotEmpty() -> ActiveNetworkType.WIFI
@@ -990,6 +995,7 @@ class NetGateVpnService : VpnService() {
             WifiAutomationManager.applyNetworkAutomationForNetwork(applicationContext, nextType)
         }
         serviceScope.launch {
+            if (startGeneration.get() != requestGeneration || stopping) return@launch
             rebuildTunnel(forceRebuild = false)
         }
     }
@@ -1045,6 +1051,7 @@ class NetGateVpnService : VpnService() {
     /** Body of [rebuildTunnel]; runs under [tunnelMutex] and a bounded wake lock. */
     private suspend fun rebuildTunnelLocked(forceRebuild: Boolean) {
         if (stopping) return
+        val rebuildGeneration = startGeneration.get()
         // A new rebuild supersedes any retry that was waiting for its backoff to elapse.
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
@@ -1154,26 +1161,43 @@ class NetGateVpnService : VpnService() {
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
                     return
                 }
-                vpnInterface = established
-                activeTunnelSignature = plan.signature
-                syncUnderlyingNetworks(netType)
-                drainJob = serviceScope.launch(Dispatchers.IO) {
-                    drainPackets(established, emptyList())
+                if (stopping) {
+                    closeIfUnowned(established)
+                    return
                 }
-                publishRuntimeState(
-                    isTunnelActive = true,
-                    netType = netType,
-                    blockedCount = reportedBlocked,
-                    websiteMode = websiteMode,
-                    adBlockEnabled = adBlockEnabled
-                )
-                updateNotification(reportedBlocked, netType, websiteMode, adBlockEnabled)
+                try {
+                    vpnInterface = established
+                    activeTunnelSignature = plan.signature
+                    syncUnderlyingNetworks(netType)
+                    drainJob = serviceScope.launch(Dispatchers.IO) {
+                        drainPackets(established, emptyList())
+                    }
+                    publishRuntimeState(
+                        isTunnelActive = true,
+                        netType = netType,
+                        blockedCount = reportedBlocked,
+                        websiteMode = websiteMode,
+                        adBlockEnabled = adBlockEnabled
+                    )
+                    updateNotification(reportedBlocked, netType, websiteMode, adBlockEnabled)
+                } catch (t: Throwable) {
+                    detachFailedTunnel(
+                        established = established,
+                        rebuildGeneration = rebuildGeneration,
+                        failedSignature = plan.signature,
+                        netType = netType,
+                        websiteMode = websiteMode,
+                        adBlockEnabled = adBlockEnabled
+                    )
+                    throw t
+                }
             }
 
             FirewallTunnelMode.PER_APP_SINKHOLE -> {
                 stopProxyServerLocked()
                 val (established, addedCount) = buildPerAppSinkholeInterface(plan.blockedPackages, netType)
                 if (established == null || addedCount == 0) {
+                    closeIfUnowned(established)
                     AppLog.warn("Tunnel", "per-app sinkhole interface establish failed")
                     scheduleTunnelRetry("Per-app firewall tunnel could not start")
                     publishRuntimeState(
@@ -1186,20 +1210,36 @@ class NetGateVpnService : VpnService() {
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
                     return
                 }
-                vpnInterface = established
-                activeTunnelSignature = plan.signature
-                syncUnderlyingNetworks(netType)
-                drainJob = serviceScope.launch(Dispatchers.IO) {
-                    drainPackets(established, plan.blockedPackages)
+                if (stopping) {
+                    closeIfUnowned(established)
+                    return
                 }
-                publishRuntimeState(
-                    isTunnelActive = true,
-                    netType = netType,
-                    blockedCount = addedCount,
-                    websiteMode = websiteMode,
-                    adBlockEnabled = adBlockEnabled
-                )
-                updateNotification(addedCount, netType, websiteMode, adBlockEnabled)
+                try {
+                    vpnInterface = established
+                    activeTunnelSignature = plan.signature
+                    syncUnderlyingNetworks(netType)
+                    drainJob = serviceScope.launch(Dispatchers.IO) {
+                        drainPackets(established, plan.blockedPackages)
+                    }
+                    publishRuntimeState(
+                        isTunnelActive = true,
+                        netType = netType,
+                        blockedCount = addedCount,
+                        websiteMode = websiteMode,
+                        adBlockEnabled = adBlockEnabled
+                    )
+                    updateNotification(addedCount, netType, websiteMode, adBlockEnabled)
+                } catch (t: Throwable) {
+                    detachFailedTunnel(
+                        established = established,
+                        rebuildGeneration = rebuildGeneration,
+                        failedSignature = plan.signature,
+                        netType = netType,
+                        websiteMode = websiteMode,
+                        adBlockEnabled = adBlockEnabled
+                    )
+                    throw t
+                }
             }
 
             FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER -> {
@@ -1235,20 +1275,36 @@ class NetGateVpnService : VpnService() {
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
                     return
                 }
-                vpnInterface = established
-                activeTunnelSignature = plan.signature
-                syncUnderlyingNetworks(netType)
-                drainJob = serviceScope.launch(Dispatchers.IO) {
-                    runDnsProxyLoop(established)
+                if (stopping) {
+                    closeIfUnowned(established)
+                    return
                 }
-                publishRuntimeState(
-                    isTunnelActive = true,
-                    netType = netType,
-                    blockedCount = plan.blockedPackages.size,
-                    websiteMode = websiteMode,
-                    adBlockEnabled = adBlockEnabled
-                )
-                updateNotification(plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)
+                try {
+                    vpnInterface = established
+                    activeTunnelSignature = plan.signature
+                    syncUnderlyingNetworks(netType)
+                    drainJob = serviceScope.launch(Dispatchers.IO) {
+                        runDnsProxyLoop(established)
+                    }
+                    publishRuntimeState(
+                        isTunnelActive = true,
+                        netType = netType,
+                        blockedCount = plan.blockedPackages.size,
+                        websiteMode = websiteMode,
+                        adBlockEnabled = adBlockEnabled
+                    )
+                    updateNotification(plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)
+                } catch (t: Throwable) {
+                    detachFailedTunnel(
+                        established = established,
+                        rebuildGeneration = rebuildGeneration,
+                        failedSignature = plan.signature,
+                        netType = netType,
+                        websiteMode = websiteMode,
+                        adBlockEnabled = adBlockEnabled
+                    )
+                    throw t
+                }
             }
         }
     }
@@ -2434,6 +2490,7 @@ class NetGateVpnService : VpnService() {
         tunnelRetryJob = serviceScope.launch {
             delay(delayMs)
             if (!isActive) return@launch
+            if (stopping) return@launch
             if (VpnSessionCoordinator.instance.state.value.owner == VpnSlotOwner.TUNNEL) return@launch
             // The retry now runs; drop the handle so the rebuild below cannot cancel itself.
             tunnelRetryJob = null
@@ -2509,10 +2566,56 @@ class NetGateVpnService : VpnService() {
         vpnInterface = null
     }
 
+    /**
+     * Closes [pfd] only when it is not already owned by [vpnInterface]. This prevents a cleanup
+     * path from closing a descriptor that a newer generation has taken over.
+     */
+    private fun closeIfUnowned(pfd: ParcelFileDescriptor?) {
+        if (pfd != null && vpnInterface !== pfd) {
+            runCatching { pfd.close() }
+        }
+    }
+
+    /**
+     * Detaches a tunnel that failed after (or before) ownership transfer, but only when the failing
+     * rebuild still owns the current generation. A newer generation is never touched.
+     */
+    private fun detachFailedTunnel(
+        established: ParcelFileDescriptor?,
+        rebuildGeneration: Int,
+        failedSignature: TunnelConfigSignature?,
+        netType: ActiveNetworkType,
+        websiteMode: WebsiteFilterMode,
+        adBlockEnabled: Boolean
+    ) {
+        if (established == null) return
+        if (startGeneration.get() != rebuildGeneration) return
+        if (vpnInterface !== established) {
+            closeIfUnowned(established)
+            return
+        }
+        runCatching { established.close() }
+        vpnInterface = null
+        drainJob?.cancel()
+        drainJob = null
+        if (failedSignature != null && activeTunnelSignature == failedSignature) {
+            activeTunnelSignature = null
+        }
+        publishRuntimeState(
+            isTunnelActive = false,
+            netType = netType,
+            blockedCount = 0,
+            websiteMode = websiteMode,
+            adBlockEnabled = adBlockEnabled
+        )
+        updateNotification(0, netType, websiteMode, adBlockEnabled)
+    }
+
     private suspend fun stopFirewall(expectedGeneration: Int) {
         // A newer start already owns this instance: there is nothing left to tear down.
         if (startGeneration.get() != expectedGeneration) return
-        stopping = true
+        stoppingState = true
+        stoppingGeneration = expectedGeneration
         AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
         tunnelMutex.withLock {
             drainJob?.cancel()

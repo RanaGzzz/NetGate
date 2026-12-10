@@ -17,7 +17,7 @@ class NetGateVpnPacketBookkeepingTest {
 
     private fun createService(deepMonitor: Boolean): NetGateVpnService {
         val service = Robolectric.buildService(NetGateVpnService::class.java).create().get()
-        val stoppingField = NetGateVpnService::class.java.getDeclaredField("stopping")
+        val stoppingField = NetGateVpnService::class.java.getDeclaredField("stoppingState")
         stoppingField.isAccessible = true
         stoppingField.setBoolean(service, true)
         val deepMonitorField = NetGateVpnService::class.java.getDeclaredField("latestIsDeepMonitorEnabled")
