@@ -350,23 +350,27 @@ class VpnDpiLogMonitor {
                 VpnDpiLogCategory.APP -> "Crash"
                 VpnDpiLogCategory.ALL -> "NetGate"
             }
+            // Keep sensitive details (profile names, endpoints, tunnel addresses, raw error text)
+            // in the in-app VPN/DPI log only. Mirror a generic, safe summary to AppLogCollector.
+            val safeTitle = tag
+            val safeDetail = "$tag ${severity.name.lowercase().replaceFirstChar { it.uppercase() }}"
             when (severity) {
                 VpnDpiLogSeverity.ERROR -> AppLogCollector.error(
                     tag = tag,
-                    title = title,
-                    message = detail,
+                    title = safeTitle,
+                    message = safeDetail,
                     timestampMs = timestampMs
                 )
                 VpnDpiLogSeverity.WARNING -> AppLogCollector.warn(
                     tag = tag,
-                    title = title,
-                    message = detail,
+                    title = safeTitle,
+                    message = safeDetail,
                     timestampMs = timestampMs
                 )
                 VpnDpiLogSeverity.INFO, VpnDpiLogSeverity.SUCCESS -> AppLogCollector.info(
                     tag = tag,
-                    title = title,
-                    message = detail,
+                    title = safeTitle,
+                    message = safeDetail,
                     timestampMs = timestampMs
                 )
             }

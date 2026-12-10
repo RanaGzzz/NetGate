@@ -311,8 +311,8 @@ object VpnGuardManager {
                 val friendlyMessage = formatTunnelError(err, profile.protocol)
                 AppLogCollector.error(
                     tag = "VPN Guard",
-                    title = "VPN Guard connect failed (${profile.name})",
-                    message = friendlyMessage,
+                    title = "VPN Guard connect failed",
+                    message = "VPN Guard connect failed",
                     throwable = err
                 )
                 _runtimeState.value = VpnGuardRuntimeState(
@@ -533,7 +533,7 @@ object VpnGuardManager {
                     AppLogCollector.error(
                         tag = "VPN Guard",
                         title = "VPN Guard disconnect failed",
-                        message = transition.message,
+                        message = "VPN Guard disconnect failed",
                         throwable = transition.cause
                     )
                     _runtimeState.value = VpnGuardRuntimeState(

@@ -329,7 +329,7 @@ object AppLogCollector {
             tag = tag,
             title = title,
             message = message,
-            stackTrace = throwable?.stackTraceToString()?.take(6_000),
+            stackTrace = throwable?.let { CrashLogRecorder.sanitizedStackTrace(it).take(6_000) },
             timestampMs = timestampMs
         )
     }
