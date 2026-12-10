@@ -120,6 +120,8 @@ import com.aistudio.netgate.data.model.VpnGuardProtocol
 import com.aistudio.netgate.data.model.SplitTunnelPreset
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
 import com.aistudio.netgate.data.model.VpnGuardSubTab
+import com.aistudio.netgate.data.model.AdvancedPreferencesState
+import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.data.model.VpnGuardUiState
 import com.aistudio.netgate.data.model.RemoteVpnServer
 import com.aistudio.netgate.data.model.formatCountdownTimer
@@ -167,6 +169,10 @@ fun VpnGuardContent(
     onVpnGateSortChange: (VpnGateSortMode) -> Unit,
     onNotifyMessage: (String) -> Unit,
     onOpenVpnLogs: (() -> Unit)? = null,
+    advancedPreferences: AdvancedPreferencesState = AdvancedPreferencesState(),
+    vpnRuntimeState: VpnRuntimeState = VpnRuntimeState(),
+    onToggleKillSwitch: (Boolean) -> Unit = {},
+    recoveryPending: Boolean = false,
     onConnectVpnGateServer: ((VpnGateServer) -> Unit)? = null,
     onSaveVpnGateServer: ((VpnGateServer) -> Unit)? = null,
     onApplySplitTunnelPreset: ((String, SplitTunnelPreset) -> Unit)? = null,
@@ -452,6 +458,12 @@ fun VpnGuardContent(
                             }
                         },
                         onOpenLogsClick = { onOpenVpnLogs?.invoke() },
+                        killSwitchEnabled = advancedPreferences.killSwitchEnabled,
+                        killSwitchEngaged = advancedPreferences.killSwitchEngaged,
+                        isVpnServiceRunning = vpnRuntimeState.isServiceRunning,
+                        isKillSwitchActive = vpnRuntimeState.isKillSwitchActive,
+                        recoveryPending = recoveryPending,
+                        onToggleKillSwitch = onToggleKillSwitch,
                         modifier = Modifier.testTag("vpn_guard_hero_card")
                     )
                 }

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -50,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +87,7 @@ import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.AppUpdateStatus
 import com.aistudio.netgate.data.model.AppUpdateUiState
+import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.BackupUiState
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
@@ -142,6 +145,11 @@ fun FirewallSettingsSheet(
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: () -> Unit = {},
     onOpenAdvancedProtection: () -> Unit = {},
+    advancedPreferences: AdvancedPreferencesState = AdvancedPreferencesState(),
+    currentWifiSsid: String? = null,
+    onToggleAutoReconnect: (Boolean) -> Unit = {},
+    onToggleAutoVpnUnknownWifi: (Boolean) -> Unit = {},
+    onSetWifiTrusted: (String, Boolean) -> Unit = { _, _ -> },
     onOpenChangelog: () -> Unit = {},
     onOpenVpnDpiLogs: () -> Unit = {},
     onExportSettings: (Uri) -> Unit = {},
@@ -904,26 +912,103 @@ fun FirewallSettingsSheet(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    FilledTonalButton(
-                                        onClick = onOpenAdvancedProtection,
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("settings_advanced_protection")
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Security,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Auto-Reconnect",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Retry the last profile after a drop or a Wi-Fi ↔ mobile switch",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = advancedPreferences.autoReconnectEnabled,
+                                            onCheckedChange = onToggleAutoReconnect,
+                                            modifier = Modifier.testTag("advanced_auto_reconnect")
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Wifi,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = "Trusted Wi-Fi Auto-VPN",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = currentWifiSsid ?: "Not connected to Wi-Fi",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Connect on unknown Wi-Fi",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Automatically start the last VPN Hub profile on untrusted SSIDs",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = advancedPreferences.autoVpnOnUnknownWifi,
+                                            onCheckedChange = onToggleAutoVpnUnknownWifi,
+                                            modifier = Modifier.testTag("advanced_auto_vpn_unknown")
+                                        )
+                                    }
+                                    if (currentWifiSsid != null) {
+                                        val isTrusted = advancedPreferences.trustedWifiSsids.any {
+                                            it.equals(currentWifiSsid, ignoreCase = true)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onSetWifiTrusted(currentWifiSsid, !isTrusted) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.testTag("advanced_trust_current_wifi")
+                                        ) {
+                                            Text(
+                                                if (isTrusted) {
+                                                    "Mark \"$currentWifiSsid\" as untrusted"
+                                                } else {
+                                                    "Trust \"$currentWifiSsid\" (pause VPN)"
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (advancedPreferences.trustedWifiSsids.isNotEmpty()) {
                                         Text(
-                                            text = stringResource(R.string.firewall_settings_open_kill_switch),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            text = "Trusted: " + advancedPreferences.trustedWifiSsids.joinToString(", "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }

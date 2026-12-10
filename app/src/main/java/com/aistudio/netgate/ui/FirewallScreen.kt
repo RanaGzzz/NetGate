@@ -144,7 +144,6 @@ import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.WebsiteTabSection
-import com.aistudio.netgate.ui.components.AdvancedProtectionSheet
 import com.aistudio.netgate.ui.components.AppChangelogSheet
 import com.aistudio.netgate.ui.components.AppDetailBottomSheet
 import com.aistudio.netgate.ui.components.AppRuleRow
@@ -168,6 +167,7 @@ import com.aistudio.netgate.ui.components.HotspotAndWifiContent
 import com.aistudio.netgate.ui.components.ImportRulesDialog
 import com.aistudio.netgate.ui.components.VpnDpiLogsSheet
 import com.aistudio.netgate.ui.components.VpnGuardContent
+import com.aistudio.netgate.service.vpn.TunnelWatchdog
 import com.aistudio.netgate.ui.components.BottomNavTabId
 import com.aistudio.netgate.ui.components.DEFAULT_TAB_ORDER
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
@@ -213,7 +213,6 @@ fun FirewallScreen(
     var appLockAreaProtected by remember { mutableStateOf(false) }
     var biometricAvailable by remember { mutableStateOf(false) }
     var showBackgroundSheet by rememberSaveable { mutableStateOf(false) }
-    var showAdvancedProtection by rememberSaveable { mutableStateOf(false) }
     var showSelfTest by rememberSaveable { mutableStateOf(false) }
     var showSecurityAudit by rememberSaveable { mutableStateOf(false) }
     var selfTestInitialGroup by rememberSaveable { mutableStateOf<String?>(null) }
@@ -229,7 +228,7 @@ fun FirewallScreen(
     var isBackupRestoreDialogOpen by rememberSaveable { mutableStateOf(false) }
     var exportRulesPayload by rememberSaveable { mutableStateOf("") }
     var exportBackupPayload by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(context, showAdvancedProtection, uiState.isSettingsOpen) {
+    LaunchedEffect(context, uiState.isSettingsOpen) {
         val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "app_lock") to
                 com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
@@ -367,7 +366,6 @@ fun FirewallScreen(
             val hasOpenSheet = uiState.isSettingsOpen ||
                 uiState.isConnectionInfoOpen ||
                 showBackgroundSheet ||
-                showAdvancedProtection ||
                 showSelfTest ||
                 uiState.isChangelogOpen ||
                 uiState.isVpnDpiLogsOpen ||
@@ -1007,6 +1005,10 @@ fun FirewallScreen(
                                         onVpnGateSortChange = viewModel::setVpnGateSortMode,
                                         onNotifyMessage = viewModel::notifyVpnGuardMessage,
                                         onOpenVpnLogs = { viewModel.openVpnDpiLogs(VpnDpiLogCategory.VPN_GUARD) },
+                                        advancedPreferences = advancedPreferences,
+                                        vpnRuntimeState = uiState.vpnRuntimeState,
+                                        onToggleKillSwitch = viewModel::setKillSwitchEnabled,
+                                        recoveryPending = TunnelWatchdog.isRecoveryPending,
                                         onConnectVpnGateServer = viewModel::connectVpnGateServerDirect,
                                         onSaveVpnGateServer = viewModel::saveVpnGateServerProfile,
                                         onApplySplitTunnelPreset = viewModel::applySplitTunnelPreset,
@@ -1537,10 +1539,11 @@ fun FirewallScreen(
             vpnDpiLogsCount = maxOf(uiState.vpnDpiLogs.size, appLogsCount),
             onCheckForUpdates = viewModel::checkForGitHubUpdates,
             onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-            onOpenAdvancedProtection = {
-                viewModel.closeSettings()
-                showAdvancedProtection = true
-            },
+            advancedPreferences = advancedPreferences,
+            currentWifiSsid = currentWifiSsid,
+            onToggleAutoReconnect = viewModel::setAutoReconnectEnabled,
+            onToggleAutoVpnUnknownWifi = viewModel::setAutoVpnOnUnknownWifi,
+            onSetWifiTrusted = viewModel::setWifiTrusted,
             onOpenChangelog = viewModel::openChangelog,
             onOpenVpnDpiLogs = { viewModel.openVpnDpiLogs(VpnDpiLogCategory.ALL) },
             onExportSettings = viewModel::exportSettingsTo,
@@ -1695,76 +1698,6 @@ fun FirewallScreen(
             initialGroup = selfTestInitialGroup,
             onOpenLogs = { category -> viewModel.openVpnDpiLogs(category) },
             onDismiss = { selfTestInitialGroup = null; showSelfTest = false }
-        )
-    }
-
-    if (showAdvancedProtection) {
-        AdvancedProtectionSheet(
-            advanced = advancedPreferences,
-            vpnRuntimeState = uiState.vpnRuntimeState,
-            backupState = backupState,
-            appUpdateState = uiState.appUpdateState,
-            currentSsid = currentWifiSsid,
-            onToggleKillSwitch = viewModel::setKillSwitchEnabled,
-            onToggleAutoReconnect = viewModel::setAutoReconnectEnabled,
-            onToggleAutoVpnUnknownWifi = viewModel::setAutoVpnOnUnknownWifi,
-            onSetWifiTrusted = viewModel::setWifiTrusted,
-            onRequestBatteryExemption = viewModel::requestBatteryOptimizationExemption,
-            onCheckUpdates = viewModel::checkForGitHubUpdates,
-            onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-            onExportBackup = { password ->
-                val activity = context as? androidx.fragment.app.FragmentActivity
-                val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
-                val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
-                    enabled = true, areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "backup_export"), available = available
-                )
-                if (needsLock && activity != null) {
-                    com.aistudio.netgate.security.BiometricLockController.authenticate(
-                        activity, "Confirm backup export"
-                    ) { success ->
-                        if (success) viewModel.exportEncryptedBackup(password)
-                        else com.aistudio.netgate.security.SecurityEventLog.record(
-                            "BIOMETRIC_AUTH_FAILED", "backup export"
-                        )
-                    }
-                } else {
-                    viewModel.exportEncryptedBackup(password)
-                }
-            },
-            onImportBackup = { payload, password ->
-                val activity = context as? androidx.fragment.app.FragmentActivity
-                val available = com.aistudio.netgate.security.BiometricLockController.isAvailable(context)
-                val needsLock = com.aistudio.netgate.security.BiometricLockPolicy.shouldRequireUnlock(
-                    enabled = true, areaProtected = com.aistudio.netgate.security.BiometricAreaSettings.isProtected(context, "backup_import"), available = available
-                )
-                if (needsLock && activity != null) {
-                    com.aistudio.netgate.security.BiometricLockController.authenticate(
-                        activity, "Confirm backup import"
-                    ) { success ->
-                        if (success) viewModel.importEncryptedBackup(payload, password)
-                        else com.aistudio.netgate.security.SecurityEventLog.record(
-                            "BIOMETRIC_AUTH_FAILED", "backup import"
-                        )
-                    }
-                } else {
-                    viewModel.importEncryptedBackup(payload, password)
-                }
-            },
-            onClearBackupState = viewModel::clearBackupState,
-            onOpenSecurityAudit = { showSecurityAudit = true },
-            onOpenNotificationSettings = {
-                runCatching {
-                    context.startActivity(
-                        android.content.Intent(
-                            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                        ).apply {
-                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                }
-            },
-            onDismiss = { showAdvancedProtection = false }
         )
     }
 

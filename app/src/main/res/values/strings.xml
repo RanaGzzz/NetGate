@@ -187,11 +187,10 @@
     <string name="firewall_settings_available">Available</string>
     <string name="firewall_settings_unavailable">Unavailable</string>
     <string name="firewall_settings_open_app_lock">Open App Lock Settings</string>
-    <string name="firewall_settings_advanced_title">Kill Switch &amp; Automation</string>
+    <string name="firewall_settings_advanced_title">Connection Automation</string>
     <string name="firewall_settings_advanced_summary">Auto-reconnect &amp; trusted Wi-Fi</string>
     <string name="firewall_settings_suite">Suite</string>
-    <string name="firewall_settings_advanced_body">Configure Android VPN Kill Switch, auto-reconnect, and trusted Wi-Fi automation rules.</string>
-    <string name="firewall_settings_open_kill_switch">Open Kill Switch &amp; Automation</string>
+    <string name="firewall_settings_advanced_body">Configure auto-reconnect and trusted Wi-Fi automation rules.</string>
     <string name="firewall_settings_backup_title">Backup &amp; Restore</string>
     <string name="firewall_settings_backup_summary">App Backup (JSON) &amp; Encrypted AES-256 Backup</string>
     <string name="firewall_settings_backup_badge">2 Modes</string>

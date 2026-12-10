@@ -12,14 +12,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +50,7 @@ enum class VpnEngineTab(val label: String, val ctaLabel: String) {
     VPNGATE("VPNGate", "Connect VPNGate Relay")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SegmentedVpnHeroCard(
     style: NetGateThemeStyle,
@@ -52,6 +60,12 @@ fun SegmentedVpnHeroCard(
     onSelectTab: (VpnEngineTab) -> Unit,
     onPrimaryActionClick: () -> Unit,
     onOpenLogsClick: () -> Unit,
+    killSwitchEnabled: Boolean = false,
+    killSwitchEngaged: Boolean = false,
+    isVpnServiceRunning: Boolean = false,
+    isKillSwitchActive: Boolean = false,
+    recoveryPending: Boolean = false,
+    onToggleKillSwitch: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -59,6 +73,14 @@ fun SegmentedVpnHeroCard(
     val tokens = remember(style, darkTheme) { glassTokensFor(style, darkTheme) }
     val glassCtaBrush = rememberGlassCtaBrush(style, darkTheme)
     val haptics = LocalNetGateHaptics.current
+    var showKillSwitchInfo by remember { mutableStateOf(false) }
+    val killSwitchStatus = resolveKillSwitchStatus(
+        killSwitchEnabled = killSwitchEnabled,
+        killSwitchEngaged = killSwitchEngaged,
+        isServiceRunning = isVpnServiceRunning,
+        isKillSwitchActive = isKillSwitchActive,
+        recoveryPending = recoveryPending
+    )
 
     val statusTitle = if (isConnected) {
         "Protected • ${selectedTab.label}"
@@ -296,6 +318,45 @@ fun SegmentedVpnHeroCard(
                 }
             }
 
+            // Kill Switch status row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Kill Switch",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (killSwitchStatus != KillSwitchStatus.DISABLED &&
+                    killSwitchStatus != KillSwitchStatus.READY
+                ) {
+                    Text(
+                        text = killSwitchStatus.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Switch(
+                    checked = killSwitchEnabled,
+                    onCheckedChange = onToggleKillSwitch,
+                    modifier = Modifier.testTag("vpn_ready_kill_switch")
+                )
+                IconButton(onClick = { showKillSwitchInfo = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Kill Switch information",
+                        tint = colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             // Primary Full-Width Gradient CTA Pill
             val buttonLabel = if (isConnected) "Disconnect ${selectedTab.label}" else selectedTab.ctaLabel
 
@@ -338,6 +399,57 @@ fun SegmentedVpnHeroCard(
                     color = colorScheme.onPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    if (showKillSwitchInfo) {
+        ModalBottomSheet(
+            onDismissRequest = { showKillSwitchInfo = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "What is Kill Switch?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
+                Text(
+                    text = "Kill Switch helps prevent internet traffic from escaping outside the VPN tunnel.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurface
+                )
+                Text(
+                    text = "If the VPN disconnects unexpectedly, NetGate attempts to keep traffic blocked until protection is restored.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurface
+                )
+                Text(
+                    text = "Protection is only active when the required firewall/TUN enforcement is actually running.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurface
+                )
+                Text(
+                    text = "If protection is unavailable, traffic may not be blocked. The status shows the actual protection state.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurface
+                )
+                Text(
+                    text = "Android Always-on VPN and Block connections without VPN provide additional system-level safeguards.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurface
+                )
+                Text(
+                    text = "Advanced configuration remains in Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant
                 )
             }
         }

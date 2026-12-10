@@ -46,7 +46,6 @@ import com.aistudio.netgate.service.CrashLogRecorder
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.BackupUiState
 import com.aistudio.netgate.ui.WebsiteBlockerUiState
-import com.aistudio.netgate.ui.components.AdvancedProtectionSheet
 import com.aistudio.netgate.ui.components.AppDetailBottomSheet
 import com.aistudio.netgate.ui.components.AppRuleRow
 import com.aistudio.netgate.ui.components.DnsLogFilter
