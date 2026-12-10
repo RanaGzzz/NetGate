@@ -694,7 +694,7 @@ object HotspotProxyManager {
                     AppLogCollector.warn(
                         tag = "HotspotProxyManager",
                         title = "OS tethering stats unavailable",
-                        message = e.message ?: "SecurityException"
+                        message = "SecurityException"
                     )
                 }
             }

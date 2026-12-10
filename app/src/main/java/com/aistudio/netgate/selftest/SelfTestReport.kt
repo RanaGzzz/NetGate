@@ -61,7 +61,7 @@ object SelfTestReport {
     )
     // A hyphenated prefix (e.g. "amazon-tam-") must not let the trailing dotted suffix be
     // redacted on its own, leaving "amazon-tam-<package>" behind.
-    private val PACKAGE_NAME = Regex("(?<!-)\\b(?:[A-Za-z][A-Za-z0-9_]*\\.){2,}[A-Za-z][A-Za-z0-9_]*\\b")
+    private val PACKAGE_NAME = Regex("(?<![-.])\\b(?:[A-Za-z][A-Za-z0-9_]*\\.){1,}[A-Za-z][A-Za-z0-9_]*\\b")
     private val MAC_ADDRESS = Regex("(?i)\\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\\b")
     private val WIFI_IDENTITY = Regex(
         "(?i)\\b(BSSID|SSID)\\b(\\s*[:=]?\\s*)(\"[^\"]*\"|'[^']*'|[^\\s,;]+)"

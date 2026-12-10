@@ -63,4 +63,15 @@ class SelfTestReportTest {
         assertTrue(redacted.contains("<ip>"))
         assertTrue(redacted.contains("<host>") || redacted.contains("<package>"))
     }
+
+    @Test
+    fun `redact covers two-segment package names`() {
+        val twoSegment = SelfTestReport.redact("com.example")
+        val threeSegment = SelfTestReport.redact("com.example.netgate")
+
+        assertTrue(!twoSegment.contains("com.example"))
+        assertTrue(twoSegment.contains("<package>"))
+        assertTrue(!threeSegment.contains("com.example.netgate"))
+        assertTrue(threeSegment.contains("<package>"))
+    }
 }

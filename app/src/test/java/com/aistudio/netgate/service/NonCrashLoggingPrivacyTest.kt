@@ -1,15 +1,20 @@
 package com.aistudio.netgate.service
 
+import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.ui.VpnDpiLogMonitor
+import com.aistudio.netgate.ui.update.AppUpdateController
 import com.aistudio.netgate.data.model.VpnDpiLogSeverity
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -97,5 +102,40 @@ class NonCrashLoggingPrivacyTest {
         assertFalse(exported.contains(profileName))
         assertFalse(exported.contains(endpoint))
         assertFalse(exported.contains(tunnelAddress))
+    }
+
+    @Test
+    fun appUpdateControllerDoesNotLogRawErrorMessages() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        AppLogCollector.clear(context)
+
+        val sentinel = "SECRET_UPDATE_ERROR_MESSAGE_99999"
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = AppUpdateController(
+            appContext = context,
+            scope = scope,
+            sendSnackbar = {},
+            readOtaManifestUrl = { "https://example.com/manifest" },
+            readIncludeBeta = { false },
+            checkOta = { _, _, _, _ ->
+                Result.failure(RuntimeException(sentinel))
+            },
+            checkGitHub = { null }
+        )
+
+        controller.checkForGitHubUpdates(userInitiated = true)
+        Thread.sleep(500L)
+
+        val entries = AppLogCollector.entries.value
+        assertTrue(entries.isNotEmpty())
+        entries.forEach { entry ->
+            assertFalse(entry.title.contains(sentinel))
+            assertFalse(entry.message.contains(sentinel))
+            entry.stackTrace?.let { stackTrace ->
+                assertFalse(stackTrace.contains(sentinel))
+            }
+        }
+        val exported = AppLogCollector.formatForExport(entries)
+        assertFalse(exported.contains(sentinel))
     }
 }

@@ -269,8 +269,8 @@ object VpnGuardManager {
 
             AppLogCollector.info(
                 tag = "VPN Guard",
-                title = "Connecting ${profile.protocol.label} (${profile.name})",
-                message = "Endpoint ${profile.endpointHost.ifBlank { "auto" }}"
+                title = "VPN Guard connecting",
+                message = "VPN Guard connecting"
             )
             _runtimeState.value = _runtimeState.value.copy(
                 connectionState = VpnGuardConnectionState.CONNECTING,
@@ -302,8 +302,8 @@ object VpnGuardManager {
             }.onSuccess {
                 AppLogCollector.info(
                     tag = "VPN Guard",
-                    title = "Connected ${profile.protocol.label} (${profile.name})",
-                    message = "Tunnel active • Endpoint ${profile.endpointHost.ifBlank { "auto" }}"
+                    title = "VPN Guard connected",
+                    message = "VPN Guard connected"
                 )
             }.onFailure { err ->
                 stopStatsPolling()

@@ -122,7 +122,7 @@ class AppUpdateController(
                 AppLogCollector.warn(
                     tag = "Updater",
                     title = "Update check failed",
-                    message = msg
+                    message = "Update check failed"
                 )
                 if (userInitiated) {
                     sendSnackbar(msg)
