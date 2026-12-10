@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.AppUpdateUiState
+import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.service.vpn.TunnelWatchdog
 import com.aistudio.netgate.data.model.BackupUiState
 
 /**
@@ -41,6 +43,7 @@ import com.aistudio.netgate.data.model.BackupUiState
 @Composable
 fun AdvancedProtectionSheet(
     advanced: AdvancedPreferencesState,
+    vpnRuntimeState: VpnRuntimeState = VpnRuntimeState(),
     backupState: BackupUiState = BackupUiState(),
     appUpdateState: AppUpdateUiState = AppUpdateUiState(),
     currentSsid: String?,
@@ -99,9 +102,18 @@ fun AdvancedProtectionSheet(
                         onCheckedChange = onToggleKillSwitch,
                         testTag = "advanced_kill_switch"
                     )
-                    if (advanced.killSwitchEngaged) {
+                    val killSwitchStatus = resolveKillSwitchStatus(
+                        killSwitchEnabled = advanced.killSwitchEnabled,
+                        killSwitchEngaged = advanced.killSwitchEngaged,
+                        isServiceRunning = vpnRuntimeState.isServiceRunning,
+                        isKillSwitchActive = vpnRuntimeState.isKillSwitchActive,
+                        recoveryPending = TunnelWatchdog.isRecoveryPending
+                    )
+                    if (killSwitchStatus != KillSwitchStatus.DISABLED &&
+                        killSwitchStatus != KillSwitchStatus.READY
+                    ) {
                         Text(
-                            text = "Kill switch is engaged: traffic is blocked while the tunnel recovers.",
+                            text = killSwitchStatus.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )

@@ -1133,7 +1133,7 @@ class NetGateVpnService : VpnService() {
                 val killSwitch = plan.mode == FirewallTunnelMode.KILL_SWITCH
                 val reportedBlocked = if (killSwitch) 0 else plan.blockedPackages.size
                 stopProxyServerLocked()
-                val established = buildCatchAllInterface()
+                val established = establishCatchAllWithRetry()
                 if (established == null) {
                     AppLog.warn(
                         "Tunnel",
@@ -1254,6 +1254,16 @@ class NetGateVpnService : VpnService() {
     }
 
     /** Catch-all interface: routes every app except NetGate into the TUN (Wi-Fi lock, kill switch). */
+    /**
+     * Tries [buildCatchAllInterface] once and, on failure, retries exactly once before giving up.
+     * The retry is bounded (no loop, no delay) and never clears [killSwitchLockdown].
+     */
+    internal suspend fun establishCatchAllWithRetry(
+        establish: () -> ParcelFileDescriptor? = { buildCatchAllInterface() }
+    ): ParcelFileDescriptor? {
+        return establish() ?: establish()
+    }
+
     private fun buildCatchAllInterface(): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession(getString(R.string.app_name))

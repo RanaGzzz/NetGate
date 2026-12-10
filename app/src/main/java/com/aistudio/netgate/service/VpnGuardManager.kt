@@ -82,6 +82,19 @@ object VpnGuardManager {
         dpiBypassModeBeforeVpn = null
     }
 
+    /**
+     * Pure decision helper: should the local firewall be restored so DPI Bypass can apply?
+     * Restoration is allowed only after the VPN is being torn down (never while active).
+     */
+    internal fun shouldRestoreFirewallForDpi(
+        restoreFirewallIfPaused: Boolean,
+        capturedDpiMode: DpiBypassMode?,
+        currentDpiMode: DpiBypassMode?
+    ): Boolean =
+        restoreFirewallIfPaused ||
+            (capturedDpiMode != null && capturedDpiMode != DpiBypassMode.OFF) ||
+            (currentDpiMode != null && currentDpiMode != DpiBypassMode.OFF)
+
     /** Last profile the user (or the automation) connected, used by auto-reconnect. */
     @Volatile
     var lastProfile: VpnGuardProfile? = null
@@ -127,6 +140,8 @@ object VpnGuardManager {
                         "The WireGuard tunnel disconnected unexpectedly"
                     )
                     lastAppContext?.let { TunnelWatchdog.onUnexpectedDrop(it) }
+                    // Unexpected drop: clear the stale snapshot; restoration is handled by the watchdog.
+                    dpiBypassModeBeforeVpn = null
                     _runtimeState.value = _runtimeState.value.copy(
                         pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
                     )
@@ -311,6 +326,8 @@ object VpnGuardManager {
                     errorMessage = friendlyMessage,
                     pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
                 )
+                // Terminal connect failure: do not keep a stale DPI snapshot for a later disconnect.
+                dpiBypassModeBeforeVpn = null
             }
         }
     }
@@ -483,9 +500,16 @@ object VpnGuardManager {
 
                         intentionalDisconnect = true
             // Restore the firewall (and with it DPI Bypass) automatically when DPI was enabled before
-            // the VPN session, even if the caller did not explicitly request restoration.
-            val restoreFirewall = restoreFirewallIfPaused ||
-                (dpiBypassModeBeforeVpn != null && dpiBypassModeBeforeVpn != DpiBypassMode.OFF)
+            // the VPN session, or when it was enabled while the VPN was active, even if the caller did
+            // not explicitly request restoration. The saved preference is never changed here.
+            val currentDpiMode = runCatching {
+                FirewallPreferences(appContext).preferencesFlow.first().dpiBypassMode
+            }.getOrNull()
+            val restoreFirewall = shouldRestoreFirewallForDpi(
+                restoreFirewallIfPaused = restoreFirewallIfPaused,
+                capturedDpiMode = dpiBypassModeBeforeVpn,
+                currentDpiMode = currentDpiMode
+            )
             val transition = try {
                 withTimeoutOrNull(DISCONNECT_TIMEOUT_MS) {
                     coordinator.disconnectTunnel(

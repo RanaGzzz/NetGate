@@ -1701,6 +1701,7 @@ fun FirewallScreen(
     if (showAdvancedProtection) {
         AdvancedProtectionSheet(
             advanced = advancedPreferences,
+            vpnRuntimeState = uiState.vpnRuntimeState,
             backupState = backupState,
             appUpdateState = uiState.appUpdateState,
             currentSsid = currentWifiSsid,

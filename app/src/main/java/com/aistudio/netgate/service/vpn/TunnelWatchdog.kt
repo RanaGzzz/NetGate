@@ -11,12 +11,16 @@ import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.service.NetGateVpnService
 import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.service.session.VpnSessionCoordinator
+import com.aistudio.netgate.service.session.VpnSlotOwner
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -43,6 +47,9 @@ object TunnelWatchdog {
     private var prefs = AdvancedPreferencesState()
 
     private var reconnectJob: Job? = null
+    private var recoveryJob: Job? = null
+    private val recoveryPending = AtomicBoolean(false)
+    private val recoveryGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private var monitoredWifiJob: Job? = null
 
     @Volatile
@@ -91,13 +98,80 @@ object TunnelWatchdog {
             "VPN Guard dropped; watchdog is recovering",
             counter = com.aistudio.netgate.service.ServiceEventCounter.RECOVERY
         )
-        scope.launch {
+        val generation = recoveryGeneration.incrementAndGet()
+        recoveryJob?.cancel()
+        recoveryJob = scope.launch {
+            recoveryPending.set(true)
             if (prefs.killSwitchEnabled) {
                 AdvancedPreferences(ctx).setKillSwitchEngaged(true)
-                runCatching { NetGateVpnService.startOrReload(ctx) }
             }
-            scheduleReconnect(ctx, reason = "unexpected drop")
+            try {
+                recoverFirewallWhenOwnershipAvailable(
+                    ownerProvider = { VpnSessionCoordinator.instance.state.value.owner },
+                    awaitRelease = {
+                        VpnSessionCoordinator.instance.state.first { it.owner != VpnSlotOwner.TUNNEL }
+                    },
+                    startFirewall = {
+                        if (prefs.killSwitchEnabled) {
+                            AdvancedPreferences(ctx).setKillSwitchEngaged(true)
+                        }
+                        runCatching { NetGateVpnService.startOrReload(ctx) }
+                        NetGateVpnService.runtimeState.value.isServiceRunning
+                    },
+                    onKillSwitchEngaged = {
+                        if (prefs.killSwitchEnabled) {
+                            AdvancedPreferences(ctx).setKillSwitchEngaged(true)
+                        }
+                    },
+                    maxStartupAttempts = 2
+                )
+                if (prefs.autoReconnectEnabled) {
+                    scheduleReconnect(ctx, reason = "unexpected drop")
+                }
+            } finally {
+                if (recoveryGeneration.get() == generation) {
+                    recoveryPending.set(false)
+                    recoveryJob = null
+                }
+            }
         }
+    }
+
+    /**
+     * Waits for VPN ownership to be released, then starts the firewall once. Returns true on success.
+     */
+    val isRecoveryPending: Boolean
+        get() = recoveryPending.get()
+
+    internal fun isRecoveryPendingForTesting(): Boolean = isRecoveryPending
+
+    internal fun setRecoveryPendingForTesting(value: Boolean) {
+        recoveryPending.set(value)
+    }
+
+    internal suspend fun recoverFirewallWhenOwnershipAvailable(
+        ownerProvider: () -> VpnSlotOwner,
+        awaitRelease: suspend () -> Unit,
+        startFirewall: suspend () -> Boolean,
+        onKillSwitchEngaged: suspend () -> Unit,
+        maxStartupAttempts: Int = 1
+    ): Boolean {
+        onKillSwitchEngaged()
+        var attempts = 0
+        while (attempts < maxStartupAttempts) {
+            while (ownerProvider() == VpnSlotOwner.TUNNEL) {
+                awaitRelease()
+            }
+            // Re-check immediately before starting; never start over an active VPN.
+            if (ownerProvider() == VpnSlotOwner.TUNNEL) {
+                continue
+            }
+            attempts++
+            if (startFirewall()) {
+                return true
+            }
+        }
+        return false
     }
 
     /** Called by [VpnGuardManager] when the user disconnects on purpose. */
@@ -106,6 +180,9 @@ object TunnelWatchdog {
         appContext = ctx
         autoConnectedProfileId = null
         cancelReconnect()
+        recoveryJob?.cancel()
+        recoveryJob = null
+        recoveryPending.set(false)
         scope.launch { AdvancedPreferences(ctx).setKillSwitchEngaged(false) }
     }
 
@@ -118,6 +195,32 @@ object TunnelWatchdog {
     private fun cancelReconnect() {
         reconnectJob?.cancel()
         reconnectJob = null
+    }
+
+    /**
+     * Bounded firewall recovery used after an unexpected VPN drop. Retries while the slot is busy,
+     * never clears killSwitchEngaged, and stops after [maxAttempts].
+     */
+    internal suspend fun runFirewallRecovery(
+        maxAttempts: Int,
+        delayMs: (Int) -> Long,
+        ownerProvider: () -> VpnSlotOwner,
+        startFirewall: suspend () -> Boolean,
+        onKillSwitchEngaged: suspend () -> Unit
+    ): Boolean {
+        onKillSwitchEngaged()
+        repeat(maxAttempts) { attempt ->
+            if (attempt > 0) {
+                delay(delayMs(attempt))
+            }
+            if (ownerProvider() == VpnSlotOwner.TUNNEL) {
+                return@repeat
+            }
+            if (startFirewall()) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun scheduleReconnect(context: Context, reason: String) {
@@ -162,6 +265,9 @@ object TunnelWatchdog {
                 network: Network,
                 networkCapabilities: NetworkCapabilities
             ) {
+                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    lastWifiCapabilities = networkCapabilities
+                }
                 val transport = transportLabel(networkCapabilities)
                 handleTransportChange(context, transport, networkCapabilities)
             }
@@ -217,7 +323,8 @@ object TunnelWatchdog {
         }
     }
 
-    private suspend fun reconnectAfterNetworkSwitch(context: Context) {
+    internal suspend fun reconnectAfterNetworkSwitch(context: Context) {
+        if (recoveryPending.get()) return
         val profile = VpnGuardManager.lastProfile ?: return
         // A user-initiated switch (WARP <-> OpenVPN) already owns the VPN slot; tearing it down from
         // here as well used to race with that switch and could leave no tunnel (or two).
@@ -226,12 +333,15 @@ object TunnelWatchdog {
         ) {
             return
         }
+        if (recoveryPending.get()) return
         VpnGuardManager.disconnect(context, restoreFirewallIfPaused = false)
         delay(1_000L)
+        if (recoveryPending.get()) return
         VpnGuardManager.connect(context, profile)
     }
 
-    private suspend fun handleWifiAutomation(context: Context) {
+    internal suspend fun handleWifiAutomation(context: Context) {
+        if (recoveryPending.get()) return
         val ssid = currentSsid(context)
         if (ssid.isNullOrBlank()) {
             lastSsid = ""
@@ -250,6 +360,7 @@ object TunnelWatchdog {
                 ?.let { VpnGuardManager.profileById(context, it) }
                 ?: VpnGuardManager.lastProfile
             if (profile != null) {
+                if (recoveryPending.get()) return
                 autoConnectedProfileId = profile.id
                 val result = VpnGuardManager.connect(context, profile)
                 if (result.isSuccess) {
@@ -257,18 +368,45 @@ object TunnelWatchdog {
                 }
             }
         } else if (isTrusted && connected && autoConnectedProfileId != null) {
+            if (recoveryPending.get()) return
             autoConnectedProfileId = null
             VpnGuardManager.disconnect(context, restoreFirewallIfPaused = true)
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun currentSsid(context: Context): String? {
-        val wifiManager = context.applicationContext
-            .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
-        val raw = runCatching { wifiManager.connectionInfo?.ssid }.getOrNull() ?: return null
-        val clean = raw.trim().removePrefix("\"").removeSuffix("\"")
+    @Volatile
+    private var lastWifiCapabilities: NetworkCapabilities? = null
+
+    internal fun hasLocationPermission(context: Context): Boolean =
+        context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    internal fun cleanSsid(raw: String?): String? {
+        val clean = raw?.trim()?.removePrefix("\"")?.removeSuffix("\"") ?: return null
         if (clean.isEmpty() || clean.equals("<unknown ssid>", ignoreCase = true)) return null
         return clean
+    }
+
+    internal fun ssidFromCapabilities(caps: NetworkCapabilities?): String? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return null
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+        val info = caps.transportInfo as? android.net.wifi.WifiInfo ?: return null
+        return cleanSsid(info.ssid)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun ssidFromWifiManager(context: Context): String? {
+        if (!hasLocationPermission(context)) return null
+        val wifiManager = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+        return cleanSsid(runCatching { wifiManager.connectionInfo?.ssid }.getOrNull())
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun currentSsid(context: Context): String? {
+        if (!hasLocationPermission(context)) return null
+        val modern = ssidFromCapabilities(lastWifiCapabilities)
+        if (modern != null) return modern
+        return ssidFromWifiManager(context)
     }
 }
