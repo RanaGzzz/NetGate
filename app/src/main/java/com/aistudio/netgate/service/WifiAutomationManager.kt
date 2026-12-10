@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -164,8 +165,12 @@ object WifiAutomationManager {
 
     private val idleLock = Any()
     private val profileLockMutex = Mutex()
+    private val idleTriggerMutex = Mutex()
     private val idleStateMachine = WifiIdleStateMachine()
     private var lastIdleCheckMs: Long = 0L
+    private var lastSamplingOwner: String? = null
+    private var samplingOwnerInitialized: Boolean = false
+    private val idleLockTriggerPending = AtomicBoolean(false)
 
     private val _idleStatus = MutableStateFlow(WifiIdleStatus())
     val idleStatus: StateFlow<WifiIdleStatus> = _idleStatus.asStateFlow()
@@ -226,9 +231,15 @@ object WifiAutomationManager {
                 prefs.setWifiProfileSuppressedSsid(currentSsid(appContext).orEmpty())
         }
         if (!locked) {
-            synchronized(idleLock) {
-                idleStateMachine.reset()
-                _idleStatus.value = _idleStatus.value.copy(idleElapsedMillis = 0L)
+            idleTriggerMutex.withLock {
+                idleLockTriggerPending.set(false)
+                synchronized(idleLock) {
+                    idleStateMachine.reset()
+                    lastIdleCheckMs = 0L
+                    lastSamplingOwner = null
+                    samplingOwnerInitialized = false
+                    _idleStatus.value = WifiIdleStatus()
+                }
             }
             dismissNotification(appContext)
         } else if (triggerReasonTitle != null && triggerReasonBody != null) {
@@ -423,11 +434,20 @@ object WifiAutomationManager {
         activeNetworkType: ActiveNetworkType,
         totalBytesPerSec: Long,
         prefs: FirewallPreferencesState,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        samplingOwner: String? = null
     ) {
         val appContext = context.applicationContext
         val result = synchronized(idleLock) {
-            val delta = if (lastIdleCheckMs > 0L) {
+            val ownerChanged = samplingOwnerInitialized && lastSamplingOwner != samplingOwner
+            if (ownerChanged) {
+                lastIdleCheckMs = 0L
+            }
+            if (!samplingOwnerInitialized) {
+                samplingOwnerInitialized = true
+            }
+            lastSamplingOwner = samplingOwner
+            val delta = if (!ownerChanged && lastIdleCheckMs > 0L) {
                 (nowMillis - lastIdleCheckMs).coerceIn(0L, 10_000L)
             } else {
                 0L
@@ -449,20 +469,31 @@ object WifiAutomationManager {
             thresholdMillis = result.thresholdMillis
         )
 
-        if (result.shouldTriggerLock) {
-            setGlobalWifiLocked(
-                context = appContext,
-                locked = true,
-                triggerReasonTitle = "Wi-Fi Idle Lock Triggered",
-                triggerReasonBody = "No Wi-Fi activity for ${prefs.autoBlockWifiIdleMinutes} min — Wi-Fi traffic paused by NetGate."
-            )
+        if (result.shouldTriggerLock && idleLockTriggerPending.compareAndSet(false, true)) {
+            idleTriggerMutex.withLock {
+                try {
+                    setGlobalWifiLocked(
+                        context = appContext,
+                        locked = true,
+                        triggerReasonTitle = "Wi-Fi Idle Lock Triggered",
+                        triggerReasonBody = "No Wi-Fi activity for ${prefs.autoBlockWifiIdleMinutes} min — Wi-Fi traffic paused by NetGate."
+                    )
+                } finally {
+                    idleLockTriggerPending.set(false)
+                }
+            }
         }
     }
 
-    fun resetIdleProgress() {
-        synchronized(idleLock) {
-            idleStateMachine.reset()
-            lastIdleCheckMs = 0L
+    suspend fun resetIdleProgress() {
+        idleTriggerMutex.withLock {
+            idleLockTriggerPending.set(false)
+            synchronized(idleLock) {
+                idleStateMachine.reset()
+                lastIdleCheckMs = 0L
+                lastSamplingOwner = null
+                samplingOwnerInitialized = false
+            }
         }
         _idleStatus.value = WifiIdleStatus()
     }

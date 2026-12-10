@@ -169,7 +169,8 @@ class NetworkMonitorService : Service() {
                         context = applicationContext,
                         activeNetworkType = telemetry.activeNetworkType,
                         totalBytesPerSec = telemetry.totalBytesPerSec,
-                        prefs = latestPrefs
+                        prefs = latestPrefs,
+                        samplingOwner = "network-monitor"
                     )
                 }
                 postNotification(telemetry)
