@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Optional tag override (beta runs default to "beta"; a normal run tags v<versionName>)'
+        description: 'Existing tag to publish, such as v3.10.1 or v3.10.1-beta.1. Leave empty only for a tag matching versionName.'
         required: false
         default: ''
       prerelease:
@@ -30,6 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     # Bounds a stuck runner while leaving room for tests, lint and the upload.
     timeout-minutes: 60
+    # Serialize every release job so stable OTA manifest publication cannot race.
+    concurrency:
+      group: release-apk
+      cancel-in-progress: false
     # Publishing waits for a human: configure this environment with required
     # reviewers and move the signing secrets into it.
     environment:
@@ -37,6 +41,7 @@ jobs:
       url: ${{ github.server_url }}/${{ github.repository }}/releases
     permissions:
       contents: write
+      pull-requests: write
       # Required by actions/attest-build-provenance: sign the attestation with the
       # workflow identity and record it against this repository.
       id-token: write
@@ -72,48 +77,75 @@ jobs:
             exit 1
           fi
 
-          # A manual run chooses the channel: prerelease publishes the rolling "beta"
-          # tag (testers always get the newest beta), while a normal run publishes
-          # v<versionName> as a full release. Tag pushes keep their version-derived
-          # channel and still have to match versionName.
+          # Immutable beta releases use versioned prerelease tags such as
+          # v3.10.1-beta.1. A manual run may still target the legacy rolling
+          # "beta" tag, but that tag is never moved automatically here.
+          STABLE_TAG_RE='^v[0-9]+\.[0-9]+(\.[0-9]+)?$'
+          BETA_TAG_RE='^v[0-9]+\.[0-9]+(\.[0-9]+)?-beta\.[0-9]+$'
+
           if [ "$REF_TYPE" = "tag" ]; then
             RAW_TAG="$REF_NAME"
-            VERSION="${RAW_TAG#v}"
-            case "$VERSION" in
-              *-*) PRERELEASE=true ;;
-              *) PRERELEASE=false ;;
-            esac
-            # The tag must agree with the versionName that was actually built.
-            if [ "$VERSION" != "$VERSION_NAME" ]; then
-              echo "::error::Tag '$RAW_TAG' does not match versionName '$VERSION_NAME' in app/build.gradle.kts. Bump versionName (and versionCode) before releasing."
-              exit 1
-            fi
           else
-            VERSION="$VERSION_NAME"
-            PRERELEASE="${INPUT_PRERELEASE:-false}"
+            INPUT_PRERELEASE="${INPUT_PRERELEASE:-false}"
             if [ -n "$INPUT_TAG" ]; then
               RAW_TAG="$INPUT_TAG"
-            elif [ "$PRERELEASE" = "true" ]; then
-              RAW_TAG="beta"
+            elif [ "$INPUT_PRERELEASE" = "true" ]; then
+              if [[ "$VERSION_NAME" != *-* ]]; then
+                echo "::error::A beta release requires a prerelease versionName such as 3.10.1-beta.1."
+                exit 1
+              fi
+              RAW_TAG="v${VERSION_NAME}"
             else
+              if [[ "$VERSION_NAME" == *-* ]]; then
+                echo "::error::A stable release requires a stable versionName such as 3.10.1."
+                exit 1
+              fi
               RAW_TAG="v${VERSION_NAME}"
             fi
-            if [ "$PRERELEASE" != "true" ] && [ "$RAW_TAG" != "v${VERSION_NAME}" ]; then
-              echo "::error::A full release must use the tag 'v${VERSION_NAME}'. Use the prerelease option for a beta channel build."
+          fi
+
+          if [ "$RAW_TAG" = "beta" ]; then
+            echo "::error::The legacy rolling beta tag cannot be used or moved by this workflow."
+            exit 1
+          elif [[ "$RAW_TAG" =~ $BETA_TAG_RE ]]; then
+            PRERELEASE=true
+          elif [[ "$RAW_TAG" =~ $STABLE_TAG_RE ]]; then
+            PRERELEASE=false
+          else
+            echo "::error::Unsupported release tag '$RAW_TAG'. Use v3.10.1 or v3.10.1-beta.1."
+            exit 1
+          fi
+
+          # Manual dispatch must not silently convert between channels.
+          if [ "$REF_TYPE" != "tag" ] && [ -n "${INPUT_PRERELEASE:-}" ]; then
+            if [ "$INPUT_PRERELEASE" = "true" ] && [ "$PRERELEASE" != "true" ]; then
+              echo "::error::prerelease=true does not match stable tag '$RAW_TAG'."
               exit 1
             fi
-
-            # A stable run must not publish a pre-release version as "latest": the
-            # stable channel would then be offered a beta build.
-            case "$VERSION" in
-              *-*)
-                if [ "$PRERELEASE" != "true" ]; then
-                  echo "::error::versionName '$VERSION_NAME' is a pre-release (it contains '-'). Check the prerelease option, or bump versionName to a stable version such as 3.10.0."
-                  exit 1
-                fi
-                ;;
-            esac
+            if [ "$INPUT_PRERELEASE" = "false" ] && [ "$PRERELEASE" != "false" ]; then
+              echo "::error::prerelease=false does not match beta tag '$RAW_TAG'."
+              exit 1
+            fi
           fi
+
+          VERSION="${RAW_TAG#v}"
+
+          # The tag must agree with the versionName that was actually built.
+          if [ "$RAW_TAG" != "beta" ] && [ "$VERSION" != "$VERSION_NAME" ]; then
+            echo "::error::Tag '$RAW_TAG' does not match versionName '$VERSION_NAME' in app/build.gradle.kts. Bump versionName (and versionCode) before releasing."
+            exit 1
+          fi
+
+          # A stable run must not publish a pre-release version as "latest": the
+          # stable channel would then be offered a beta build.
+          case "$VERSION" in
+            *-*)
+              if [ "$PRERELEASE" != "true" ]; then
+                echo "::error::versionName '$VERSION_NAME' is a pre-release (it contains '-'), but the release is not marked as a prerelease."
+                exit 1
+              fi
+              ;;
+          esac
 
           # Releasing from an unmerged branch would publish code that never passed
           # the default-branch build, so require the tagged commit to be on it.
@@ -160,10 +192,57 @@ jobs:
           # section would publish the wrong changelog to users.
           # CHANGELOG.md uses CRLF line endings, which would otherwise make an exact
           # line match fail for every version.
-          if ! tr -d '\r' < CHANGELOG.md | grep -qxF "# What's New — NetGate ${VERSION}"; then
-            echo "::error::CHANGELOG.md has no '# What's New — NetGate ${VERSION}' section. Add release notes before tagging."
+          CHANGELOG_VERSION="$VERSION"
+          if [ "$PRERELEASE" = "true" ]; then
+            CHANGELOG_VERSION="${VERSION%%-*}"
+          fi
+          if ! { tr -d '\r' < CHANGELOG.md | grep -qxF "# What's New — NetGate ${VERSION}" || tr -d '\r' < CHANGELOG.md | grep -qxF "# What's New — NetGate ${CHANGELOG_VERSION}"; }; then
+            echo "::error::CHANGELOG.md has no '# What's New — NetGate ${VERSION}' or '# What's New — NetGate ${CHANGELOG_VERSION}' section. Add release notes before tagging."
             exit 1
           fi
+
+          # Tag-push events must use the tag that points at this commit.
+          if [ "$REF_TYPE" = "tag" ]; then
+            if ! TAG_COMMIT=$(git rev-parse "${RAW_TAG}^{commit}" 2>/dev/null); then
+              echo "::error::Could not resolve tag '$RAW_TAG' to a commit."
+              exit 1
+            fi
+            if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag '$RAW_TAG' points to $TAG_COMMIT, but this workflow is building $GITHUB_SHA."
+              exit 1
+            fi
+          else
+            if ! REMOTE_REF_OUTPUT=$(git ls-remote origin "refs/tags/${RAW_TAG}" "refs/tags/${RAW_TAG}^{}" 2>&1); then
+              echo "::error::Could not query remote tag '$RAW_TAG': $REMOTE_REF_OUTPUT"
+              exit 1
+            fi
+            REMOTE_TAG_COMMIT=$(printf '%s\n' "$REMOTE_REF_OUTPUT" | awk -v tag="$RAW_TAG" '$2 == "refs/tags/" tag "^{}" { print $1; exit }')
+            if [ -z "$REMOTE_TAG_COMMIT" ]; then
+              REMOTE_TAG_COMMIT=$(printf '%s\n' "$REMOTE_REF_OUTPUT" | awk -v tag="$RAW_TAG" '$2 == "refs/tags/" tag { print $1; exit }')
+            fi
+            if [ -z "$REMOTE_TAG_COMMIT" ]; then
+              echo "::error::Manual dispatch cannot create tag '$RAW_TAG'. Push an existing validated tag first."
+              exit 1
+            fi
+            if [ "$REMOTE_TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "::error::Remote tag '$RAW_TAG' points to $REMOTE_TAG_COMMIT, but this workflow is building $GITHUB_SHA."
+              exit 1
+            fi
+          fi
+
+          HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}"             -H "Authorization: Bearer ${GITHUB_TOKEN}"             -H "Accept: application/vnd.github+json"             "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${RAW_TAG}")
+          case "$HTTP_STATUS" in
+            200)
+              echo "::error::GitHub Release '$RAW_TAG' already exists. Delete or rename it before republishing."
+              exit 1
+              ;;
+            404)
+              ;;
+            *)
+              echo "::error::Could not check for an existing GitHub Release for '$RAW_TAG' (HTTP $HTTP_STATUS)."
+              exit 1
+              ;;
+          esac
 
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -204,30 +283,48 @@ jobs:
           export BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gradle :app:assembleRelease
 
-      - name: Report ELF alignment in release APKs
-        continue-on-error: true
+      - name: Verify ELF alignment in release APKs
         timeout-minutes: 5
         run: |
-          set -uo pipefail
-          SCRIPT="$RUNNER_TEMP/check_elf_alignment.sh"
-          curl -fsSL "https://android.googlesource.com/platform/system/extras/+/0f8316892f57713ab5f7970aaeb74d386b0191de/tools/check_elf_alignment.sh?format=TEXT" \
-            | base64 -d > "$SCRIPT"
+          set -euo pipefail
+
+          SCRIPT="${{ github.workspace }}/.github/scripts/check_elf_alignment.sh"
+          EXPECTED_SHA256="b655e9544b10f4e00aa5602b8bbb9a342d764b30a1e5e6a6d320d3569b5b669a"
+
+          if [ ! -f "$SCRIPT" ]; then
+            echo "::error::Vendored ELF alignment script is missing: $SCRIPT"
+            exit 1
+          fi
+
+          ACTUAL_SHA256="$(sha256sum "$SCRIPT" | awk '{print $1}')"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::ELF alignment script checksum mismatch."
+            echo "expected: $EXPECTED_SHA256"
+            echo "actual:   $ACTUAL_SHA256"
+            exit 1
+          fi
+
           chmod +x "$SCRIPT"
-          BUILD_TOOLS=$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"/build-tools/*/ 2>/dev/null | sort -V | tail -n1 || true)
+
+          BUILD_TOOLS="$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"/build-tools/*/ 2>/dev/null | sort -V | tail -n1 || true)"
           if [ -n "$BUILD_TOOLS" ]; then
             export PATH="${BUILD_TOOLS}:$PATH"
           fi
+
           shopt -s nullglob
           APKS=(app/build/outputs/apk/release/*.apk)
-          if [ ${#APKS[@]} -eq 0 ]; then
-            echo "No release APKs found; skipping ELF alignment report."
-            exit 0
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "::error::No release APKs found for ELF alignment verification."
+            exit 1
           fi
+
           for APK in "${APKS[@]}"; do
             echo "::group::ELF alignment: $(basename "$APK")"
-            "$SCRIPT" "$APK" || true
+            "$SCRIPT" "$APK"
             echo "::endgroup::"
           done
+
+          echo "ELF alignment verified for all release APKs."
 
       - name: Verify APK signatures and metadata
         env:
@@ -408,18 +505,6 @@ jobs:
             netgate-release-${{ steps.meta.outputs.version }}.apk
             netgate-release-${{ steps.meta.outputs.version }}.apk.sha256
 
-      - name: Point the beta tag at this commit
-        if: steps.meta.outputs.tag == 'beta'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          # The beta channel is a single moving tag: move it to the commit built here so the
-          # existing beta release always resolves to the newest prerelease.
-          git tag -f beta "$GITHUB_SHA"
-          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN:-}" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force origin "refs/tags/beta"
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -427,7 +512,7 @@ jobs:
           name: ${{ steps.meta.outputs.prerelease == 'true' && 'NetGate Beta' || 'NetGate' }} ${{ steps.meta.outputs.version }}
           body_path: release-notes.md
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
-          overwrite_files: true
+          overwrite_files: false
           files: |
             netgate-release-${{ steps.meta.outputs.version }}-*.apk
             netgate-release-${{ steps.meta.outputs.version }}-*.apk.sha256
@@ -454,13 +539,133 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Commit on top of the current default branch rather than the tagged commit,
-          # so the manifest push cannot be rejected as non-fast-forward.
+
+          MANIFEST_BRANCH="automation/ota-manifest-v${META_VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          if git ls-remote --exit-code origin "refs/heads/${MANIFEST_BRANCH}" >/dev/null 2>&1; then
+            echo "::error::Automation branch ${MANIFEST_BRANCH} already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+          if ! BUILD_COMMIT_TIMESTAMP=$(git log -1 --format=%ct "$GITHUB_SHA" 2>/dev/null); then
+            echo "::error::Could not read the build commit timestamp for $GITHUB_SHA."
+            exit 1
+          fi
+          if [[ ! "$BUILD_COMMIT_TIMESTAMP" =~ ^[0-9]+$ ]] || [ "$BUILD_COMMIT_TIMESTAMP" -eq 0 ]; then
+            echo "::error::The build commit timestamp is missing or invalid."
+            exit 1
+          fi
+          PUBLISHED_AT=$(date -u -d "@$BUILD_COMMIT_TIMESTAMP" +%Y-%m-%dT%H:%M:%SZ)
+          export PUBLISHED_AT
+
+          manifest_is_not_newer() {
+            local current_info="$1"
+            local current_version current_rest current_code current_build current_published
+            current_version="${current_info%%$'\t'*}"
+            current_rest="${current_info#*$'\t'}"
+            current_code="${current_rest%%$'\t'*}"
+            current_rest="${current_rest#*$'\t'}"
+            current_build="${current_rest%%$'\t'*}"
+            current_published="${current_rest#*$'\t'}"
+
+            if [[ ! "$current_version" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || [[ ! "$META_VERSION" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Refusing to compare malformed stable version strings ('$current_version' vs '$META_VERSION')."
+              return 1
+            fi
+            if [[ ! "$current_code" =~ ^[0-9]+$ ]] || [[ ! "$META_VERSION_CODE" =~ ^[0-9]+$ ]]; then
+              echo "::error::Refusing to compare malformed version codes ('$current_code' vs '$META_VERSION_CODE')."
+              return 1
+            fi
+
+            if [ "$current_version" != "$META_VERSION" ]; then
+              if ! printf '%s\n%s\n' "$current_version" "$META_VERSION" | sort -V -C; then
+                echo "::error::Refusing to replace newer manifest version $current_version with $META_VERSION."
+                return 1
+              fi
+            fi
+            if [ "$current_code" -gt "$META_VERSION_CODE" ]; then
+              echo "::error::Refusing to replace newer manifest version code $current_code with $META_VERSION_CODE."
+              return 1
+            fi
+            if [ "$current_version" = "$META_VERSION" ] && [ "$current_build" != "$GITHUB_SHA" ]; then
+              if ! python3 - "$current_published" "$PUBLISHED_AT" <<'PY'
+          import re
+          import sys
+          from datetime import datetime, timezone
+
+          def parse_timestamp(value):
+              if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+                  raise ValueError("missing or malformed")
+              normalized = value.replace("Z", "+00:00")
+              parsed = datetime.fromisoformat(normalized)
+              if parsed.tzinfo is None:
+                  parsed = parsed.replace(tzinfo=timezone.utc)
+              return parsed.astimezone(timezone.utc)
+
+          try:
+              current_timestamp = parse_timestamp(sys.argv[1])
+              new_timestamp = parse_timestamp(sys.argv[2])
+          except ValueError:
+              raise SystemExit("::error::Cannot establish manifest ordering because a publishedAt timestamp is missing or invalid.")
+          if current_timestamp >= new_timestamp:
+              raise SystemExit("::error::Refusing to replace a same-or-newer same-version manifest.")
+          PY
+              then
+                return 1
+              fi
+            fi
+            return 0
+          }
+
+
+          # Read the current stable manifest from latest main and refuse regression.
           git fetch --no-tags --quiet origin main
-          git checkout -B ota-manifest FETCH_HEAD
+          INITIAL_MAIN_SHA=$(git rev-parse origin/main)
+          export INITIAL_MAIN_SHA
+          if git cat-file -e "origin/main:ota/update.json" 2>/dev/null; then
+            CURRENT_MANIFEST_INFO=$(git show "origin/main:ota/update.json" | python3 -c '
+          import json
+          import sys
+
+          data = json.load(sys.stdin)
+          version = data.get("versionName")
+          version_code = data.get("versionCode")
+          build_id = data.get("buildId", "")
+          published_at = data.get("publishedAt", "")
+          if not isinstance(version, str) or not version:
+              raise SystemExit("::error::Current OTA manifest on main has no valid versionName.")
+          try:
+              version_code = int(version_code)
+          except (TypeError, ValueError):
+              raise SystemExit("::error::Current OTA manifest on main has no valid versionCode.")
+          print(f"{version}	{version_code}	{build_id}	{published_at}")
+          ')
+          else
+            CURRENT_MANIFEST_INFO="MISSING"
+          fi
+
+          if [ "$CURRENT_MANIFEST_INFO" != "MISSING" ]; then
+            CURRENT_VERSION=${CURRENT_MANIFEST_INFO%%$'	'*}
+            CURRENT_REST=${CURRENT_MANIFEST_INFO#*$'	'}
+            CURRENT_VERSION_CODE=${CURRENT_REST%%$'	'*}
+            CURRENT_REST=${CURRENT_REST#*$'	'}
+            CURRENT_BUILD_ID=${CURRENT_REST%%$'	'*}
+            CURRENT_PUBLISHED_AT=${CURRENT_REST#*$'	'}
+            if [ "$CURRENT_VERSION" = "$META_VERSION" ] && [ "$CURRENT_BUILD_ID" = "$GITHUB_SHA" ]; then
+              echo "OTA manifest already describes this build; nothing to publish."
+              exit 0
+            fi
+            if ! manifest_is_not_newer "$CURRENT_MANIFEST_INFO"; then
+              exit 1
+            fi
+          fi
+
+          # Start from latest main. Never merge an old automation branch.
+          git checkout -B "$MANIFEST_BRANCH" FETCH_HEAD
 
           python3 - "$META_VERSION" "$META_VERSION_CODE" "$META_TAG" "$APK" "$SHA256" <<'PY'
           import json
+          import re
           import os
           import sys
           from datetime import datetime, timezone
@@ -473,11 +678,14 @@ jobs:
           if notes_path.exists():
               lines = notes_path.read_text(encoding="utf-8").splitlines()
               notes = "\n".join(lines[1:]).strip()[:1500]
+          published_at = os.environ.get("PUBLISHED_AT", "").strip()
+          if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", published_at):
+              raise SystemExit("::error::PUBLISHED_AT is missing or invalid; refusing to publish the manifest.")
           manifest = {
               "versionName": version,
               "versionCode": int(version_code),
               "buildId": os.environ.get("GITHUB_SHA", ""),
-              "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "publishedAt": published_at,
               "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk}",
               "sha256": sha256,
               "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
@@ -489,10 +697,112 @@ jobs:
           PY
 
           git add ota/update.json
+          STAGED_FILES=$(git diff --cached --name-only)
+          if [ -n "$STAGED_FILES" ] && [ "$STAGED_FILES" != "ota/update.json" ]; then
+            echo "::error::Unexpected staged files: $STAGED_FILES"
+            exit 1
+          fi
           if git diff --cached --quiet; then
             echo "OTA manifest already describes ${META_VERSION}; nothing to commit."
             exit 0
           fi
           git commit -m "Publish OTA manifest for ${META_VERSION}"
+
+          if [ "$(git rev-list --count origin/main..HEAD)" != "1" ]; then
+            echo "::error::Manifest branch contains more than one commit beyond main."
+            exit 1
+          fi
+          # Revalidate against latest main immediately before publishing the branch.
+          git fetch --no-tags --quiet origin main
+          PRE_PUSH_BASE_SHA=$(git rev-parse origin/main)
+          export PRE_PUSH_BASE_SHA
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "::error::main advanced after the manifest commit was created; refusing to publish a stale manifest."
+            exit 1
+          fi
+          if git cat-file -e "origin/main:ota/update.json" 2>/dev/null; then
+            CURRENT_MANIFEST_INFO=$(git show "origin/main:ota/update.json" | python3 -c '
+          import json
+          import sys
+
+          data = json.load(sys.stdin)
+          version = data.get("versionName")
+          version_code = data.get("versionCode")
+          build_id = data.get("buildId", "")
+          published_at = data.get("publishedAt", "")
+          if not isinstance(version, str) or not version:
+              raise SystemExit("::error::Current OTA manifest on main has no valid versionName.")
+          try:
+              version_code = int(version_code)
+          except (TypeError, ValueError):
+              raise SystemExit("::error::Current OTA manifest on main has no valid versionCode.")
+          print(f"{version}	{version_code}	{build_id}	{published_at}")
+          ')
+            if ! manifest_is_not_newer "$CURRENT_MANIFEST_INFO"; then
+              exit 1
+            fi
+          fi
+          CHANGED_FILES=$(git diff --name-only origin/main..HEAD)
+          if [ "$CHANGED_FILES" != "ota/update.json" ]; then
+            echo "::error::Manifest branch changes files other than ota/update.json: $CHANGED_FILES"
+            exit 1
+          fi
+
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN:-}" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin "HEAD:refs/heads/main"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin "HEAD:refs/heads/$MANIFEST_BRANCH"
+
+          # Revalidate latest main again before creating the PR.
+          git fetch --no-tags --quiet origin main
+          PRE_PR_BASE_SHA=$(git rev-parse origin/main)
+          export PRE_PR_BASE_SHA
+          if [ "$PRE_PR_BASE_SHA" != "$PRE_PUSH_BASE_SHA" ]; then
+            echo "::error::main advanced after the manifest branch was pushed; refusing to create a stale PR."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "::error::main advanced after the manifest branch was pushed; refusing to create a stale PR."
+            exit 1
+          fi
+          if git cat-file -e "origin/main:ota/update.json" 2>/dev/null; then
+            CURRENT_MANIFEST_INFO=$(git show "origin/main:ota/update.json" | python3 -c '
+          import json
+          import sys
+
+          data = json.load(sys.stdin)
+          version = data.get("versionName")
+          version_code = data.get("versionCode")
+          build_id = data.get("buildId", "")
+          published_at = data.get("publishedAt", "")
+          if not isinstance(version, str) or not version:
+              raise SystemExit("::error::Current OTA manifest on main has no valid versionName.")
+          try:
+              version_code = int(version_code)
+          except (TypeError, ValueError):
+              raise SystemExit("::error::Current OTA manifest on main has no valid versionCode.")
+          print(f"{version}	{version_code}	{build_id}	{published_at}")
+          ')
+            if ! manifest_is_not_newer "$CURRENT_MANIFEST_INFO"; then
+              exit 1
+            fi
+          fi
+          CHANGED_FILES=$(git diff --name-only origin/main..HEAD)
+          if [ "$CHANGED_FILES" != "ota/update.json" ]; then
+            echo "::error::Manifest branch changes files other than ota/update.json: $CHANGED_FILES"
+            exit 1
+          fi
+
+          PR_TITLE="Publish OTA manifest for NetGate ${META_VERSION}"
+          PR_BODY=$(printf '%s\n' "Automated OTA manifest update for NetGate ${META_VERSION}." "" "Release tag: ${META_TAG}" "Version code: ${META_VERSION_CODE}" "Build commit: ${GITHUB_SHA}" "Manifest path: ota/update.json")
+          PR_URL=$(gh pr create --base main --head "$MANIFEST_BRANCH" --title "$PR_TITLE" --body "$PR_BODY")
+          NEW_PR_NUMBER=$(printf '%s\n' "$PR_URL" | sed -n -E 's#.*/pull/([0-9]+).*#\1#p')
+          if [ -z "$NEW_PR_NUMBER" ]; then
+            echo "::error::Created PR but could not determine its number."
+            exit 1
+          fi
+
+          OLD_PR_NUMBERS=$(gh pr list --base main --state open --limit 200 --json number,headRefName --jq '[.[] | select((.headRefName == "automation/ota-manifest") or (.headRefName | startswith("automation/ota-manifest-")))] | .[].number')
+          for OLD_PR in $OLD_PR_NUMBERS; do
+            if [ "$OLD_PR" != "$NEW_PR_NUMBER" ]; then
+              gh pr close "$OLD_PR" --comment "Superseded by pull request #${NEW_PR_NUMBER}." || echo "::warning::Could not close obsolete PR #${OLD_PR}."
+            fi
+          done
