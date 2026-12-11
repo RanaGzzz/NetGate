@@ -42,12 +42,22 @@ object DataStoreBackupCodec {
             when {
                 raw.startsWith("b:") ->
                     target[booleanPreferencesKey(name)] = raw.substring(2).toBoolean()
-                raw.startsWith("i:") ->
-                    target[intPreferencesKey(name)] = raw.substring(2).toIntOrNull() ?: 0
-                raw.startsWith("l:") ->
-                    target[longPreferencesKey(name)] = raw.substring(2).toLongOrNull() ?: 0L
-                raw.startsWith("f:") ->
-                    target[floatPreferencesKey(name)] = raw.substring(2).toFloatOrNull() ?: 0f
+                raw.startsWith("i:") -> {
+                    val intValue = raw.substring(2).toIntOrNull()
+                        ?: throw IllegalArgumentException("Invalid integer preference value: $name")
+                    target[intPreferencesKey(name)] = intValue
+                }
+                raw.startsWith("l:") -> {
+                    val longValue = raw.substring(2).toLongOrNull()
+                        ?: throw IllegalArgumentException("Invalid long preference value: $name")
+                    target[longPreferencesKey(name)] = longValue
+                }
+                raw.startsWith("f:") -> {
+                    val floatValue = raw.substring(2).toFloatOrNull()
+                        ?: throw IllegalArgumentException("Invalid float preference value: $name")
+                    require(floatValue.isFinite()) { "Invalid float preference value: $name" }
+                    target[floatPreferencesKey(name)] = floatValue
+                }
                 raw.startsWith("ss:") -> {
                     val values = raw.substring(3)
                         .split(SET_SEPARATOR)

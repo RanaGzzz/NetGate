@@ -141,6 +141,61 @@ object SettingsImportValidator {
         require(!raw.contains("<script", ignoreCase = true) && !raw.contains("javascript:", ignoreCase = true)) {
             "Import payload contains unsafe content"
         }
+        val preferencesStart = trimmed.indexOf("\"preferences\"")
+        if (preferencesStart >= 0) {
+            val objectStart = trimmed.indexOf('{', preferencesStart)
+            if (objectStart >= 0) {
+                var depth = 0
+                var objectEnd = -1
+                for (i in objectStart until trimmed.length) {
+                    when (trimmed[i]) {
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) {
+                                objectEnd = i
+                                break
+                            }
+                        }
+                    }
+                }
+                if (objectEnd > objectStart) {
+                    val preferencesText = trimmed.substring(objectStart + 1, objectEnd)
+                    val entryPattern = Regex("""\s*"([^"]*)"\s*:\s*"([^"]*)"\s*""")
+                    val preferenceMatches = entryPattern.findAll(preferencesText).toList()
+                    if (preferencesText.isBlank()) {
+                        // Empty preferences objects are valid.
+                    } else {
+                        require(preferenceMatches.isNotEmpty()) { "Malformed preferences object" }
+                        var position = 0
+                        while (position < preferencesText.length && preferencesText[position].isWhitespace()) position++
+                        for (index in preferenceMatches.indices) {
+                            val match = preferenceMatches[index]
+                            require(match.range.first == position) { "Malformed preferences object" }
+                            position = match.range.last + 1
+                            while (position < preferencesText.length && preferencesText[position].isWhitespace()) position++
+                            if (index < preferenceMatches.lastIndex) {
+                                require(position < preferencesText.length && preferencesText[position] == ',') {
+                                    "Malformed preferences object"
+                                }
+                                position++
+                                while (position < preferencesText.length && preferencesText[position].isWhitespace()) position++
+                            }
+                        }
+                        require(position == preferencesText.length) { "Malformed preferences object" }
+                    }
+
+                    val seenKeys = mutableSetOf<String>()
+                    for (match in entryPattern.findAll(preferencesText)) {
+                        val name = match.groupValues[1]
+                        val value = match.groupValues[2]
+                        require(name !in seenKeys) { "Duplicate preference key: $name" }
+                        seenKeys += name
+                        com.aistudio.netgate.data.local.FirewallPreferences.validateImportedPreference(name, value).getOrThrow()
+                    }
+                }
+            }
+        }
     }
 }
 

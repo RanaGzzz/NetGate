@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import com.aistudio.netgate.selftest.SelfTestChecks
 import com.aistudio.netgate.service.AppLogCollector
+import com.aistudio.netgate.service.backup.SettingsRecoveryCoordinator
 import com.aistudio.netgate.service.CrashLogRecorder
 import com.aistudio.netgate.service.GeoIpResolver
 import com.aistudio.netgate.service.ServiceEventLog
@@ -28,6 +29,7 @@ class NetGateApplication : Application() {
         // If a self-test was killed mid-run, restore the firewall to its original state.
         // Run off the main thread to avoid blocking Application.onCreate / first frame.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { SettingsRecoveryCoordinator.getInstance(this@NetGateApplication).recoverIfNeeded() }
             SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication)
             // Deterministic one-time migration of legacy MORPH blur preferences (pre-Phase 2.1).
             runCatching { com.aistudio.netgate.data.local.FirewallPreferences(this@NetGateApplication).migrateLegacyBlurStyleIfNeeded() }
