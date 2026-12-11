@@ -1,0 +1,121 @@
+name: Validate Release Signing (Non-Publishing)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-release-signing
+  cancel-in-progress: false
+
+jobs:
+  validate-signing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Android build environment
+        uses: ./.github/actions/setup-android
+
+      - name: Verify signing secrets are present
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
+          STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::One or more release signing secrets are missing."
+            exit 1
+          fi
+          echo "All four release signing secrets are present."
+
+      - name: Decode signing key into runner temp
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="${RUNNER_TEMP}/netgate-validation.jks"
+          printf '%s' "${KEYSTORE_BASE64}" | tr -d '\n\r ' | base64 -d > "${KEYSTORE}"
+          chmod 600 "${KEYSTORE}"
+          echo "KEYSTORE_PATH=${KEYSTORE}" >> "${GITHUB_ENV}"
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          export BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gradle :app:assembleRelease
+
+      - name: Verify APK signature and certificate fingerprint
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          shopt -s nullglob
+          APKS=("${APK_DIR}"/*.apk)
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "::error::No release APKs were produced."
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          BUILD_TOOLS="$(ls -d "${SDK_ROOT}"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1 || true)"
+          APKSIGNER="$(command -v apksigner || true)"
+          if [ -z "${APKSIGNER}" ] && [ -n "${BUILD_TOOLS}" ]; then
+            APKSIGNER="${BUILD_TOOLS}apksigner"
+          fi
+          if [ ! -x "${APKSIGNER}" ]; then
+            echo "::error::apksigner not found."
+            exit 1
+          fi
+
+          EXPECTED="$(printf '%s' "${EXPECTED_CERT_SHA256}" | tr -d ':\n\r ' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "${EXPECTED}" ]; then
+            echo "::error::RELEASE_CERT_SHA256 is not configured."
+            exit 1
+          fi
+
+          for APK in "${APKS[@]}"; do
+            echo "::group::Signature verification: $(basename "${APK}")"
+            CERT_OUTPUT="$("${APKSIGNER}" verify --print-certs "${APK}" 2>&1)"
+            printf '%s\n' "${CERT_OUTPUT}" | grep -E 'SHA-256 digest|Verified using' || true
+            ACTUAL="$(printf '%s\n' "${CERT_OUTPUT}" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | head -n 1 | tr -d ':\n\r ' | tr '[:upper:]' '[:lower:]')"
+            if [ -z "${ACTUAL}" ]; then
+              echo "::error::Could not read signer certificate SHA-256 from $(basename "${APK}")."
+              exit 1
+            fi
+            if [ "${ACTUAL}" != "${EXPECTED}" ]; then
+              echo "::error::Certificate fingerprint mismatch for $(basename "${APK}")."
+              exit 1
+            fi
+            echo "Certificate fingerprint matches RELEASE_CERT_SHA256."
+            echo "::endgroup::"
+          done
+
+          echo "All release APKs are signed with the expected certificate."
+
+      - name: Clean up sensitive files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/netgate-validation.jks"
+          echo "Temporary signing key removed."
