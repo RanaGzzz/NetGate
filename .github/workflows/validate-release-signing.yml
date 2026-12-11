@@ -98,7 +98,7 @@ jobs:
             echo "::group::Signature verification: $(basename "${APK}")"
             CERT_OUTPUT="$("${APKSIGNER}" verify --print-certs "${APK}" 2>&1)"
             printf '%s\n' "${CERT_OUTPUT}" | grep -E 'SHA-256 digest|Verified using' || true
-            ACTUAL="$(printf '%s\n' "${CERT_OUTPUT}" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | head -n 1 | tr -d ':\n\r ' | tr '[:upper:]' '[:lower:]')"
+            ACTUAL="$(printf '%s\n' "${CERT_OUTPUT}" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':\n\r ' | tr '[:upper:]' '[:lower:]')"
             if [ -z "${ACTUAL}" ]; then
               echo "::error::Could not read signer certificate SHA-256 from $(basename "${APK}")."
               exit 1
