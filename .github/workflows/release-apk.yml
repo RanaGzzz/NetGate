@@ -283,30 +283,48 @@ jobs:
           export BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gradle :app:assembleRelease
 
-      - name: Report ELF alignment in release APKs
-        continue-on-error: true
+      - name: Verify ELF alignment in release APKs
         timeout-minutes: 5
         run: |
-          set -uo pipefail
-          SCRIPT="$RUNNER_TEMP/check_elf_alignment.sh"
-          curl -fsSL "https://android.googlesource.com/platform/system/extras/+/0f8316892f57713ab5f7970aaeb74d386b0191de/tools/check_elf_alignment.sh?format=TEXT" \
-            | base64 -d > "$SCRIPT"
+          set -euo pipefail
+
+          SCRIPT="${{ github.workspace }}/.github/scripts/check_elf_alignment.sh"
+          EXPECTED_SHA256="b655e9544b10f4e00aa5602b8bbb9a342d764b30a1e5e6a6d320d3569b5b669a"
+
+          if [ ! -f "$SCRIPT" ]; then
+            echo "::error::Vendored ELF alignment script is missing: $SCRIPT"
+            exit 1
+          fi
+
+          ACTUAL_SHA256="$(sha256sum "$SCRIPT" | awk '{print $1}')"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::ELF alignment script checksum mismatch."
+            echo "expected: $EXPECTED_SHA256"
+            echo "actual:   $ACTUAL_SHA256"
+            exit 1
+          fi
+
           chmod +x "$SCRIPT"
-          BUILD_TOOLS=$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"/build-tools/*/ 2>/dev/null | sort -V | tail -n1 || true)
+
+          BUILD_TOOLS="$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"/build-tools/*/ 2>/dev/null | sort -V | tail -n1 || true)"
           if [ -n "$BUILD_TOOLS" ]; then
             export PATH="${BUILD_TOOLS}:$PATH"
           fi
+
           shopt -s nullglob
           APKS=(app/build/outputs/apk/release/*.apk)
-          if [ ${#APKS[@]} -eq 0 ]; then
-            echo "No release APKs found; skipping ELF alignment report."
-            exit 0
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "::error::No release APKs found for ELF alignment verification."
+            exit 1
           fi
+
           for APK in "${APKS[@]}"; do
             echo "::group::ELF alignment: $(basename "$APK")"
-            "$SCRIPT" "$APK" || true
+            "$SCRIPT" "$APK"
             echo "::endgroup::"
           done
+
+          echo "ELF alignment verified for all release APKs."
 
       - name: Verify APK signatures and metadata
         env:
