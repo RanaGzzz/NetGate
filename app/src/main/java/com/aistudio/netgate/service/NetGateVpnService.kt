@@ -63,6 +63,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +80,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileInputStream
@@ -91,6 +93,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import com.aistudio.netgate.service.backup.RecoveryAuthorization
+import com.aistudio.netgate.service.backup.RecoveryBlockStore
 
 data class VpnRuntimeState(
     val isServiceRunning: Boolean = false,
@@ -333,6 +337,25 @@ class NetGateVpnService : VpnService() {
      */
     private val startGeneration = AtomicInteger(0)
 
+    /**
+     * In-memory acknowledgement that durable recovery blocking has been observed by this service
+     * instance. The durable marker remains authoritative across process death.
+     */
+    @Volatile
+    private var recoveryBlockAcknowledged = false
+
+    @Volatile
+    private var pendingRecoveryAuthorization: RecoveryAuthorization? = null
+
+    @Volatile
+    private var pendingRecoveryAuthorizationConsumed: Boolean = false
+
+    /**
+     * Test-only gate used to pause rebuild work deterministically after acquiring [tunnelMutex]
+     * and before authoritative checks or TUN work. It is null in production.
+     */
+    internal var tunnelWorkGate: (suspend () -> Unit)? = null
+
     private val recentBlockedLock = Any()
     private val recentBlockedQueue = ArrayDeque<String>()
     private val dnsStatsPublisher = CoalescingPublisher(
@@ -442,6 +465,7 @@ class NetGateVpnService : VpnService() {
             ACTION_STOP -> {
                 AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
                 serviceScope.launch {
+                    if (startGeneration.get() != generation) return@launch
                     preferences.setFirewallEnabled(false)
                     stopFirewall(generation)
                 }
@@ -451,6 +475,7 @@ class NetGateVpnService : VpnService() {
                 if (prepare(this) != null) {
                     AppLogCollector.warn("Service", "Firewall reload aborted", "Missing VpnService consent")
                     serviceScope.launch {
+                        if (startGeneration.get() != generation) return@launch
                         preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
@@ -461,15 +486,52 @@ class NetGateVpnService : VpnService() {
                 if (!VpnSessionCoordinator.instance.claimLocalFirewall()) {
                     AppLogCollector.warn("Service", "Firewall reload skipped", "VPN Guard currently holds the system VPN slot")
                     serviceScope.launch {
+                        if (startGeneration.get() != generation) return@launch
                         preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
                     return START_NOT_STICKY
                 }
                 AppLogCollector.info("Service", "Reloading firewall rules", "Rebuilding NetGate VPN tunnel")
-                serviceScope.launch {
+                serviceScope.launch(Dispatchers.IO) {
+                    if (startGeneration.get() != generation) return@launch
+                    val store = RecoveryBlockStore.getInstance(applicationContext)
+                    if (store.isBlocked() || recoveryBlockAcknowledged) return@launch
                     refreshKillSwitchLockdown()
-                    rebuildTunnel(forceRebuild = true)
+                    rebuildTunnel(forceRebuild = true, expectedGeneration = generation)
+                }
+                return START_STICKY
+            }
+            ACTION_RECOVER_SETTINGS -> {
+                promoteToForeground()
+                val requestIdString = intent?.getStringExtra(EXTRA_RECOVERY_REQUEST_ID)
+                val requestId = runCatching { java.util.UUID.fromString(requestIdString) }.getOrNull()
+                AppLogCollector.info("Service", "Recovery rebuild requested", "Authorized recovery command received")
+                serviceScope.launch(Dispatchers.IO) {
+                    val lookup = RecoveryServiceBridge.lookup(requestId)
+                    if (lookup == null) {
+                        RecoveryServiceBridge.complete(
+                            requestId ?: java.util.UUID.randomUUID(),
+                            Result.failure(IllegalStateException("Unknown recovery request"))
+                        )
+                        return@launch
+                    }
+                    val (authorization, deferred) = lookup
+                    var result: Result<Unit>? = null
+                    try {
+                        registerRecoveryAuthorization(authorization)
+                        result = runAuthorizedRecoveryRebuild(authorization)
+                    } catch (throwable: Throwable) {
+                        result = Result.failure(throwable)
+                    } finally {
+                        withContext(NonCancellable) {
+                            clearPendingRecoveryAuthorization(authorization)
+                        }
+                        RecoveryServiceBridge.complete(
+                            authorization.requestId,
+                            result ?: Result.failure(IllegalStateException("Recovery did not complete"))
+                        )
+                    }
                 }
                 return START_STICKY
             }
@@ -479,6 +541,7 @@ class NetGateVpnService : VpnService() {
                 if (prepare(this) != null) {
                     AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
                     serviceScope.launch {
+                        if (startGeneration.get() != generation) return@launch
                         preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
@@ -487,6 +550,7 @@ class NetGateVpnService : VpnService() {
                 if (!VpnSessionCoordinator.instance.claimLocalFirewall()) {
                     AppLogCollector.warn("Service", "Firewall start deferred", "VPN Guard holds the VPN slot")
                     serviceScope.launch {
+                        if (startGeneration.get() != generation) return@launch
                         preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
@@ -498,12 +562,20 @@ class NetGateVpnService : VpnService() {
                     ServiceEventKind.STARTED,
                     "Firewall service started"
                 )
-                serviceScope.launch {
+                serviceScope.launch(Dispatchers.IO) {
+                    if (startGeneration.get() != generation) return@launch
+                    val store = RecoveryBlockStore.getInstance(applicationContext)
+                    if (store.isBlocked() || recoveryBlockAcknowledged) {
+                        if (!_runtimeState.value.isServiceRunning) {
+                            stopSelfResult(startId)
+                        }
+                        return@launch
+                    }
                     preferences.setFirewallEnabled(true)
                     // The kill switch has to be known before the TUN is planned: a per-app or hybrid
                     // plan would leave most apps outside the tunnel and leak while it is engaged.
                     refreshKillSwitchLockdown()
-                    recomputeNetworkAndRebuild()
+                    recomputeNetworkAndRebuild(generation)
                 }
                 return START_STICKY
             }
@@ -871,7 +943,7 @@ class NetGateVpnService : VpnService() {
                 // automation loop instead of letting it poll for them.
                 automationWake.trySend(Unit)
 
-                rebuildTunnel(forceRebuild = false)
+                rebuildTunnel(forceRebuild = false, expectedGeneration = startGeneration.get())
 
                 // Record the snapshot only after processing (including the rebuild) completes, so a
                 // cancelled or failed run is retried on the next emission instead of being skipped.
@@ -974,8 +1046,8 @@ class NetGateVpnService : VpnService() {
         recomputeNetworkAndRebuild()
     }
 
-    private fun recomputeNetworkAndRebuild() {
-        val requestGeneration = startGeneration.get()
+    private fun recomputeNetworkAndRebuild(expectedGeneration: Int = startGeneration.get()) {
+        val requestGeneration = expectedGeneration
         if (stopping || startGeneration.get() != requestGeneration) return
         val nextType = synchronized(this) {
             when {
@@ -996,7 +1068,7 @@ class NetGateVpnService : VpnService() {
         }
         serviceScope.launch {
             if (startGeneration.get() != requestGeneration || stopping) return@launch
-            rebuildTunnel(forceRebuild = false)
+            rebuildTunnel(forceRebuild = false, expectedGeneration = requestGeneration)
         }
     }
 
@@ -1034,7 +1106,7 @@ class NetGateVpnService : VpnService() {
         true
     }.getOrDefault(false)
 
-    private suspend fun rebuildTunnel(forceRebuild: Boolean) =
+    private suspend fun rebuildTunnel(forceRebuild: Boolean, expectedGeneration: Int = startGeneration.get()) =
         // A bounded wake lock, not a session-long one: this is the one tunnel path that is not driven
         // by packets arriving, so the CPU must not doze off between establish() and the drain job
         // starting. It ends with the block (or the 20 s safety timeout) instead of with the service.
@@ -1043,15 +1115,25 @@ class NetGateVpnService : VpnService() {
             tag = TUNNEL_WAKE_LOCK_TAG,
             timeoutMs = BackgroundPowerHelper.OPERATION_WAKE_LOCK_TIMEOUT_MS
         ) {
+            if (startGeneration.get() != expectedGeneration) return@withServiceWakeLock
             tunnelMutex.withLock {
-                rebuildTunnelLocked(forceRebuild)
+                if (startGeneration.get() != expectedGeneration) return@withLock
+                rebuildTunnelLocked(forceRebuild, expectedGeneration)
             }
         }
 
     /** Body of [rebuildTunnel]; runs under [tunnelMutex] and a bounded wake lock. */
-    private suspend fun rebuildTunnelLocked(forceRebuild: Boolean) {
-        if (stopping) return
-        val rebuildGeneration = startGeneration.get()
+    private suspend fun rebuildTunnelLocked(
+        forceRebuild: Boolean,
+        rebuildGeneration: Int,
+        recoveryAuthorization: RecoveryAuthorization? = null
+    ): Boolean {
+        tunnelWorkGate?.invoke()
+        if (stopping) return false
+        if (startGeneration.get() != rebuildGeneration) return false
+        val recoveryStore = RecoveryBlockStore.getInstance(applicationContext)
+        val blocked = recoveryStore.isBlocked() || recoveryBlockAcknowledged
+        if (blocked && recoveryAuthorization == null) return false
         // A new rebuild supersedes any retry that was waiting for its backoff to elapse.
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
@@ -1099,7 +1181,7 @@ class NetGateVpnService : VpnService() {
                 adBlockEnabled = adBlockEnabled
             )
             updateNotification(plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)
-            return
+            return true
         }
 
         drainJob?.cancel()
@@ -1117,7 +1199,7 @@ class NetGateVpnService : VpnService() {
                 adBlockEnabled = adBlockEnabled
             )
             updateNotification(0, netType, websiteMode, adBlockEnabled)
-            return
+            return true
         }
 
         when (plan.mode) {
@@ -1159,11 +1241,11 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
-                    return
+                    return false
                 }
                 if (stopping) {
                     closeIfUnowned(established)
-                    return
+                    return false
                 }
                 try {
                     vpnInterface = established
@@ -1208,11 +1290,11 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
-                    return
+                    return false
                 }
                 if (stopping) {
                     closeIfUnowned(established)
-                    return
+                    return false
                 }
                 try {
                     vpnInterface = established
@@ -1273,11 +1355,11 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
-                    return
+                    return false
                 }
                 if (stopping) {
                     closeIfUnowned(established)
-                    return
+                    return false
                 }
                 try {
                     vpnInterface = established
@@ -1303,10 +1385,11 @@ class NetGateVpnService : VpnService() {
                         websiteMode = websiteMode,
                         adBlockEnabled = adBlockEnabled
                     )
-                    throw t
+                                         throw t
                 }
             }
         }
+        return true
     }
 
     /** Catch-all interface: routes every app except NetGate into the TUN (Wi-Fi lock, kill switch). */
@@ -2486,15 +2569,17 @@ class NetGateVpnService : VpnService() {
             }
         latestTunnelError = "$reason — retrying"
         tunnelEstablishAttempts += 1
+        val retryGeneration = startGeneration.get()
         tunnelRetryJob?.cancel()
         tunnelRetryJob = serviceScope.launch {
             delay(delayMs)
             if (!isActive) return@launch
             if (stopping) return@launch
+            if (startGeneration.get() != retryGeneration) return@launch
             if (VpnSessionCoordinator.instance.state.value.owner == VpnSlotOwner.TUNNEL) return@launch
             // The retry now runs; drop the handle so the rebuild below cannot cancel itself.
             tunnelRetryJob = null
-            rebuildTunnel(forceRebuild = true)
+            rebuildTunnel(forceRebuild = true, expectedGeneration = retryGeneration)
         }
     }
 
@@ -2559,6 +2644,96 @@ class NetGateVpnService : VpnService() {
             recentDnsLogs = logSnapshot,
             tunnelError = latestTunnelError
         )
+    }
+
+    internal suspend fun acknowledgeRecoveryBlock() {
+        tunnelMutex.withLock {
+            recoveryBlockAcknowledged = true
+        }
+    }
+
+    internal suspend fun clearRecoveryBlockState() {
+        tunnelMutex.withLock {
+            recoveryBlockAcknowledged = false
+        }
+    }
+
+    internal suspend fun registerRecoveryAuthorization(authorization: RecoveryAuthorization) {
+        tunnelMutex.withLock {
+            val current = pendingRecoveryAuthorization
+            if (current != null && !pendingRecoveryAuthorizationConsumed &&
+                current.requestId != authorization.requestId
+            ) {
+                throw IllegalStateException("A different recovery authorization is already pending")
+            }
+            if (current?.requestId == authorization.requestId && pendingRecoveryAuthorizationConsumed) {
+                throw IllegalStateException("Recovery authorization already consumed")
+            }
+            if (current?.requestId != authorization.requestId) {
+                pendingRecoveryAuthorization = authorization
+                pendingRecoveryAuthorizationConsumed = false
+            }
+        }
+    }
+
+    internal suspend fun clearPendingRecoveryAuthorization(authorization: RecoveryAuthorization) {
+        withContext(NonCancellable) {
+            tunnelMutex.withLock {
+                if (pendingRecoveryAuthorization?.requestId == authorization.requestId &&
+                    !pendingRecoveryAuthorizationConsumed
+                ) {
+                    pendingRecoveryAuthorization = null
+                }
+            }
+        }
+    }
+
+    internal suspend fun runAuthorizedRecoveryRebuild(
+        authorization: RecoveryAuthorization,
+        expectedGeneration: Int = startGeneration.get()
+    ): Result<Unit> {
+        val result = runCatching {
+            BackgroundPowerHelper.withServiceWakeLock(
+                context = applicationContext,
+                tag = TUNNEL_WAKE_LOCK_TAG,
+                timeoutMs = BackgroundPowerHelper.OPERATION_WAKE_LOCK_TIMEOUT_MS
+            ) {
+                if (stopping) throw IllegalStateException("Service is stopping")
+                if (startGeneration.get() != expectedGeneration) {
+                    throw IllegalStateException("Stale service generation")
+                }
+                tunnelMutex.withLock {
+                    if (stopping) throw IllegalStateException("Service is stopping")
+                    if (startGeneration.get() != expectedGeneration) {
+                        throw IllegalStateException("Stale service generation")
+                    }
+                    if (pendingRecoveryAuthorization?.requestId != authorization.requestId) {
+                        throw IllegalStateException("Unknown recovery authorization")
+                    }
+                    if (pendingRecoveryAuthorizationConsumed) {
+                        throw IllegalStateException("Recovery authorization already consumed")
+                    }
+                    if (SystemClock.elapsedRealtime() > authorization.expiresAtMillis) {
+                        throw IllegalStateException("Expired recovery authorization")
+                    }
+                    pendingRecoveryAuthorizationConsumed = true
+                    val rebuilt = rebuildTunnelLocked(
+                        forceRebuild = true,
+                        rebuildGeneration = expectedGeneration,
+                        recoveryAuthorization = authorization
+                    )
+                    if (!rebuilt) {
+                        throw IllegalStateException("Recovery rebuild did not complete successfully")
+                    }
+                }
+            }
+        }
+        if (result.isFailure) {
+            withContext(NonCancellable) {
+                clearPendingRecoveryAuthorization(authorization)
+            }
+        }
+        return result
     }
 
     private fun closeVpnInterface() {
@@ -2749,6 +2924,8 @@ class NetGateVpnService : VpnService() {
         const val ACTION_START = "com.aistudio.netgate.service.ACTION_START"
         const val ACTION_STOP = "com.aistudio.netgate.service.ACTION_STOP"
         const val ACTION_RELOAD_RULES = "com.aistudio.netgate.service.ACTION_RELOAD_RULES"
+        const val ACTION_RECOVER_SETTINGS = "com.aistudio.netgate.service.ACTION_RECOVER_SETTINGS"
+        const val EXTRA_RECOVERY_REQUEST_ID = "com.aistudio.netgate.service.EXTRA_RECOVERY_REQUEST_ID"
 
         private const val VIRTUAL_DNS_SERVER = "10.1.10.2"
 

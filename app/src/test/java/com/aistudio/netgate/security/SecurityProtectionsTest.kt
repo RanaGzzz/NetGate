@@ -60,6 +60,51 @@ class SecurityProtectionsTest {
     }
 
     @Test
+    fun settingsImportValidatorRejectsUnknownPreferenceKeys() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"not_a_real_key":"b:true"}}""").isFailure)
+    }
+
+    @Test
+    fun settingsImportValidatorRejectsInvalidNumbers() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"https_proxy_port":"i:abc"}}""").isFailure)
+    }
+
+    @Test
+    fun settingsImportValidatorRejectsOutOfRangeValues() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"https_proxy_port":"i:99999"}}""").isFailure)
+    }
+
+    @Test
+    fun settingsImportValidatorRejectsInvalidEnums() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"theme_mode":"s:NOT_A_MODE"}}""").isFailure)
+    }
+
+    @Test
+    fun settingsImportValidatorAcceptsValidPreference() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"theme_mode":"s:SYSTEM","https_proxy_port":"i:8080"}}""").isSuccess)
+    }
+
+    @Test
+    fun settingsImportValidatorRejectsMalformedPreferenceEntries() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"https_proxy_port":123}}""").isFailure)
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"https_proxy_port":"i:8080",}}""").isFailure)
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"https_proxy_port":"i:8080" "theme_mode":"s:SYSTEM"}}""").isFailure)
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{foo}}""").isFailure)
+    }
+
+    @Test
+    fun settingsImportValidatorRejectsMixedValidAndInvalidEntries() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"theme_mode":"s:SYSTEM","https_proxy_port":"i:abc"}}""").isFailure)
+    }
+
+    @Test
+    fun settingsImportValidatorRejectsInvalidNumericValues() {
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"https_proxy_port":"i:abc"}}""").isFailure)
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"blur_intensity":"f:NaN"}}""").isFailure)
+        assertTrue(SettingsImportValidator.validate("""{"format":"netgate_settings","schemaVersion":1,"preferences":{"blur_intensity":"f:Infinity"}}""").isFailure)
+    }
+
+    @Test
     fun updateSourceValidatorRequiresHttpsAndChecksum() {
         val good = UpdateSourceValidator.validate("https://example.com/app.apk", "a".repeat(64))
         assertTrue(good.isSuccess)

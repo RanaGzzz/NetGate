@@ -64,9 +64,12 @@ class NetGateVpnServiceStoppingGuardTest {
         stoppingField.isAccessible = true
         stoppingField.setBoolean(service, true)
 
-        val recompute = NetGateVpnService::class.java.getDeclaredMethod("recomputeNetworkAndRebuild")
+        val recompute = NetGateVpnService::class.java.getDeclaredMethod(
+            "recomputeNetworkAndRebuild",
+            Int::class.javaPrimitiveType
+        )
         recompute.isAccessible = true
-        recompute.invoke(service)
+        recompute.invoke(service, 0)
 
         assertEquals(initialRuntimeState, NetGateVpnService.runtimeState.value)
     }
