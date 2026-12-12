@@ -904,6 +904,275 @@ class FirewallPreferences(private val context: Context) {
             Keys.HOTSPOT_CLIENT_LABELS_SET.name,
             Keys.SAVED_WIFI_OBSERVED_SET.name
         )
+
+        private val ALL_KEYS: List<androidx.datastore.preferences.core.Preferences.Key<*>> = listOf(
+            Keys.IS_FIREWALL_ENABLED,
+            Keys.SHOW_OFFLINE_APPS,
+            Keys.SHOW_SYSTEM_APPS,
+            Keys.DEFAULT_BLOCK_WIFI,
+            Keys.DEFAULT_BLOCK_DATA,
+            Keys.THEME_MODE,
+            Keys.THEME_STYLE,
+            Keys.USE_DYNAMIC_COLOR,
+            Keys.WEBSITE_FILTER_MODE,
+            Keys.WEBSITE_BYPASS_PACKAGES,
+            Keys.IS_AD_BLOCKER_ENABLED,
+            Keys.SMART_PROTECTION_PROFILE,
+            Keys.BALANCED_DEFAULTS_V2_APPLIED,
+            Keys.IS_ESSENTIAL_PASSTHROUGH_ENABLED,
+            Keys.USE_DOH_UPSTREAM,
+            Keys.LIFETIME_ADS_BLOCKED_COUNT,
+            Keys.SELECTED_UPSTREAM_DNS,
+            Keys.CUSTOM_DOH_URL,
+            Keys.CUSTOM_UDP_DNS_IP,
+            Keys.IS_HTTPS_PROXY_ENABLED,
+            Keys.HTTPS_PROXY_PORT,
+            Keys.IS_PROXY_STRIP_TRACKING_PARAMS,
+            Keys.IS_SAFE_SEARCH_ENABLED,
+            Keys.YOUTUBE_RESTRICTED_MODE,
+            Keys.IS_YOUTUBE_AD_BLOCK_ENABLED,
+            Keys.SNI_PROXY_PRESET,
+            Keys.CUSTOM_SNI_PROXY_HOST,
+            Keys.CUSTOM_SNI_PROXY_PORT,
+            Keys.IS_STATUS_BAR_SPEED_ENABLED,
+            Keys.STATUS_BAR_SPEED_STYLE,
+            Keys.SHOW_STATUS_BAR_DAILY_USAGE,
+            Keys.IS_DEEP_MONITOR_ENABLED,
+            Keys.BLUR_ENGINE_STYLE,
+            Keys.BLUR_ENGINE_STYLE_MIGRATION_V2,
+            Keys.BLUR_ENGINE_STYLE_MIGRATION_V3,
+            Keys.THEME_STYLE_MIGRATION_V4,
+            Keys.BLUR_INTENSITY,
+            Keys.IS_BLUR_ANIMATION_ENABLED,
+            Keys.VISUAL_PERFORMANCE_PRIORITY,
+            Keys.BACKGROUND_ANIMATION,
+            Keys.BACKGROUND_ANIMATION_SPEED,
+            Keys.BACKGROUND_PARALLAX_ENABLED,
+            Keys.BACKGROUND_SEASONAL_ENABLED,
+            Keys.APP_ICON_STYLE,
+            Keys.HAPTIC_FEEDBACK_ENABLED,
+            Keys.HAPTIC_FEEDBACK_STRENGTH,
+            Keys.HAPTIC_NAV_ENABLED,
+            Keys.HAPTIC_CONTROLS_ENABLED,
+            Keys.HAPTIC_ALERTS_ENABLED,
+            Keys.HAPTIC_CARD_TOUCH_ENABLED,
+            Keys.HOTSPOT_PROXY_ENABLED,
+            Keys.HOTSPOT_PROXY_PORT,
+            Keys.HOTSPOT_APPLY_NETGATE_FILTERS,
+            Keys.HOTSPOT_BLOCKED_CLIENT_IPS,
+            Keys.HOTSPOT_CLIENT_CAPS_SET,
+            Keys.HOTSPOT_CLIENT_LABELS_SET,
+            Keys.GLOBAL_WIFI_BLOCKED,
+            Keys.GLOBAL_WIFI_TIMER_EXPIRES_AT,
+            Keys.GLOBAL_WIFI_TIMER_DURATION_MS,
+            Keys.AUTO_BLOCK_WIFI_ON_IDLE,
+            Keys.AUTO_BLOCK_WIFI_IDLE_MINUTES,
+            Keys.AUTO_BLOCK_WIFI_PANEL_NOTIFY,
+            Keys.AUTO_BLOCK_WIFI_ON_WIFI,
+            Keys.NETWORK_AUTOMATION_LOCK_ACTIVE,
+            Keys.DPI_BYPASS_MODE,
+            Keys.DPI_FRAGMENT_CHUNK_SIZE,
+            Keys.DPI_FRAGMENT_DELAY_MS,
+            Keys.DPI_IDLE_KEEPALIVE_ENABLED,
+            Keys.BLOCK_QUIC_FOR_DPI_BYPASS,
+            Keys.ANTI_DNS_POISON_ENABLED,
+            Keys.DNS_TRANSPORT_MODE,
+            Keys.DNS_RESPONSE_CACHE_ENABLED,
+            Keys.DATA_USAGE_LIMIT_ENABLED,
+            Keys.DATA_USAGE_LIMIT_PERIOD,
+            Keys.DATA_USAGE_LIMIT_BYTES,
+            Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED,
+            Keys.DATA_SPIKE_ALERTS_ENABLED,
+            Keys.DATA_SPIKE_THRESHOLD_MB,
+            Keys.WIFI_PROFILES,
+            Keys.WIFI_PROFILE_LOCK_SSID,
+            Keys.WIFI_PROFILE_SUPPRESSED_SSID,
+            Keys.EXCLUDE_FROM_RECENTS,
+            Keys.LOW_POWER_MODE,
+            Keys.INCLUDE_BETA_UPDATES,
+            Keys.SELF_TEST_SCHEDULE_ENABLED,
+            Keys.FIREWALL_PRIORITY,
+            Keys.SAVED_WIFI_OBSERVED_SET,
+        )
+
+        private val BOOLEAN_KEYS = setOf(
+            "is_firewall_enabled",
+            "show_offline_apps",
+            "show_system_apps",
+            "default_block_wifi",
+            "default_block_data",
+            "use_dynamic_color",
+            "is_ad_blocker_enabled",
+            "balanced_defaults_v2_applied",
+            "is_essential_passthrough_enabled",
+            "use_doh_upstream",
+            "is_https_proxy_enabled",
+            "is_proxy_strip_tracking_params",
+            "is_safe_search_enabled",
+            "is_youtube_ad_block_enabled",
+            "is_status_bar_speed_enabled",
+            "show_status_bar_daily_usage",
+            "is_deep_monitor_enabled",
+            "blur_engine_style_migration_v2",
+            "blur_engine_style_migration_v3",
+            "theme_style_migration_v4",
+            "is_blur_animation_enabled",
+            "background_parallax_enabled",
+            "background_seasonal_enabled",
+            "haptic_feedback_enabled",
+            "haptic_nav_enabled",
+            "haptic_controls_enabled",
+            "haptic_alerts_enabled",
+            "haptic_card_touch_enabled",
+            "hotspot_proxy_enabled",
+            "hotspot_apply_netgate_filters",
+            "global_wifi_blocked",
+            "auto_block_wifi_on_idle",
+            "auto_block_wifi_panel_notify",
+            "auto_block_wifi_on_wifi",
+            "network_automation_lock_active",
+            "dpi_idle_keepalive_enabled",
+            "block_quic_for_dpi_bypass",
+            "anti_dns_poison_enabled",
+            "dns_response_cache_enabled",
+            "data_usage_limit_enabled",
+            "data_spike_alerts_enabled",
+            "exclude_from_recents",
+            "low_power_mode",
+            "include_beta_updates",
+            "self_test_schedule_enabled",
+            "firewall_priority",
+        )
+        private val INT_KEYS = setOf(
+            "https_proxy_port",
+            "custom_sni_proxy_port",
+            "hotspot_proxy_port",
+            "auto_block_wifi_idle_minutes",
+            "dpi_fragment_chunk_size",
+            "dpi_fragment_delay_ms",
+            "data_spike_threshold_mb",
+        )
+        private val LONG_KEYS = setOf(
+            "lifetime_ads_blocked_count",
+            "global_wifi_timer_expires_at",
+            "global_wifi_timer_duration_ms",
+            "data_usage_limit_bytes",
+        )
+        private val FLOAT_KEYS = setOf(
+            "blur_intensity",
+            "background_animation_speed",
+        )
+        private val STRING_KEYS = setOf(
+            "theme_mode",
+            "theme_style",
+            "website_filter_mode",
+            "smart_protection_profile",
+            "selected_upstream_dns",
+            "custom_doh_url",
+            "custom_udp_dns_ip",
+            "youtube_restricted_mode",
+            "sni_proxy_preset",
+            "custom_sni_proxy_host",
+            "status_bar_speed_style",
+            "blur_engine_style",
+            "visual_performance_priority",
+            "background_animation",
+            "app_icon_style",
+            "haptic_feedback_strength",
+            "dpi_bypass_mode",
+            "dns_transport_mode",
+            "data_usage_limit_period",
+            "data_usage_limit_last_notified",
+            "wifi_profile_lock_ssid",
+            "wifi_profile_suppressed_ssid",
+        )
+        private val STRINGSET_KEYS = setOf(
+            "website_bypass_packages",
+            "hotspot_blocked_client_ips",
+            "hotspot_client_caps_set",
+            "hotspot_client_labels_set",
+            "wifi_profiles",
+            "saved_wifi_observed_set",
+        )
+
+        private val INT_RANGES: Map<String, IntRange> = mapOf(
+            "https_proxy_port" to 1024..65535,
+            "custom_sni_proxy_port" to 1..65535,
+            "hotspot_proxy_port" to 1024..65535,
+            "auto_block_wifi_idle_minutes" to 1..240,
+            "dpi_fragment_chunk_size" to 1..32,
+            "dpi_fragment_delay_ms" to 0..15,
+            "data_spike_threshold_mb" to 1..100000
+        )
+
+        private val FLOAT_RANGES: Map<String, ClosedFloatingPointRange<Float>> = mapOf(
+            "blur_intensity" to 0.4f..1.5f,
+            "background_animation_speed" to 0.25f..2.5f
+        )
+
+        private val ENUM_VALUES: Map<String, Set<String>> = mapOf(
+            "theme_mode" to com.aistudio.netgate.data.model.ThemeMode.values().map { it.name }.toSet(),
+            "theme_style" to com.aistudio.netgate.data.model.NetGateThemeStyle.values().map { it.name }.toSet(),
+            "website_filter_mode" to com.aistudio.netgate.data.model.WebsiteFilterMode.values().map { it.name }.toSet(),
+            "smart_protection_profile" to com.aistudio.netgate.data.model.SmartProtectionProfile.values().map { it.name }.toSet(),
+            "selected_upstream_dns" to com.aistudio.netgate.data.model.UpstreamDnsServer.values().map { it.name }.toSet(),
+            "youtube_restricted_mode" to com.aistudio.netgate.data.model.YouTubeRestrictedMode.values().map { it.name }.toSet(),
+            "sni_proxy_preset" to com.aistudio.netgate.data.model.SniProxyPreset.values().map { it.name }.toSet(),
+            "status_bar_speed_style" to com.aistudio.netgate.data.model.StatusBarSpeedStyle.values().map { it.name }.toSet(),
+            "visual_performance_priority" to com.aistudio.netgate.data.model.VisualPerformancePriority.values().map { it.name }.toSet(),
+            "background_animation" to com.aistudio.netgate.data.model.BackgroundAnimationStyle.values().map { it.name }.toSet(),
+            "app_icon_style" to com.aistudio.netgate.data.model.AppIconStyle.values().map { it.name }.toSet(),
+            "haptic_feedback_strength" to com.aistudio.netgate.data.model.HapticFeedbackStrength.values().map { it.name }.toSet(),
+            "dpi_bypass_mode" to com.aistudio.netgate.data.model.DpiBypassMode.values().map { it.name }.toSet(),
+            "dns_transport_mode" to com.aistudio.netgate.data.model.DnsTransportMode.values().map { it.name }.toSet(),
+            "data_usage_limit_period" to com.aistudio.netgate.data.model.DataUsageLimitPeriod.values().map { it.name }.toSet(),
+            "blur_engine_style" to com.aistudio.netgate.data.model.BlurEngineStyle.values().map { it.name }.toSet()
+        )
+
+        fun validateImportedPreference(name: String, raw: String): Result<Unit> = runCatching {
+            require(raw.length >= 2) { "Preference value is too short: $name" }
+            val key = ALL_KEYS.firstOrNull { it.name == name }
+                ?: throw IllegalArgumentException("Unknown preference key: $name")
+            val expectedPrefix = when {
+                name in BOOLEAN_KEYS -> "b:"
+                name in STRINGSET_KEYS -> "ss:"
+                name in INT_KEYS -> "i:"
+                name in LONG_KEYS -> "l:"
+                name in FLOAT_KEYS -> "f:"
+                name in STRING_KEYS -> "s:"
+                else -> throw IllegalArgumentException("Unsupported preference type: $name")
+            }
+            require(raw.startsWith(expectedPrefix)) { "Preference $name has the wrong value type" }
+            when (expectedPrefix) {
+                "i:" -> {
+                    val value = raw.substring(2).toIntOrNull()
+                        ?: throw IllegalArgumentException("Invalid integer for preference $name")
+                    INT_RANGES[name]?.let { range ->
+                        require(value in range) { "Preference $name is out of range" }
+                    }
+                }
+                "l:" -> {
+                    val value = raw.substring(2).toLongOrNull()
+                        ?: throw IllegalArgumentException("Invalid long for preference $name")
+                    if (name == Keys.DATA_USAGE_LIMIT_BYTES.name) {
+                        require(value >= 0L) { "Preference $name is out of range" }
+                    }
+                }
+                "f:" -> {
+                    val value = raw.substring(2).toFloatOrNull()
+                        ?: throw IllegalArgumentException("Invalid float for preference $name")
+                    FLOAT_RANGES[name]?.let { range ->
+                        require(value in range) { "Preference $name is out of range" }
+                    }
+                }
+                "s:" -> {
+                    ENUM_VALUES[name]?.let { allowed ->
+                        require(raw.substring(2) in allowed) { "Invalid value for preference $name" }
+                    }
+                }
+            }
+        }
+
     }
 
     private fun serializeObservedWifi(item: SavedWifiNetworkInfo): String? = runCatching {
