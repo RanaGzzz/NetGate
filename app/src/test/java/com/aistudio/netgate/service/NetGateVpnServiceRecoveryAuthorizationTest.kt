@@ -2,6 +2,8 @@ package com.aistudio.netgate.service
 
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -183,4 +185,219 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
         org.junit.Assert.assertNull(RecoveryServiceBridge.lookup(authorization.requestId))
         RecoveryServiceBridge.remove(authorization.requestId)
     }
+
+
+    @Test
+    fun `runAuthorizedRecoveryRebuild rethrows cancellation after protected rebuild starts`() = kotlinx.coroutines.runBlocking {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        service.tunnelWorkGate = {
+            entered.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        try {
+            val job = launch { service.runAuthorizedRecoveryRebuild(authorization) }
+            entered.await()
+            job.cancelAndJoin()
+
+            assertTrue(job.isCancelled)
+            val vpnInterfaceField = com.aistudio.netgate.service.NetGateVpnService::class.java.getDeclaredField("vpnInterface")
+            vpnInterfaceField.isAccessible = true
+            org.junit.Assert.assertNull(vpnInterfaceField.get(service))
+            val tunnelRetryJobField = com.aistudio.netgate.service.NetGateVpnService::class.java.getDeclaredField("tunnelRetryJob")
+            tunnelRetryJobField.isAccessible = true
+            org.junit.Assert.assertNull(tunnelRetryJobField.get(service))
+            val acknowledgedField = com.aistudio.netgate.service.NetGateVpnService::class.java.getDeclaredField("recoveryBlockAcknowledged")
+            acknowledgedField.isAccessible = true
+            org.junit.Assert.assertFalse(acknowledgedField.getBoolean(service))
+            assertTrue(com.aistudio.netgate.service.backup.RecoveryBlockStore.getInstance(context).isBlocked())
+
+            val nextAuthorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+            val registration = runCatching {
+                kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(nextAuthorization) }
+            }
+            assertTrue(registration.isSuccess)
+        } finally {
+            service.tunnelWorkGate = null
+        }
+    }
+
+    @Test
+    fun `ordinary rebuild failure preserves failure result and cleanup`() = kotlinx.coroutines.runBlocking {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+
+        service.tunnelWorkGate = { throw IllegalStateException("synthetic rebuild failure") }
+
+        try {
+            val result = service.runAuthorizedRecoveryRebuild(authorization)
+            assertTrue(result.isFailure)
+            org.junit.Assert.assertEquals(
+                "synthetic rebuild failure",
+                result.exceptionOrNull()?.message
+            )
+        } finally {
+            service.tunnelWorkGate = null
+        }
+
+        val nextAuthorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        val registration = runCatching {
+            kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(nextAuthorization) }
+        }
+        assertTrue(registration.isSuccess)
+
+        val replay = runCatching {
+            kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+        }
+        assertTrue(replay.isFailure)
+    }
+
+    @Test
+    fun `successful rebuild clears pending state but rejects replay`() {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+        val result = kotlinx.coroutines.runBlocking { service.runAuthorizedRecoveryRebuild(authorization) }
+        assertTrue(result.isSuccess)
+
+        val nextAuthorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        val registration = runCatching {
+            kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(nextAuthorization) }
+        }
+        assertTrue(registration.isSuccess)
+
+        val replay = runCatching {
+            kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+        }
+        assertTrue(replay.isFailure)
+    }
+
+    @Test
+    fun `cancellation clears pending state but rejects replay`() = kotlinx.coroutines.runBlocking {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        service.tunnelWorkGate = {
+            entered.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        try {
+            val job = launch { service.runAuthorizedRecoveryRebuild(authorization) }
+            entered.await()
+            job.cancelAndJoin()
+            assertTrue(job.isCancelled)
+        } finally {
+            service.tunnelWorkGate = null
+        }
+
+        val nextAuthorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        val registration = runCatching {
+            kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(nextAuthorization) }
+        }
+        assertTrue(registration.isSuccess)
+
+        val replay = runCatching {
+            kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+        }
+        assertTrue(replay.isFailure)
+    }
+
+    @Test
+    fun `concurrent attempts using the same authorization cannot both execute`() = kotlinx.coroutines.runBlocking {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        service.tunnelWorkGate = {
+            entered.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        try {
+            val first = launch { service.runAuthorizedRecoveryRebuild(authorization) }
+            entered.await()
+            var secondResult: kotlin.Result<Unit>? = null
+            val second = launch {
+                secondResult = service.runAuthorizedRecoveryRebuild(authorization)
+            }
+            first.cancelAndJoin()
+            second.join()
+            assertTrue(secondResult?.isFailure == true)
+        } finally {
+            service.tunnelWorkGate = null
+        }
+    }
+
+
+    @Test
+    fun `consumed authorization is retained until expiry`() {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue(ttlMillis = 30_000L)
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+        val result = kotlinx.coroutines.runBlocking { service.runAuthorizedRecoveryRebuild(authorization) }
+        org.junit.Assert.assertTrue(result.isSuccess)
+        kotlinx.coroutines.runBlocking { service.clearPendingRecoveryAuthorization(authorization) }
+
+        val beforeExpiry = runCatching {
+            kotlinx.coroutines.runBlocking {
+                service.registerRecoveryAuthorization(
+                    authorization,
+                    nowElapsedRealtimeMillis = authorization.expiresAtMillis - 1
+                )
+            }
+        }
+        org.junit.Assert.assertTrue(beforeExpiry.isFailure)
+
+        val afterExpiry = runCatching {
+            kotlinx.coroutines.runBlocking {
+                service.registerRecoveryAuthorization(
+                    authorization,
+                    nowElapsedRealtimeMillis = authorization.expiresAtMillis + 1
+                )
+            }
+        }
+        org.junit.Assert.assertTrue(afterExpiry.isSuccess)
+    }
+
+
+    @Test
+    fun `consumed authorization exact expiry boundary is retained`() {
+        val service = controller.get()
+        val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue(ttlMillis = 30_000L)
+        kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
+        val result = kotlinx.coroutines.runBlocking { service.runAuthorizedRecoveryRebuild(authorization) }
+        org.junit.Assert.assertTrue(result.isSuccess)
+        kotlinx.coroutines.runBlocking { service.clearPendingRecoveryAuthorization(authorization) }
+
+        val atExpiry = runCatching {
+            kotlinx.coroutines.runBlocking {
+                service.registerRecoveryAuthorization(
+                    authorization,
+                    nowElapsedRealtimeMillis = authorization.expiresAtMillis
+                )
+            }
+        }
+        org.junit.Assert.assertTrue(atExpiry.isFailure)
+
+        val afterExpiry = runCatching {
+            kotlinx.coroutines.runBlocking {
+                service.registerRecoveryAuthorization(
+                    authorization,
+                    nowElapsedRealtimeMillis = authorization.expiresAtMillis + 1
+                )
+            }
+        }
+        org.junit.Assert.assertTrue(afterExpiry.isSuccess)
+
+    }
+
 }

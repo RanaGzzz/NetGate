@@ -52,7 +52,8 @@ internal class ProductionRecoveryDependencies(
     },
     private val preferencesProvider: (Context) -> FirewallPreferences = {
         FirewallPreferences(it)
-    }
+    },
+    private val serviceRecoveryTimeoutMillis: Long = 30_000L
 ) : RecoveryDependencies {
 
     private val appContext = context.applicationContext
@@ -97,6 +98,8 @@ internal class ProductionRecoveryDependencies(
                 require(restoredApp == snapshot.appRules) { "App rule restore verification failed" }
                 require(restoredWebsite == snapshot.websiteRules) { "Website rule restore verification failed" }
                 require(restoredFilters == snapshot.adFilterLists) { "Ad filter restore verification failed" }
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
             }
         }
 
@@ -107,6 +110,8 @@ internal class ProductionRecoveryDependencies(
                 preferences.importRawSnapshot(snapshot.preferences)
                 val restored = preferences.exportRawSnapshot()
                 require(restored == snapshot.preferences) { "DataStore restore verification failed" }
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
             }
         }
 
@@ -127,7 +132,7 @@ internal class ProductionRecoveryDependencies(
                 @Suppress("DEPRECATION")
                 appContext.startService(intent)
             }
-            withTimeoutOrNull(30_000L) { deferred.await() }
+            withTimeoutOrNull(serviceRecoveryTimeoutMillis) { deferred.await() }
                 ?: Result.failure(IllegalStateException("Authorized service recovery timed out"))
         } catch (cancellation: CancellationException) {
             // External cancellation must stay cancellation: never report it as a recovery failure.

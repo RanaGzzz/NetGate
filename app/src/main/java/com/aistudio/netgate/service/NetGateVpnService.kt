@@ -64,6 +64,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +94,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
 
@@ -349,6 +351,12 @@ class NetGateVpnService : VpnService() {
 
     @Volatile
     private var pendingRecoveryAuthorizationConsumed: Boolean = false
+
+    /**
+     * Request IDs that have already been consumed, with their authorization expiry time.
+     * Expired entries may be evicted; unexpired entries are retained for replay protection.
+     */
+    private val consumedRecoveryAuthorizationIds = mutableMapOf<UUID, Long>()
 
     /**
      * Test-only gate used to pause rebuild work deterministically after acquiring [tunnelMutex]
@@ -2658,8 +2666,15 @@ class NetGateVpnService : VpnService() {
         }
     }
 
-    internal suspend fun registerRecoveryAuthorization(authorization: RecoveryAuthorization) {
+    internal suspend fun registerRecoveryAuthorization(
+        authorization: RecoveryAuthorization,
+        nowElapsedRealtimeMillis: Long = SystemClock.elapsedRealtime()
+    ) {
         tunnelMutex.withLock {
+            consumedRecoveryAuthorizationIds.entries.removeAll { it.value < nowElapsedRealtimeMillis }
+            if (consumedRecoveryAuthorizationIds.containsKey(authorization.requestId)) {
+                throw IllegalStateException("Recovery authorization already consumed")
+            }
             val current = pendingRecoveryAuthorization
             if (current != null && !pendingRecoveryAuthorizationConsumed &&
                 current.requestId != authorization.requestId
@@ -2679,10 +2694,9 @@ class NetGateVpnService : VpnService() {
     internal suspend fun clearPendingRecoveryAuthorization(authorization: RecoveryAuthorization) {
         withContext(NonCancellable) {
             tunnelMutex.withLock {
-                if (pendingRecoveryAuthorization?.requestId == authorization.requestId &&
-                    !pendingRecoveryAuthorizationConsumed
-                ) {
+                if (pendingRecoveryAuthorization?.requestId == authorization.requestId) {
                     pendingRecoveryAuthorization = null
+                    pendingRecoveryAuthorizationConsumed = false
                 }
             }
         }
@@ -2717,6 +2731,7 @@ class NetGateVpnService : VpnService() {
                         throw IllegalStateException("Expired recovery authorization")
                     }
                     pendingRecoveryAuthorizationConsumed = true
+                    consumedRecoveryAuthorizationIds[authorization.requestId] = authorization.expiresAtMillis
                     val rebuilt = rebuildTunnelLocked(
                         forceRebuild = true,
                         rebuildGeneration = expectedGeneration,
@@ -2732,6 +2747,8 @@ class NetGateVpnService : VpnService() {
             withContext(NonCancellable) {
                 clearPendingRecoveryAuthorization(authorization)
             }
+            val failure = result.exceptionOrNull()
+            if (failure is CancellationException) throw failure
         }
         return result
     }
