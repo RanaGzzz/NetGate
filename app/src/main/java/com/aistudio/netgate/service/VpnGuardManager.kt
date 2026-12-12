@@ -13,6 +13,7 @@ import com.aistudio.netgate.data.model.VpnGuardProfile
 import com.aistudio.netgate.data.model.VpnGuardProtocol
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
 import com.aistudio.netgate.data.model.VpnGuardRuntimeState
+import com.aistudio.netgate.service.backup.RecoveryBlockStore
 import com.aistudio.netgate.service.session.VpnSessionCoordinator
 import com.aistudio.netgate.service.session.VpnSessionPorts
 import com.aistudio.netgate.service.session.VpnSlotOwner
@@ -46,7 +47,7 @@ object VpnGuardManager {
      * [VpnSessionCoordinator]; this mutex additionally keeps the runtime state updates of concurrent
      * UI/notification requests in order.
      */
-    private val stateMutex = Mutex()
+    private val stateMutex = RecoveryBlockStore.recoveryLock
 
     private val coordinator: VpnSessionCoordinator
         get() = VpnSessionCoordinator.instance
@@ -211,6 +212,11 @@ object VpnGuardManager {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         stateMutex.withLock {
             val appContext = context.applicationContext
+            if (RecoveryBlockStore.getInstance(appContext).isBlocked()) {
+                return@withLock Result.failure(
+                    IllegalStateException("Settings recovery is in progress")
+                )
+            }
             lastAppContext = appContext
             lastProfile = profile
             TunnelWatchdog.ensureStarted(appContext)

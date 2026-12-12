@@ -163,7 +163,9 @@ class SettingsRecoveryCoordinator internal constructor(
             IllegalStateException("Recovery marker is active but the snapshot is missing")
         )
 
-        val activation = dependencies.activateMarker()
+        val activation = RecoveryBlockStore.recoveryLock.withLock {
+            dependencies.activateMarker()
+        }
         if (activation.isFailure) {
             return@withLock Result.failure(
                 activation.exceptionOrNull() ?: IllegalStateException("Recovery marker activation failed")
@@ -191,7 +193,9 @@ class SettingsRecoveryCoordinator internal constructor(
             )
         }
 
-        val clearMarker = dependencies.clearMarker()
+        val clearMarker = RecoveryBlockStore.recoveryLock.withLock {
+            dependencies.clearMarker()
+        }
         if (clearMarker.isFailure) {
             return@withLock Result.failure(
                 clearMarker.exceptionOrNull() ?: IllegalStateException("Recovery marker deletion failed")
