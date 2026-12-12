@@ -194,7 +194,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
         kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
 
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
-        service.tunnelWorkGate = {
+        service.recoveryWorkGate = {
             entered.complete(Unit)
             kotlinx.coroutines.awaitCancellation()
         }
@@ -222,7 +222,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
             }
             assertTrue(registration.isSuccess)
         } finally {
-            service.tunnelWorkGate = null
+            service.recoveryWorkGate = null
         }
     }
 
@@ -232,7 +232,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
         val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
         kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
 
-        service.tunnelWorkGate = { throw IllegalStateException("synthetic rebuild failure") }
+        service.recoveryWorkGate = { throw IllegalStateException("synthetic rebuild failure") }
 
         try {
             val result = service.runAuthorizedRecoveryRebuild(authorization)
@@ -242,7 +242,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
                 result.exceptionOrNull()?.message
             )
         } finally {
-            service.tunnelWorkGate = null
+            service.recoveryWorkGate = null
         }
 
         val nextAuthorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
@@ -284,7 +284,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
         kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
 
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
-        service.tunnelWorkGate = {
+        service.recoveryWorkGate = {
             entered.complete(Unit)
             kotlinx.coroutines.awaitCancellation()
         }
@@ -295,7 +295,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
             job.cancelAndJoin()
             assertTrue(job.isCancelled)
         } finally {
-            service.tunnelWorkGate = null
+            service.recoveryWorkGate = null
         }
 
         val nextAuthorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
@@ -317,7 +317,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
         kotlinx.coroutines.runBlocking { service.registerRecoveryAuthorization(authorization) }
 
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
-        service.tunnelWorkGate = {
+        service.recoveryWorkGate = {
             entered.complete(Unit)
             kotlinx.coroutines.awaitCancellation()
         }
@@ -333,7 +333,7 @@ class NetGateVpnServiceRecoveryAuthorizationTest {
             second.join()
             assertTrue(secondResult?.isFailure == true)
         } finally {
-            service.tunnelWorkGate = null
+            service.recoveryWorkGate = null
         }
     }
 

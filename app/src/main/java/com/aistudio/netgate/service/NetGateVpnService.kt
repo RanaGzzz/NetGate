@@ -364,6 +364,12 @@ class NetGateVpnService : VpnService() {
      */
     internal var tunnelWorkGate: (suspend () -> Unit)? = null
 
+    /**
+     * Test-only gate for an authorized recovery rebuild only; runs at the same point as
+     * [tunnelWorkGate] but is never reached by an ordinary rebuild. It is null in production.
+     */
+    internal var recoveryWorkGate: (suspend () -> Unit)? = null
+
     private val recentBlockedLock = Any()
     private val recentBlockedQueue = ArrayDeque<String>()
     private val dnsStatsPublisher = CoalescingPublisher(
@@ -1136,7 +1142,11 @@ class NetGateVpnService : VpnService() {
         rebuildGeneration: Int,
         recoveryAuthorization: RecoveryAuthorization? = null
     ): Boolean {
-        tunnelWorkGate?.invoke()
+        if (recoveryAuthorization != null) {
+            recoveryWorkGate?.invoke()
+        } else {
+            tunnelWorkGate?.invoke()
+        }
         if (stopping) return false
         if (startGeneration.get() != rebuildGeneration) return false
         val recoveryStore = RecoveryBlockStore.getInstance(applicationContext)
