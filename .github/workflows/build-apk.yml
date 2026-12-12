@@ -1,6 +1,8 @@
 name: Build NetGate APK
 
 on:
+  pull_request:
+    branches: [ main, master ]
   push:
     branches: [ main, master ]
   workflow_dispatch:
