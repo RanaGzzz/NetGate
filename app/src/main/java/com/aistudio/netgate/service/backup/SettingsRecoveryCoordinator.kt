@@ -45,7 +45,15 @@ internal interface RecoveryDependencies {
  * Production wiring: the exact marker store, snapshot store, database, preferences and service
  * that the coordinator used before the seam. Behaviour is unchanged.
  */
-internal class ProductionRecoveryDependencies(context: Context) : RecoveryDependencies {
+internal class ProductionRecoveryDependencies(
+    context: Context,
+    private val databaseProvider: (Context) -> NetGateDatabase = {
+        NetGateDatabase.getInstance(it)
+    },
+    private val preferencesProvider: (Context) -> FirewallPreferences = {
+        FirewallPreferences(it)
+    }
+) : RecoveryDependencies {
 
     private val appContext = context.applicationContext
     private val markerStore = RecoveryBlockStore.getInstance(appContext)
@@ -64,7 +72,7 @@ internal class ProductionRecoveryDependencies(context: Context) : RecoveryDepend
     override suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val database = NetGateDatabase.getInstance(appContext)
+                val database = databaseProvider(appContext)
                 database.withTransaction {
                     database.appNetworkRuleDao().clearAllRules()
                     database.websiteRuleDao().clearAllRules()
@@ -95,7 +103,7 @@ internal class ProductionRecoveryDependencies(context: Context) : RecoveryDepend
     override suspend fun restoreDataStore(snapshot: SettingsRecoverySnapshot): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val preferences = FirewallPreferences(appContext)
+                val preferences = preferencesProvider(appContext)
                 preferences.importRawSnapshot(snapshot.preferences)
                 val restored = preferences.exportRawSnapshot()
                 require(restored == snapshot.preferences) { "DataStore restore verification failed" }
