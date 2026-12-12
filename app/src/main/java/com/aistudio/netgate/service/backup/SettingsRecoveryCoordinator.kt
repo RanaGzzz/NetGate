@@ -8,75 +8,60 @@ import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.service.NetGateVpnService
 import com.aistudio.netgate.service.RecoveryServiceBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
-class SettingsRecoveryCoordinator private constructor(private val context: Context) {
+/**
+ * The recovery operations the coordinator needs, grouped in one internal seam.
+ *
+ * Production always uses [ProductionRecoveryDependencies]. The seam exists so tests can replace
+ * every storage and service operation with isolated fakes.
+ */
+internal interface RecoveryDependencies {
+    fun isMarkerBlocked(): Boolean
 
-    internal val appContext = context.applicationContext
-    private val mutex = Mutex()
+    fun activateMarker(): Result<Unit>
+
+    fun clearMarker(): Result<Unit>
+
+    fun readSnapshot(): Result<SettingsRecoverySnapshot?>
+
+    fun clearSnapshot()
+
+    suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit>
+
+    suspend fun restoreDataStore(snapshot: SettingsRecoverySnapshot): Result<Unit>
+
+    suspend fun recoverService(): Result<Unit>
+}
+
+/**
+ * Production wiring: the exact marker store, snapshot store, database, preferences and service
+ * that the coordinator used before the seam. Behaviour is unchanged.
+ */
+internal class ProductionRecoveryDependencies(context: Context) : RecoveryDependencies {
+
+    private val appContext = context.applicationContext
     private val markerStore = RecoveryBlockStore.getInstance(appContext)
     private val snapshotStore = SettingsRecoverySnapshotStore(appContext)
 
-    suspend fun recoverIfNeeded(): Result<Unit> = mutex.withLock {
-        if (!markerStore.isBlocked()) {
-            // A snapshot without a marker is not treated as completed recovery.
-            return@withLock Result.success(Unit)
-        }
+    override fun isMarkerBlocked(): Boolean = markerStore.isBlocked()
 
-        val snapshotResult = snapshotStore.readSnapshot()
-        val snapshot = snapshotResult.getOrElse { throwable ->
-            return@withLock Result.failure(throwable)
-        } ?: return@withLock Result.failure(
-            IllegalStateException("Recovery marker is active but the snapshot is missing")
-        )
+    override fun activateMarker(): Result<Unit> = markerStore.activate()
 
-        val activation = markerStore.activate()
-        if (activation.isFailure) {
-            return@withLock Result.failure(
-                activation.exceptionOrNull() ?: IllegalStateException("Recovery marker activation failed")
-            )
-        }
+    override fun clearMarker(): Result<Unit> = markerStore.clear()
 
-        val roomResult = restoreRoom(snapshot)
-        if (roomResult.isFailure) {
-            return@withLock Result.failure(
-                roomResult.exceptionOrNull() ?: IllegalStateException("Room restore failed")
-            )
-        }
+    override fun readSnapshot(): Result<SettingsRecoverySnapshot?> = snapshotStore.readSnapshot()
 
-        val dataStoreResult = restoreDataStore(snapshot)
-        if (dataStoreResult.isFailure) {
-            return@withLock Result.failure(
-                dataStoreResult.exceptionOrNull() ?: IllegalStateException("DataStore restore failed")
-            )
-        }
+    override fun clearSnapshot() = snapshotStore.clear()
 
-        val serviceResult = recoverService()
-        if (serviceResult.isFailure) {
-            return@withLock Result.failure(
-                serviceResult.exceptionOrNull() ?: IllegalStateException("Authorized service recovery failed")
-            )
-        }
-
-        val clearMarker = markerStore.clear()
-        if (clearMarker.isFailure) {
-            return@withLock Result.failure(
-                clearMarker.exceptionOrNull() ?: IllegalStateException("Recovery marker deletion failed")
-            )
-        }
-        snapshotStore.clear()
-
-        Result.success(Unit)
-    }
-
-    private suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit> =
+    override suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val database = NetGateDatabase.getInstance(appContext)
@@ -107,7 +92,7 @@ class SettingsRecoveryCoordinator private constructor(private val context: Conte
             }
         }
 
-    private suspend fun restoreDataStore(snapshot: SettingsRecoverySnapshot): Result<Unit> =
+    override suspend fun restoreDataStore(snapshot: SettingsRecoverySnapshot): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val preferences = FirewallPreferences(appContext)
@@ -117,7 +102,7 @@ class SettingsRecoveryCoordinator private constructor(private val context: Conte
             }
         }
 
-    private suspend fun recoverService(): Result<Unit> {
+    override suspend fun recoverService(): Result<Unit> {
         val authorization = RecoveryAuthorization.issue()
         val deferred = CompletableDeferred<Result<Unit>>()
         RecoveryServiceBridge.register(authorization, deferred)
@@ -136,11 +121,77 @@ class SettingsRecoveryCoordinator private constructor(private val context: Conte
             }
             withTimeoutOrNull(30_000L) { deferred.await() }
                 ?: Result.failure(IllegalStateException("Authorized service recovery timed out"))
+        } catch (cancellation: CancellationException) {
+            // External cancellation must stay cancellation: never report it as a recovery failure.
+            // withTimeoutOrNull already turns its own timeout into the null failure above.
+            throw cancellation
         } catch (throwable: Throwable) {
             Result.failure(throwable)
         } finally {
             RecoveryServiceBridge.remove(authorization.requestId)
         }
+    }
+}
+
+class SettingsRecoveryCoordinator internal constructor(
+    context: Context,
+    private val dependencies: RecoveryDependencies
+) {
+
+    internal val appContext: Context = context.applicationContext
+
+    private val mutex = Mutex()
+
+    suspend fun recoverIfNeeded(): Result<Unit> = mutex.withLock {
+        if (!dependencies.isMarkerBlocked()) {
+            // A snapshot without a marker is not treated as completed recovery.
+            return@withLock Result.success(Unit)
+        }
+
+        val snapshotResult = dependencies.readSnapshot()
+        val snapshot = snapshotResult.getOrElse { throwable ->
+            return@withLock Result.failure(throwable)
+        } ?: return@withLock Result.failure(
+            IllegalStateException("Recovery marker is active but the snapshot is missing")
+        )
+
+        val activation = dependencies.activateMarker()
+        if (activation.isFailure) {
+            return@withLock Result.failure(
+                activation.exceptionOrNull() ?: IllegalStateException("Recovery marker activation failed")
+            )
+        }
+
+        val roomResult = dependencies.restoreRoom(snapshot)
+        if (roomResult.isFailure) {
+            return@withLock Result.failure(
+                roomResult.exceptionOrNull() ?: IllegalStateException("Room restore failed")
+            )
+        }
+
+        val dataStoreResult = dependencies.restoreDataStore(snapshot)
+        if (dataStoreResult.isFailure) {
+            return@withLock Result.failure(
+                dataStoreResult.exceptionOrNull() ?: IllegalStateException("DataStore restore failed")
+            )
+        }
+
+        val serviceResult = dependencies.recoverService()
+        if (serviceResult.isFailure) {
+            return@withLock Result.failure(
+                serviceResult.exceptionOrNull() ?: IllegalStateException("Authorized service recovery failed")
+            )
+        }
+
+        val clearMarker = dependencies.clearMarker()
+        if (clearMarker.isFailure) {
+            return@withLock Result.failure(
+                clearMarker.exceptionOrNull() ?: IllegalStateException("Recovery marker deletion failed")
+            )
+        }
+        dependencies.clearSnapshot()
+
+        Result.success(Unit)
     }
 
     companion object {
@@ -158,7 +209,10 @@ class SettingsRecoveryCoordinator private constructor(private val context: Conte
                 if (current != null && current.appContext === appContext) {
                     return current
                 }
-                val created = SettingsRecoveryCoordinator(appContext)
+                val created = SettingsRecoveryCoordinator(
+                    appContext,
+                    ProductionRecoveryDependencies(appContext)
+                )
                 instance = created
                 return created
             }
