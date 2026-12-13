@@ -104,6 +104,18 @@ check_so() {
     case "$alignment" in
       "2**14"|"2**16")
         ;;
+      "2**12")
+        # 32-bit ABIs (armeabi-v7a, x86) run on 4 KB pages and do not
+        # require 16 KB ELF alignment; only 64-bit ABIs do.
+        case "$abi" in
+          armeabi-v7a|x86)
+            ;;
+          *)
+            bad_alignment=1
+            echo "$so: UNALIGNED LOAD segment ($alignment)"
+            ;;
+        esac
+        ;;
       *)
         bad_alignment=1
         echo "$so: UNALIGNED LOAD segment ($alignment)"
