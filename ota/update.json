@@ -1,10 +1,10 @@
 {
-  "versionName": "3.10.0",
-  "versionCode": 24,
-  "buildId": "ce144de9156743a8d715998c8666911112d9d76e",
-  "publishedAt": "2026-12-08T20:36:57Z",
-  "apkUrl": "https://github.com/RanaGzzz/NetGate/releases/download/v3.10.0/netgate-release-3.10.0.apk",
-  "sha256": "c4bf5b3d166dc29aacbbe4ba929988742405da63c36eebcfc3c3eeda61e039ba",
-  "htmlUrl": "https://github.com/RanaGzzz/NetGate/releases/tag/v3.10.0",
-  "notes": "### New Features\n- **System & Performance Center:** new \"System & Performance\" destination (navigation rail + bottom nav) with device overview, battery monitor (level, temperature via ACTION_BATTERY_CHANGED, voltage, charging status/source/health, technology, current draw, estimated power), device thermal monitor (thermal status, headroom, best-effort CPU/GPU/skin temperatures from thermal zones), performance monitor (memory, CPU time, uptime), NetGate runtime status, network & protection statistics, optimization & efficiency, session history (60 samples, clearable), and battery-usage shortcuts. All metrics use public APIs only; unavailable metrics show \"Unavailable\" instead of fabricated values.\n- **Adaptive performance self-test:** self-test now covers adaptive load policy (battery/thermal) intervals.\n\n### Reliability & Performance\n- **Lifecycle-safe monitoring:** event-driven battery receiver plus 2 s polling for non-battery metrics; receiver unregistered and polling cancelled on stop/destroy; no new permissions or dependencies."
+  "versionName": "3.11.0",
+  "versionCode": 26,
+  "buildId": "334798a632c6edd1a7593abc02e285813112b00c",
+  "publishedAt": "2026-12-13T19:43:00Z",
+  "apkUrl": "https://github.com/RanaGzzz/NetGate/releases/download/v3.11.0/netgate-release-3.11.0.apk",
+  "sha256": "ddd003d0dce4ba69ed8003040b424189495438715f7618d68d1ede6741eae839",
+  "htmlUrl": "https://github.com/RanaGzzz/NetGate/releases/tag/v3.11.0",
+  "notes": "### Improvements\n- **Improved VPN session reliability:** concurrent VPN session state transitions are handled more safely.\n- **Stronger diagnostic privacy:** crash reports and exported diagnostics redact sensitive information.\n- **Continued stabilization:** release-readiness and reliability improvements."
 }
