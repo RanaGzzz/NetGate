@@ -60,7 +60,10 @@ sealed class VpnTransitionResult {
         VPN_PERMISSION_DENIED,
 
         /** Another NetGate endpoint already owns the slot. */
-        OWNERSHIP_CONFLICT
+        OWNERSHIP_CONFLICT,
+
+        /** Local firewall restoration is currently running. */
+        RESTORATION_IN_PROGRESS
     }
 
     enum class Stage {

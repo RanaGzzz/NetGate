@@ -53,6 +53,7 @@ data class VpnSessionState(
     val firewallRestorePending: Boolean = false,
     val firewallWasRunningBeforeTunnel: Boolean = false,
     val unexpectedDisconnect: Boolean = false,
+    val restoreOperationId: Long = 0L,
     val lastResult: VpnTransitionResult = VpnTransitionResult.Idle,
     val updatedAtMs: Long = 0L
 ) {
@@ -74,7 +75,7 @@ data class VpnTransitionTimeouts(
     val firewallStopTimeoutMs: Long = 2_500L,
 
     /** Maximum time to wait for the local firewall to report itself running again. */
-    val firewallStartTimeoutMs: Long = 2_500L,
+    val firewallStartTimeoutMs: Long = 10_000L,
 
     /** Maximum time to wait for the tunnel to report itself down after teardown. */
     val tunnelStopTimeoutMs: Long = 3_000L,

@@ -32,6 +32,7 @@ class VpnSessionCoordinatorTest {
         var firewallRunning = false
         var firewallStops = true
         var firewallStarts = true
+        var firewallStartDelayMs = 0L
         var tunnelRunning = false
         var tunnelStopClearsState = true
         var tunnelStartFailure: Throwable? = null
@@ -49,6 +50,7 @@ class VpnSessionCoordinatorTest {
             },
             startFirewall = {
                 events += "start-firewall"
+                if (firewallStartDelayMs > 0L) delay(firewallStartDelayMs)
                 if (firewallStarts) firewallRunning = true
             },
             tunnelRunning = { tunnelRunning },
@@ -409,4 +411,322 @@ class VpnSessionCoordinatorTest {
         assertTrue(endpoints.events.isEmpty())
         assertEquals(VpnSlotOwner.TUNNEL, coordinator.state.value.owner)
     }
+
+    @Test
+    fun `two consecutive connect disconnect cycles restore the firewall`() = runTest {
+        val endpoints = FakeEndpoints().apply { firewallRunning = true }
+        val coordinator = newCoordinator()
+
+        repeat(2) {
+            val connect = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+            assertTrue(connect is VpnTransitionResult.Success)
+            endpoints.tunnelRunning = false
+            val disconnect = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+            assertTrue(disconnect is VpnTransitionResult.Success)
+            assertTrue((disconnect as VpnTransitionResult.Success).restoredFirewall)
+        }
+
+        assertTrue(endpoints.firewallRunning)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+        assertEquals(2, endpoints.events.count { it == "start-firewall" })
+    }
+
+    @Test
+    fun `second restore can take longer than the old 2_5 second window`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStartDelayMs = 3_000L
+        }
+        val coordinator = newCoordinator()
+
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+        val first = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+        assertTrue(first is VpnTransitionResult.Success)
+        assertTrue((first as VpnTransitionResult.Success).restoredFirewall)
+
+        endpoints.firewallRunning = true
+        endpoints.firewallStartDelayMs = 0L
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+        endpoints.firewallRunning = false
+        endpoints.firewallStartDelayMs = 3_000L
+        val second = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+
+        assertTrue(second is VpnTransitionResult.Success)
+        assertTrue((second as VpnTransitionResult.Success).restoredFirewall)
+        assertTrue(endpoints.firewallRunning)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
+    fun `restore timeout keeps pending state for retry`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStarts = false
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+
+        val result = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+
+        assertTrue(result is VpnTransitionResult.Success)
+        assertFalse((result as VpnTransitionResult.Success).restoredFirewall)
+        assertFalse(endpoints.firewallRunning)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
+    fun `retry after timeout restores and clears pending`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStarts = false
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+        val failed = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+        assertFalse((failed as VpnTransitionResult.Success).restoredFirewall)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+
+        endpoints.firewallStarts = true
+        val retry = coordinator.restoreLocalFirewall(endpoints.ports)
+        assertTrue(retry)
+        assertTrue(endpoints.firewallRunning)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+    }
+
+    @Test
+    fun `duplicate disconnect callbacks do not start the firewall twice`() = runTest {
+        val endpoints = FakeEndpoints().apply { firewallRunning = true }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+
+        val first = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+        assertTrue(first is VpnTransitionResult.Success)
+        val second = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+        assertTrue(second is VpnTransitionResult.Success)
+
+        assertEquals(1, endpoints.events.count { it == "start-firewall" })
+        assertTrue(endpoints.firewallRunning)
+    }
+
+    @Test
+    fun `connect failure then retry restores the firewall`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            tunnelStartFailure = IllegalStateException("boom")
+        }
+        val coordinator = newCoordinator()
+        val failed = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        assertTrue(failed is VpnTransitionResult.Failed)
+        assertTrue(endpoints.firewallRunning)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+
+        endpoints.tunnelStartFailure = null
+        endpoints.firewallRunning = true
+        val retried = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        assertTrue(retried is VpnTransitionResult.Success)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
+    fun `cancellation during restoration keeps pending state`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStarts = false
+            firewallStartDelayMs = 10_000L
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.tunnelRunning = false
+
+        val job = launch {
+            runCatching {
+                coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+            }
+        }
+        advanceTimeBy(100L)
+        job.cancel()
+        job.join()
+
+        assertTrue(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
+    fun `two simultaneous disconnects start the firewall at most once`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStartDelayMs = 100L
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val first = launch { coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true) }
+        runCurrent()
+        val second = launch { coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true) }
+        first.join()
+        second.join()
+
+        assertEquals(1, endpoints.events.count { it == "start-firewall" })
+        assertFalse(coordinator.state.value.firewallRestorePending)
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+    }
+
+    @Test
+    fun `connect during restoration is rejected and does not corrupt state`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStartDelayMs = 1_000L
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val restoreJob = launch { coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true) }
+        runCurrent()
+        assertTrue(coordinator.state.value.restoreOperationId != 0L)
+
+        val connectResult = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        assertTrue(connectResult is VpnTransitionResult.Rejected)
+        assertEquals(
+            VpnTransitionResult.RejectionReason.RESTORATION_IN_PROGRESS,
+            (connectResult as VpnTransitionResult.Rejected).reason
+        )
+        assertTrue(coordinator.state.value.restoreOperationId != 0L)
+
+        restoreJob.join()
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
+    fun `cancelled restore leaves a retryable state`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStartDelayMs = 10_000L
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val job = launch { coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true) }
+        runCurrent()
+        assertTrue(coordinator.state.value.restoreOperationId != 0L)
+
+        job.cancel()
+        job.join()
+
+        assertTrue(coordinator.state.value.firewallRestorePending)
+        assertEquals(0L, coordinator.state.value.restoreOperationId)
+        assertEquals(VpnTransitionPhase.ERROR, coordinator.state.value.phase)
+    }
+
+    @Test
+    fun `cancelled restore does not prevent a later successful restore`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStartDelayMs = 10_000L
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val job = launch { coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true) }
+        runCurrent()
+        job.cancel()
+        job.join()
+
+        endpoints.firewallStartDelayMs = 0L
+        val restored = coordinator.restoreLocalFirewall(endpoints.ports)
+        assertTrue(restored)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+    }
+
+    @Test
+    fun `after cancelled restore the coordinator remains usable`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStartDelayMs = 10_000L
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val job = launch { coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true) }
+        runCurrent()
+        job.cancel()
+        job.join()
+
+        endpoints.firewallStartDelayMs = 0L
+        val result = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        assertTrue(result is VpnTransitionResult.Success)
+        assertEquals(VpnSlotOwner.TUNNEL, coordinator.state.value.owner)
+    }
+
+    @Test
+    fun `timeout then retry succeeds`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStarts = false
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val result = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+        assertTrue(result is VpnTransitionResult.Success)
+        assertFalse((result as VpnTransitionResult.Success).restoredFirewall)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+
+        endpoints.firewallStarts = true
+        assertTrue(coordinator.restoreLocalFirewall(endpoints.ports))
+        assertFalse(coordinator.state.value.firewallRestorePending)
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+    }
+
+    @Test
+    fun `startup failure preserves pending recovery and permits retry`() = runTest {
+        val endpoints = FakeEndpoints().apply {
+            firewallRunning = true
+            firewallStarts = false
+        }
+        val coordinator = newCoordinator()
+        coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+        endpoints.events.clear()
+
+        val result = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+        assertTrue(result is VpnTransitionResult.Success)
+        assertFalse((result as VpnTransitionResult.Success).restoredFirewall)
+        assertTrue(coordinator.state.value.firewallRestorePending)
+
+        endpoints.firewallStarts = true
+        assertTrue(coordinator.restoreLocalFirewall(endpoints.ports))
+        assertFalse(coordinator.state.value.firewallRestorePending)
+    }
+
+    @Test
+    fun `two consecutive connect disconnect cycles succeed`() = runTest {
+        val endpoints = FakeEndpoints().apply { firewallRunning = true }
+        val coordinator = newCoordinator()
+
+        repeat(2) {
+            val connect = coordinator.connectTunnel(endpoints.ports, permissionGranted = true)
+            assertTrue(connect is VpnTransitionResult.Success)
+
+            val disconnect = coordinator.disconnectTunnel(endpoints.ports, restoreFirewallRequested = true)
+            assertTrue(disconnect is VpnTransitionResult.Success)
+            assertTrue((disconnect as VpnTransitionResult.Success).restoredFirewall)
+        }
+
+        assertEquals(VpnSlotOwner.LOCAL_FIREWALL, coordinator.state.value.owner)
+        assertFalse(coordinator.state.value.firewallRestorePending)
+    }
+
 }

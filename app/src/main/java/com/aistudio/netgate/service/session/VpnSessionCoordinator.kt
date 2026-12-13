@@ -61,6 +61,8 @@ class VpnSessionCoordinator(
 ) {
 
     private val transitionMutex = Mutex()
+    private val restoreMutex = Mutex()
+    private var nextRestoreOperationId = 0L
 
     private val _state = MutableStateFlow(VpnSessionState())
     val state: StateFlow<VpnSessionState> = _state.asStateFlow()
@@ -136,111 +138,148 @@ class VpnSessionCoordinator(
     suspend fun connectTunnel(
         ports: VpnSessionPorts,
         permissionGranted: Boolean
-    ): VpnTransitionResult = transitionMutex.withLock {
-        val current = _state.value
+    ): VpnTransitionResult {
+        var restorePending = false
+        var activationFailure: Throwable? = null
+        val earlyResult = transitionMutex.withLock {
+            val current = _state.value
 
-        if (current.owner == VpnSlotOwner.TUNNEL && ports.tunnelRunning()) {
-            return@withLock stateAndReturn(
-                current.copy(
-                    phase = VpnTransitionPhase.ACTIVE_TUNNEL,
-                    lastResult = VpnTransitionResult.Rejected(
-                        VpnTransitionResult.RejectionReason.OWNERSHIP_CONFLICT,
-                        "A VPN Guard tunnel is already active"
-                    )
-                )
-            )
-        }
-
-        if (!permissionGranted) {
-            return@withLock stateAndReturn(
-                current.copy(
-                    phase = VpnTransitionPhase.ERROR,
-                    transitionInFlight = false,
-                    lastResult = VpnTransitionResult.Rejected(
-                        VpnTransitionResult.RejectionReason.VPN_PERMISSION_DENIED,
-                        "Android VPN permission is required before connecting"
-                    )
-                )
-            )
-        }
-
-        update {
-            it.copy(
-                phase = VpnTransitionPhase.STOPPING_LOCAL_FIREWALL,
-                transitionInFlight = true,
-                unexpectedDisconnect = false
-            )
-        }
-
-        val firewallWasRunning = ports.firewallRunning()
-        // Once the firewall has been stopped to free the slot it is "required" again on the way out.
-        val restorePending = current.firewallRestorePending || firewallWasRunning
-
-        if (firewallWasRunning) {
-            ports.stopFirewall()
-            val stopped = awaitCondition(timeouts.firewallStopTimeoutMs) { !ports.firewallRunning() }
-            if (!stopped) {
+            if (_state.value.restoreOperationId != 0L) {
                 return@withLock stateAndReturn(
                     _state.value.copy(
-                        owner = if (ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                        phase = VpnTransitionPhase.IDLE,
+                        transitionInFlight = false,
+                        lastResult = VpnTransitionResult.Rejected(
+                            VpnTransitionResult.RejectionReason.RESTORATION_IN_PROGRESS,
+                            "Local firewall restoration is in progress"
+                        )
+                    )
+                )
+            }
+
+            if (current.owner == VpnSlotOwner.TUNNEL && ports.tunnelRunning()) {
+                return@withLock stateAndReturn(
+                    current.copy(
+                        phase = VpnTransitionPhase.ACTIVE_TUNNEL,
+                        lastResult = VpnTransitionResult.Rejected(
+                            VpnTransitionResult.RejectionReason.OWNERSHIP_CONFLICT,
+                            "A VPN Guard tunnel is already active"
+                        )
+                    )
+                )
+            }
+
+            if (!permissionGranted) {
+                return@withLock stateAndReturn(
+                    current.copy(
                         phase = VpnTransitionPhase.ERROR,
                         transitionInFlight = false,
-                        firewallRestorePending = restorePending,
-                        firewallWasRunningBeforeTunnel = true,
+                        lastResult = VpnTransitionResult.Rejected(
+                            VpnTransitionResult.RejectionReason.VPN_PERMISSION_DENIED,
+                            "Android VPN permission is required before connecting"
+                        )
+                    )
+                )
+            }
+
+            update {
+                it.copy(
+                    phase = VpnTransitionPhase.STOPPING_LOCAL_FIREWALL,
+                    transitionInFlight = true,
+                    unexpectedDisconnect = false
+                )
+            }
+
+            val firewallWasRunning = ports.firewallRunning()
+            // Once the firewall has been stopped to free the slot it is "required" again on the way out.
+            restorePending = current.firewallRestorePending || firewallWasRunning
+
+            if (firewallWasRunning) {
+                ports.stopFirewall()
+                val stopped = awaitCondition(timeouts.firewallStopTimeoutMs) { !ports.firewallRunning() }
+                if (!stopped) {
+                    return@withLock stateAndReturn(
+                        _state.value.copy(
+                            owner = if (ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                            phase = VpnTransitionPhase.ERROR,
+                            transitionInFlight = false,
+                            firewallRestorePending = restorePending,
+                            firewallWasRunningBeforeTunnel = true,
+                            lastResult = VpnTransitionResult.Failed(
+                                stage = VpnTransitionResult.Stage.LOCAL_FIREWALL_STOP,
+                                message = "The local firewall did not stop within " +
+                                    "${timeouts.firewallStopTimeoutMs} ms; VPN Guard was not started",
+                                timedOut = true
+                            )
+                        )
+                    )
+                }
+            }
+
+            update {
+                it.copy(
+                    owner = VpnSlotOwner.NONE,
+                    phase = VpnTransitionPhase.STARTING_TUNNEL,
+                    transitionInFlight = true,
+                    firewallRestorePending = restorePending,
+                    firewallWasRunningBeforeTunnel = it.firewallWasRunningBeforeTunnel || firewallWasRunning
+                )
+            }
+
+            val activation = try {
+                ports.activateTunnel()
+                Result.success(Unit)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            val failure = activation.exceptionOrNull()
+            if (failure != null) {
+                // Best effort: make sure a partially created tunnel does not keep the slot.
+                runCatching { ports.deactivateTunnel() }
+                activationFailure = failure
+                return@withLock null
+            }
+
+            stateAndReturn(
+                _state.value.copy(
+                    owner = VpnSlotOwner.TUNNEL,
+                    phase = VpnTransitionPhase.ACTIVE_TUNNEL,
+                    transitionInFlight = false,
+                    unexpectedDisconnect = false,
+                    lastResult = VpnTransitionResult.Success(
+                        from = VpnSlotOwner.LOCAL_FIREWALL,
+                        to = VpnSlotOwner.TUNNEL
+                    )
+                )
+            )
+        }
+        if (earlyResult != null) return earlyResult
+
+        if (activationFailure != null) {
+            val failure = activationFailure!!
+            val restored = restoreFirewall(ports, required = restorePending)
+            return transitionMutex.withLock {
+                stateAndReturn(
+                    _state.value.copy(
+                        owner = if (restored || ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                        phase = if (restored) VpnTransitionPhase.IDLE else VpnTransitionPhase.ERROR,
+                        transitionInFlight = false,
+                        firewallRestorePending = restorePending && !restored,
                         lastResult = VpnTransitionResult.Failed(
-                            stage = VpnTransitionResult.Stage.LOCAL_FIREWALL_STOP,
-                            message = "The local firewall did not stop within " +
-                                "${timeouts.firewallStopTimeoutMs} ms; VPN Guard was not started",
-                            timedOut = true
+                            stage = VpnTransitionResult.Stage.TUNNEL_START,
+                            message = failure.message ?: "Failed to bring up WireGuard tunnel",
+                            cause = failure
                         )
                     )
                 )
             }
         }
 
-        update {
-            it.copy(
-                owner = VpnSlotOwner.NONE,
-                phase = VpnTransitionPhase.STARTING_TUNNEL,
-                transitionInFlight = true,
-                firewallRestorePending = restorePending,
-                firewallWasRunningBeforeTunnel = it.firewallWasRunningBeforeTunnel || firewallWasRunning
-            )
+        return earlyResult ?: transitionMutex.withLock {
+            stateAndReturn(_state.value)
         }
-
-        val activation = runCatching { ports.activateTunnel() }
-        val failure = activation.exceptionOrNull()
-        if (failure != null) {
-            // Best effort: make sure a partially created tunnel does not keep the slot.
-            runCatching { ports.deactivateTunnel() }
-            val restored = restoreFirewallLocked(ports, required = restorePending)
-            return@withLock stateAndReturn(
-                _state.value.copy(
-                    owner = if (restored) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
-                    phase = if (restored) VpnTransitionPhase.IDLE else VpnTransitionPhase.ERROR,
-                    transitionInFlight = false,
-                    firewallRestorePending = restorePending && !restored,
-                    lastResult = VpnTransitionResult.Failed(
-                        stage = VpnTransitionResult.Stage.TUNNEL_START,
-                        message = failure.message ?: "Failed to bring up WireGuard tunnel",
-                        cause = failure
-                    )
-                )
-            )
-        }
-
-        stateAndReturn(
-            _state.value.copy(
-                owner = VpnSlotOwner.TUNNEL,
-                phase = VpnTransitionPhase.ACTIVE_TUNNEL,
-                transitionInFlight = false,
-                unexpectedDisconnect = false,
-                lastResult = VpnTransitionResult.Success(
-                    from = if (firewallWasRunning) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
-                    to = VpnSlotOwner.TUNNEL
-                )
-            )
-        )
     }
 
     /**
@@ -254,22 +293,111 @@ class VpnSessionCoordinator(
     suspend fun disconnectTunnel(
         ports: VpnSessionPorts,
         restoreFirewallRequested: Boolean = false
-    ): VpnTransitionResult = transitionMutex.withLock {
-        val current = _state.value
+    ): VpnTransitionResult {
+        val current = transitionMutex.withLock { _state.value }
         val tunnelRunning = ports.tunnelRunning()
 
         if (current.owner != VpnSlotOwner.TUNNEL && !tunnelRunning) {
-            val restored = if (restoreFirewallRequested && current.firewallRestorePending) {
-                restoreFirewallLocked(ports, required = true)
-            } else {
-                false
+            if (_state.value.restoreOperationId != 0L) {
+                awaitRestoreCompletion(timeouts.firewallStartTimeoutMs)
             }
-            return@withLock stateAndReturn(
-                current.copy(
-                    owner = if (restored) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+            val restored = if (restoreFirewallRequested && _state.value.firewallRestorePending) {
+                restoreFirewall(ports, required = true)
+            } else {
+                ports.firewallRunning()
+            }
+            return transitionMutex.withLock {
+                stateAndReturn(
+                    _state.value.copy(
+                        owner = if (restored || ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                        phase = VpnTransitionPhase.IDLE,
+                        transitionInFlight = false,
+                        firewallRestorePending = _state.value.firewallRestorePending && !restored,
+                        lastResult = VpnTransitionResult.Success(
+                            from = VpnSlotOwner.TUNNEL,
+                            to = if (restored) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                            restoredFirewall = restored
+                        )
+                    )
+                )
+            }
+        }
+
+        if (_state.value.restoreOperationId != 0L) {
+            awaitRestoreCompletion(timeouts.firewallStartTimeoutMs)
+        }
+
+        val teardownResult = transitionMutex.withLock {
+            val current = _state.value
+            val tunnelRunning = ports.tunnelRunning()
+            if (current.owner != VpnSlotOwner.TUNNEL && !tunnelRunning) {
+                return@withLock null
+            }
+
+            update {
+                it.copy(
+                    phase = VpnTransitionPhase.STOPPING_TUNNEL,
+                    transitionInFlight = true,
+                    unexpectedDisconnect = false
+                )
+            }
+
+            val teardown = runCatching { ports.deactivateTunnel() }
+            val teardownError = teardown.exceptionOrNull()
+            if (teardownError != null) {
+                stateAndReturn(
+                    _state.value.copy(
+                        owner = VpnSlotOwner.TUNNEL,
+                        phase = VpnTransitionPhase.ERROR,
+                        transitionInFlight = false,
+                        lastResult = VpnTransitionResult.Failed(
+                            stage = VpnTransitionResult.Stage.TUNNEL_STOP,
+                            message = teardownError.message ?: "Failed to stop the VPN tunnel",
+                            cause = teardownError
+                        )
+                    )
+                )
+            } else {
+                val stopped = awaitCondition(timeouts.tunnelStopTimeoutMs) { !ports.tunnelRunning() }
+                if (!stopped) {
+                    stateAndReturn(
+                        _state.value.copy(
+                            owner = VpnSlotOwner.TUNNEL,
+                            phase = VpnTransitionPhase.ERROR,
+                            transitionInFlight = false,
+                            lastResult = VpnTransitionResult.Failed(
+                                stage = VpnTransitionResult.Stage.TUNNEL_STOP,
+                                message = "The tunnel did not report itself down within " +
+                                    "${timeouts.tunnelStopTimeoutMs} ms",
+                                timedOut = true
+                            )
+                        )
+                    )
+                } else {
+                    update {
+                        it.copy(
+                            owner = VpnSlotOwner.NONE,
+                            phase = VpnTransitionPhase.IDLE,
+                            transitionInFlight = false,
+                            unexpectedDisconnect = false
+                        )
+                    }
+                    null
+                }
+            }
+        }
+        if (teardownResult != null) return teardownResult
+
+        val pending = transitionMutex.withLock { _state.value.firewallRestorePending }
+        val shouldRestore = restoreFirewallRequested && pending
+        val restored = if (shouldRestore) restoreFirewall(ports, required = true) else false
+        return transitionMutex.withLock {
+            stateAndReturn(
+                _state.value.copy(
+                    owner = if (restored || ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
                     phase = VpnTransitionPhase.IDLE,
                     transitionInFlight = false,
-                    firewallRestorePending = current.firewallRestorePending && !restored,
+                    firewallRestorePending = pending && !restored,
                     lastResult = VpnTransitionResult.Success(
                         from = VpnSlotOwner.TUNNEL,
                         to = if (restored) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
@@ -278,71 +406,7 @@ class VpnSessionCoordinator(
                 )
             )
         }
-
-        update { it.copy(phase = VpnTransitionPhase.STOPPING_TUNNEL, transitionInFlight = true) }
-
-        val teardown = runCatching { ports.deactivateTunnel() }
-        val teardownError = teardown.exceptionOrNull()
-        if (teardownError != null) {
-            return@withLock stateAndReturn(
-                _state.value.copy(
-                    owner = VpnSlotOwner.TUNNEL,
-                    phase = VpnTransitionPhase.ERROR,
-                    transitionInFlight = false,
-                    lastResult = VpnTransitionResult.Failed(
-                        stage = VpnTransitionResult.Stage.TUNNEL_STOP,
-                        message = teardownError.message ?: "Failed to stop WireGuard tunnel",
-                        cause = teardownError
-                    )
-                )
-            )
-        }
-
-        val stopped = awaitCondition(timeouts.tunnelStopTimeoutMs) { !ports.tunnelRunning() }
-        if (!stopped) {
-            return@withLock stateAndReturn(
-                _state.value.copy(
-                    owner = VpnSlotOwner.TUNNEL,
-                    phase = VpnTransitionPhase.ERROR,
-                    transitionInFlight = false,
-                    lastResult = VpnTransitionResult.Failed(
-                        stage = VpnTransitionResult.Stage.TUNNEL_STOP,
-                        message = "The tunnel did not report itself down within " +
-                            "${timeouts.tunnelStopTimeoutMs} ms",
-                        timedOut = true
-                    )
-                )
-            )
-        }
-
-        update {
-            it.copy(
-                owner = VpnSlotOwner.NONE,
-                phase = VpnTransitionPhase.IDLE,
-                transitionInFlight = false,
-                unexpectedDisconnect = false
-            )
-        }
-
-        val pending = _state.value.firewallRestorePending
-        val shouldRestore = restoreFirewallRequested && pending
-        val restored = if (shouldRestore) restoreFirewallLocked(ports, required = true) else false
-
-        stateAndReturn(
-            _state.value.copy(
-                owner = if (restored) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
-                phase = VpnTransitionPhase.IDLE,
-                transitionInFlight = false,
-                firewallRestorePending = pending && !restored,
-                lastResult = VpnTransitionResult.Success(
-                    from = VpnSlotOwner.TUNNEL,
-                    to = if (restored) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
-                    restoredFirewall = restored
-                )
-            )
-        )
     }
-
     /**
      * Called when WireGuard reports the tunnel down without a coordinator request.
      *
@@ -372,42 +436,150 @@ class VpnSessionCoordinator(
      * Starts the local firewall if it had been paused for the tunnel or if the caller explicitly
      * needs it back. Returns false when the firewall is already running or could not be confirmed.
      */
-    suspend fun restoreLocalFirewall(ports: VpnSessionPorts): Boolean = transitionMutex.withLock {
-        if (_state.value.owner == VpnSlotOwner.TUNNEL || ports.tunnelRunning()) return@withLock false
-        restoreFirewallLocked(ports, required = true)
+    suspend fun restoreLocalFirewall(ports: VpnSessionPorts): Boolean {
+        if (_state.value.owner == VpnSlotOwner.TUNNEL || ports.tunnelRunning()) return false
+        if (_state.value.restoreOperationId != 0L) {
+            awaitRestoreCompletion(timeouts.firewallStartTimeoutMs)
+            return ports.firewallRunning() && _state.value.owner != VpnSlotOwner.TUNNEL
+        }
+        return restoreFirewall(ports, required = true)
     }
 
-    /** Must be called with [transitionMutex] held. */
-    private suspend fun restoreFirewallLocked(ports: VpnSessionPorts, required: Boolean): Boolean {
+    /**
+     * Requests and waits for the local firewall to come back.
+     *
+     * A separate mutex serializes the actual firewall start. The coordinator state carries a
+     * restoration operation id; a restore commits state only when that id is still current.
+     */
+    private suspend fun restoreFirewall(ports: VpnSessionPorts, required: Boolean): Boolean {
         if (!required) return false
-        if (ports.firewallRunning()) {
+
+        val alreadyRunning = transitionMutex.withLock {
+            if (!ports.firewallRunning()) return@withLock false
             update {
                 it.copy(
                     owner = VpnSlotOwner.LOCAL_FIREWALL,
+                    phase = VpnTransitionPhase.IDLE,
                     firewallRestorePending = false,
-                    firewallWasRunningBeforeTunnel = false
+                    firewallWasRunningBeforeTunnel = false,
+                    restoreOperationId = 0L
                 )
             }
-            return true
+            true
+        }
+        if (alreadyRunning) return true
+
+        var operationId = 0L
+        var isStarter = false
+        transitionMutex.withLock {
+            if (_state.value.restoreOperationId != 0L) {
+                operationId = _state.value.restoreOperationId
+                isStarter = false
+            } else {
+                nextRestoreOperationId += 1
+                operationId = nextRestoreOperationId
+                isStarter = true
+                update {
+                    it.copy(
+                        restoreOperationId = operationId,
+                        phase = VpnTransitionPhase.STARTING_LOCAL_FIREWALL,
+                        firewallRestorePending = true,
+                        firewallWasRunningBeforeTunnel = true
+                    )
+                }
+            }
         }
 
-        update { it.copy(phase = VpnTransitionPhase.STARTING_LOCAL_FIREWALL) }
-        val start = runCatching { ports.startFirewall() }
-        if (start.isFailure) {
-            update { it.copy(phase = VpnTransitionPhase.ERROR) }
-            return false
+        if (!isStarter) {
+            awaitRestoreCompletion(timeouts.firewallStartTimeoutMs)
+            return ports.firewallRunning() && _state.value.owner != VpnSlotOwner.TUNNEL
         }
 
-        val ready = awaitCondition(timeouts.firewallStartTimeoutMs) { ports.firewallRunning() }
-        update {
-            it.copy(
-                owner = if (ready) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
-                phase = if (ready) VpnTransitionPhase.IDLE else VpnTransitionPhase.ERROR,
-                firewallRestorePending = !ready,
-                firewallWasRunningBeforeTunnel = !ready
-            )
+        var restored = false
+        try {
+            restoreMutex.withLock {
+                val startResult = try {
+                    ports.startFirewall()
+                    Result.success(Unit)
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+                if (startResult.isFailure) {
+                    failRestore(operationId)
+                    return false
+                }
+
+                if (_state.value.owner == VpnSlotOwner.TUNNEL || ports.tunnelRunning()) {
+                    failRestore(operationId)
+                    return false
+                }
+
+                val ready = awaitCondition(timeouts.firewallStartTimeoutMs) { ports.firewallRunning() }
+                transitionMutex.withLock {
+                    if (_state.value.restoreOperationId != operationId) {
+                        return@withLock
+                    }
+                    if (ready && ports.firewallRunning() &&
+                        _state.value.owner != VpnSlotOwner.TUNNEL && !ports.tunnelRunning()
+                    ) {
+                        update {
+                            it.copy(
+                                owner = VpnSlotOwner.LOCAL_FIREWALL,
+                                phase = VpnTransitionPhase.IDLE,
+                                firewallRestorePending = false,
+                                firewallWasRunningBeforeTunnel = false,
+                                restoreOperationId = 0L
+                            )
+                        }
+                        restored = true
+                    } else {
+                        update {
+                            it.copy(
+                                owner = VpnSlotOwner.NONE,
+                                phase = VpnTransitionPhase.ERROR,
+                                firewallRestorePending = true,
+                                firewallWasRunningBeforeTunnel = true,
+                                restoreOperationId = 0L
+                            )
+                        }
+                        restored = false
+                    }
+                }
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            failRestore(operationId)
+            throw e
+        } catch (t: Throwable) {
+            failRestore(operationId)
         }
-        return ready
+        return restored
+    }
+
+    private suspend fun awaitRestoreCompletion(timeoutMs: Long): Boolean {
+        return withTimeoutOrNull(timeoutMs) {
+            while (_state.value.restoreOperationId != 0L) {
+                delay(timeouts.pollIntervalMs)
+            }
+            true
+        } ?: false
+    }
+
+    private suspend fun failRestore(operationId: Long) {
+        transitionMutex.withLock {
+            if (_state.value.restoreOperationId == operationId) {
+                update {
+                    it.copy(
+                        owner = VpnSlotOwner.NONE,
+                        phase = VpnTransitionPhase.ERROR,
+                        firewallRestorePending = true,
+                        firewallWasRunningBeforeTunnel = true,
+                        restoreOperationId = 0L
+                    )
+                }
+            }
+        }
     }
 
     /** Bounded poll; returns false instead of waiting forever. */
@@ -447,7 +619,7 @@ class VpnSessionPorts(
     /** Asks the local firewall to stop; [firewallRunning] must eventually turn false. */
     val stopFirewall: () -> Unit,
     /** Asks the local firewall to start again. */
-    val startFirewall: () -> Unit,
+    val startFirewall: suspend () -> Unit,
     /** True while the WireGuard tunnel is up. */
     val tunnelRunning: () -> Boolean,
     /** Brings the WireGuard tunnel up; throwing means the transition failed. */
