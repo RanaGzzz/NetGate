@@ -1,10 +1,33 @@
 package com.aistudio.netgate.selftest
 
 import org.junit.Assert.assertFalse
+import com.aistudio.netgate.selftest.SelfTestReportMetadata
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SelfTestReportTest {
+
+    @Test
+    fun `shared report redacts crash headline`() {
+        val sentinel = "SECRET_CRASH_HEADLINE_MESSAGE"
+        val metadata = SelfTestReportMetadata(
+            appVersion = "3.11.0",
+            versionCode = 26,
+            buildType = "release",
+            gitCommitSha = "334798a632c6edd1a7593abc02e285813112b00c",
+            isMinified = true,
+            androidApi = 35,
+            deviceModel = "Test Device",
+            generatedAtMs = 1L,
+            latestCrashHeadline = "RuntimeException: $sentinel"
+        )
+
+        val markdown = SelfTestReport.markdown(metadata, emptyList())
+
+        assertFalse(markdown.contains(sentinel))
+        assertTrue(markdown.contains("RuntimeException"))
+    }
 
     @Test
     fun `redact preserves NetGate stack trace and strips other packages`() {

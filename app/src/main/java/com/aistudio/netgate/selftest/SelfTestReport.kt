@@ -95,6 +95,10 @@ object SelfTestReport {
         return false
     }
 
+    /** Keeps only the safe exception type from a crash headline. */
+    private fun sanitizeCrashHeadline(headline: String): String =
+        headline.trim().substringBefore(':').trim().ifEmpty { "<redacted>" }
+
     /** Replaces anything that could identify a site, resolver or installed app. */
     fun redact(text: String): String = text
         .replace(URL) { "<url>" }
@@ -132,7 +136,7 @@ object SelfTestReport {
             appendLine("| Build | ${metadata.buildType} |")
             appendLine("| Git commit | ${metadata.gitCommitSha.ifBlank { "unknown" }} |")
             appendLine("| Minified | ${metadata.isMinified} |")
-            appendLine("| Latest crash | ${metadata.latestCrashHeadline ?: "none"} |")
+            appendLine("| Latest crash | ${metadata.latestCrashHeadline?.let { redact(sanitizeCrashHeadline(it)) } ?: "none"} |")
             appendLine("| Android API | ${metadata.androidApi} |")
             appendLine("| Device | ${metadata.deviceModel.ifBlank { "unknown" }} |")
             appendLine("| Generated | ${formatTimestamp(metadata.generatedAtMs)} |")
@@ -160,11 +164,11 @@ object SelfTestReport {
                 for (result in groupResults) {
                     appendLine(
                         "- **${statusLabel(result.status)} ${result.name}** " +
-                            "(${result.durationMs} ms) — ${result.message}"
+                            "(${result.durationMs} ms) — ${redact(result.message)}"
                     )
-                    result.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                                            result.detail?.takeIf { it.isNotBlank() }?.let { detail ->
                         appendLine("  ```")
-                        detail.lineSequence().forEach { line -> appendLine("  $line") }
+                        detail.lineSequence().forEach { line -> appendLine("  ${redact(line)}") }
                         appendLine("  ```")
                     }
                 }
@@ -197,7 +201,7 @@ object SelfTestReport {
         root.put("buildType", metadata.buildType)
         root.put("gitCommitSha", metadata.gitCommitSha)
         root.put("isMinified", metadata.isMinified)
-        root.put("latestCrashHeadline", metadata.latestCrashHeadline ?: "")
+        root.put("latestCrashHeadline", metadata.latestCrashHeadline?.let { redact(sanitizeCrashHeadline(it)) } ?: "")
         root.put("androidApi", metadata.androidApi)
         root.put("deviceModel", metadata.deviceModel)
         root.put("generatedAt", metadata.generatedAtMs)
@@ -220,8 +224,8 @@ object SelfTestReport {
                     .put("status", result.status.name)
                     .put("durationMs", result.durationMs)
                     .put("startedAtMs", result.startedAtMs)
-                    .put("message", result.message)
-                    .put("detail", result.detail ?: "")
+                    .put("message", redact(result.message))
+                    .put("detail", redact(result.detail ?: ""))
                     .put("description", result.description ?: "")
                     .put("recommendation", result.recommendation ?: "")
             )
@@ -241,9 +245,9 @@ object SelfTestReport {
         if (failing.isEmpty()) return "No failures or warnings."
         return buildString {
             for (result in failing) {
-                appendLine("${statusLabel(result.status)} [${result.group}] ${result.name} — ${result.message}")
+                appendLine("${statusLabel(result.status)} [${result.group}] ${result.name} — ${redact(result.message)}")
                 result.detail?.takeIf { it.isNotBlank() }?.lineSequence()?.take(6)?.forEach { line ->
-                    appendLine("    $line")
+                    appendLine("    ${redact(line)}")
                 }
             }
         }.trimEnd()
