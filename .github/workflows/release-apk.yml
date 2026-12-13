@@ -289,7 +289,7 @@ jobs:
           set -euo pipefail
 
           SCRIPT="${{ github.workspace }}/.github/scripts/check_elf_alignment.sh"
-          EXPECTED_SHA256="135939d0f19ef6ba577e9b504826ce66938660ee79e1340cd73aaf7912dc7a36"
+          EXPECTED_SHA256="0cf0e31eb579eef356341f3bb32c64903131743f0cd2999262542a75969a174c"
 
           if [ ! -f "$SCRIPT" ]; then
             echo "::error::Vendored ELF alignment script is missing: $SCRIPT"
