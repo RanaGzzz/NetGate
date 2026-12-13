@@ -18,6 +18,38 @@ import java.util.Locale
  */
 object AppLog {
 
+    /**
+     * Injectable file operations used by log rotation. Tests can replace this with a deterministic
+     * implementation; production uses [RealAppLogFileOperations].
+     */
+    internal interface AppLogFileOperations {
+        fun rename(source: File, target: File): Boolean
+        fun copy(source: File, target: File, overwrite: Boolean): Boolean
+        fun truncate(file: File): Boolean
+        fun delete(file: File): Boolean
+    }
+
+    internal object RealAppLogFileOperations : AppLogFileOperations {
+        override fun rename(source: File, target: File): Boolean = source.renameTo(target)
+        override fun copy(source: File, target: File, overwrite: Boolean): Boolean =
+            try {
+                source.copyTo(target, overwrite = overwrite)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        override fun truncate(file: File): Boolean =
+            try {
+                java.io.RandomAccessFile(file, "rw").use { it.setLength(0L) }
+                true
+            } catch (e: Exception) {
+                false
+            }
+        override fun delete(file: File): Boolean = file.delete()
+    }
+
+    internal var fileOperations: AppLogFileOperations = RealAppLogFileOperations
+
     private const val DIR_NAME = "logs"
     private const val FILE_NAME = "netgate.log"
     private const val ROTATED_NAME = "$FILE_NAME.1"
@@ -101,14 +133,61 @@ object AppLog {
     private fun append(level: String, tag: String, message: String) {
         val dir = logDir ?: return
         val bytes = "${timestamp()} $level/$tag: $message\n".toByteArray(Charsets.UTF_8)
+        val fs = fileOperations
         synchronized(lock) {
             runCatching {
                 if (!dir.isDirectory) dir.mkdirs()
                 val current = File(dir, FILE_NAME)
-                if (current.length() + bytes.size > MAX_BYTES) {
-                    val rotated = File(dir, ROTATED_NAME)
-                    rotated.delete()
-                    current.renameTo(rotated)
+                val rotated = File(dir, ROTATED_NAME)
+                val temp = File(dir, "$ROTATED_NAME.tmp")
+
+                // Safely recover an interrupted rotation. A temp file only exists when a previous
+                // rotation moved the old backup aside before completing. If the backup target is
+                // missing, restore the temp into its place; if the backup already exists, the temp
+                // is redundant and can be removed. Never touch the active log here.
+                if (temp.exists()) {
+                    if (!rotated.exists()) {
+                        val restored = fs.rename(temp, rotated) || fs.copy(temp, rotated, true)
+                        if (restored) {
+                            fs.delete(temp)
+                        }
+                    } else {
+                        fs.delete(temp)
+                    }
+                }
+
+                if (current.exists() && current.length() + bytes.size > MAX_BYTES) {
+                    var rotatedOk = false
+                    val hadBackup = rotated.exists()
+                    val movedAside = if (hadBackup) fs.rename(rotated, temp) else true
+                    if (hadBackup && !movedAside) {
+                        // Could not move the backup aside; remove it so the rename can proceed.
+                        // The copy fallback below still protects the active log data.
+                        fs.delete(rotated)
+                    }
+                    if (fs.rename(current, rotated)) {
+                        rotatedOk = true
+                        fs.delete(temp)
+                    } else {
+                        // Restore the moved backup if the rename failed, then fall back to a copy.
+                        if (temp.exists() && !rotated.exists()) {
+                            fs.rename(temp, rotated)
+                        } else if (temp.exists() && rotated.exists()) {
+                            fs.delete(temp)
+                        }
+                        if (fs.copy(current, rotated, true) && fs.truncate(current)) {
+                            rotatedOk = true
+                            fs.delete(temp)
+                        }
+                    }
+                    if (temp.exists()) {
+                        fs.delete(temp)
+                    }
+                    if (!rotatedOk) {
+                        // Rotation failed: keep existing data and skip this write so the active
+                        // log cannot grow past its cap because rotation silently failed.
+                        return@runCatching
+                    }
                 }
                 current.appendBytes(bytes)
             }

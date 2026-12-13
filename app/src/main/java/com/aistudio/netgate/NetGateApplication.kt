@@ -11,6 +11,7 @@ import com.aistudio.netgate.service.ServiceEventLog
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -30,7 +31,13 @@ class NetGateApplication : Application() {
         // Run off the main thread to avoid blocking Application.onCreate / first frame.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { SettingsRecoveryCoordinator.getInstance(this@NetGateApplication).recoverIfNeeded() }
-            SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication)
+            try {
+                SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Preserve startup: a failed restoration must not crash Application.onCreate.
+            }
             // Deterministic one-time migration of legacy MORPH blur preferences (pre-Phase 2.1).
             runCatching { com.aistudio.netgate.data.local.FirewallPreferences(this@NetGateApplication).migrateLegacyBlurStyleIfNeeded() }
         }

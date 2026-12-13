@@ -1,5 +1,7 @@
 # NetGate — Architecture Baseline, Dependency Map & Regression Checklist (v2)
 
+> **SUPERSEDED.** This document reflects an older snapshot (Room v8, 101 tests, `mods/netgate-custom` branch). The current authoritative baseline is `docs/BASELINE_PHASE0.md` (Room v10, 461 tests, `main`). Kept for historical reference only; do not use its version/test-count/branch facts for current decisions.
+
 **Audit type:** read-only static baseline (no source, schema, UI or build behaviour changed)
 **Repository:** `RanaGzzz/NetGate` @ `369dafa` (*refactor: centralize hotspot and DNS policy logic*)
 **Branch:** `mods/netgate-custom` (local only — `main` untouched)

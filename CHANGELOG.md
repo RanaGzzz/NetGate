@@ -1,3 +1,10 @@
+# What's New — NetGate 3.11.0
+
+### Improvements
+- **Improved VPN session reliability:** concurrent VPN session state transitions are handled more safely.
+- **Stronger diagnostic privacy:** crash reports and exported diagnostics redact sensitive information.
+- **Continued stabilization:** release-readiness and reliability improvements.
+
 # What's New — NetGate 3.10.1
 
 ### Performance
