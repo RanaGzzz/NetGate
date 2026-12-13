@@ -3,6 +3,8 @@ package com.aistudio.netgate.data.network
 import com.aistudio.netgate.BuildConfig
 import com.aistudio.netgate.data.model.GitHubReleaseInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,7 +24,8 @@ object GitHubReleaseUpdateChecker {
     const val REPO_OWNER = "RanaGzzz"
     const val REPO_NAME = "NetGate"
     const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
-    const val RELEASES_LIST_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=8"
+    const val RELEASES_PAGE_SIZE = 100
+    const val MAX_RELEASE_PAGES = 10
     const val RELEASES_PAGE_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
 
     private const val CONNECT_TIMEOUT_MS = 10_000
@@ -34,25 +37,42 @@ object GitHubReleaseUpdateChecker {
          * The beta channel. `/releases/latest` never returns a pre-release, so opted-in testers are
          * served from the release list instead.
          */
-        includePrereleases: Boolean = false
+        includePrereleases: Boolean = false,
+        fetchPage: (Int) -> String = { page -> fetchJson(releasesListUrl(page)) },
+        fetchLatestRelease: () -> GitHubReleaseInfo? = {
+            runCatching { parseReleaseJson(fetchJson(LATEST_RELEASE_API_URL)) }.getOrNull()
+        }
     ): Result<GitHubUpdateCheckResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val recentReleases = runCatching {
-                val listJson = fetchJson(RELEASES_LIST_API_URL)
-                parseReleasesListJson(listJson)
-            }.getOrDefault(emptyList())
-
-            val stableLatest = runCatching {
-                val latestJson = fetchJson(LATEST_RELEASE_API_URL)
-                parseReleaseJson(latestJson)
+            val recentReleases = if (includePrereleases) {
+                fetchReleasesList(fetchPage).filter { it.isPrerelease }
+            } else {
+                runCatching { fetchStableReleases(fetchPage) }.getOrDefault(emptyList())
+                    .filter { !it.isPrerelease }
             }
 
-            val latestRelease = selectLatestRelease(
-                recentReleases = recentReleases,
-                stableLatest = stableLatest.getOrNull(),
-                includePrereleases = includePrereleases
-            ) ?: stableLatest.getOrElse { err ->
-                recentReleases.firstOrNull() ?: throw err
+            val stableLatest = if (includePrereleases) {
+                Result.failure(IOException("Stable latest release is not used for beta updates"))
+            } else {
+                runCatching {
+                    fetchLatestRelease() ?: throw IOException("No stable release is available")
+                }
+            }
+
+            val latestRelease = if (includePrereleases) {
+                selectLatestRelease(
+                    recentReleases = recentReleases,
+                    stableLatest = null,
+                    includePrereleases = true
+                ) ?: throw IOException("No beta release is available")
+            } else {
+                selectLatestRelease(
+                    recentReleases = recentReleases,
+                    stableLatest = stableLatest.getOrNull(),
+                    includePrereleases = false
+                ) ?: stableLatest.getOrElse { err ->
+                    recentReleases.firstOrNull { !it.isPrerelease } ?: throw err
+                }
             }
 
             val mergedRecent = if (recentReleases.isEmpty()) {
@@ -72,7 +92,7 @@ object GitHubReleaseUpdateChecker {
                 latestRelease = latestRelease,
                 recentReleases = mergedRecent,
                 isUpdateAvailable = updateAvailable,
-                latestVersionCode = 0
+                latestVersionCode = -1
             )
         }
     }
@@ -87,12 +107,12 @@ object GitHubReleaseUpdateChecker {
         includePrereleases: Boolean
     ): GitHubReleaseInfo? {
         if (includePrereleases) {
-            return recentReleases.maxWithOrNull { a, b -> compareVersions(a.versionName, b.versionName) }
-                ?: stableLatest
+            return recentReleases
+                .filter { it.isPrerelease }
+                .maxWithOrNull { a, b -> compareVersions(a.versionName, b.versionName) }
         }
         return stableLatest
             ?: recentReleases.firstOrNull { !it.isPrerelease }
-            ?: recentReleases.firstOrNull()
     }
 
     internal fun parseReleaseJson(json: String): GitHubReleaseInfo {
@@ -109,6 +129,66 @@ object GitHubReleaseUpdateChecker {
             result += parseReleaseObject(obj)
         }
         return result
+    }
+
+    internal fun releasesListUrl(page: Int): String =
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=$RELEASES_PAGE_SIZE&page=$page"
+
+    internal suspend fun fetchReleasesList(
+        fetchPage: (Int) -> String = { page -> fetchJson(releasesListUrl(page)) }
+    ): List<GitHubReleaseInfo> {
+        val releases = ArrayList<GitHubReleaseInfo>()
+        val seenTags = LinkedHashSet<String>()
+        var page = 1
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (page > MAX_RELEASE_PAGES) {
+                throw IOException("GitHub Releases pagination exceeded $MAX_RELEASE_PAGES pages")
+            }
+            val pageReleases = parseReleasesListJson(fetchPage(page))
+            if (pageReleases.isEmpty()) break
+
+            var addedNewRelease = false
+            for (release in pageReleases) {
+                if (seenTags.add(release.tagName)) {
+                    releases += release
+                    addedNewRelease = true
+                }
+            }
+            if (pageReleases.size < RELEASES_PAGE_SIZE) break
+            if (!addedNewRelease) break
+            page++
+        }
+        return releases
+    }
+
+    internal suspend fun fetchStableReleases(
+        fetchPage: (Int) -> String = { page -> fetchJson(releasesListUrl(page)) }
+    ): List<GitHubReleaseInfo> {
+        val releases = ArrayList<GitHubReleaseInfo>()
+        val seenTags = LinkedHashSet<String>()
+        var page = 1
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (page > MAX_RELEASE_PAGES) {
+                throw IOException("GitHub Releases pagination exceeded $MAX_RELEASE_PAGES pages")
+            }
+            val pageReleases = parseReleasesListJson(fetchPage(page))
+            if (pageReleases.isEmpty()) break
+
+            var addedNewRelease = false
+            for (release in pageReleases) {
+                if (seenTags.add(release.tagName)) {
+                    releases += release
+                    addedNewRelease = true
+                }
+            }
+            if (pageReleases.any { !it.isPrerelease }) break
+            if (pageReleases.size < RELEASES_PAGE_SIZE) break
+            if (!addedNewRelease) break
+            page++
+        }
+        return releases
     }
 
     private fun parseReleaseObject(obj: JSONObject): GitHubReleaseInfo {
@@ -193,13 +273,67 @@ object GitHubReleaseUpdateChecker {
             if (r != c) return r.compareTo(c)
         }
 
-        // Core versions equal: stable > prerelease
         return when {
             remotePre == null && currentPre == null -> 0
             remotePre == null && currentPre != null -> 1
             remotePre != null && currentPre == null -> -1
-            else -> (remotePre ?: "").compareTo(currentPre ?: "", ignoreCase = true)
+            else -> comparePrerelease(remotePre, currentPre)
         }
+    }
+
+    private fun comparePrerelease(remote: String?, current: String?): Int {
+        if (remote == null && current == null) return 0
+        if (remote == null) return 1
+        if (current == null) return -1
+
+        val remoteIds = remote.split('.')
+        val currentIds = current.split('.')
+        val sharedCount = minOf(remoteIds.size, currentIds.size)
+        for (index in 0 until sharedCount) {
+            val result = comparePrereleaseIdentifier(remoteIds[index], currentIds[index])
+            if (result != 0) return result
+        }
+        return remoteIds.size.compareTo(currentIds.size)
+    }
+
+    private fun comparePrereleaseIdentifier(left: String, right: String): Int {
+        val leftNumeric = left.isNotEmpty() && left.all { it.isDigit() }
+        val rightNumeric = right.isNotEmpty() && right.all { it.isDigit() }
+        if (leftNumeric && rightNumeric) {
+            val leftValue = left.toBigIntegerOrNull()
+            val rightValue = right.toBigIntegerOrNull()
+            if (leftValue != null && rightValue != null) {
+                return leftValue.compareTo(rightValue)
+            }
+        }
+        if (leftNumeric != rightNumeric) {
+            // Numeric prerelease identifiers have lower precedence than text identifiers.
+            return if (leftNumeric) -1 else 1
+        }
+
+        val (leftText, leftNumber) = splitTrailingNumber(left)
+        val (rightText, rightNumber) = splitTrailingNumber(right)
+        val textResult = leftText.compareTo(rightText, ignoreCase = true)
+        if (textResult != 0) return textResult
+        return when {
+            leftNumber == null && rightNumber == null -> 0
+            leftNumber == null -> -1
+            rightNumber == null -> 1
+            else -> leftNumber.compareTo(rightNumber)
+        }
+    }
+
+    private fun splitTrailingNumber(value: String): Pair<String, Int?> {
+        val lastNonDigit = value.indexOfLast { !it.isDigit() }
+        if (lastNonDigit < 0) {
+            // The whole identifier is numeric and is handled before this point.
+            return value to null
+        }
+        if (lastNonDigit == value.lastIndex) {
+            return value to null
+        }
+        val number = value.substring(lastNonDigit + 1).toIntOrNull()
+        return value.substring(0, lastNonDigit + 1) to number
     }
 
     private fun splitCoreAndPrerelease(version: String): Pair<String, String?> {

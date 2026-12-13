@@ -64,7 +64,7 @@ object OtaUpdateClient {
             val publishedMs = parseIsoMillis(release.publishedAtIso)
             val build = OtaBuildInfo(
                 versionName = release.versionName,
-                versionCode = github.latestVersionCode,
+                versionCode = currentVersionCode,
                 buildId = release.tagName,
                 publishedAtMs = publishedMs,
                 publishedLabel = release.publishedAt,
