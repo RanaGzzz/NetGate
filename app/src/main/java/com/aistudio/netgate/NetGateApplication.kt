@@ -30,7 +30,7 @@ class NetGateApplication : Application() {
         // Run off the main thread to avoid blocking Application.onCreate / first frame.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { SettingsRecoveryCoordinator.getInstance(this@NetGateApplication).recoverIfNeeded() }
-            SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication)
+            runCatching { SelfTestChecks.restorePendingFirewallIfNeeded(this@NetGateApplication) }
             // Deterministic one-time migration of legacy MORPH blur preferences (pre-Phase 2.1).
             runCatching { com.aistudio.netgate.data.local.FirewallPreferences(this@NetGateApplication).migrateLegacyBlurStyleIfNeeded() }
         }

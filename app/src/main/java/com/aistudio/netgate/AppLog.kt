@@ -105,10 +105,44 @@ object AppLog {
             runCatching {
                 if (!dir.isDirectory) dir.mkdirs()
                 val current = File(dir, FILE_NAME)
-                if (current.length() + bytes.size > MAX_BYTES) {
-                    val rotated = File(dir, ROTATED_NAME)
-                    rotated.delete()
-                    current.renameTo(rotated)
+                val rotated = File(dir, ROTATED_NAME)
+                val temp = File(dir, "$ROTATED_NAME.tmp")
+                // Recover from an interrupted previous rotation: a stale temp file must never
+                // block future rotations or be counted as a log file.
+                if (temp.exists()) temp.delete()
+
+                if (current.exists() && current.length() + bytes.size > MAX_BYTES) {
+                    var rotatedOk = false
+                    // Preserve any existing backup until rotation has succeeded: move it aside
+                    // first instead of deleting it up front.
+                    val hadBackup = rotated.exists()
+                    val movedAside = if (hadBackup) rotated.renameTo(temp) else true
+                    if (hadBackup && !movedAside) {
+                        // Could not move the backup aside; try to remove it so the rename can
+                        // proceed. The copy fallback below still protects the active log.
+                        rotated.delete()
+                    }
+                    if (current.renameTo(rotated)) {
+                        rotatedOk = true
+                        temp.delete()
+                    } else {
+                        // Restore the moved backup if the rename failed.
+                        if (temp.exists()) temp.renameTo(rotated)
+                        // Fallback: copy the active log over the backup, then truncate the active
+                        // log. This keeps logging working even when renameTo is unavailable.
+                        runCatching {
+                            current.copyTo(rotated, overwrite = true)
+                            java.io.RandomAccessFile(current, "rw").use { it.setLength(0L) }
+                            rotatedOk = true
+                            temp.delete()
+                        }
+                    }
+                    if (temp.exists()) temp.delete()
+                    if (!rotatedOk) {
+                        // Rotation failed: keep the existing data and skip this write so the
+                        // active log cannot grow past its cap because rotation silently failed.
+                        return@runCatching
+                    }
                 }
                 current.appendBytes(bytes)
             }
