@@ -130,9 +130,14 @@ object CrashLogRecorder {
                     val text = file.readText()
                     CrashReport(
                         timestampMs = timestampOf(file),
+                        // Keep only the exception type in the shared headline; never store or
+                        // expose the original exception message, even for older crash files.
                         headline = text.lineSequence()
                             .firstOrNull { it.startsWith(EXCEPTION_PREFIX) }
                             ?.removePrefix(EXCEPTION_PREFIX)
+                            ?.substringBefore(':')
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
                             ?: "Unknown crash",
                         detail = text
                     )
