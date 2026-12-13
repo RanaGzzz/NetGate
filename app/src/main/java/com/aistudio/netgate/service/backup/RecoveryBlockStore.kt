@@ -13,7 +13,10 @@ import java.util.concurrent.locks.ReentrantLock
  * Its presence means automatic settings recovery or VPN startup must stay blocked.
  * An unreadable or indeterminate marker is treated as blocked.
  */
-class RecoveryBlockStore internal constructor(private val context: android.content.Context) {
+class RecoveryBlockStore internal constructor(
+    private val context: android.content.Context,
+    private val directorySync: (File) -> DirectorySyncOutcome = RecoveryFileDurability::syncDirectory
+) {
 
     private val directory: File = context.noBackupFilesDir
     private val markerFile: File = File(directory, MARKER_NAME)
@@ -78,7 +81,7 @@ class RecoveryBlockStore internal constructor(private val context: android.conte
                 inMemoryBlocked.set(true)
             }
             return inMemoryBlocked.get() || fileBlocked
-        } finally {
+                } finally {
             lock.unlock()
         }
     }
@@ -86,9 +89,12 @@ class RecoveryBlockStore internal constructor(private val context: android.conte
     /**
      * Publishes the marker atomically.
      *
-     * A failed publication leaves the previous state unchanged.
+     * A failed publication leaves the previous state unchanged. On failure the in-memory flag is
+     * reset only when the marker is conclusively absent; if the marker or its directory state is
+     * unreadable the store stays blocked.
      */
-    fun activate(): Result<Unit> = runCatching {
+    fun activate(): Result<Unit> {
+        val result = runCatching {
         lock.lock()
         try {
             try {
@@ -115,14 +121,26 @@ class RecoveryBlockStore internal constructor(private val context: android.conte
                     throw IOException("Recovery block marker rename failed")
                 }
 
+                val activationSyncOutcome = directorySync(directory)
+                if (activationSyncOutcome == DirectorySyncOutcome.FAILED) {
+                    throw IOException("Recovery block directory synchronization failed")
+                }
+
                 inMemoryBlocked.set(true)
             } catch (throwable: Throwable) {
-                inMemoryBlocked.set(true)
+                // Fail closed unless the absence of a durable marker is conclusive: an
+                // indeterminate read must never let an import run while a crash marker may exist.
+                inMemoryBlocked.set(!durableMarkerConclusivelyAbsent())
                 throw throwable
             }
         } finally {
             lock.unlock()
         }
+        }
+        result.exceptionOrNull()?.let { throwable ->
+            if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+        }
+        return result
     }
 
     /**
@@ -130,7 +148,8 @@ class RecoveryBlockStore internal constructor(private val context: android.conte
      *
      * A failed deletion leaves the state blocked.
      */
-    fun clear(): Result<Unit> = runCatching {
+    fun clear(): Result<Unit> {
+        val result = runCatching {
         lock.lock()
         try {
             try {
@@ -141,13 +160,39 @@ class RecoveryBlockStore internal constructor(private val context: android.conte
                 if (markerFile.exists()) {
                     throw IOException("Recovery block marker still exists")
                 }
+                val clearSyncOutcome = directorySync(directory)
+                if (clearSyncOutcome == DirectorySyncOutcome.FAILED) {
+                    throw IOException("Recovery block directory synchronization failed")
+                }
                 inMemoryBlocked.set(false)
-            } catch (throwable: Throwable) {
+                        } catch (throwable: Throwable) {
                 inMemoryBlocked.set(true)
                 throw throwable
             }
         } finally {
             lock.unlock()
+        }
+        }
+        result.exceptionOrNull()?.let { throwable ->
+            if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+        }
+        return result
+    }
+
+    /**
+     * True only when the directory is readable and the marker file is definitively absent.
+     *
+     * A missing directory also counts as absent: activation is the only writer, and it failed.
+     * Any exception, unreadable directory or present marker reports false so the caller stays
+     * blocked.
+     */
+    private fun durableMarkerConclusivelyAbsent(): Boolean {
+        return try {
+            if (!directory.exists()) return true
+            if (!directory.isDirectory || !directory.canRead()) return false
+            !markerFile.exists()
+        } catch (_: Throwable) {
+            false
         }
     }
 

@@ -15,6 +15,9 @@ import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.VpnGuardProviderType
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
+import com.aistudio.netgate.service.AppTimerScheduler
+import com.aistudio.netgate.service.NetGateVpnService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -429,6 +432,14 @@ object EncryptedBackupManager {
             }
         }
 
+    /**
+     * Applies a backup behind the durable recovery guard.
+     *
+     * Decryption and parsing happen before any mutation. The guard persists a full pre-import
+     * snapshot and activates the recovery marker before the first write, so a process death in
+     * the middle of the import is repaired on the next start. A failed import is rolled back from
+     * that snapshot; if the rollback fails the marker stays active and VPN startup stays blocked.
+     */
     suspend fun import(context: Context, payload: String, password: CharArray): Result<BackupSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -436,90 +447,138 @@ object EncryptedBackupManager {
                 if (password.isEmpty()) throw IllegalArgumentException("Enter the backup password")
                 val plain = decrypt(payload.trim(), password)
                 val root = JSONObject(String(plain, Charsets.UTF_8))
-                val db = NetGateDatabase.getInstance(appContext)
 
+                // Validate the whole payload before the guard writes anything.
                 val parsed = parseBackup(root)
 
-                val firewallPrefs = FirewallPreferences(appContext)
-                val advancedPrefs = AdvancedPreferences(appContext)
-                val firewallSnapshot = firewallPrefs.exportRawSnapshot()
-                val advancedSnapshot = advancedPrefs.exportRawSnapshot()
+                SettingsRecoveryCoordinator.getInstance(appContext)
+                    .runGuardedImport { applyBackup(appContext, parsed) }
+                    .exceptionOrNull()
+                    ?.let { throwable -> throw throwable }
 
-                val settings = parsed.settings
-                val advanced = parsed.advancedSettings
-                val settingsApplied = settings != null
-                val advancedApplied = advanced != null
+                // The import changed persisted settings; make the running tunnel and timer alarms
+                // use them instead of waiting for the next unrelated reload.
+                runCatching { AppTimerScheduler.scheduleNextAlarm(appContext) }
+                NetGateVpnService.flushDnsAndAutopilotCache(appContext)
 
-                try {
-                    if (settings != null) {
-                        firewallPrefs.importRawSnapshot(settings)
-                    }
-                    if (advanced != null) {
-                        advancedPrefs.importRawSnapshot(advanced)
-                    }
-
-                    db.withTransaction {
-                        if (forceTransactionFailureForTest) {
-                            throw IllegalStateException("forced transaction failure")
-                        }
-                        parsed.appRules?.let { rules ->
-                            db.appNetworkRuleDao().clearAllRules()
-                            if (rules.isNotEmpty()) {
-                                db.appNetworkRuleDao().upsertRules(rules)
-                            }
-                        }
-                        parsed.websiteRules?.let { rules ->
-                            db.websiteRuleDao().clearAllRules()
-                            if (rules.isNotEmpty()) {
-                                db.websiteRuleDao().upsertRules(rules)
-                            }
-                        }
-                        parsed.timers?.let { timers ->
-                            db.appTimerDao().clearAllTimers()
-                            if (timers.isNotEmpty()) {
-                                db.appTimerDao().upsertTimers(timers)
-                            }
-                        }
-                        parsed.filterLists?.let { lists ->
-                            val existingFilterIds = db.adFilterListDao().getAllFilterListsOnce().map { it.id }
-                            if (existingFilterIds.isNotEmpty()) {
-                                db.adFilterListDao().deleteFilterListsByIds(existingFilterIds)
-                            }
-                            if (lists.isNotEmpty()) {
-                                db.adFilterListDao().upsertFilterLists(lists)
-                            }
-                        }
-                        parsed.vpnProfiles?.let { profiles ->
-                            db.vpnGuardProfileDao().getAllProfilesOnce().forEach { profile ->
-                                db.vpnGuardProfileDao().deleteProfile(profile.id)
-                            }
-                            profiles.forEach { profile ->
-                                db.vpnGuardProfileDao().upsertProfile(profile)
-                            }
-                        }
-                    }
-
-                    BackupSummary(
-                        appRules = parsed.appRules?.size ?: 0,
-                        websiteRules = parsed.websiteRules?.size ?: 0,
-                        timers = parsed.timers?.size ?: 0,
-                        filterLists = parsed.filterLists?.size ?: 0,
-                        vpnProfiles = parsed.vpnProfiles?.size ?: 0,
-                        settings = settings?.size ?: 0,
-                        advancedSettings = advanced?.size ?: 0
-                    )
-                } catch (t: Throwable) {
-                    if (settingsApplied) {
-                        runCatching { firewallPrefs.importRawSnapshot(firewallSnapshot) }
-                    }
-                    if (advancedApplied) {
-                        runCatching { advancedPrefs.importRawSnapshot(advancedSnapshot) }
-                    }
-                    throw t
-                }
-
+                BackupSummary(
+                    appRules = parsed.appRules?.size ?: 0,
+                    websiteRules = parsed.websiteRules?.size ?: 0,
+                    timers = parsed.timers?.size ?: 0,
+                    filterLists = parsed.filterLists?.size ?: 0,
+                    vpnProfiles = parsed.vpnProfiles?.size ?: 0,
+                    settings = parsed.settings?.size ?: 0,
+                    advancedSettings = parsed.advancedSettings?.size ?: 0
+                )
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
             }
         }
+
+    /** Writes the parsed backup and verifies every touched store before the guard can finalize. */
+    private suspend fun applyBackup(appContext: Context, parsed: ParsedBackup) {
+        val db = NetGateDatabase.getInstance(appContext)
+        val firewallPrefs = FirewallPreferences(appContext)
+        val advancedPrefs = AdvancedPreferences(appContext)
+
+        parsed.settings?.let { settings -> firewallPrefs.importRawSnapshot(settings) }
+        parsed.advancedSettings?.let { advanced -> advancedPrefs.importRawSnapshot(advanced) }
+
+        db.withTransaction {
+            if (forceTransactionFailureForTest) {
+                throw IllegalStateException("forced transaction failure")
+            }
+            parsed.appRules?.let { rules ->
+                db.appNetworkRuleDao().clearAllRules()
+                if (rules.isNotEmpty()) {
+                    db.appNetworkRuleDao().upsertRules(rules)
+                }
+            }
+            parsed.websiteRules?.let { rules ->
+                db.websiteRuleDao().clearAllRules()
+                if (rules.isNotEmpty()) {
+                    db.websiteRuleDao().upsertRules(rules)
+                }
+            }
+            parsed.timers?.let { timers ->
+                db.appTimerDao().clearAllTimers()
+                if (timers.isNotEmpty()) {
+                    db.appTimerDao().upsertTimers(timers)
+                }
+            }
+            parsed.filterLists?.let { lists ->
+                val existingFilterIds = db.adFilterListDao().getAllFilterListsOnce().map { it.id }
+                if (existingFilterIds.isNotEmpty()) {
+                    db.adFilterListDao().deleteFilterListsByIds(existingFilterIds)
+                }
+                if (lists.isNotEmpty()) {
+                    db.adFilterListDao().upsertFilterLists(lists)
+                }
+            }
+            parsed.vpnProfiles?.let { profiles ->
+                db.vpnGuardProfileDao().getAllProfilesOnce().forEach { profile ->
+                    db.vpnGuardProfileDao().deleteProfile(profile.id)
+                }
+                profiles.forEach { profile ->
+                    db.vpnGuardProfileDao().upsertProfile(profile)
+                }
+            }
+        }
+
+        verifyBackupImport(db, firewallPrefs, advancedPrefs, parsed)
+    }
+
+    private suspend fun verifyBackupImport(
+        db: NetGateDatabase,
+        firewallPrefs: FirewallPreferences,
+        advancedPrefs: AdvancedPreferences,
+        parsed: ParsedBackup
+    ) {
+        parsed.settings?.let { expected ->
+            val actual = firewallPrefs.exportRawSnapshot()
+            for ((key, value) in expected) {
+                require(actual[key] == value) { "Settings import verification failed for $key" }
+            }
+        }
+        parsed.advancedSettings?.let { expected ->
+            val actual = advancedPrefs.exportRawSnapshot()
+            for ((key, value) in expected) {
+                require(actual[key] == value) { "Advanced settings import verification failed for $key" }
+            }
+        }
+        parsed.appRules?.let { expected ->
+            val actual = db.appNetworkRuleDao().getAllRulesOnce().associateBy { it.packageName }
+            require(actual == expected.associateBy { it.packageName }) {
+                "App rule import verification failed"
+            }
+        }
+        parsed.websiteRules?.let { expected ->
+            val actual = db.websiteRuleDao().getAllRulesOnce().associateBy { it.domain }
+            require(actual == expected.associateBy { it.domain }) {
+                "Website rule import verification failed"
+            }
+        }
+        parsed.timers?.let { expected ->
+            val actual = db.appTimerDao().getAllTimersOnce().associateBy { it.packageName }
+            require(actual == expected.associateBy { it.packageName }) {
+                "App timer import verification failed"
+            }
+        }
+        parsed.filterLists?.let { expected ->
+            val actual = db.adFilterListDao().getAllFilterListsOnce().associateBy { it.id }
+            for (list in expected) {
+                require(actual[list.id] == list) {
+                    "Ad filter import verification failed for ${list.id}"
+                }
+            }
+        }
+        parsed.vpnProfiles?.let { expected ->
+            val actual = db.vpnGuardProfileDao().getAllProfilesOnce().associateBy { it.id }
+            require(actual == expected.associateBy { it.id }) {
+                "VPN profile import verification failed"
+            }
+        }
+    }
 
     private fun encrypt(plain: ByteArray, password: CharArray): String {
         val random = SecureRandom()

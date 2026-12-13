@@ -78,9 +78,12 @@ import com.aistudio.netgate.service.SecurityAuditEngine
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.service.backup.RulesBackupCodec
 import com.aistudio.netgate.service.backup.SettingsImportSummary
+import com.aistudio.netgate.service.backup.SettingsRecoveryCoordinator
 import com.aistudio.netgate.service.backup.SettingsTransferCodec
+import com.aistudio.netgate.service.backup.SettingsTransferPayload
 import com.aistudio.netgate.service.security.KeystoreSecretBox
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -205,32 +208,74 @@ class FirewallRepository(
     }
 
     /**
-     * Applies a settings import: rules are replaced in one Room transaction (so a failure leaves
-     * the previous rules intact), then preferences are written. The VPN service is not touched
-     * here; the caller reloads it only after the user confirms.
+     * Applies a settings import: rules are replaced in one Room transaction, then preferences are
+     * written. The VPN service is not touched here; the caller reloads it only after the user
+     * confirms.
+     *
+     * The import runs behind the durable recovery guard, which persists a pre-import snapshot and
+     * activates the recovery marker before the first write. A crash mid-import is repaired on the
+     * next start; a normal failure is rolled back before the marker is released.
      */
     suspend fun importSettingsJson(raw: String): Result<SettingsImportSummary> =
         withContext(Dispatchers.IO) {
-            SettingsTransferCodec.decode(raw).mapCatching { payload ->
-                NetGateDatabase.getInstance(context).withTransaction {
-                    ruleDao.clearAllRules()
-                    if (payload.appRules.isNotEmpty()) ruleDao.upsertRules(payload.appRules)
-                    websiteRuleDao.clearAllRules()
-                    if (payload.websiteRules.isNotEmpty()) {
-                        websiteRuleDao.upsertRules(payload.websiteRules)
+            runCatching {
+                val payload = SettingsTransferCodec.decode(raw).getOrThrow()
+
+                SettingsRecoveryCoordinator.getInstance(context)
+                    .runGuardedImport {
+                        NetGateDatabase.getInstance(context).withTransaction {
+                            ruleDao.clearAllRules()
+                            if (payload.appRules.isNotEmpty()) ruleDao.upsertRules(payload.appRules)
+                            websiteRuleDao.clearAllRules()
+                            if (payload.websiteRules.isNotEmpty()) {
+                                websiteRuleDao.upsertRules(payload.websiteRules)
+                            }
+                            if (payload.adFilterLists.isNotEmpty()) {
+                                adFilterListDao.upsertFilterLists(payload.adFilterLists)
+                            }
+                        }
+                        preferences.importSettingsSnapshot(payload.preferences)
+                        verifySettingsImport(payload)
                     }
-                    if (payload.adFilterLists.isNotEmpty()) {
-                        adFilterListDao.upsertFilterLists(payload.adFilterLists)
-                    }
-                }
-                preferences.importSettingsSnapshot(payload.preferences)
+                    .exceptionOrNull()
+                    ?.let { throwable -> throw throwable }
+
                 SettingsImportSummary(
                     appRules = payload.appRules.size,
                     websiteRules = payload.websiteRules.size,
                     adFilterLists = payload.adFilterLists.size
                 )
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
             }
         }
+
+    /** Fails the import when a touched store does not hold the imported values. */
+    private suspend fun verifySettingsImport(payload: SettingsTransferPayload) {
+        val actualRules = ruleDao.getAllRulesOnce().associateBy { it.packageName }
+        require(actualRules == payload.appRules.associateBy { it.packageName }) {
+            "App rule import verification failed"
+        }
+        val actualWebsiteRules = websiteRuleDao.getAllRulesOnce().associateBy { it.domain }
+        require(actualWebsiteRules == payload.websiteRules.associateBy { it.domain }) {
+            "Website rule import verification failed"
+        }
+        val actualFilterLists = adFilterListDao.getAllFilterListsOnce().associateBy { it.id }
+        for (list in payload.adFilterLists) {
+            require(actualFilterLists[list.id] == list) {
+                "Ad filter import verification failed for ${list.id}"
+            }
+        }
+        val expectedPreferences = payload.preferences.filterKeys {
+            it !in FirewallPreferences.PERSONAL_KEYS_EXCLUDED_FROM_EXPORT
+        }
+        val actualPreferences = preferences.exportRawSnapshot()
+        for ((key, value) in expectedPreferences) {
+            require(actualPreferences[key] == value) {
+                "Settings import verification failed for $key"
+            }
+        }
+    }
     val trafficSummaryFlow: Flow<DataUsageSummary> = trafficUsageDao.observeBlockedVsAllowedSummary()
         .map { tuple ->
             DataUsageSummary(

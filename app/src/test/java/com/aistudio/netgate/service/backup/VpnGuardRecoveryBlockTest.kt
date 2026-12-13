@@ -137,6 +137,12 @@ class VpnGuardRecoveryBlockTest {
 
             override fun clearSnapshot() = snapshotStore.clear()
 
+            override fun writeSnapshot(snapshot: SettingsRecoverySnapshot): Result<Unit> =
+                snapshotStore.writeSnapshot(snapshot)
+
+            override suspend fun captureSnapshot(): Result<SettingsRecoverySnapshot> =
+                Result.failure(UnsupportedOperationException("capture is not used by this test"))
+
             override suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit> =
                 Result.success(Unit)
 

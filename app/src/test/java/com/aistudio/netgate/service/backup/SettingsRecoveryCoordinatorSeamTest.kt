@@ -352,7 +352,7 @@ class SettingsRecoveryCoordinatorSeamTest {
 
 
     @Test
-    fun `production restoreRoom rethrows cancellation`() = runBlocking {
+    fun `production restoreRoom returns failure on internal cancellation`() = runBlocking {
         val root = Files.createTempDirectory("netgate-room-cancel").toFile()
         val base = ApplicationProvider.getApplicationContext<Context>()
         val testContext = object : ContextWrapper(base) {
@@ -377,8 +377,9 @@ class SettingsRecoveryCoordinatorSeamTest {
                 testContext,
                 databaseProvider = { throw CancellationException("cancelled") }
             )
-            val thrown = runCatching { dependencies.restoreRoom(snapshot) }.exceptionOrNull()
-            assertTrue(thrown is CancellationException)
+            val result = dependencies.restoreRoom(snapshot)
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is CancellationException)
             assertTrue(marker.isBlocked())
             assertTrue(snapshotStore.hasPending())
         } finally {
@@ -388,7 +389,7 @@ class SettingsRecoveryCoordinatorSeamTest {
     }
 
     @Test
-    fun `production restoreDataStore rethrows cancellation`() = runBlocking {
+    fun `production restoreDataStore returns failure on internal cancellation`() = runBlocking {
         val root = Files.createTempDirectory("netgate-datastore-cancel").toFile()
         val base = ApplicationProvider.getApplicationContext<Context>()
         val testContext = object : ContextWrapper(base) {
@@ -413,8 +414,9 @@ class SettingsRecoveryCoordinatorSeamTest {
                 testContext,
                 preferencesProvider = { throw CancellationException("cancelled") }
             )
-            val thrown = runCatching { dependencies.restoreDataStore(snapshot) }.exceptionOrNull()
-            assertTrue(thrown is CancellationException)
+            val result = dependencies.restoreDataStore(snapshot)
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is CancellationException)
             assertTrue(marker.isBlocked())
             assertTrue(snapshotStore.hasPending())
         } finally {
@@ -439,6 +441,8 @@ class SettingsRecoveryCoordinatorSeamTest {
         var dataStoreResult: Result<Unit> = Result.success(Unit)
         var serviceResult: Result<Unit> = Result.success(Unit)
         var clearResult: Result<Unit> = Result.success(Unit)
+        var writeResult: Result<Unit> = Result.success(Unit)
+        var capturedSnapshot: SettingsRecoverySnapshot = snapshot()
 
         override fun isMarkerBlocked(): Boolean {
             events += "marker.blocked"
@@ -466,6 +470,17 @@ class SettingsRecoveryCoordinatorSeamTest {
         override fun clearSnapshot() {
             events += "snapshot.clear"
             snapshotPresent = false
+        }
+
+        override fun writeSnapshot(snapshot: SettingsRecoverySnapshot): Result<Unit> {
+            events += "snapshot.write"
+            if (writeResult.isSuccess) snapshotPresent = true
+            return writeResult
+        }
+
+        override suspend fun captureSnapshot(): Result<SettingsRecoverySnapshot> {
+            events += "snapshot.capture"
+            return Result.success(capturedSnapshot)
         }
 
         override suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit> {
@@ -570,6 +585,90 @@ class SettingsRecoveryCoordinatorSeamTest {
                 capturedIntent!!.getStringExtra(NetGateVpnService.EXTRA_RECOVERY_REQUEST_ID)
             )
             assertNull(RecoveryServiceBridge.lookup(requestId))
+            assertTrue(marker.isBlocked())
+            assertTrue(snapshotStore.hasPending())
+        } finally {
+            runCatching { RecoveryBlockStore.getInstance(testContext).clear() }
+            root.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun `production restoreRoom propagates genuine caller cancellation`() = runBlocking {
+        val root = Files.createTempDirectory("netgate-room-genuine-cancel").toFile()
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val testContext = object : ContextWrapper(base) {
+            override fun getApplicationContext(): Context = this
+            override fun getNoBackupFilesDir(): File = root
+        }
+        try {
+            val marker = RecoveryBlockStore.getInstance(testContext)
+            assertTrue(marker.activate().isSuccess)
+            val snapshotStore = SettingsRecoverySnapshotStore(testContext)
+            snapshotStore.writeSnapshot(
+                SettingsRecoverySnapshot(
+                    createdAtMillis = 1L,
+                    appRules = emptyList(),
+                    websiteRules = emptyList(),
+                    adFilterLists = emptyList(),
+                    preferences = emptyMap()
+                )
+            ).getOrThrow()
+            val snapshot = snapshotStore.readSnapshot().getOrThrow()!!
+            val dependencies = ProductionRecoveryDependencies(
+                testContext,
+                databaseProvider = { throw IllegalStateException("should not run") }
+            )
+
+            val job = launch {
+                dependencies.restoreRoom(snapshot)
+            }
+            job.cancelAndJoin()
+
+            assertTrue(job.isCancelled)
+            assertTrue(marker.isBlocked())
+            assertTrue(snapshotStore.hasPending())
+        } finally {
+            runCatching { RecoveryBlockStore.getInstance(testContext).clear() }
+            root.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun `production restoreDataStore propagates genuine caller cancellation`() = runBlocking {
+        val root = Files.createTempDirectory("netgate-datastore-genuine-cancel").toFile()
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val testContext = object : ContextWrapper(base) {
+            override fun getApplicationContext(): Context = this
+            override fun getNoBackupFilesDir(): File = root
+        }
+        try {
+            val marker = RecoveryBlockStore.getInstance(testContext)
+            assertTrue(marker.activate().isSuccess)
+            val snapshotStore = SettingsRecoverySnapshotStore(testContext)
+            snapshotStore.writeSnapshot(
+                SettingsRecoverySnapshot(
+                    createdAtMillis = 1L,
+                    appRules = emptyList(),
+                    websiteRules = emptyList(),
+                    adFilterLists = emptyList(),
+                    preferences = emptyMap()
+                )
+            ).getOrThrow()
+            val snapshot = snapshotStore.readSnapshot().getOrThrow()!!
+            val dependencies = ProductionRecoveryDependencies(
+                testContext,
+                preferencesProvider = { throw IllegalStateException("should not run") }
+            )
+
+            val job = launch {
+                dependencies.restoreDataStore(snapshot)
+            }
+            job.cancelAndJoin()
+
+            assertTrue(job.isCancelled)
             assertTrue(marker.isBlocked())
             assertTrue(snapshotStore.hasPending())
         } finally {

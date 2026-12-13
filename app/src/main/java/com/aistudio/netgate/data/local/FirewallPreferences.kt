@@ -55,8 +55,12 @@ class FirewallPreferences private constructor(
 
     constructor(context: Context) : this(context, null)
 
-    private val dataStore: DataStore<Preferences> by lazy {
+    private val rawDataStore: DataStore<Preferences> by lazy {
         injectedDataStore ?: context.firewallDataStore
+    }
+
+    private val dataStore: DataStore<Preferences> by lazy {
+        LockedDataStore(rawDataStore)
     }
 
     private object Keys {
@@ -890,6 +894,26 @@ class FirewallPreferences private constructor(
 
     suspend fun importRawSnapshot(values: Map<String, String>) {
         dataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
+    }
+
+    /**
+     * Replaces the whole store with [values] in one atomic edit.
+     *
+     * Unlike [importRawSnapshot], which merges (for forward-compatible backups), this removes every
+     * key that the snapshot does not contain. Recovery rollback needs that: a failed import can add
+     * keys, and a merge-only restore could never remove them. Readers see either the old state or
+     * the complete restored state, never a cleared intermediate state, because DataStore commits one
+     * new preferences file per edit.
+     *
+     * An invalid entry aborts the edit, so the previous state stays intact.
+     */
+    suspend fun restoreRawSnapshot(values: Map<String, String>) {
+        // Recovery already holds SettingsWriteLock, including across the NonCancellable restore block,
+        // so this must use the underlying store instead of re-entering the lock.
+        rawDataStore.edit { prefs ->
+            prefs.clear()
+            DataStoreBackupCodec.apply(prefs, values)
+        }
     }
 
     /** Plain-JSON settings export: everything except keys that identify this device's clients. */

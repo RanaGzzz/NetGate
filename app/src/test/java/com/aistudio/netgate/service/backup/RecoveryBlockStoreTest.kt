@@ -105,14 +105,30 @@ class RecoveryBlockStoreTest {
     }
 
     @Test
-    fun `write failure leaves state blocked`() {
+    fun `write failure with a conclusively absent marker clears the memory block`() {
         temp().mkdirs()
         File(temp(), "child").writeText("x")
         marker().delete()
         val store = store()
 
         assertTrue(store.activate().isFailure)
-        assertTrue(store.isBlocked())
+        assertFalse("no durable marker exists, so the memory block must not stick", store.inMemoryBlocked.get())
+        assertFalse(store.isBlocked())
+        temp().deleteRecursively()
+    }
+
+    @Test
+    fun `a fresh store instance sees a durable marker from the file system`() {
+        marker().delete()
+        temp().delete()
+        assertTrue(store().activate().isSuccess)
+
+        // Not a real process death: a new instance starts with empty in-memory state.
+        val fresh = store()
+        assertFalse(fresh.inMemoryBlocked.get())
+        assertTrue(fresh.isBlocked())
+        assertTrue(fresh.clear().isSuccess)
+        assertFalse(marker().exists())
     }
 
     @Test
