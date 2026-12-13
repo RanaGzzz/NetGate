@@ -547,8 +547,13 @@ jobs:
             exit 1
           fi
 
-          if ! BUILD_COMMIT_TIMESTAMP=$(git log -1 --format=%ct "$GITHUB_SHA" 2>/dev/null); then
-            echo "::error::Could not read the build commit timestamp for $GITHUB_SHA."
+          # Fetch the default branch first so the build commit is present even when
+          # the checkout did not include its history.
+          git fetch --no-tags --quiet origin main
+
+          BUILD_COMMIT_SHA="${{ github.sha }}"
+          if ! BUILD_COMMIT_TIMESTAMP=$(git log -1 --format=%ct "$BUILD_COMMIT_SHA" 2>/dev/null); then
+            echo "::error::Could not read the build commit timestamp for ${BUILD_COMMIT_SHA}."
             exit 1
           fi
           if [[ ! "$BUILD_COMMIT_TIMESTAMP" =~ ^[0-9]+$ ]] || [ "$BUILD_COMMIT_TIMESTAMP" -eq 0 ]; then
