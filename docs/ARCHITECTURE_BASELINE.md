@@ -108,7 +108,7 @@ NetGate is a modern rootless Android firewall, DNS filtering shield, and VPN rou
 
 All persistent settings are stored in DataStore file `"netgate_preferences"` (with live usage cache in SharedPreferences `"netgate_live_usage_prefs"`).
 
-### 4.1 DataStore (`netgate_preferences`) — 51 Keys
+### 4.1 DataStore (`netgate_preferences`) — 89 Keys (see `FirewallPreferences` for the complete registry)
 
 | Category | Key Identifier | Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
@@ -176,8 +176,8 @@ All persistent settings are stored in DataStore file `"netgate_preferences"` (wi
 ## 5. Room Database Schema Registry
 
 * **Database Name:** `"netgate_rules.db"` (`NetGateDatabase`)
-* **Current Version:** `8` (`exportSchema = false`)
-* **Migration Chain:** `MIGRATION_1_2` through `MIGRATION_7_8` (all non-destructive SQL migrations)
+* **Current Version:** `10` (`exportSchema = false`)
+* **Migration Chain:** `MIGRATION_1_2` through `MIGRATION_9_10` (all non-destructive SQL migrations)
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
