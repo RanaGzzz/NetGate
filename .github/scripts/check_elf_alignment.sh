@@ -140,13 +140,18 @@ else
   fi
 
   # Require a Build Tools release that supports 16 KB ZIP alignment.
-  if ! zipalign --help >"$tmp/zipalign_help.txt" 2>&1; then
+  # Some build-tools releases reject "--help" (for example
+  # "zipalign: invalid option -- '-'"), so probe with a bare invocation
+  # instead and treat a non-empty usage/help output as success. Tool
+  # presence was already verified above with command -v.
+  zipalign >"$tmp/zipalign_help.txt" 2>&1 || true
+  if [[ ! -s "$tmp/zipalign_help.txt" ]]; then
     echo "::error::zipalign could not be executed" >&2
-    cat "$tmp/zipalign_help.txt" >&2
     exit 1
   fi
   if ! grep -q -- '-P <pagesize_kb>' "$tmp/zipalign_help.txt"; then
     echo "::error::Installed zipalign does not support -P 16" >&2
+    cat "$tmp/zipalign_help.txt" >&2
     exit 1
   fi
 
