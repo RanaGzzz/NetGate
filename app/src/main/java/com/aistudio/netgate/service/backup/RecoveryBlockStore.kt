@@ -35,6 +35,9 @@ class RecoveryBlockStore internal constructor(private val context: android.conte
         private val instances = java.util.concurrent.ConcurrentHashMap<String, RecoveryBlockStore>()
         private val creationLock = Any()
 
+        /** Shared lock for recovery marker transitions and VPN Guard slot claims. */
+        val recoveryLock = kotlinx.coroutines.sync.Mutex()
+
         fun getInstance(context: android.content.Context): RecoveryBlockStore {
             val appContext = context.applicationContext
             val key = try {

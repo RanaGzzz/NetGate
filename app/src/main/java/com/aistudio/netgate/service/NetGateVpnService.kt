@@ -93,6 +93,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
 
@@ -349,6 +350,12 @@ class NetGateVpnService : VpnService() {
 
     @Volatile
     private var pendingRecoveryAuthorizationConsumed: Boolean = false
+
+    /**
+     * Request IDs that have already been consumed. This preserves replay protection after the
+     * matching pending authorization has been cleared.
+     */
+    private val consumedRecoveryAuthorizationIds = mutableSetOf<UUID>()
 
     /**
      * Test-only gate used to pause rebuild work deterministically after acquiring [tunnelMutex]
@@ -2660,6 +2667,9 @@ class NetGateVpnService : VpnService() {
 
     internal suspend fun registerRecoveryAuthorization(authorization: RecoveryAuthorization) {
         tunnelMutex.withLock {
+            if (consumedRecoveryAuthorizationIds.contains(authorization.requestId)) {
+                throw IllegalStateException("Recovery authorization already consumed")
+            }
             val current = pendingRecoveryAuthorization
             if (current != null && !pendingRecoveryAuthorizationConsumed &&
                 current.requestId != authorization.requestId
@@ -2679,10 +2689,9 @@ class NetGateVpnService : VpnService() {
     internal suspend fun clearPendingRecoveryAuthorization(authorization: RecoveryAuthorization) {
         withContext(NonCancellable) {
             tunnelMutex.withLock {
-                if (pendingRecoveryAuthorization?.requestId == authorization.requestId &&
-                    !pendingRecoveryAuthorizationConsumed
-                ) {
+                if (pendingRecoveryAuthorization?.requestId == authorization.requestId) {
                     pendingRecoveryAuthorization = null
+                    pendingRecoveryAuthorizationConsumed = false
                 }
             }
         }
@@ -2717,6 +2726,7 @@ class NetGateVpnService : VpnService() {
                         throw IllegalStateException("Expired recovery authorization")
                     }
                     pendingRecoveryAuthorizationConsumed = true
+                    consumedRecoveryAuthorizationIds.add(authorization.requestId)
                     val rebuilt = rebuildTunnelLocked(
                         forceRebuild = true,
                         rebuildGeneration = expectedGeneration,
@@ -3061,7 +3071,7 @@ class NetGateVpnService : VpnService() {
             }
         }
 
-        fun flushDnsAndAutopilotCache(context: Context) {
+    fun flushDnsAndAutopilotCache(context: Context) {
             DpiBypassEngine.clearAutopilotCache()
             DnsResponseCache.clear()
             proxyAddressCache.clear()

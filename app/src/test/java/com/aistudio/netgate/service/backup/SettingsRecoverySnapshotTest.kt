@@ -49,7 +49,7 @@ class SettingsRecoverySnapshotTest {
         val encoded = SettingsRecoverySnapshotCodec.encode(snapshot())
         val decoded = SettingsRecoverySnapshotCodec.decode(encoded).getOrThrow()
 
-        assertEquals(1, decoded.schemaVersion)
+        assertEquals(SettingsRecoverySnapshotCodec.SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(42L, decoded.createdAtMillis)
         assertEquals(appRules, decoded.appRules)
         assertEquals(websiteRules, decoded.websiteRules)
