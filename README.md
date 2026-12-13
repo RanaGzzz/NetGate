@@ -137,6 +137,12 @@ A manual run with prerelease checked publishes under the rolling `beta` tag, so 
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` *(optional)* | Lets users exempt NetGate from Battery Saver restrictions so background VPN and speed icon stay active |
 | `<queries>` launcher intent | Enumerates installed apps for per-app rules |
 
+## Documentation
+
+- Architecture baseline: [docs/ARCHITECTURE_BASELINE.md](docs/ARCHITECTURE_BASELINE.md)
+- Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- Release process: [docs/RELEASING.md](docs/RELEASING.md)
+
 ## Technology
 
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3, custom Canvas charts
