@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -162,6 +163,7 @@ fun VpnGuardContent(
     onGenerateKeypairTemplate: (String) -> Unit,
     onUpdateProfileRouting: (String, VpnGuardRoutingMode, Set<String>) -> Unit,
     onDeleteProfile: (String) -> Unit,
+    onUpdateProfileCredentials: (String, String, String) -> Unit = { _, _, _ -> },
     onConnectProfile: (VpnGuardProfile) -> Unit,
     onDisconnect: (Boolean) -> Unit,
     onRefreshVpnGate: (Boolean) -> Unit,
@@ -204,6 +206,7 @@ fun VpnGuardContent(
     var showPasteDialog by rememberSaveable { mutableStateOf(false) }
     var showProtonFetchDialog by rememberSaveable { mutableStateOf(false) }
     var viewedConfigProfile by remember { mutableStateOf<VpnGuardProfile?>(null) }
+    var editingCredentialsProfile by remember { mutableStateOf<VpnGuardProfile?>(null) }
     var appPickerProfile by remember { mutableStateOf<VpnGuardProfile?>(null) }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -444,7 +447,6 @@ fun VpnGuardContent(
                                     VpnEngineTab.WIREGUARD, VpnEngineTab.OPENVPN -> {
                                         val protocol = if (selectedEngineTab == VpnEngineTab.WIREGUARD) VpnGuardProtocol.WIREGUARD else VpnGuardProtocol.OPENVPN
                                         val profile = state.profiles.firstOrNull { it.id == state.selectedProfileId && it.protocol == protocol }
-                                            ?: state.profiles.firstOrNull { it.protocol == protocol }
                                         if (profile != null) {
                                             connectWithPermissionCheck(profile)
                                         } else {
@@ -681,7 +683,12 @@ fun VpnGuardContent(
                                 startExportConfig("$safeName.${profile.protocol.fileExtension}", effective)
                             },
                             onViewConf = { viewedConfigProfile = profile },
-                            onDelete = { onDeleteProfile(profile.id) }
+                            onDelete = { onDeleteProfile(profile.id) },
+                            onEditCredentials = {
+                                if (profile.protocol == VpnGuardProtocol.OPENVPN) {
+                                    editingCredentialsProfile = profile
+                                }
+                            }
                         )
                     }
                 }
@@ -1147,7 +1154,7 @@ fun VpnGuardContent(
                             }
                         } else {
                             items(state.vpnGateServers.take(80), key = { "${it.hostName}_${it.ip}" }) { server ->
-                                val deterministicId = "vpngate_${server.ip.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
+                                val deterministicId = "vpngate_${server.hostName.ifBlank { server.ip }.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
                                 val matchesActive = (isConnected || isConnecting) &&
                                     (runtime.activeProfileId == deterministicId || runtime.activeServerIp == server.ip)
                                 VpnGateServerCard(
@@ -1246,6 +1253,44 @@ fun VpnGuardContent(
         )
     }
 
+    editingCredentialsProfile?.takeIf { it.protocol == VpnGuardProtocol.OPENVPN }?.let { profile ->
+        val initial = OpenVpnConfigHelper.extractCredentials(profile.rawConfig)
+        var username by remember(editingCredentialsProfile) { mutableStateOf(initial.first) }
+        var password by remember(editingCredentialsProfile) { mutableStateOf(initial.second) }
+        FrostedAlertDialog(
+            onDismissRequest = { editingCredentialsProfile = null },
+            title = { Text("Edit Credentials — ${profile.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onUpdateProfileCredentials(profile.id, username, password)
+                    editingCredentialsProfile = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingCredentialsProfile = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     appPickerProfile?.let { profile ->
         SplitTunnelAppPickerSheet(
             profile = profile,
@@ -1276,7 +1321,8 @@ private fun VpnGuardProfileCard(
     onApplySplitTunnelPreset: ((String, SplitTunnelPreset) -> Unit)? = null,
     onDownloadConf: () -> Unit,
     onViewConf: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onEditCredentials: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
     val providerAccent = profile.providerType.accentColor()
@@ -1367,6 +1413,15 @@ private fun VpnGuardProfileCard(
                     }
                 }
 
+                if (profile.protocol == VpnGuardProtocol.OPENVPN) {
+                    IconButton(onClick = onEditCredentials) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Edit credentials ${profile.name}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,

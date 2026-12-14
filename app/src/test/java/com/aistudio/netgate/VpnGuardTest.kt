@@ -438,7 +438,7 @@ class VpnGuardTest {
         )
 
         val profile = OpenVpnConfigHelper.fromVpnGateServer(server)
-        assertEquals("vpngate_203.0.113.77", profile.id)
+        assertEquals("vpngate_vpn777", profile.id)
         assertEquals(VpnGuardProtocol.OPENVPN, profile.protocol)
         assertEquals(VpnGuardProviderType.VPNGATE, profile.providerType)
         assertEquals("ovpn", profile.protocol.fileExtension)

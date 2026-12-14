@@ -60,6 +60,7 @@ import com.aistudio.netgate.data.model.SiteConnectionRecord
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.VpnGuardProfile
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
+import com.aistudio.netgate.data.model.VpnGateServer
 import com.aistudio.netgate.data.model.WebsiteRuleItem
 import com.aistudio.netgate.data.model.WifiDiagnosticsUiState
 import com.aistudio.netgate.data.model.WifiSavedAccessStatus
@@ -76,6 +77,7 @@ import com.aistudio.netgate.service.ConnectionMonitorHub
 import com.aistudio.netgate.service.DnsPacketFilter
 import com.aistudio.netgate.service.SecurityAuditEngine
 import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.service.OpenVpnConfigHelper
 import com.aistudio.netgate.service.backup.RulesBackupCodec
 import com.aistudio.netgate.service.backup.SettingsImportSummary
 import com.aistudio.netgate.service.backup.SettingsTransferCodec
@@ -172,6 +174,71 @@ class FirewallRepository(
 
     suspend fun saveVpnGuardProfile(profile: VpnGuardProfile) {
         guardProfileDao.upsertProfile(VpnGuardProfileEntity.fromModel(profile))
+    }
+
+    suspend fun updateVpnGuardProfileCredentials(
+        profileId: String,
+        username: String,
+        password: String
+    ): Boolean {
+        val entity = guardProfileDao.getProfileById(profileId) ?: return false
+        val model = entity.toModel()
+        val updatedRaw = OpenVpnConfigHelper.embedCredentialsMetadata(model.rawConfig, username, password)
+        saveVpnGuardProfile(model.copy(rawConfig = updatedRaw))
+        return true
+    }
+
+    suspend fun updateVpnGuardProfileRawConfig(profileId: String, rawConfig: String): Boolean {
+        val entity = guardProfileDao.getProfileById(profileId) ?: return false
+        val model = entity.toModel()
+        saveVpnGuardProfile(model.copy(rawConfig = rawConfig))
+        return true
+    }
+
+    suspend fun migrateLegacyVpnGateProfiles(): Map<String, String> {
+        val mapping = linkedMapOf<String, String>()
+        val all = guardProfileDao.getAllProfilesOnce()
+        val vpngate = all.filter {
+            it.providerType == com.aistudio.netgate.data.model.VpnGuardProviderType.VPNGATE.name
+        }
+        val legacy = vpngate.filter { isLegacyVpnGateProfileId(it.id) }
+
+        // Group by a normalized configuration signature that ignores the remote IP line and
+        // credential metadata. Only migrate when the signature is unique, so identity is never guessed.
+        val bySignature = vpngate.groupBy { normalizedConfigSignature(it.toModel().rawConfig) }
+        for (oldEntity in legacy) {
+            val oldModel = oldEntity.toModel()
+            val signature = normalizedConfigSignature(oldModel.rawConfig)
+            val group = bySignature[signature].orEmpty()
+            val hasNonLegacy = group.any { !isLegacyVpnGateProfileId(it.id) }
+            val legacyCount = group.count { isLegacyVpnGateProfileId(it.id) }
+            if (hasNonLegacy || legacyCount != 1) continue
+
+            val newId = "vpngate_$signature"
+            if (group.any { it.id == newId }) continue
+            if (guardProfileDao.getProfileById(newId) != null) continue
+
+            saveVpnGuardProfile(oldModel.copy(id = newId))
+            deleteVpnGuardProfile(oldEntity.id)
+            mapping[oldEntity.id] = newId
+        }
+        return mapping
+    }
+
+    private fun isLegacyVpnGateProfileId(id: String): Boolean {
+        val suffix = id.removePrefix("vpngate_")
+        return suffix.matches(Regex("""\d+\.\d+\.\d+\.\d+"""))
+    }
+
+    private fun normalizedConfigSignature(rawConfig: String): String {
+        val withoutRemote = rawConfig.lines()
+            .filterNot { it.trim().startsWith("remote ", ignoreCase = true) }
+            .filterNot { it.trim().startsWith("#!netgate-", ignoreCase = true) }
+            .joinToString("") { it.trim() }
+            .trim()
+        // Simple deterministic signature without external hashing dependencies.
+        // Use unsigned hex so negative and positive hash codes cannot collide.
+        return Integer.toUnsignedString(withoutRemote.hashCode(), 16)
     }
 
     suspend fun updateVpnGuardRouting(

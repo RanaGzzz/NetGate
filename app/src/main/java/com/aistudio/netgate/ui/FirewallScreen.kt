@@ -1029,6 +1029,7 @@ fun FirewallScreen(
                                         onGenerateKeypairTemplate = viewModel::generateWireGuardKeypairTemplate,
                                         onUpdateProfileRouting = viewModel::updateVpnGuardProfileRouting,
                                         onDeleteProfile = viewModel::deleteVpnGuardProfile,
+                                        onUpdateProfileCredentials = viewModel::updateVpnGuardProfileCredentials,
                                         onConnectProfile = viewModel::connectVpnGuardProfile,
                                         onDisconnect = viewModel::disconnectVpnGuard,
                                         onRefreshVpnGate = viewModel::refreshVpnGateServers,
