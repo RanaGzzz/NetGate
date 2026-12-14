@@ -143,4 +143,33 @@ class FirewallViewModelMigrationTest {
         val finalId = prefs.getString("selected_profile_id", null)
         assertTrue(finalId != null && finalId != oldId && !finalId.matches(Regex("""vpngate_\d+\.\d+\.\d+\.\d+""")))
     }
+
+    @Test
+    fun `repeated migration preserves the selected profile id`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = NetGateDatabase.getInstance(app)
+        val oldId = "vpngate_192.0.2.99"
+        val legacy = VpnGuardProfile(
+            id = oldId,
+            name = "Stable selection",
+            providerType = VpnGuardProviderType.VPNGATE,
+            rawConfig = "client\\ndev tun\\nremote 192.0.2.99 1195\\n<ca>\\nstable\\n</ca>",
+            endpointHost = "192.0.2.99:1195 (udp)",
+            interfaceAddresses = "Dynamic OpenVPN TUN",
+            dnsServers = "Tunnel DNS",
+            mtu = 1500,
+            routingMode = VpnGuardRoutingMode.WHOLE_SYSTEM,
+            targetPackages = emptySet()
+        )
+        db.vpnGuardProfileDao().upsertProfile(com.aistudio.netgate.data.local.VpnGuardProfileEntity.fromModel(legacy))
+        val prefs = app.getSharedPreferences("netgate_vpn_guard", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("selected_profile_id", oldId).apply()
+
+        val vm = FirewallViewModel(app)
+        await(vm.migrateLegacyVpnGateProfiles())
+        val migratedId = prefs.getString("selected_profile_id", null)
+        await(vm.migrateLegacyVpnGateProfiles())
+        await(vm.migrateLegacyVpnGateProfiles())
+        assertEquals(migratedId, prefs.getString("selected_profile_id", null))
+    }
 }
