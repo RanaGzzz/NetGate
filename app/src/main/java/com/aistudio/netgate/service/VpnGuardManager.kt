@@ -103,49 +103,71 @@ object VpnGuardManager {
     private val activeTunnel = object : Tunnel {
         override fun getName(): String = "netgate_vpn_guard"
 
-        override fun onStateChange(newState: Tunnel.State) {
-            // While OpenVPN owns the VPN slot, WireGuard's backend still emits its own DOWN/TOGGLE
-            // events (we push it DOWN before every switch). Those used to be applied to the shared
-            // runtime state, marking a healthy OpenVPN session as DISCONNECTED and stopping its
-            // status service, so the Wi-Fi/VPN indicators kept vanishing after switching endpoints.
-            if (activeProtocol == VpnGuardProtocol.OPENVPN) {
-                return
-            }
-            val mapped = when (newState) {
-                Tunnel.State.UP -> VpnGuardConnectionState.CONNECTED
-                Tunnel.State.DOWN -> VpnGuardConnectionState.DISCONNECTED
-                Tunnel.State.TOGGLE -> VpnGuardConnectionState.CONNECTING
-            }
-            val previous = _runtimeState.value.connectionState
-            if (newState == Tunnel.State.UP) {
-                tunnelUp = true
-                activeProtocol = VpnGuardProtocol.WIREGUARD
-            } else if (newState == Tunnel.State.DOWN) {
-                if (activeProtocol == VpnGuardProtocol.WIREGUARD) {
-                    tunnelUp = false
-                    activeProtocol = null
-                }
-            }
-            _runtimeState.value = _runtimeState.value.copy(connectionState = mapped)
+        override fun onStateChange(newState: Tunnel.State) = handleBackendStateChange(newState)
+    }
 
-            val wasConnected = previous == VpnGuardConnectionState.CONNECTED ||
-                previous == VpnGuardConnectionState.DISCONNECTING
-            if (newState == Tunnel.State.DOWN && wasConnected && !intentionalDisconnect) {
-                // Requirement: unexpected disconnects release ownership, stop telemetry and the
-                // foreground service, but never silently start another VPN endpoint.
-                stopStatsPolling()
-                lastAppContext?.let { VpnGuardService.stop(it) }
-                scope.launch {
-                    coordinator.handleUnexpectedTunnelDisconnect(
-                        "The WireGuard tunnel disconnected unexpectedly"
-                    )
-                    lastAppContext?.let { TunnelWatchdog.onUnexpectedDrop(it) }
-                    // Unexpected drop: clear the stale snapshot; restoration is handled by the watchdog.
-                    dpiBypassModeBeforeVpn = null
-                    _runtimeState.value = _runtimeState.value.copy(
-                        pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
-                    )
-                }
+    /** Exposes the real backend [Tunnel] so tests can drive its callback delegate itself. */
+    internal val backendTunnelForTesting: Tunnel
+        get() = activeTunnel
+
+    /**
+     * Entry point for unexpected-drop recovery. Production uses [TunnelWatchdog.onUnexpectedDrop];
+     * tests replace it so they can prove the recovery path is reached exactly once.
+     */
+    internal var unexpectedDropRecovery: (Context) -> Unit = TunnelWatchdog::onUnexpectedDrop
+
+    /**
+     * Applies a WireGuard backend state change to the runtime state.
+     *
+     * [intentional] is the teardown guard; production always passes [intentionalDisconnect]. It is a
+     * parameter so tests can exercise both branches of the real callback without making the field
+     * writable.
+     */
+    internal fun handleBackendStateChange(
+        newState: Tunnel.State,
+        intentional: Boolean = intentionalDisconnect
+    ) {
+        // While OpenVPN owns the VPN slot, WireGuard's backend still emits its own DOWN/TOGGLE
+        // events (we push it DOWN before every switch). Those used to be applied to the shared
+        // runtime state, marking a healthy OpenVPN session as DISCONNECTED and stopping its
+        // status service, so the Wi-Fi/VPN indicators kept vanishing after switching endpoints.
+        if (activeProtocol == VpnGuardProtocol.OPENVPN) {
+            return
+        }
+        val mapped = when (newState) {
+            Tunnel.State.UP -> VpnGuardConnectionState.CONNECTED
+            Tunnel.State.DOWN -> VpnGuardConnectionState.DISCONNECTED
+            Tunnel.State.TOGGLE -> VpnGuardConnectionState.CONNECTING
+        }
+        val previous = _runtimeState.value.connectionState
+        if (newState == Tunnel.State.UP) {
+            tunnelUp = true
+            activeProtocol = VpnGuardProtocol.WIREGUARD
+        } else if (newState == Tunnel.State.DOWN) {
+            if (activeProtocol == VpnGuardProtocol.WIREGUARD) {
+                tunnelUp = false
+                activeProtocol = null
+            }
+        }
+        _runtimeState.value = _runtimeState.value.copy(connectionState = mapped)
+
+        val wasConnected = previous == VpnGuardConnectionState.CONNECTED ||
+            previous == VpnGuardConnectionState.DISCONNECTING
+        if (newState == Tunnel.State.DOWN && wasConnected && !intentional) {
+            // Requirement: unexpected disconnects release ownership, stop telemetry and the
+            // foreground service, but never silently start another VPN endpoint.
+            stopStatsPolling()
+            lastAppContext?.let { VpnGuardService.stop(it) }
+            scope.launch {
+                coordinator.handleUnexpectedTunnelDisconnect(
+                    "The WireGuard tunnel disconnected unexpectedly"
+                )
+                lastAppContext?.let { unexpectedDropRecovery(it) }
+                // Unexpected drop: clear the stale snapshot; restoration is handled by the watchdog.
+                dpiBypassModeBeforeVpn = null
+                _runtimeState.value = _runtimeState.value.copy(
+                    pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
+                )
             }
         }
     }

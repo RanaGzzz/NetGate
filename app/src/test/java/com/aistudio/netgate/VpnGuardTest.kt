@@ -1,5 +1,6 @@
 package com.aistudio.netgate
 
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -23,6 +24,10 @@ import com.aistudio.netgate.service.VpnGateClient
 import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.service.VpnGuardService
 import com.aistudio.netgate.service.WarpConfigGenerator
+import com.aistudio.netgate.service.NetGateVpnService
+import com.aistudio.netgate.service.session.VpnSessionCoordinator
+import com.aistudio.netgate.service.session.VpnSlotOwner
+import com.aistudio.netgate.service.session.VpnTransitionResult
 import com.aistudio.netgate.service.WireGuardConfigHelper
 import com.aistudio.netgate.ui.components.VpnGuardContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
@@ -311,6 +316,52 @@ class VpnGuardTest {
         VpnGuardService.stop(context)
         VpnGuardManager.disconnect(context, restoreFirewallIfPaused = false)
         assertEquals(VpnGuardConnectionState.DISCONNECTED, VpnGuardManager.runtimeState.value.connectionState)
+    }
+
+    @Test
+    fun `connect without VPN consent fails cleanly and releases the connect guard`() = runBlocking {
+        ShadowVpnService.setPrepareResult(Intent("android.net.VpnService.PREPARE"))
+        try {
+            val context = RuntimeEnvironment.getApplication()
+            val (conf, _) = WireGuardConfigHelper.generateTemplateConfig("162.159.192.1:2408")
+            val profile = WireGuardConfigHelper.parseToProfile(
+                rawConfig = conf,
+                nameHint = "Consent Denied"
+            ).getOrThrow()
+            val ownerBefore = VpnSessionCoordinator.instance.state.value.owner
+            val firewallRunningBefore = NetGateVpnService.runtimeState.value.isServiceRunning
+
+            val result = VpnGuardManager.connect(context, profile)
+
+            assertTrue(result.isFailure)
+            val runtime = VpnGuardManager.runtimeState.value
+            assertEquals(VpnGuardConnectionState.ERROR, runtime.connectionState)
+            assertFalse(runtime.errorMessage.isNullOrBlank())
+
+            // The coordinator refused before it touched any endpoint: the firewall was not stopped
+            // and no tunnel was activated.
+            val session = VpnSessionCoordinator.instance.state.value
+            assertTrue(session.lastResult is VpnTransitionResult.Rejected)
+            assertEquals(
+                VpnTransitionResult.RejectionReason.VPN_PERMISSION_DENIED,
+                (session.lastResult as VpnTransitionResult.Rejected).reason
+            )
+            assertEquals(ownerBefore, session.owner)
+            assertNotEquals(VpnSlotOwner.TUNNEL, session.owner)
+            assertEquals(
+                firewallRunningBefore,
+                NetGateVpnService.runtimeState.value.isServiceRunning
+            )
+
+            // connectRequestGuard must be released, so a retry is not refused as "already running".
+            val retry = VpnGuardManager.connect(context, profile)
+            assertTrue(retry.isFailure)
+            val retryMessage = retry.exceptionOrNull()?.message.orEmpty()
+            assertFalse(retryMessage.contains("already running"))
+            assertFalse(retry.exceptionOrNull()?.message.isNullOrBlank())
+        } finally {
+            ShadowVpnService.setPrepareResult(null)
+        }
     }
 
     @Test
