@@ -51,6 +51,7 @@ object TunnelWatchdog {
     private val recoveryPending = AtomicBoolean(false)
     private val recoveryGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private var monitoredWifiJob: Job? = null
+    private var transportChangeJob: Job? = null
 
     @Volatile
     private var autoConnectedProfileId: String? = null
@@ -149,6 +150,21 @@ object TunnelWatchdog {
         recoveryPending.set(value)
     }
 
+    internal val transportChangeJobForTesting: Job?
+        get() = transportChangeJob
+
+    internal fun cancelPendingJobsForTesting() {
+        transportChangeJob?.cancel()
+        transportChangeJob = null
+        monitoredWifiJob?.cancel()
+        monitoredWifiJob = null
+    }
+
+    internal fun resetLastTransportForTesting() {
+        lastTransport = ""
+        lastSsid = ""
+    }
+
     internal suspend fun recoverFirewallWhenOwnershipAvailable(
         ownerProvider: () -> VpnSlotOwner,
         awaitRelease: suspend () -> Unit,
@@ -183,6 +199,12 @@ object TunnelWatchdog {
         recoveryJob?.cancel()
         recoveryJob = null
         recoveryPending.set(false)
+        // Cancel any pending network-change and Wi-Fi-automation jobs so they cannot
+        // trigger a spurious reconnect or automation after an intentional disconnect.
+        // Do not null the references here: a concurrent callback handler may be assigning
+        // a new job at the same time, and nulling would lose that reference.
+        transportChangeJob?.cancel()
+        monitoredWifiJob?.cancel()
         scope.launch { AdvancedPreferences(ctx).setKillSwitchEngaged(false) }
     }
 
@@ -286,7 +308,7 @@ object TunnelWatchdog {
         else -> "other"
     }
 
-    private fun handleTransportChange(
+    internal fun handleTransportChange(
         context: Context,
         transport: String,
         caps: NetworkCapabilities
@@ -294,8 +316,10 @@ object TunnelWatchdog {
         val previous = lastTransport
         lastTransport = transport
 
-        monitoredWifiJob?.cancel()
-        monitoredWifiJob = scope.launch {
+        // Use a separate job so handleNetworkChange (called on onLost/onAvailable) cannot
+        // cancel a pending reconnect that was scheduled by this transport change.
+        transportChangeJob?.cancel()
+        transportChangeJob = scope.launch {
             delay(1_200L)
             if (transport == "wifi") {
                 handleWifiAutomation(context)
@@ -315,7 +339,9 @@ object TunnelWatchdog {
         }
     }
 
-    private fun handleNetworkChange(context: Context) {
+    internal fun handleNetworkChange(context: Context) {
+        // Only cancel the Wi-Fi automation job, not transportChangeJob — the latter may
+        // contain a pending reconnectAfterNetworkSwitch that must survive onLost/onAvailable.
         monitoredWifiJob?.cancel()
         monitoredWifiJob = scope.launch {
             delay(1_500L)
