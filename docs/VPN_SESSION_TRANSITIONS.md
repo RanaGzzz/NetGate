@@ -107,7 +107,7 @@ to free the slot. It is the only gate for restoring the firewall later.
 
 ## Test results
 
-`app/src/test/java/com/aistudio/netgate/service/session/VpnSessionCoordinatorTest.kt` — 17 tests, JVM only,
+`app/src/test/java/com/aistudio/netgate/service/session/VpnSessionCoordinatorTest.kt` — 34 tests, JVM only,
 virtual time (`runTest`), no Robolectric/Android:
 
 | Area | Tests |
@@ -119,15 +119,41 @@ virtual time (`runTest`), no Robolectric/Android:
 | Restoration policy | restore only when requested and previously paused; no restore for a firewall that was never paused; `restoreLocalFirewall` refuses while tunnel is up |
 | Failure handling | permission denial; tunnel start failure with firewall restore; shutdown failure keeps slot and never restores; unexpected disconnect |
 
-Command:
+Focused C2 suites (run in the isolated `c2-vpn-handoff` worktree):
 
 ```
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest \
+  --tests "com.aistudio.netgate.service.VpnGuardBackendStateTest" \
+  --tests "com.aistudio.netgate.VpnGuardTest" \
+  --tests "com.aistudio.netgate.service.session.VpnSessionCoordinatorTest" \
+  --tests "com.aistudio.netgate.service.vpn.TunnelWatchdog*"
 ```
 
-Result: **BUILD SUCCESSFUL — 135 tests, 0 failures, 0 errors, 0 skipped** (118 before this change,
-+17 new), `app-debug.apk` assembled.
+Result: **Focused C2 suites: 76 tests, 0 failures, 0 errors, 0 skipped.**
+
+This 76-test count is the focused C2 test set only. It is not the complete project test suite.
 
 Limitations: these are JVM unit tests with fake endpoints. The real hand-off between
 `NetGateVpnService` and WireGuard's `GoBackend$VpnService` (actual `establish()`/`setState` timing on
 a device) was not exercised here and still needs an on-device check with both endpoints.
+
+Additional C2 tests added in the accepted implementation:
+
+- `app/src/test/java/com/aistudio/netgate/service/VpnGuardBackendStateTest.kt` — 6 tests
+  (Robolectric): unexpected DOWN invokes recovery once and releases ownership; intentional
+  disconnect does not trigger recovery; duplicate DOWN causes no extra recovery; stale coordinator
+  event leaves state unchanged; TOGGLE/UP/DOWN state mapping; default recovery hook reaches
+  `TunnelWatchdog.onUnexpectedDrop`.
+- `app/src/test/java/com/aistudio/netgate/VpnGuardTest.kt` — new permission-denial test
+  (Robolectric): `connect without VPN consent fails cleanly and releases the connect guard`.
+
+Accepted C2 limitations (documented, not blockers):
+
+1. Timeout, permission denial and unexpected drop were not all induced on the physical device;
+   automated tests cover their decision paths.
+2. The `intentionalDisconnect` lifecycle is source-verified and branch-tested, not end-to-end
+   integration-tested.
+3. Mixed-stale callbacks can restart watchdog recovery; generation cancellation ensures only one
+   active recovery job, but this case lacks a dedicated test.
+4. Device ordering evidence uses approximately 250 ms sampling and post-hoc UI dumps.
+5. DOWN-path service-stop and paused-firewall side effects are not explicitly asserted.
