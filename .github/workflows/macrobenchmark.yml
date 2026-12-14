@@ -38,10 +38,10 @@ jobs:
 
       - name: Ensure debug keystore for benchmark signing
         run: |
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            mkdir -p "$HOME/.android"
+          if [ ! -f "$GITHUB_WORKSPACE/.android/debug.keystore" ]; then
+            mkdir -p "$GITHUB_WORKSPACE/.android"
             keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
+              -keystore "$GITHUB_WORKSPACE/.android/debug.keystore" \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
@@ -50,7 +50,7 @@ jobs:
       - name: Measure cold start
         uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
         env:
-          KEYSTORE_PATH: ${{ env.HOME }}/.android/debug.keystore
+          KEYSTORE_PATH: ${{ github.workspace }}/.android/debug.keystore
           STORE_PASSWORD: android
           ALIAS: androiddebugkey
           KEY_PASSWORD: android
