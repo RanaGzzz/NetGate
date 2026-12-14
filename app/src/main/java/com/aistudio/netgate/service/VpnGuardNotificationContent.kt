@@ -15,11 +15,17 @@ import com.aistudio.netgate.data.model.formatDataBytes
  */
 internal fun vpnGuardNotificationTitle(state: VpnGuardRuntimeState): String = when (state.connectionState) {
     VpnGuardConnectionState.CONNECTED -> "VPN Connected"
-    VpnGuardConnectionState.CONNECTING -> "VPN Guard Connecting…"
+    VpnGuardConnectionState.CONNECTING ->
+        if (state.errorMessage == "Network lost - reconnecting") "VPN Paused — Wi-Fi disconnected"
+        else "VPN Guard Connecting…"
     else -> "NetGate VPN Guard"
 }
 
 internal fun vpnGuardNotificationText(state: VpnGuardRuntimeState): String {
+    if (state.connectionState == VpnGuardConnectionState.CONNECTING &&
+        state.errorMessage == "Network lost - reconnecting") {
+        return "VPN Paused — Wi-Fi disconnected"
+    }
     val scopeText = when (state.routingMode) {
         VpnGuardRoutingMode.WHOLE_SYSTEM -> "Whole System"
         VpnGuardRoutingMode.SELECTED_APPS -> "${state.routedPackagesCount} Selected App(s)"
@@ -32,6 +38,6 @@ internal fun vpnGuardNotificationText(state: VpnGuardRuntimeState): String {
     }
 }
 
-/** Everything the notification renders; equal signatures mean an identical notification. */
+/** Everything the notification renders, plus the active profile identity that must trigger a rebuild on switch. */
 internal fun vpnGuardNotificationSignature(state: VpnGuardRuntimeState): String =
     vpnGuardNotificationTitle(state) + "\u0000" + vpnGuardNotificationText(state) + "\u0000" + state.activeProfileName

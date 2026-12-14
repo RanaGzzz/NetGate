@@ -244,6 +244,7 @@ object VpnGuardManager {
         profile: VpnGuardProfile
     ): Result<Unit> = withContext(Dispatchers.IO) {
         stateMutex.withLock {
+            networkLossReconnecting = false
             val appContext = context.applicationContext
             lastAppContext = appContext
             lastProfile = profile
@@ -527,11 +528,39 @@ object VpnGuardManager {
         }
     }
 
+    /** Called by TunnelWatchdog when the underlying network is lost while a VPN is connected. */
+    fun onUnderlyingNetworkLost(context: Context? = null) {
+        if (_runtimeState.value.connectionState == VpnGuardConnectionState.CONNECTED) {
+            networkLossReconnecting = true
+            _runtimeState.value = _runtimeState.value.copy(
+                connectionState = VpnGuardConnectionState.CONNECTING,
+                errorMessage = "Network lost - reconnecting"
+            )
+            val ctx = context ?: lastAppContext
+            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
+        }
+    }
+
+    /** Called by TunnelWatchdog when the underlying network returns. */
+    fun onUnderlyingNetworkRestored(context: Context? = null) {
+        if (!networkLossReconnecting) return
+        networkLossReconnecting = false
+        if (tunnelUp) {
+            _runtimeState.value = _runtimeState.value.copy(
+                connectionState = VpnGuardConnectionState.CONNECTED,
+                errorMessage = null
+            )
+            val ctx = context ?: lastAppContext
+            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
+        }
+    }
+
     suspend fun disconnect(
         context: Context,
         restoreFirewallIfPaused: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         stateMutex.withLock {
+            networkLossReconnecting = false
             val appContext = context.applicationContext
             lastAppContext = appContext
             _runtimeState.value = _runtimeState.value.copy(
