@@ -338,6 +338,13 @@ class NetGateVpnService : VpnService() {
     private val startGeneration = AtomicInteger(0)
 
     /**
+     * Platform start id of the newest start request, paired with [startGeneration]. Used to make
+     * [stopSelf] stale-start-safe: a teardown that was already in flight cannot stop a service
+     * instance that has since received a newer start.
+     */
+    private val currentStartId = AtomicInteger(0)
+
+    /**
      * In-memory acknowledgement that durable recovery blocking has been observed by this service
      * instance. The durable marker remains authoritative across process death.
      */
@@ -454,6 +461,7 @@ class NetGateVpnService : VpnService() {
         // Every delivery is a new start request. Bump the generation before anything else so a
         // teardown already running for an earlier stop request can see that it was superseded.
         val generation = startGeneration.incrementAndGet()
+        currentStartId.set(startId)
 
         // Answer the start request first: consent checks, the VPN slot claim, rule observers and
         // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
@@ -635,7 +643,12 @@ class NetGateVpnService : VpnService() {
             stopForeground(true)
         }
         _runtimeState.value = VpnRuntimeState()
-        stopSelf()
+        val stopStartId = currentStartId.get()
+        if (stopStartId > 0) {
+            stopSelf(stopStartId)
+        } else {
+            stopSelf()
+        }
         return true
     }
 

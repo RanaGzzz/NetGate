@@ -88,6 +88,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -109,6 +111,7 @@ class FirewallRepository(
     private val guardProfileDao: VpnGuardProfileDao by lazy {
         vpnGuardProfileDao ?: NetGateDatabase.getInstance(context).vpnGuardProfileDao()
     }
+    private val migrationMutex = Mutex()
     val rulesFlow: Flow<List<AppNetworkRuleEntity>> = ruleDao.observeAllRules()
     val appTimersFlow: Flow<List<AppCountdownTimer>> = appTimerDao.observeAllTimers()
         .map { entities ->
@@ -195,7 +198,7 @@ class FirewallRepository(
         return true
     }
 
-    suspend fun migrateLegacyVpnGateProfiles(): Map<String, String> {
+    suspend fun migrateLegacyVpnGateProfiles(): Map<String, String> = migrationMutex.withLock {
         val mapping = linkedMapOf<String, String>()
         val all = guardProfileDao.getAllProfilesOnce()
         val vpngate = all.filter {
@@ -222,7 +225,7 @@ class FirewallRepository(
             deleteVpnGuardProfile(oldEntity.id)
             mapping[oldEntity.id] = newId
         }
-        return mapping
+        mapping
     }
 
     private fun isLegacyVpnGateProfileId(id: String): Boolean {

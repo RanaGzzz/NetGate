@@ -226,6 +226,21 @@ class NetGateVpnServiceForegroundTest {
     }
 
     @Test
+    fun `a stop from an older start id cannot stop a newer start`() {
+        ShadowVpnService.setPrepareResult(null)
+        val service = controller.get()
+        service.onStartCommand(startIntent(), 0, 1)
+        service.onStartCommand(startIntent(), 0, 2)
+        service.onStartCommand(startIntent(), 0, 3)
+
+        assertFalse(service.finalizeStopIfCurrent(2))
+        val shadow = shadowOf(service)
+        assertFalse("an older stop must not stop the service", shadow.isStoppedBySelf)
+        assertFalse("an older stop must not remove the notification", shadow.isForegroundStopped)
+        assertNotNull(shadow.lastForegroundNotification)
+    }
+
+    @Test
     fun `tunnel retry policy is bounded to three attempts`() {
         assertEquals(1_000L, TunnelRetryPolicy.delayBeforeRetry(0))
         assertEquals(3_000L, TunnelRetryPolicy.delayBeforeRetry(1))

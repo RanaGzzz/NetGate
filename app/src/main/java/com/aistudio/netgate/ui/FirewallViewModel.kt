@@ -3237,8 +3237,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun migrateLegacyVpnGateProfiles(): kotlinx.coroutines.Job {
         return viewModelScope.launch {
-            val mapping = repository.migrateLegacyVpnGateProfiles()
             val current = selectedVpnGuardProfileIdFlow.value
+            val mapping = repository.migrateLegacyVpnGateProfiles()
             val migrated = mapping[current]
             if (migrated != null) {
                 selectedVpnGuardProfileIdFlow.value = migrated
@@ -3317,8 +3317,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 vpnGateServersFlow.value = servers
                 vpnGateLastFetchedAtFlow.value = System.currentTimeMillis()
                 viewModelScope.launch {
-                    val mapping = repository.migrateLegacyVpnGateProfiles()
                     val current = selectedVpnGuardProfileIdFlow.value
+                    val mapping = repository.migrateLegacyVpnGateProfiles()
                     val migrated = mapping[current]
                     if (migrated != null) {
                         selectedVpnGuardProfileIdFlow.value = migrated
