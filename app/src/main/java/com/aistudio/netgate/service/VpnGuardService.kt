@@ -200,10 +200,12 @@ class VpnGuardService : Service() {
         }
 
         fun updateNotification(context: Context, state: VpnGuardRuntimeState) {
-            if (state.connectionState != VpnGuardConnectionState.CONNECTED) return
+            val isPausedNetworkLoss =
+                state.connectionState == VpnGuardConnectionState.CONNECTING &&
+                    state.errorMessage == "Network lost - reconnecting"
+            if (state.connectionState != VpnGuardConnectionState.CONNECTED && !isPausedNetworkLoss) return
             val signature = vpnGuardNotificationSignature(state)
             synchronized(stateLock) {
-                if (!isForegroundStarted.get()) return
                 if (signature == lastNotificationSignature) return
                 lastNotificationSignature = signature
             }

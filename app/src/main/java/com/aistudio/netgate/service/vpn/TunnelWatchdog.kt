@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import com.aistudio.netgate.data.local.AdvancedPreferences
+import com.aistudio.netgate.data.network.NetworkSnapshotProvider
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.service.NetGateVpnService
@@ -263,12 +264,13 @@ object TunnelWatchdog {
                     return@launch
                 }
             }
-            // Exhausted retries: keep the kill switch engaged and stay fail-closed.
+            // Exhausted retries: keep the kill switch engaged (when enabled) and stay fail-closed,
+            // and always try to bring the firewall back so traffic is not left unprotected.
             if (prefs.killSwitchEnabled) {
                 AdvancedPreferences(context).setKillSwitchEngaged(true)
-                runCatching { NetGateVpnService.startOrReload(context) }
-                VpnGuardManager.clearDpiBypassSnapshot()
             }
+            runCatching { NetGateVpnService.startOrReload(context) }
+            VpnGuardManager.clearDpiBypassSnapshot()
         }
     }
 
@@ -280,6 +282,8 @@ object TunnelWatchdog {
             .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                NetworkSnapshotProvider.shared.invalidate()
+                VpnGuardManager.onUnderlyingNetworkRestored(context)
                 handleNetworkChange(context)
             }
 
@@ -287,6 +291,7 @@ object TunnelWatchdog {
                 network: Network,
                 networkCapabilities: NetworkCapabilities
             ) {
+                NetworkSnapshotProvider.shared.invalidate()
                 if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                     lastWifiCapabilities = networkCapabilities
                 }
@@ -295,6 +300,8 @@ object TunnelWatchdog {
             }
 
             override fun onLost(network: Network) {
+                NetworkSnapshotProvider.shared.invalidate()
+                VpnGuardManager.onUnderlyingNetworkLost(context)
                 handleNetworkChange(context)
             }
         }
@@ -340,6 +347,7 @@ object TunnelWatchdog {
     }
 
     internal fun handleNetworkChange(context: Context) {
+        NetworkSnapshotProvider.shared.invalidate()
         // Only cancel the Wi-Fi automation job, not transportChangeJob — the latter may
         // contain a pending reconnectAfterNetworkSwitch that must survive onLost/onAvailable.
         monitoredWifiJob?.cancel()

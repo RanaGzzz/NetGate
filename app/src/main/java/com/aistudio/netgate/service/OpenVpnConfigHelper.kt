@@ -263,7 +263,7 @@ object OpenVpnConfigHelper {
         routingMode: VpnGuardRoutingMode = VpnGuardRoutingMode.WHOLE_SYSTEM,
         targetPackages: Set<String> = emptySet()
     ): VpnGuardProfile {
-        val safeKey = server.ip.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val safeKey = server.hostName.ifBlank { server.ip }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val deterministicId = "vpngate_$safeKey"
         val profileName = "${server.countryLong} (${server.ip})"
         return parseToProfile(

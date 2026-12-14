@@ -418,7 +418,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val isSyncingAdListsFlow = MutableStateFlow(false)
 
     private val vpnGuardSubTabFlow = MutableStateFlow(VpnGuardSubTab.PROFILES)
-    private val selectedVpnGuardProfileIdFlow = MutableStateFlow<String?>(null)
+    private val selectedVpnGuardProfilePrefs = appContext.getSharedPreferences("netgate_vpn_guard", android.content.Context.MODE_PRIVATE)
+    private val selectedVpnGuardProfileIdFlow = MutableStateFlow(selectedVpnGuardProfilePrefs.getString("selected_profile_id", null))
     private val isGeneratingWarpFlow = MutableStateFlow(false)
     private val isFetchingRiseupFlow = MutableStateFlow(false)
     private val isFetchingProtonFlow = MutableStateFlow(false)
@@ -507,6 +508,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
         refreshInstalledApps()
         registerNetworkMonitor()
+        viewModelScope.launch {
+            selectedVpnGuardProfileIdFlow.collect { id ->
+                selectedVpnGuardProfilePrefs.edit().putString("selected_profile_id", id).apply()
+            }
+        }
         observeActiveTimerTicker()
         observeTemporaryWebsiteRuleExpiry()
         initHotspotAndWifiObservers()
@@ -529,6 +535,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         )
         seedStoredCrashReports()
         observeWidgetSync()
+        viewModelScope.launch { migrateLegacyVpnGateProfiles().join() }
     }
 
     /**
@@ -1059,7 +1066,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val runtime = feeds.runtime
 
         val resolvedSelectedId = selectedId?.takeIf { id -> profiles.any { it.id == id } }
-            ?: runtime.activeProfileId?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
 
         val q = gate.searchQuery.trim().lowercase()
@@ -3154,7 +3160,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }
             repository.saveVpnGuardProfile(merged)
         }
-        selectedVpnGuardProfileIdFlow.value = fetched.first().id
+        if (selectedVpnGuardProfileIdFlow.value == null) {
+            selectedVpnGuardProfileIdFlow.value = fetched.first().id
+        }
         _snackbarMessages.trySend(
             "Fetched ${fetched.size} $providerLabel profile${if (fetched.size == 1) "" else "s"} — check Quick Connect"
         )
@@ -3197,6 +3205,46 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 _snackbarMessages.trySend("Reconnected VPN Guard with ${routingMode.title}")
             } else {
                 _snackbarMessages.trySend("Routing updated to ${routingMode.title}")
+            }
+        }
+    }
+
+    fun updateVpnGuardProfileCredentials(
+        profileId: String,
+        username: String,
+        password: String
+    ) {
+        viewModelScope.launch {
+            val ok = repository.updateVpnGuardProfileCredentials(profileId, username, password)
+            if (ok) {
+                _snackbarMessages.trySend("Credentials updated")
+            } else {
+                _snackbarMessages.trySend("Profile not found")
+            }
+        }
+    }
+
+    fun updateVpnGuardProfileRawConfig(profileId: String, rawConfig: String) {
+        viewModelScope.launch {
+            val ok = repository.updateVpnGuardProfileRawConfig(profileId, rawConfig)
+            if (ok) {
+                _snackbarMessages.trySend("Profile configuration updated")
+            } else {
+                _snackbarMessages.trySend("Profile not found")
+            }
+        }
+    }
+
+    fun migrateLegacyVpnGateProfiles(): kotlinx.coroutines.Job {
+        return viewModelScope.launch {
+            val mapping = repository.migrateLegacyVpnGateProfiles()
+            val current = selectedVpnGuardProfileIdFlow.value
+            val migrated = mapping[current]
+            if (migrated != null) {
+                selectedVpnGuardProfileIdFlow.value = migrated
+                // Persist immediately; the init collector runs on a separate coroutine and may
+                // complete after this job reports completion.
+                selectedVpnGuardProfilePrefs.edit().putString("selected_profile_id", migrated).apply()
             }
         }
     }
@@ -3268,6 +3316,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             res.onSuccess { servers ->
                 vpnGateServersFlow.value = servers
                 vpnGateLastFetchedAtFlow.value = System.currentTimeMillis()
+                viewModelScope.launch {
+                    val mapping = repository.migrateLegacyVpnGateProfiles()
+                    val current = selectedVpnGuardProfileIdFlow.value
+                    val migrated = mapping[current]
+                    if (migrated != null) {
+                        selectedVpnGuardProfileIdFlow.value = migrated
+                        selectedVpnGuardProfilePrefs.edit().putString("selected_profile_id", migrated).apply()
+                    }
+                }
                 _snackbarMessages.trySend("Loaded ${servers.size} live VPNGate servers")
             }.onFailure { err ->
                 vpnGateErrorFlow.value = err.message ?: "Failed to fetch live VPNGate servers"

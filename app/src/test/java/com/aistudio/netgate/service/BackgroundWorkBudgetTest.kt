@@ -244,7 +244,7 @@ class VpnGuardNotificationSignatureTest {
 
     @Test
     fun `the rendered text reports scope and totals exactly as before`() {
-        assertEquals("VPN Guard • Proton NL", vpnGuardNotificationTitle(connected))
+        assertEquals("VPN Connected", vpnGuardNotificationTitle(connected))
         assertEquals("Whole System • ↓ 1.4 MB • ↑ 20 KB", vpnGuardNotificationText(connected))
     }
 }

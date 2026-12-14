@@ -66,10 +66,10 @@ class NetGateOpenVpnService : VpnService() {
 
     override fun onRevoke() {
         val session = activeSessionRef.getAndSet(null)
-        val intentional = isIntentionalStop.get()
+        val intentional = session?.isIntentionalStop ?: false
         runCatching { session?.stop() }
-        if (!intentional) {
-            sessionListener?.onDisconnected("VPN permission revoked by Android or another VPN started")
+        if (session != null && !intentional) {
+            session.listener.onDisconnected("VPN permission revoked by Android or another VPN started")
         }
         stopSelfSafe()
         super.onRevoke()
@@ -77,6 +77,11 @@ class NetGateOpenVpnService : VpnService() {
 
     override fun onDestroy() {
         AppLogCollector.onServiceStopped("NetGateOpenVpnService")
+        val session = activeSessionRef.get()
+        if (session != null && !session.isIntentionalStop) {
+            runCatching { session.listener.onDisconnected("OpenVPN service destroyed") }
+        }
+        activeSessionRef.compareAndSet(session, null)
         activeServiceRef.compareAndSet(this, null)
         stopSelfSafe()
         super.onDestroy()
@@ -140,7 +145,6 @@ class NetGateOpenVpnService : VpnService() {
         connectDeferred: CompletableDeferred<Result<OpenVpnConnectInfo>>
     ) {
         stopActiveSessionInternal(intentional = true)
-        isIntentionalStop.set(false)
         sessionListener = listener
 
         val runtimeConfig = OpenVpnConfigHelper.prepareRuntimeConfig(profile.rawConfig)
@@ -167,7 +171,7 @@ class NetGateOpenVpnService : VpnService() {
                     )
                 }
             } finally {
-                val wasIntentional = isIntentionalStop.get()
+                val wasIntentional = session.isIntentionalStop
                 if (activeSessionRef.compareAndSet(session, null) && !wasIntentional) {
                     listener.onDisconnected(session.lastFatalError ?: "OpenVPN tunnel closed")
                 }
@@ -184,12 +188,15 @@ class NetGateOpenVpnService : VpnService() {
         private val runtimeOvpnConfig: String,
         private val username: String,
         private val password: String,
-        private val listener: Listener,
+        val listener: Listener,
         private val connectDeferred: CompletableDeferred<Result<OpenVpnConnectInfo>>
     ) : ClientAPI_OpenVPNClient() {
 
         @Volatile
         var lastFatalError: String? = null
+
+        @Volatile
+        var isIntentionalStop: Boolean = false
 
         private var mtu: Int = profile.mtu.coerceIn(1200, 1500)
         private var localIpv4: CIDRIP? = null
@@ -529,6 +536,8 @@ class NetGateOpenVpnService : VpnService() {
         }
 
         override fun event(ev: ClientAPI_Event) {
+            // Ignore events from stale sessions: only the active session may publish terminal events.
+            if (activeSessionRef.get() !== this) return
             val name = ev.name.orEmpty()
             val info = ev.info.orEmpty()
             val isError = ev.error
@@ -574,7 +583,7 @@ class NetGateOpenVpnService : VpnService() {
                     if (!connectDeferred.isCompleted) {
                         val msg = lastFatalError ?: info.ifBlank { "OpenVPN disconnected before handshake completed" }
                         connectDeferred.complete(Result.failure(IllegalStateException(msg)))
-                    } else if (!isIntentionalStop.get()) {
+                    } else if (!isIntentionalStop) {
                         listener.onDisconnected(lastFatalError ?: info.ifBlank { "OpenVPN disconnected" })
                     }
                 }
@@ -590,7 +599,6 @@ class NetGateOpenVpnService : VpnService() {
         private val activeServiceRef = AtomicReference<NetGateOpenVpnService?>(null)
         private val activeSessionRef = AtomicReference<OpenVpn3ClientSession?>(null)
         private val activeThreadRef = AtomicReference<Thread?>(null)
-        private val isIntentionalStop = AtomicBoolean(false)
 
         @Volatile
         private var serviceReadyDeferred: CompletableDeferred<NetGateOpenVpnService>? = null
@@ -661,8 +669,8 @@ class NetGateOpenVpnService : VpnService() {
         }
 
         private fun stopActiveSessionInternal(intentional: Boolean) {
-            isIntentionalStop.set(intentional)
             val session = activeSessionRef.getAndSet(null)
+            session?.isIntentionalStop = intentional
             runCatching { session?.stop() }
             val thread = activeThreadRef.getAndSet(null)
             if (thread != null && thread !== Thread.currentThread()) {
