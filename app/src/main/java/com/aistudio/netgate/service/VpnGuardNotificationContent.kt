@@ -14,7 +14,7 @@ import com.aistudio.netgate.data.model.formatDataBytes
  * redrawn. Pure Kotlin so the dedupe is unit-tested without the Android framework.
  */
 internal fun vpnGuardNotificationTitle(state: VpnGuardRuntimeState): String = when (state.connectionState) {
-    VpnGuardConnectionState.CONNECTED -> "VPN Guard • ${state.activeProfileName}"
+    VpnGuardConnectionState.CONNECTED -> "VPN Connected"
     VpnGuardConnectionState.CONNECTING -> "VPN Guard Connecting…"
     else -> "NetGate VPN Guard"
 }
@@ -34,4 +34,4 @@ internal fun vpnGuardNotificationText(state: VpnGuardRuntimeState): String {
 
 /** Everything the notification renders; equal signatures mean an identical notification. */
 internal fun vpnGuardNotificationSignature(state: VpnGuardRuntimeState): String =
-    vpnGuardNotificationTitle(state) + "\u0000" + vpnGuardNotificationText(state)
+    vpnGuardNotificationTitle(state) + "\u0000" + vpnGuardNotificationText(state) + "\u0000" + state.activeProfileName

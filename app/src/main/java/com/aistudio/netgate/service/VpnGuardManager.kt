@@ -63,8 +63,20 @@ object VpnGuardManager {
     @Volatile
     private var tunnelUp: Boolean = false
 
+    /** Set when the underlying network is lost while connected, so the UI can show reconnecting. */
+    @Volatile
+    private var networkLossReconnecting: Boolean = false
+
     @Volatile
     private var activeProtocol: VpnGuardProtocol? = null
+
+    /** Monotonic generation for OpenVPN sessions; stale callbacks carry an older generation. */
+    private val openVpnSessionGeneration = java.util.concurrent.atomic.AtomicLong(0)
+
+    internal fun openVpnSessionGenerationForTesting(): Long = openVpnSessionGeneration.get()
+
+    internal fun isOpenVpnSessionGenerationCurrentForTesting(generation: Long): Boolean =
+        openVpnSessionGeneration.get() == generation
 
     /** Set while a user/coordinator-initiated teardown is running, so DOWN is not "unexpected". */
     @Volatile
@@ -428,30 +440,14 @@ object VpnGuardManager {
         effectivePackages: Set<String>
     ) {
         val runtimeProfile = profile.copy(targetPackages = effectivePackages)
+        val sessionGeneration = openVpnSessionGeneration.incrementAndGet()
         val ovpnListener = object : NetGateOpenVpnService.Listener {
             override fun onStatusChanged(stageMessage: String) {
                 // Keep CONNECTING state clean while handshake completes
             }
 
             override fun onDisconnected(reason: String?) {
-                if (intentionalDisconnect) return
-                tunnelUp = false
-                if (activeProtocol == VpnGuardProtocol.OPENVPN) {
-                    activeProtocol = null
-                }
-                stopStatsPolling()
-                VpnGuardService.stop(appContext)
-                scope.launch {
-                    val msg = reason?.takeIf { it.isNotBlank() }
-                        ?: "The OpenVPN tunnel disconnected unexpectedly"
-                    coordinator.handleUnexpectedTunnelDisconnect(msg)
-                    TunnelWatchdog.onUnexpectedDrop(appContext)
-                    _runtimeState.value = _runtimeState.value.copy(
-                        connectionState = VpnGuardConnectionState.DISCONNECTED,
-                        errorMessage = reason,
-                        pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
-                    )
-                }
+                handleOpenVpnDisconnected(sessionGeneration, reason)
             }
         }
 
@@ -504,6 +500,30 @@ object VpnGuardManager {
             is VpnTransitionResult.Failed ->
                 throw transition.cause ?: IllegalStateException(transition.message)
             else -> throw IllegalStateException(transition.describe())
+        }
+    }
+
+    internal fun handleOpenVpnDisconnected(sessionGeneration: Long, reason: String?) {
+        if (intentionalDisconnect) return
+        // Ignore stale callbacks from previous OpenVPN sessions.
+        if (openVpnSessionGeneration.get() != sessionGeneration) return
+        networkLossReconnecting = false
+        tunnelUp = false
+        if (activeProtocol == VpnGuardProtocol.OPENVPN) {
+            activeProtocol = null
+        }
+        stopStatsPolling()
+        lastAppContext?.let { VpnGuardService.stop(it) }
+        scope.launch {
+            val msg = reason?.takeIf { it.isNotBlank() }
+                ?: "The OpenVPN tunnel disconnected unexpectedly"
+            coordinator.handleUnexpectedTunnelDisconnect(msg)
+            lastAppContext?.let { unexpectedDropRecovery(it) }
+            _runtimeState.value = _runtimeState.value.copy(
+                connectionState = VpnGuardConnectionState.DISCONNECTED,
+                errorMessage = reason,
+                pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
+            )
         }
     }
 
