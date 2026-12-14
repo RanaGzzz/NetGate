@@ -652,6 +652,7 @@ class NetGateVpnService : VpnService() {
             preferences.setFirewallEnabled(false)
             stopFirewall(generation)
         }
+        VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onRevoke()
     }
 

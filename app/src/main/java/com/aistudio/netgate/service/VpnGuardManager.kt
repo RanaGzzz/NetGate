@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import com.aistudio.netgate.AppLog
+import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.model.DpiBypassMode
@@ -106,6 +107,57 @@ object VpnGuardManager {
         restoreFirewallIfPaused ||
             (capturedDpiMode != null && capturedDpiMode != DpiBypassMode.OFF) ||
             (currentDpiMode != null && currentDpiMode != DpiBypassMode.OFF)
+
+    /**
+     * Best-effort firewall restoration used after a VPN connect/disconnect failure. Engages the
+     * fail-closed kill switch when enabled, waits for the VPN slot to be released, and retries
+     * starting the firewall until it reports itself running (or the attempt budget is spent).
+     */
+    private suspend fun restoreFirewallAfterVpnFailure(
+        appContext: Context,
+        wasFirewallActive: Boolean
+    ) {
+        val killSwitchEnabled = runCatching {
+            AdvancedPreferences(appContext).flow.first().killSwitchEnabled
+        }.getOrDefault(false)
+        if (wasFirewallActive && killSwitchEnabled) {
+            runCatching { AdvancedPreferences(appContext).setKillSwitchEngaged(true) }
+        }
+        runCatching {
+            TunnelWatchdog.recoverFirewallWhenOwnershipAvailable(
+                ownerProvider = { coordinator.state.value.owner },
+                awaitRelease = {
+                    runCatching {
+                        coordinator.state.first { it.owner != VpnSlotOwner.TUNNEL }
+                    }
+                },
+                startFirewall = {
+                    if (wasFirewallActive && killSwitchEnabled) {
+                        runCatching { AdvancedPreferences(appContext).setKillSwitchEngaged(true) }
+                    }
+                    runCatching { NetGateVpnService.startOrReload(appContext) }
+                    // startOrReload is asynchronous; wait briefly for the service to report running.
+                    var attempts = 0
+                    while (attempts < 50 && !NetGateVpnService.runtimeState.value.isServiceRunning) {
+                        kotlinx.coroutines.delay(50)
+                        attempts++
+                    }
+                    NetGateVpnService.runtimeState.value.isServiceRunning
+                },
+                onKillSwitchEngaged = {
+                    if (wasFirewallActive && killSwitchEnabled) {
+                        runCatching { AdvancedPreferences(appContext).setKillSwitchEngaged(true) }
+                    }
+                },
+                maxStartupAttempts = 3
+            )
+        }
+        if (wasFirewallActive && killSwitchEnabled &&
+            !NetGateVpnService.runtimeState.value.isServiceRunning
+        ) {
+            runCatching { AdvancedPreferences(appContext).setKillSwitchEngaged(true) }
+        }
+    }
 
     /** Last profile the user (or the automation) connected, used by auto-reconnect. */
     @Volatile
@@ -363,6 +415,18 @@ object VpnGuardManager {
                 )
                 // Terminal connect failure: do not keep a stale DPI snapshot for a later disconnect.
                 dpiBypassModeBeforeVpn = null
+                // If the local firewall had been paused for this attempt, make sure protection is
+                // restored (or fail-closed) instead of leaving traffic unprotected.
+                if (wasFirewallActive) {
+                    scope.launch {
+                        restoreFirewallAfterVpnFailure(appContext, wasFirewallActive = true)
+                        _runtimeState.value = _runtimeState.value.copy(
+                            pausedLocalFirewallForVpn =
+                                coordinator.state.value.firewallRestorePending ||
+                                    !NetGateVpnService.runtimeState.value.isServiceRunning
+                        )
+                    }
+                }
             }
         }
     }
@@ -435,6 +499,57 @@ object VpnGuardManager {
         }
     }
 
+    internal fun handleOpenVpnDisconnected(sessionGeneration: Long, reason: String?) {
+        if (intentionalDisconnect) return
+        // Ignore stale callbacks from previous OpenVPN sessions.
+        if (openVpnSessionGeneration.get() != sessionGeneration) return
+        networkLossReconnecting = false
+        tunnelUp = false
+        if (activeProtocol == VpnGuardProtocol.OPENVPN) {
+            activeProtocol = null
+        }
+        stopStatsPolling()
+        lastAppContext?.let { VpnGuardService.stop(it) }
+        scope.launch {
+            val msg = reason?.takeIf { it.isNotBlank() }
+                ?: "The OpenVPN tunnel disconnected unexpectedly"
+            coordinator.handleUnexpectedTunnelDisconnect(msg)
+            lastAppContext?.let { unexpectedDropRecovery(it) }
+            _runtimeState.value = _runtimeState.value.copy(
+                connectionState = VpnGuardConnectionState.DISCONNECTED,
+                errorMessage = reason,
+                pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
+            )
+        }
+    }
+
+    /** Called by TunnelWatchdog when the underlying network is lost while a VPN is connected. */
+    fun onUnderlyingNetworkLost(context: Context? = null) {
+        if (_runtimeState.value.connectionState == VpnGuardConnectionState.CONNECTED) {
+            networkLossReconnecting = true
+            _runtimeState.value = _runtimeState.value.copy(
+                connectionState = VpnGuardConnectionState.CONNECTING,
+                errorMessage = "Network lost - reconnecting"
+            )
+            val ctx = context ?: lastAppContext
+            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
+        }
+    }
+
+    /** Called by TunnelWatchdog when the underlying network returns. */
+    fun onUnderlyingNetworkRestored(context: Context? = null) {
+        if (!networkLossReconnecting) return
+        networkLossReconnecting = false
+        if (tunnelUp) {
+            _runtimeState.value = _runtimeState.value.copy(
+                connectionState = VpnGuardConnectionState.CONNECTED,
+                errorMessage = null
+            )
+            val ctx = context ?: lastAppContext
+            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
+        }
+    }
+
     private suspend fun connectOpenVpnLocked(
         appContext: Context,
         profile: VpnGuardProfile,
@@ -504,57 +619,6 @@ object VpnGuardManager {
         }
     }
 
-    internal fun handleOpenVpnDisconnected(sessionGeneration: Long, reason: String?) {
-        if (intentionalDisconnect) return
-        // Ignore stale callbacks from previous OpenVPN sessions.
-        if (openVpnSessionGeneration.get() != sessionGeneration) return
-        networkLossReconnecting = false
-        tunnelUp = false
-        if (activeProtocol == VpnGuardProtocol.OPENVPN) {
-            activeProtocol = null
-        }
-        stopStatsPolling()
-        lastAppContext?.let { VpnGuardService.stop(it) }
-        scope.launch {
-            val msg = reason?.takeIf { it.isNotBlank() }
-                ?: "The OpenVPN tunnel disconnected unexpectedly"
-            coordinator.handleUnexpectedTunnelDisconnect(msg)
-            lastAppContext?.let { unexpectedDropRecovery(it) }
-            _runtimeState.value = _runtimeState.value.copy(
-                connectionState = VpnGuardConnectionState.DISCONNECTED,
-                errorMessage = reason,
-                pausedLocalFirewallForVpn = coordinator.state.value.firewallRestorePending
-            )
-        }
-    }
-
-    /** Called by TunnelWatchdog when the underlying network is lost while a VPN is connected. */
-    fun onUnderlyingNetworkLost(context: Context? = null) {
-        if (_runtimeState.value.connectionState == VpnGuardConnectionState.CONNECTED) {
-            networkLossReconnecting = true
-            _runtimeState.value = _runtimeState.value.copy(
-                connectionState = VpnGuardConnectionState.CONNECTING,
-                errorMessage = "Network lost - reconnecting"
-            )
-            val ctx = context ?: lastAppContext
-            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
-        }
-    }
-
-    /** Called by TunnelWatchdog when the underlying network returns. */
-    fun onUnderlyingNetworkRestored(context: Context? = null) {
-        if (!networkLossReconnecting) return
-        networkLossReconnecting = false
-        if (tunnelUp) {
-            _runtimeState.value = _runtimeState.value.copy(
-                connectionState = VpnGuardConnectionState.CONNECTED,
-                errorMessage = null
-            )
-            val ctx = context ?: lastAppContext
-            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
-        }
-    }
-
     suspend fun disconnect(
         context: Context,
         restoreFirewallIfPaused: Boolean = false
@@ -573,10 +637,11 @@ object VpnGuardManager {
             // Restore the firewall (and with it DPI Bypass) automatically when DPI was enabled before
             // the VPN session, or when it was enabled while the VPN was active, even if the caller did
             // not explicitly request restoration. The saved preference is never changed here.
+            val firewallWasActiveBeforeVpn = coordinator.state.value.firewallRestorePending
             val currentDpiMode = runCatching {
                 FirewallPreferences(appContext).preferencesFlow.first().dpiBypassMode
             }.getOrNull()
-            val restoreFirewall = shouldRestoreFirewallForDpi(
+            val restoreFirewall = restoreFirewallIfPaused || firewallWasActiveBeforeVpn || shouldRestoreFirewallForDpi(
                 restoreFirewallIfPaused = restoreFirewallIfPaused,
                 capturedDpiMode = dpiBypassModeBeforeVpn,
                 currentDpiMode = currentDpiMode
@@ -618,6 +683,18 @@ object VpnGuardManager {
                         errorMessage = transition.message,
                         pausedLocalFirewallForVpn = session.firewallRestorePending
                     )
+                    if (session.firewallRestorePending) {
+                        scope.launch {
+                            runCatching {
+                                val killSwitchEnabled =
+                                    AdvancedPreferences(appContext).flow.first().killSwitchEnabled
+                                if (killSwitchEnabled) {
+                                    AdvancedPreferences(appContext).setKillSwitchEngaged(true)
+                                }
+                            }
+                            runCatching { NetGateVpnService.startOrReload(appContext) }
+                        }
+                    }
                     Result.failure(IllegalStateException(transition.message, transition.cause))
                 }
                 else -> {
@@ -630,6 +707,16 @@ object VpnGuardManager {
                         connectionState = VpnGuardConnectionState.DISCONNECTED,
                         pausedLocalFirewallForVpn = session.firewallRestorePending
                     )
+                    if (session.firewallRestorePending) {
+                        scope.launch {
+                            restoreFirewallAfterVpnFailure(appContext, wasFirewallActive = true)
+                            _runtimeState.value = _runtimeState.value.copy(
+                                pausedLocalFirewallForVpn =
+                                    coordinator.state.value.firewallRestorePending ||
+                                        !NetGateVpnService.runtimeState.value.isServiceRunning
+                            )
+                        }
+                    }
                     Result.success(Unit)
                 }
             }

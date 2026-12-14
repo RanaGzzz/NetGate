@@ -264,12 +264,13 @@ object TunnelWatchdog {
                     return@launch
                 }
             }
-            // Exhausted retries: keep the kill switch engaged and stay fail-closed.
+            // Exhausted retries: keep the kill switch engaged (when enabled) and stay fail-closed,
+            // and always try to bring the firewall back so traffic is not left unprotected.
             if (prefs.killSwitchEnabled) {
                 AdvancedPreferences(context).setKillSwitchEngaged(true)
-                runCatching { NetGateVpnService.startOrReload(context) }
-                VpnGuardManager.clearDpiBypassSnapshot()
             }
+            runCatching { NetGateVpnService.startOrReload(context) }
+            VpnGuardManager.clearDpiBypassSnapshot()
         }
     }
 
