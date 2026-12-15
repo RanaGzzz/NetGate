@@ -917,6 +917,12 @@ class FirewallPreferences private constructor(
     }
 
     companion object {
+        /** Tests can inject an isolated store; production keeps the app-wide delegate. */
+        internal fun withDataStore(
+            context: Context,
+            dataStore: DataStore<Preferences>
+        ): FirewallPreferences = FirewallPreferences(context, dataStore)
+
         /**
          * Hotspot/Wi-Fi identity data. It is part of the DataStore file that auto-backup carries,
          * so the plain-JSON settings export must never contain it.
