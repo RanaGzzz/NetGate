@@ -14,6 +14,7 @@ import com.aistudio.netgate.data.model.VpnGuardProfile
 import com.aistudio.netgate.data.model.VpnGuardProtocol
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
 import com.aistudio.netgate.data.model.VpnGuardRuntimeState
+import com.aistudio.netgate.service.backup.RecoveryBlockStore
 import com.aistudio.netgate.service.session.VpnSessionCoordinator
 import com.aistudio.netgate.service.session.VpnSessionPorts
 import com.aistudio.netgate.service.session.VpnSlotOwner
@@ -47,7 +48,7 @@ object VpnGuardManager {
      * [VpnSessionCoordinator]; this mutex additionally keeps the runtime state updates of concurrent
      * UI/notification requests in order.
      */
-    private val stateMutex = Mutex()
+    private val stateMutex = RecoveryBlockStore.recoveryLock
 
     private val coordinator: VpnSessionCoordinator
         get() = VpnSessionCoordinator.instance
@@ -273,6 +274,11 @@ object VpnGuardManager {
         context: Context,
         profile: VpnGuardProfile
     ): Result<Unit> {
+        if (RecoveryBlockStore.getInstance(context).isBlocked()) {
+            return Result.failure(
+                IllegalStateException("VPN Guard is blocked during settings recovery")
+            )
+        }
         if (!connectRequestGuard.compareAndSet(false, true)) {
             return Result.failure(
                 IllegalStateException("A VPN connection change is already running — please wait a moment")
