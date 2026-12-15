@@ -38,6 +38,8 @@ import com.aistudio.netgate.service.dns.DnsResponseBuilder
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.security.KeystoreSecretBox
 import com.aistudio.netgate.service.backup.EncryptedBackupManager
+import com.aistudio.netgate.service.backup.RecoveryBlockStore
+import com.aistudio.netgate.service.backup.SettingsWriteLock
 import com.aistudio.netgate.service.LocalFilteringProxyServer
 import com.aistudio.netgate.service.session.VpnSessionCoordinator
 import com.aistudio.netgate.service.session.VpnSlotOwner
@@ -51,8 +53,12 @@ import com.aistudio.netgate.service.power.AdaptiveLoadPolicy
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.service.power.DeviceResourceState
 import com.aistudio.netgate.system.SystemPerformanceMonitor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,6 +69,122 @@ import java.net.Socket
 
 private val Context.selftestDataStore by preferencesDataStore(name = "netgate_selftest")
 private val SELFTEST_FIREWALL_WAS_RUNNING = booleanPreferencesKey("selftest_firewall_was_running")
+
+/**
+ * The firewall operations used by the active restart self-test.
+ *
+ * Production uses the real service and runtime state. Tests inject a fake so they can hold the
+ * lifecycle at a chosen point and prove how it interleaves with a guarded settings import.
+ */
+internal interface SelfTestFirewallEnvironment {
+    val isFirewallRunning: Boolean
+    val isTunnelActive: Boolean
+    fun vpnConsentMissing(): Boolean
+    suspend fun persistPendingRestore()
+    suspend fun clearPendingRestore()
+    suspend fun stopFirewall()
+    suspend fun startFirewall()
+}
+
+/**
+ * Runs the whole firewall stop/start lifecycle under [SettingsWriteLock].
+ *
+ * The initial state capture, temporary stop and start, cleanup and final restart decision all run
+ * while the lock is held, so a guarded settings import cannot interleave and leave this check
+ * restarting a firewall that the imported settings disabled.
+ *
+ * Cancellation and exceptions still run the cleanup in [NonCancellable] before the lock is
+ * released. The environment's cleanup calls must not acquire [SettingsWriteLock] from a different
+ * job: the production self-test store is not locked, and the service start is a non-blocking
+ * request.
+ */
+/**
+ * Runs a best-effort persistence step but still propagates cancellation.
+ * A genuine write failure must not abort the self-test, while cancellation must stay cancellation.
+ */
+private suspend fun runBestEffortPersistence(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        // Best effort: a failed write must not abort the caller.
+    }
+}
+
+internal suspend fun runSelfTestFirewallRestart(
+    environment: SelfTestFirewallEnvironment,
+    transitionTimeoutMs: Long = 12_000L,
+    pollIntervalMs: Long = 100L,
+    nowMs: () -> Long = { System.currentTimeMillis() }
+): TestOutcome = SettingsWriteLock.withLock {
+    val wasRunning = environment.isFirewallRunning
+    if (!wasRunning) {
+        return@withLock TestOutcome.skip("Firewall is not running; restart skipped")
+    }
+    if (environment.vpnConsentMissing()) {
+        return@withLock TestOutcome.skip("VPN consent is missing; restart skipped")
+    }
+    try {
+        // Persist the original state under the lock so a kill mid-test can be recovered on next start.
+        runBestEffortPersistence { environment.persistPendingRestore() }
+        currentCoroutineContext().ensureActive()
+        environment.stopFirewall()
+        val stopTransitions = mutableListOf<String>()
+        var lastStopSig = ""
+        val stopStartMs = nowMs()
+        var stopped = false
+        while (nowMs() - stopStartMs < transitionTimeoutMs) {
+            val running = environment.isFirewallRunning
+            val tunnelActive = environment.isTunnelActive
+            val sig = "$running/$tunnelActive"
+            if (sig != lastStopSig) {
+                stopTransitions += "${nowMs() - stopStartMs} ms: isServiceRunning=$running, isTunnelActive=$tunnelActive"
+                lastStopSig = sig
+            }
+            if (!running) { stopped = true; break }
+            delay(pollIntervalMs)
+        }
+        if (!stopped) {
+            return@withLock TestOutcome.fail(
+                "Service did not stop within ${transitionTimeoutMs / 1000} s",
+                stopTransitions.joinToString("\n").ifBlank { "no state transitions observed" }
+            )
+        }
+
+        val started = runCatching { environment.startFirewall() }.isSuccess
+        if (!started) return@withLock TestOutcome.fail("Service start was refused")
+
+        val startTransitions = mutableListOf<String>()
+        var lastStartSig = ""
+        val restartStartMs = nowMs()
+        var restarted = false
+        while (nowMs() - restartStartMs < transitionTimeoutMs) {
+            val running = environment.isFirewallRunning
+            val tunnelActive = environment.isTunnelActive
+            val sig = "$running/$tunnelActive"
+            if (sig != lastStartSig) {
+                startTransitions += "${nowMs() - restartStartMs} ms: isServiceRunning=$running, isTunnelActive=$tunnelActive"
+                lastStartSig = sig
+            }
+            if (running) { restarted = true; break }
+            delay(pollIntervalMs)
+        }
+        if (restarted) TestOutcome.pass("Stopped and restarted cleanly")
+        else TestOutcome.fail(
+            "Service did not come back within ${transitionTimeoutMs / 1000} s",
+            startTransitions.joinToString("\n").ifBlank { "no state transitions observed" }
+        )
+    } finally {
+        withContext(NonCancellable) {
+            runBestEffortPersistence { environment.clearPendingRestore() }
+            // Whatever happened above, leave the firewall in the state it started in.
+            if (wasRunning && !environment.isFirewallRunning) {
+                runCatching { environment.startFirewall() }
+            }
+        }
+    }
+}
 
 /**
  * The self-test registry.
@@ -840,68 +962,7 @@ object SelfTestChecks {
             // restart raced it; the restart needs the platform's own start/stop budget.
             timeoutMs = 30_000L
         ) {
-            val wasRunning = NetGateVpnService.runtimeState.value.isServiceRunning
-            if (!wasRunning) {
-                return@SelfTestCheck TestOutcome.skip("Firewall is not running; restart skipped")
-            }
-            if (runCatching { VpnService.prepare(context) }.getOrNull() != null) {
-                return@SelfTestCheck TestOutcome.skip("VPN consent is missing; restart skipped")
-            }
-            val appContext = context.applicationContext
-            // Persist the original state so a kill mid-test can be recovered on next start.
-            runCatching { appContext.selftestDataStore.edit { it[SELFTEST_FIREWALL_WAS_RUNNING] = true } }
-            try {
-                NetGateVpnService.stop(context)
-                val stopTransitions = mutableListOf<String>()
-                var lastStopSig = ""
-                val stopStartMs = System.currentTimeMillis()
-                var stopped = false
-                while (System.currentTimeMillis() - stopStartMs < 12_000) {
-                    val state = NetGateVpnService.runtimeState.value
-                    val sig = "${state.isServiceRunning}/${state.isTunnelActive}"
-                    if (sig != lastStopSig) {
-                        stopTransitions += "${System.currentTimeMillis() - stopStartMs} ms: isServiceRunning=${state.isServiceRunning}, isTunnelActive=${state.isTunnelActive}"
-                        lastStopSig = sig
-                    }
-                    if (!state.isServiceRunning) { stopped = true; break }
-                    delay(100)
-                }
-                if (!stopped) {
-                    return@SelfTestCheck TestOutcome.fail(
-                        "Service did not stop within 12 s",
-                        stopTransitions.joinToString("\n").ifBlank { "no state transitions observed" }
-                    )
-                }
-
-                val started = runCatching { startFirewallService(context) }.isSuccess
-                if (!started) return@SelfTestCheck TestOutcome.fail("Service start was refused")
-
-                val startTransitions = mutableListOf<String>()
-                var lastStartSig = ""
-                val restartStartMs = System.currentTimeMillis()
-                var restarted = false
-                while (System.currentTimeMillis() - restartStartMs < 12_000) {
-                    val state = NetGateVpnService.runtimeState.value
-                    val sig = "${state.isServiceRunning}/${state.isTunnelActive}"
-                    if (sig != lastStartSig) {
-                        startTransitions += "${System.currentTimeMillis() - restartStartMs} ms: isServiceRunning=${state.isServiceRunning}, isTunnelActive=${state.isTunnelActive}"
-                        lastStartSig = sig
-                    }
-                    if (state.isServiceRunning) { restarted = true; break }
-                    delay(100)
-                }
-                if (restarted) TestOutcome.pass("Stopped and restarted cleanly")
-                else TestOutcome.fail(
-                    "Service did not come back within 12 s",
-                    startTransitions.joinToString("\n").ifBlank { "no state transitions observed" }
-                )
-            } finally {
-                runCatching { appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) } }
-                // Whatever happened above, leave the firewall in the state it started in.
-                if (wasRunning && !NetGateVpnService.runtimeState.value.isServiceRunning) {
-                    runCatching { startFirewallService(context) }
-                }
-            }
+            runSelfTestFirewallRestart(productionFirewallEnvironment(context))
         },
         SelfTestCheck(
             id = "active-speed-test",
@@ -943,21 +1004,68 @@ object SelfTestChecks {
 
     // ---- Helpers --------------------------------------------------------------------------
 
-    suspend fun restorePendingFirewallIfNeeded(context: Context) {
+    private fun productionFirewallEnvironment(context: Context): SelfTestFirewallEnvironment {
         val appContext = context.applicationContext
-        val wasRunning = runCatching {
-            appContext.selftestDataStore.data.first()[SELFTEST_FIREWALL_WAS_RUNNING] == true
-        }.getOrDefault(false)
-        if (!wasRunning) return
-        runCatching { appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) } }
-        if (!NetGateVpnService.runtimeState.value.isServiceRunning) {
-            runCatching { startFirewallService(appContext) }
+        return object : SelfTestFirewallEnvironment {
+            override val isFirewallRunning: Boolean
+                get() = NetGateVpnService.runtimeState.value.isServiceRunning
+            override val isTunnelActive: Boolean
+                get() = NetGateVpnService.runtimeState.value.isTunnelActive
+            override fun vpnConsentMissing(): Boolean =
+                runCatching { VpnService.prepare(context) }.getOrNull() != null
+            override suspend fun persistPendingRestore() {
+                runBestEffortPersistence {
+                    appContext.selftestDataStore.edit { it[SELFTEST_FIREWALL_WAS_RUNNING] = true }
+                }
+            }
+            override suspend fun clearPendingRestore() {
+                runBestEffortPersistence {
+                    appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) }
+                }
+            }
+            override suspend fun stopFirewall() {
+                NetGateVpnService.stopForSelfTest(context)
+            }
+            override suspend fun startFirewall() {
+                startFirewallService(context)
+            }
         }
     }
 
+    suspend fun restorePendingFirewallIfNeeded(context: Context) {
+        SettingsWriteLock.withLock {
+            val appContext = context.applicationContext
+            val wasRunning = try {
+                appContext.selftestDataStore.data.first()[SELFTEST_FIREWALL_WAS_RUNNING] == true
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                false
+            }
+            if (!wasRunning) return@withLock
+            runBestEffortPersistence {
+                appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) }
+            }
+            if (NetGateVpnService.runtimeState.value.isServiceRunning) return@withLock
+            // Do not overwrite preferences while settings recovery is still pending; retry later.
+            val backupRecoveryPending = try {
+                RecoveryBlockStore.getInstance(appContext).isBlocked()
+            } catch (_: Throwable) {
+                true
+            }
+            if (backupRecoveryPending) return@withLock
+            currentCoroutineContext().ensureActive()
+            runBestEffortPersistence { FirewallPreferences(appContext).setFirewallEnabled(true) }
+            currentCoroutineContext().ensureActive()
+            runBestEffortPersistence { startFirewallService(appContext) }
+        }
+    }
+
+    /** Starts the firewall for the self-test without writing the firewall-enabled preference. */
     private fun startFirewallService(context: Context) {
         val intent = Intent(context, NetGateVpnService::class.java)
             .setAction(NetGateVpnService.ACTION_START)
+            .putExtra(NetGateVpnService.EXTRA_SELF_TEST_RESTART, true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent)
         } else {

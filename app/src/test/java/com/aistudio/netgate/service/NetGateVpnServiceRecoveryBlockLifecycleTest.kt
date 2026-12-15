@@ -77,6 +77,66 @@ class NetGateVpnServiceRecoveryBlockLifecycleTest {
     }
 
     @Test
+    fun `blocked start records a deferred tunnel request`() {
+        ShadowVpnService.setPrepareResult(null)
+        RecoveryBlockStore.getInstance(context).activate()
+        val service = controller.get()
+
+        assertEquals(Service.START_STICKY, service.onStartCommand(startIntent(), 0, 1))
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(2000) {
+                while (!service.hasDeferredTunnelRequest()) {
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+        }
+        assertTrue("a blocked start must not be forgotten", service.hasDeferredTunnelRequest())
+    }
+
+    @Test
+    fun `blocked reload records a deferred tunnel request`() {
+        ShadowVpnService.setPrepareResult(null)
+        RecoveryBlockStore.getInstance(context).activate()
+        val service = controller.get()
+
+        assertEquals(Service.START_STICKY, service.onStartCommand(reloadIntent(), 0, 1))
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(2000) {
+                while (!service.hasDeferredTunnelRequest()) {
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+        }
+        assertTrue(service.hasDeferredTunnelRequest())
+        assertFalse("a blocked reload must not stop the service", shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun `authorized recovery rebuild serves a deferred request`() {
+        ShadowVpnService.setPrepareResult(null)
+        RecoveryBlockStore.getInstance(context).activate()
+        val service = controller.get()
+
+        service.onStartCommand(reloadIntent(), 0, 1)
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(2000) {
+                while (!service.hasDeferredTunnelRequest()) {
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+        }
+
+        val result = kotlinx.coroutines.runBlocking {
+            val authorization = com.aistudio.netgate.service.backup.RecoveryAuthorization.issue()
+            service.registerRecoveryAuthorization(authorization)
+            service.runAuthorizedRecoveryRebuild(authorization)
+        }
+
+        assertTrue(result.isSuccess)
+        assertFalse("a successful rebuild serves the deferred request", service.hasDeferredTunnelRequest())
+    }
+
+    @Test
     fun `marker remains durable after acknowledgement`() {
         RecoveryBlockStore.getInstance(context).activate()
         val service = controller.get()

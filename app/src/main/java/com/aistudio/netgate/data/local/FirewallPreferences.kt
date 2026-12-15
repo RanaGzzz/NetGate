@@ -48,7 +48,20 @@ private val Context.firewallDataStore: DataStore<Preferences> by preferencesData
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
-class FirewallPreferences(private val context: Context) {
+class FirewallPreferences private constructor(
+    private val context: Context,
+    private val injectedDataStore: DataStore<Preferences>?
+) {
+
+    constructor(context: Context) : this(context, null)
+
+    private val rawDataStore: DataStore<Preferences> by lazy {
+        injectedDataStore ?: context.firewallDataStore
+    }
+
+    private val dataStore: DataStore<Preferences> by lazy {
+        LockedDataStore(rawDataStore)
+    }
 
     private object Keys {
         val IS_FIREWALL_ENABLED = booleanPreferencesKey("is_firewall_enabled")
@@ -140,7 +153,7 @@ class FirewallPreferences(private val context: Context) {
         val SAVED_WIFI_OBSERVED_SET = stringSetPreferencesKey("saved_wifi_observed_set")
     }
 
-    val preferencesFlow: Flow<FirewallPreferencesState> = context.firewallDataStore.data.map { prefs ->
+    val preferencesFlow: Flow<FirewallPreferencesState> = dataStore.data.map { prefs ->
         val themeModeName = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         val themeMode = ThemeMode.entries.firstOrNull { it.name == themeModeName } ?: ThemeMode.SYSTEM
         val themeStyleName = prefs[Keys.THEME_STYLE] ?: NetGateThemeStyle.NETGATE_DEFAULT.name
@@ -281,43 +294,43 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setFirewallEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_FIREWALL_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_FIREWALL_ENABLED] = enabled }
     }
 
     suspend fun setShowOfflineApps(show: Boolean) {
-        context.firewallDataStore.edit { it[Keys.SHOW_OFFLINE_APPS] = show }
+        dataStore.edit { it[Keys.SHOW_OFFLINE_APPS] = show }
     }
 
     suspend fun setShowSystemApps(show: Boolean) {
-        context.firewallDataStore.edit { it[Keys.SHOW_SYSTEM_APPS] = show }
+        dataStore.edit { it[Keys.SHOW_SYSTEM_APPS] = show }
     }
 
     suspend fun setDefaultBlockWifi(block: Boolean) {
-        context.firewallDataStore.edit { it[Keys.DEFAULT_BLOCK_WIFI] = block }
+        dataStore.edit { it[Keys.DEFAULT_BLOCK_WIFI] = block }
     }
 
     suspend fun setDefaultBlockData(block: Boolean) {
-        context.firewallDataStore.edit { it[Keys.DEFAULT_BLOCK_DATA] = block }
+        dataStore.edit { it[Keys.DEFAULT_BLOCK_DATA] = block }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.firewallDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
     suspend fun setThemeStyle(style: NetGateThemeStyle) {
-        context.firewallDataStore.edit { it[Keys.THEME_STYLE] = style.name }
+        dataStore.edit { it[Keys.THEME_STYLE] = style.name }
     }
 
     suspend fun setUseDynamicColor(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.USE_DYNAMIC_COLOR] = enabled }
+        dataStore.edit { it[Keys.USE_DYNAMIC_COLOR] = enabled }
     }
 
     suspend fun setWebsiteFilterMode(mode: WebsiteFilterMode) {
-        context.firewallDataStore.edit { it[Keys.WEBSITE_FILTER_MODE] = mode.name }
+        dataStore.edit { it[Keys.WEBSITE_FILTER_MODE] = mode.name }
     }
 
     suspend fun toggleWebsiteBypassPackage(packageName: String) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = prefs[Keys.WEBSITE_BYPASS_PACKAGES] ?: emptySet()
             prefs[Keys.WEBSITE_BYPASS_PACKAGES] = if (packageName in current) {
                 current - packageName
@@ -328,15 +341,15 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun clearWebsiteBypassPackages() {
-        context.firewallDataStore.edit { it[Keys.WEBSITE_BYPASS_PACKAGES] = emptySet() }
+        dataStore.edit { it[Keys.WEBSITE_BYPASS_PACKAGES] = emptySet() }
     }
 
     suspend fun setAdBlockerEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_AD_BLOCKER_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_AD_BLOCKER_ENABLED] = enabled }
     }
 
     suspend fun setSmartProtectionProfile(profile: SmartProtectionProfile) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.SMART_PROTECTION_PROFILE] = profile.name
             prefs[Keys.BALANCED_DEFAULTS_V2_APPLIED] = true
             when (profile) {
@@ -369,7 +382,7 @@ class FirewallPreferences(private val context: Context) {
 
     suspend fun markBalancedDefaultsV2AppliedIfUnset(): Boolean {
         var appliedNow = false
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val alreadyApplied = prefs[Keys.BALANCED_DEFAULTS_V2_APPLIED] ?: false
             if (!alreadyApplied) {
                 prefs[Keys.BALANCED_DEFAULTS_V2_APPLIED] = true
@@ -383,58 +396,58 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setEssentialPassthroughEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_ESSENTIAL_PASSTHROUGH_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_ESSENTIAL_PASSTHROUGH_ENABLED] = enabled }
     }
 
     suspend fun setUseDohUpstream(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.USE_DOH_UPSTREAM] = enabled }
+        dataStore.edit { it[Keys.USE_DOH_UPSTREAM] = enabled }
     }
 
     suspend fun incrementLifetimeAdsBlocked(delta: Long = 1L) {
         if (delta <= 0L) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = prefs[Keys.LIFETIME_ADS_BLOCKED_COUNT] ?: 0L
             prefs[Keys.LIFETIME_ADS_BLOCKED_COUNT] = current + delta
         }
     }
 
     suspend fun setSelectedUpstreamDns(server: UpstreamDnsServer) {
-        context.firewallDataStore.edit { it[Keys.SELECTED_UPSTREAM_DNS] = server.name }
+        dataStore.edit { it[Keys.SELECTED_UPSTREAM_DNS] = server.name }
     }
 
     suspend fun setCustomDnsEndpoints(dohUrl: String, udpIp: String) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.CUSTOM_DOH_URL] = dohUrl.trim()
             prefs[Keys.CUSTOM_UDP_DNS_IP] = udpIp.trim()
         }
     }
 
     suspend fun setHttpsProxyEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_HTTPS_PROXY_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_HTTPS_PROXY_ENABLED] = enabled }
     }
 
     suspend fun setHttpsProxyPort(port: Int) {
-        context.firewallDataStore.edit { it[Keys.HTTPS_PROXY_PORT] = port.coerceIn(1024, 65535) }
+        dataStore.edit { it[Keys.HTTPS_PROXY_PORT] = port.coerceIn(1024, 65535) }
     }
 
     suspend fun setProxyStripTrackingParams(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_PROXY_STRIP_TRACKING_PARAMS] = enabled }
+        dataStore.edit { it[Keys.IS_PROXY_STRIP_TRACKING_PARAMS] = enabled }
     }
 
     suspend fun setSafeSearchEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_SAFE_SEARCH_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_SAFE_SEARCH_ENABLED] = enabled }
     }
 
     suspend fun setYoutubeRestrictedMode(mode: YouTubeRestrictedMode) {
-        context.firewallDataStore.edit { it[Keys.YOUTUBE_RESTRICTED_MODE] = mode.name }
+        dataStore.edit { it[Keys.YOUTUBE_RESTRICTED_MODE] = mode.name }
     }
 
     suspend fun setYoutubeAdBlockEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_YOUTUBE_AD_BLOCK_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_YOUTUBE_AD_BLOCK_ENABLED] = enabled }
     }
 
     suspend fun applySniProxyPreset(preset: SniProxyPreset) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.SNI_PROXY_PRESET] = preset.name
             prefs[Keys.IS_HTTPS_PROXY_ENABLED] = true
             prefs[Keys.IS_PROXY_STRIP_TRACKING_PARAMS] = preset.defaultStripTracking
@@ -454,7 +467,7 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setCustomSniProxy(host: String, port: Int) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.CUSTOM_SNI_PROXY_HOST] = host.trim()
             prefs[Keys.CUSTOM_SNI_PROXY_PORT] = port.coerceIn(1, 65535)
             prefs[Keys.SNI_PROXY_PRESET] = SniProxyPreset.CUSTOM_UPSTREAM_SNI.name
@@ -463,39 +476,39 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setStatusBarSpeedEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_STATUS_BAR_SPEED_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_STATUS_BAR_SPEED_ENABLED] = enabled }
     }
 
     suspend fun setStatusBarSpeedStyle(style: StatusBarSpeedStyle) {
-        context.firewallDataStore.edit { it[Keys.STATUS_BAR_SPEED_STYLE] = style.name }
+        dataStore.edit { it[Keys.STATUS_BAR_SPEED_STYLE] = style.name }
     }
 
     suspend fun setShowStatusBarDailyUsage(show: Boolean) {
-        context.firewallDataStore.edit { it[Keys.SHOW_STATUS_BAR_DAILY_USAGE] = show }
+        dataStore.edit { it[Keys.SHOW_STATUS_BAR_DAILY_USAGE] = show }
     }
 
     suspend fun setDeepMonitorEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_DEEP_MONITOR_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_DEEP_MONITOR_ENABLED] = enabled }
     }
 
     suspend fun setLowPowerMode(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.LOW_POWER_MODE] = enabled }
+        dataStore.edit { it[Keys.LOW_POWER_MODE] = enabled }
     }
 
     suspend fun setIncludeBetaUpdates(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.INCLUDE_BETA_UPDATES] = enabled }
+        dataStore.edit { it[Keys.INCLUDE_BETA_UPDATES] = enabled }
     }
 
     suspend fun setSelfTestScheduleEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.SELF_TEST_SCHEDULE_ENABLED] = enabled }
+        dataStore.edit { it[Keys.SELF_TEST_SCHEDULE_ENABLED] = enabled }
     }
 
     suspend fun setFirewallPriority(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.FIREWALL_PRIORITY] = enabled }
+        dataStore.edit { it[Keys.FIREWALL_PRIORITY] = enabled }
     }
 
     suspend fun setBlurEngineStyle(style: BlurEngineStyle) {
-        context.firewallDataStore.edit { it[Keys.BLUR_ENGINE_STYLE] = style.name }
+        dataStore.edit { it[Keys.BLUR_ENGINE_STYLE] = style.name }
     }
 
     /**
@@ -507,7 +520,7 @@ class FirewallPreferences(private val context: Context) {
      * without touching any other material selection. Guarded by a version flag so it runs once.
      */
     suspend fun migrateLegacyBlurStyleIfNeeded() {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val alreadyMigrated = prefs[Keys.BLUR_ENGINE_STYLE_MIGRATION_V2] ?: false
             if (!alreadyMigrated) {
                 val raw = prefs[Keys.BLUR_ENGINE_STYLE]
@@ -550,79 +563,79 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setBlurIntensity(intensity: Float) {
-        context.firewallDataStore.edit { it[Keys.BLUR_INTENSITY] = intensity.coerceIn(0.4f, 1.5f) }
+        dataStore.edit { it[Keys.BLUR_INTENSITY] = intensity.coerceIn(0.4f, 1.5f) }
     }
 
     suspend fun setBlurAnimationEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.IS_BLUR_ANIMATION_ENABLED] = enabled }
+        dataStore.edit { it[Keys.IS_BLUR_ANIMATION_ENABLED] = enabled }
     }
 
     suspend fun setVisualPerformancePriority(priority: VisualPerformancePriority) {
-        context.firewallDataStore.edit { it[Keys.VISUAL_PERFORMANCE_PRIORITY] = priority.name }
+        dataStore.edit { it[Keys.VISUAL_PERFORMANCE_PRIORITY] = priority.name }
     }
 
     suspend fun setBackgroundAnimation(style: BackgroundAnimationStyle) {
-        context.firewallDataStore.edit { it[Keys.BACKGROUND_ANIMATION] = style.name }
+        dataStore.edit { it[Keys.BACKGROUND_ANIMATION] = style.name }
     }
 
     suspend fun setBackgroundAnimationSpeed(speed: Float) {
-        context.firewallDataStore.edit {
+        dataStore.edit {
             it[Keys.BACKGROUND_ANIMATION_SPEED] = speed.coerceIn(0.25f, 2.5f)
         }
     }
 
     suspend fun setBackgroundParallaxEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.BACKGROUND_PARALLAX_ENABLED] = enabled }
+        dataStore.edit { it[Keys.BACKGROUND_PARALLAX_ENABLED] = enabled }
     }
 
     suspend fun setBackgroundSeasonalEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.BACKGROUND_SEASONAL_ENABLED] = enabled }
+        dataStore.edit { it[Keys.BACKGROUND_SEASONAL_ENABLED] = enabled }
     }
 
     suspend fun setAppIconStyle(style: AppIconStyle) {
-        context.firewallDataStore.edit { it[Keys.APP_ICON_STYLE] = style.name }
+        dataStore.edit { it[Keys.APP_ICON_STYLE] = style.name }
     }
 
     suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
     }
 
     suspend fun setHapticFeedbackStrength(strength: HapticFeedbackStrength) {
-        context.firewallDataStore.edit { it[Keys.HAPTIC_FEEDBACK_STRENGTH] = strength.name }
+        dataStore.edit { it[Keys.HAPTIC_FEEDBACK_STRENGTH] = strength.name }
     }
 
     suspend fun setHapticNavEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HAPTIC_NAV_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HAPTIC_NAV_ENABLED] = enabled }
     }
 
     suspend fun setHapticControlsEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HAPTIC_CONTROLS_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HAPTIC_CONTROLS_ENABLED] = enabled }
     }
 
     suspend fun setHapticAlertsEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HAPTIC_ALERTS_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HAPTIC_ALERTS_ENABLED] = enabled }
     }
 
     suspend fun setHapticCardTouchEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HAPTIC_CARD_TOUCH_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HAPTIC_CARD_TOUCH_ENABLED] = enabled }
     }
 
     suspend fun setHotspotProxyEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HOTSPOT_PROXY_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HOTSPOT_PROXY_ENABLED] = enabled }
     }
 
     suspend fun setHotspotProxyPort(port: Int) {
-        context.firewallDataStore.edit { it[Keys.HOTSPOT_PROXY_PORT] = port.coerceIn(1024, 65535) }
+        dataStore.edit { it[Keys.HOTSPOT_PROXY_PORT] = port.coerceIn(1024, 65535) }
     }
 
     suspend fun setHotspotApplyNetGateFilters(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.HOTSPOT_APPLY_NETGATE_FILTERS] = enabled }
+        dataStore.edit { it[Keys.HOTSPOT_APPLY_NETGATE_FILTERS] = enabled }
     }
 
     suspend fun setHotspotClientBlocked(clientIp: String, blocked: Boolean) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = prefs[Keys.HOTSPOT_BLOCKED_CLIENT_IPS] ?: emptySet()
             prefs[Keys.HOTSPOT_BLOCKED_CLIENT_IPS] = if (blocked) current + clean else current - clean
         }
@@ -631,7 +644,7 @@ class FirewallPreferences(private val context: Context) {
     suspend fun setHotspotClientDataCap(clientIp: String, capBytes: Long) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val map = parseClientCaps(prefs[Keys.HOTSPOT_CLIENT_CAPS_SET]).toMutableMap()
             if (capBytes <= 0L) {
                 map.remove(clean)
@@ -646,7 +659,7 @@ class FirewallPreferences(private val context: Context) {
         val cleanIp = clientIp.trim()
         val cleanLabel = label.trim().replace("|", "")
         if (cleanIp.isEmpty()) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val map = parseClientLabels(prefs[Keys.HOTSPOT_CLIENT_LABELS_SET]).toMutableMap()
             if (cleanLabel.isEmpty()) {
                 map.remove(cleanIp)
@@ -658,7 +671,7 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setGlobalWifiBlocked(blocked: Boolean) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.GLOBAL_WIFI_BLOCKED] = blocked
             if (!blocked && (prefs[Keys.GLOBAL_WIFI_TIMER_EXPIRES_AT] ?: 0L) <= System.currentTimeMillis()) {
                 prefs[Keys.GLOBAL_WIFI_TIMER_EXPIRES_AT] = 0L
@@ -668,38 +681,38 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setGlobalWifiTimer(expiresAtMillis: Long, durationMillis: Long) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.GLOBAL_WIFI_TIMER_EXPIRES_AT] = expiresAtMillis
             prefs[Keys.GLOBAL_WIFI_TIMER_DURATION_MS] = durationMillis
         }
     }
 
     suspend fun clearGlobalWifiTimer() {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.GLOBAL_WIFI_TIMER_EXPIRES_AT] = 0L
             prefs[Keys.GLOBAL_WIFI_TIMER_DURATION_MS] = 0L
         }
     }
 
     suspend fun setAutoBlockWifiOnIdle(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.AUTO_BLOCK_WIFI_ON_IDLE] = enabled }
+        dataStore.edit { it[Keys.AUTO_BLOCK_WIFI_ON_IDLE] = enabled }
     }
 
     suspend fun setAutoBlockWifiIdleMinutes(minutes: Int) {
-        context.firewallDataStore.edit { it[Keys.AUTO_BLOCK_WIFI_IDLE_MINUTES] = minutes.coerceIn(1, 240) }
+        dataStore.edit { it[Keys.AUTO_BLOCK_WIFI_IDLE_MINUTES] = minutes.coerceIn(1, 240) }
     }
 
     suspend fun setAutoBlockWifiOpenPanelNotify(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.AUTO_BLOCK_WIFI_PANEL_NOTIFY] = enabled }
+        dataStore.edit { it[Keys.AUTO_BLOCK_WIFI_PANEL_NOTIFY] = enabled }
     }
 
     suspend fun setAutoBlockWifiOnWifi(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.AUTO_BLOCK_WIFI_ON_WIFI] = enabled }
+        dataStore.edit { it[Keys.AUTO_BLOCK_WIFI_ON_WIFI] = enabled }
     }
 
     /** Records whether the network-aware automation currently owns the Wi-Fi lock. */
     suspend fun setWifiAutomationLockActive(active: Boolean) {
-        context.firewallDataStore.edit { it[Keys.NETWORK_AUTOMATION_LOCK_ACTIVE] = active }
+        dataStore.edit { it[Keys.NETWORK_AUTOMATION_LOCK_ACTIVE] = active }
     }
 
     suspend fun setDpiBypassMode(mode: DpiBypassMode) {
@@ -707,57 +720,57 @@ class FirewallPreferences(private val context: Context) {
         // The proxy server is still started at runtime when DPI Bypass is active
         // (see PerAppFirewallEngine.effectiveHttpsProxy), so DPI Bypass does not
         // need to mutate, or clobber, a manually configured SNI Proxy setting.
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.DPI_BYPASS_MODE] = mode.name
         }
     }
 
     suspend fun setDpiFragmentChunkSize(size: Int) {
-        context.firewallDataStore.edit { it[Keys.DPI_FRAGMENT_CHUNK_SIZE] = size.coerceIn(1, 32) }
+        dataStore.edit { it[Keys.DPI_FRAGMENT_CHUNK_SIZE] = size.coerceIn(1, 32) }
     }
 
     suspend fun setDpiFragmentDelayMs(delayMs: Int) {
-        context.firewallDataStore.edit { it[Keys.DPI_FRAGMENT_DELAY_MS] = delayMs.coerceIn(0, 15) }
+        dataStore.edit { it[Keys.DPI_FRAGMENT_DELAY_MS] = delayMs.coerceIn(0, 15) }
     }
 
     suspend fun setDpiIdleKeepAliveEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.DPI_IDLE_KEEPALIVE_ENABLED] = enabled }
+        dataStore.edit { it[Keys.DPI_IDLE_KEEPALIVE_ENABLED] = enabled }
     }
 
     suspend fun setBlockQuicForDpiBypass(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.BLOCK_QUIC_FOR_DPI_BYPASS] = enabled }
+        dataStore.edit { it[Keys.BLOCK_QUIC_FOR_DPI_BYPASS] = enabled }
     }
 
     suspend fun setAntiDnsPoisonEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.ANTI_DNS_POISON_ENABLED] = enabled }
+        dataStore.edit { it[Keys.ANTI_DNS_POISON_ENABLED] = enabled }
     }
 
     suspend fun setDnsResponseCacheEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.DNS_RESPONSE_CACHE_ENABLED] = enabled }
+        dataStore.edit { it[Keys.DNS_RESPONSE_CACHE_ENABLED] = enabled }
     }
 
     suspend fun setDataUsageLimitEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_ENABLED] = enabled }
+        dataStore.edit { it[Keys.DATA_USAGE_LIMIT_ENABLED] = enabled }
     }
 
     suspend fun setDataUsageLimitPeriod(period: DataUsageLimitPeriod) {
-        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_PERIOD] = period.name }
+        dataStore.edit { it[Keys.DATA_USAGE_LIMIT_PERIOD] = period.name }
     }
 
     suspend fun setDataUsageLimitBytes(bytes: Long) {
-        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_BYTES] = bytes.coerceAtLeast(0L) }
+        dataStore.edit { it[Keys.DATA_USAGE_LIMIT_BYTES] = bytes.coerceAtLeast(0L) }
     }
 
     suspend fun setDataUsageLimitNotifiedPeriod(periodKey: String) {
-        context.firewallDataStore.edit { it[Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED] = periodKey }
+        dataStore.edit { it[Keys.DATA_USAGE_LIMIT_LAST_NOTIFIED] = periodKey }
     }
 
     suspend fun setDataSpikeAlertsEnabled(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.DATA_SPIKE_ALERTS_ENABLED] = enabled }
+        dataStore.edit { it[Keys.DATA_SPIKE_ALERTS_ENABLED] = enabled }
     }
 
     suspend fun setDataSpikeThresholdMb(thresholdMb: Int) {
-        context.firewallDataStore.edit {
+        dataStore.edit {
             it[Keys.DATA_SPIKE_THRESHOLD_MB] = thresholdMb.coerceIn(1, 100_000)
         }
     }
@@ -766,7 +779,7 @@ class FirewallPreferences(private val context: Context) {
     suspend fun setWifiProfile(ssid: String, blockWifi: Boolean) {
         val clean = ssid.trim()
         if (clean.isEmpty()) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val others = parseWifiProfiles(prefs[Keys.WIFI_PROFILES])
                 .filterNot { it.ssid.equals(clean, ignoreCase = true) }
             val next = others + WifiProfile(
@@ -789,7 +802,7 @@ class FirewallPreferences(private val context: Context) {
     /** Records which SSID's profile owns the current global Wi-Fi lock (empty = not profile-owned). */
     suspend fun setWifiProfileLockSsid(ssid: String) {
         val clean = ssid.trim()
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             if (clean.isEmpty()) prefs.remove(Keys.WIFI_PROFILE_LOCK_SSID)
             else prefs[Keys.WIFI_PROFILE_LOCK_SSID] = clean
         }
@@ -801,7 +814,7 @@ class FirewallPreferences(private val context: Context) {
      */
     suspend fun setWifiProfileSuppressedSsid(ssid: String) {
         val clean = ssid.trim()
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             if (clean.isEmpty()) prefs.remove(Keys.WIFI_PROFILE_SUPPRESSED_SSID)
             else prefs[Keys.WIFI_PROFILE_SUPPRESSED_SSID] = clean
         }
@@ -810,7 +823,7 @@ class FirewallPreferences(private val context: Context) {
     suspend fun removeWifiProfile(ssid: String) {
         val clean = ssid.trim()
         if (clean.isEmpty()) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val remaining = parseWifiProfiles(prefs[Keys.WIFI_PROFILES])
                 .filterNot { it.ssid.equals(clean, ignoreCase = true) }
             prefs[Keys.WIFI_PROFILES] = remaining.mapNotNull { profile ->
@@ -842,7 +855,7 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun setDnsTransportMode(mode: DnsTransportMode) {
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.DNS_TRANSPORT_MODE] = mode.name
             if (mode == DnsTransportMode.DOH_WITH_FALLBACK) {
                 prefs[Keys.USE_DOH_UPSTREAM] = true
@@ -850,14 +863,14 @@ class FirewallPreferences(private val context: Context) {
         }
     }
 
-    val observedWifiFlow: Flow<List<SavedWifiNetworkInfo>> = context.firewallDataStore.data.map { prefs ->
+    val observedWifiFlow: Flow<List<SavedWifiNetworkInfo>> = dataStore.data.map { prefs ->
         parseObservedWifi(prefs[Keys.SAVED_WIFI_OBSERVED_SET])
     }
 
     suspend fun recordObservedWifi(network: SavedWifiNetworkInfo) {
         val cleanSsid = network.ssid.trim()
         if (cleanSsid.isEmpty() || cleanSsid.equals("<unknown ssid>", ignoreCase = true)) return
-        context.firewallDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = parseObservedWifi(prefs[Keys.SAVED_WIFI_OBSERVED_SET])
                 .filterNot { it.ssid.equals(cleanSsid, ignoreCase = true) }
             val updated = (listOf(network.copy(ssid = cleanSsid, isSavedOnDevice = true)) + current)
@@ -868,19 +881,29 @@ class FirewallPreferences(private val context: Context) {
     }
 
     suspend fun clearObservedWifi() {
-        context.firewallDataStore.edit { it.remove(Keys.SAVED_WIFI_OBSERVED_SET) }
+        dataStore.edit { it.remove(Keys.SAVED_WIFI_OBSERVED_SET) }
     }
 
     suspend fun setExcludeFromRecents(enabled: Boolean) {
-        context.firewallDataStore.edit { it[Keys.EXCLUDE_FROM_RECENTS] = enabled }
+        dataStore.edit { it[Keys.EXCLUDE_FROM_RECENTS] = enabled }
     }
 
     /** Whole-store snapshot used by encrypted backups. */
     suspend fun exportRawSnapshot(): Map<String, String> =
-        DataStoreBackupCodec.encode(context.firewallDataStore.data.first())
+        DataStoreBackupCodec.encode(dataStore.data.first())
 
     suspend fun importRawSnapshot(values: Map<String, String>) {
-        context.firewallDataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
+        dataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
+    }
+
+    /** Replaces the whole store with [values] in one atomic edit; see branch docs. */
+    suspend fun restoreRawSnapshot(values: Map<String, String>) {
+        // Recovery already holds SettingsWriteLock, including across the NonCancellable restore block,
+        // so this must use the underlying store instead of re-entering the lock.
+        rawDataStore.edit { prefs ->
+            prefs.clear()
+            DataStoreBackupCodec.apply(prefs, values)
+        }
     }
 
     /** Plain-JSON settings export: everything except keys that identify this device's clients. */
@@ -890,10 +913,16 @@ class FirewallPreferences(private val context: Context) {
     /** Applies a plain-JSON settings import, keeping device-local identity keys untouched. */
     suspend fun importSettingsSnapshot(values: Map<String, String>) {
         val filtered = values.filterKeys { it !in PERSONAL_KEYS_EXCLUDED_FROM_EXPORT }
-        context.firewallDataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, filtered) }
+        dataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, filtered) }
     }
 
     companion object {
+        /** Tests can inject an isolated store; production keeps the app-wide delegate. */
+        internal fun withDataStore(
+            context: Context,
+            dataStore: DataStore<Preferences>
+        ): FirewallPreferences = FirewallPreferences(context, dataStore)
+
         /**
          * Hotspot/Wi-Fi identity data. It is part of the DataStore file that auto-backup carries,
          * so the plain-JSON settings export must never contain it.

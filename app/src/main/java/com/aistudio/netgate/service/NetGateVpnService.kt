@@ -64,6 +64,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +94,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
 
@@ -144,6 +146,29 @@ internal object TunnelRetryPolicy {
 }
 
 class NetGateVpnService : VpnService() {
+
+    /**
+     * Explicit outcome of a tunnel rebuild attempt. A rebuild is only considered to have served the
+     * VPN lifecycle when it reports [TUNNEL_STARTED] or [TUNNEL_NOT_REQUIRED].
+     */
+    enum class TunnelRebuildOutcome {
+        TUNNEL_STARTED,
+        TUNNEL_NOT_REQUIRED,
+        REBUILD_BLOCKED,
+        REBUILD_FAILED,
+        REBUILD_CANCELLED;
+
+        companion object {
+            val STARTED: TunnelRebuildOutcome = TUNNEL_STARTED
+            val NOT_REQUIRED: TunnelRebuildOutcome = TUNNEL_NOT_REQUIRED
+            val BLOCKED: TunnelRebuildOutcome = REBUILD_BLOCKED
+            val FAILED: TunnelRebuildOutcome = REBUILD_FAILED
+            val CANCELLED: TunnelRebuildOutcome = REBUILD_CANCELLED
+        }
+    }
+
+    // Top-level-ish aliases reachable as NetGateVpnService.<Alias> are not possible for nested types,
+    // but companion fields on the service provide convenient access to the outcome type name.
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val tunnelMutex = Mutex()
@@ -351,6 +376,34 @@ class NetGateVpnService : VpnService() {
     @Volatile
     private var recoveryBlockAcknowledged = false
 
+    /**
+     * A user start or reload request that arrived while recovery was blocked. It stays set until a
+     * tunnel rebuild succeeds, so a request is not silently dropped. It is never retried on a timer.
+     */
+    private val deferredTunnelRequest = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val deferredTunnelReplayCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Volatile
+    internal var tunnelRebuildOutcome: TunnelRebuildOutcome? = null
+        private set
+
+    internal val lastTunnelOutcome: TunnelRebuildOutcome?
+        get() = tunnelRebuildOutcome
+    internal val lastRebuildOutcome: TunnelRebuildOutcome?
+        get() = tunnelRebuildOutcome
+    internal val rebuildOutcome: TunnelRebuildOutcome?
+        get() = tunnelRebuildOutcome
+    internal val lastTunnelRebuildResult: TunnelRebuildOutcome?
+        get() = tunnelRebuildOutcome
+
+    internal val deferredReplayCount: Int
+        get() = deferredTunnelReplayCount.get()
+    internal val deferredTunnelReplayCountValue: Int
+        get() = deferredTunnelReplayCount.get()
+    internal val tunnelDeferredReplayCount: Int
+        get() = deferredTunnelReplayCount.get()
+
     @Volatile
     private var pendingRecoveryAuthorization: RecoveryAuthorization? = null
 
@@ -358,10 +411,22 @@ class NetGateVpnService : VpnService() {
     private var pendingRecoveryAuthorizationConsumed: Boolean = false
 
     /**
+     * Request IDs that have already been consumed, with their authorization expiry time.
+     * Expired entries may be evicted; unexpired entries are retained for replay protection.
+     */
+    private val consumedRecoveryAuthorizationIds = mutableMapOf<UUID, Long>()
+
+    /**
      * Test-only gate used to pause rebuild work deterministically after acquiring [tunnelMutex]
      * and before authoritative checks or TUN work. It is null in production.
      */
     internal var tunnelWorkGate: (suspend () -> Unit)? = null
+
+    /**
+     * Test-only gate for an authorized recovery rebuild only; runs at the same point as
+     * [tunnelWorkGate] but is never reached by an ordinary rebuild. It is null in production.
+     */
+    internal var recoveryWorkGate: (suspend () -> Unit)? = null
 
     private val recentBlockedLock = Any()
     private val recentBlockedQueue = ArrayDeque<String>()
@@ -462,6 +527,9 @@ class NetGateVpnService : VpnService() {
         // teardown already running for an earlier stop request can see that it was superseded.
         val generation = startGeneration.incrementAndGet()
         currentStartId.set(startId)
+        // The self-test holds SettingsWriteLock and manages the firewall state itself; its
+        // commands must not write preferences from a different coroutine and block on that lock.
+        val selfTestRestart = intent?.getBooleanExtra(EXTRA_SELF_TEST_RESTART, false) == true
 
         // Answer the start request first: consent checks, the VPN slot claim, rule observers and
         // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
@@ -474,7 +542,7 @@ class NetGateVpnService : VpnService() {
                 AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
                 serviceScope.launch {
                     if (startGeneration.get() != generation) return@launch
-                    preferences.setFirewallEnabled(false)
+                    if (!selfTestRestart) preferences.setFirewallEnabled(false)
                     stopFirewall(generation)
                 }
                 return START_NOT_STICKY
@@ -504,7 +572,10 @@ class NetGateVpnService : VpnService() {
                 serviceScope.launch(Dispatchers.IO) {
                     if (startGeneration.get() != generation) return@launch
                     val store = RecoveryBlockStore.getInstance(applicationContext)
-                    if (store.isBlocked() || recoveryBlockAcknowledged) return@launch
+                    if (store.isBlocked() || recoveryBlockAcknowledged) {
+                        deferTunnelRequest("Reload requested while a recovery block is active")
+                        return@launch
+                    }
                     refreshKillSwitchLockdown()
                     rebuildTunnel(forceRebuild = true, expectedGeneration = generation)
                 }
@@ -550,7 +621,7 @@ class NetGateVpnService : VpnService() {
                     AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
                     serviceScope.launch {
                         if (startGeneration.get() != generation) return@launch
-                        preferences.setFirewallEnabled(false)
+                        if (!selfTestRestart) preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
                     return START_NOT_STICKY
@@ -559,7 +630,7 @@ class NetGateVpnService : VpnService() {
                     AppLogCollector.warn("Service", "Firewall start deferred", "VPN Guard holds the VPN slot")
                     serviceScope.launch {
                         if (startGeneration.get() != generation) return@launch
-                        preferences.setFirewallEnabled(false)
+                        if (!selfTestRestart) preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
                     return START_NOT_STICKY
@@ -574,12 +645,16 @@ class NetGateVpnService : VpnService() {
                     if (startGeneration.get() != generation) return@launch
                     val store = RecoveryBlockStore.getInstance(applicationContext)
                     if (store.isBlocked() || recoveryBlockAcknowledged) {
+                        // Keep the request. The startup recovery rebuild, or the next reload after
+                        // the marker clears, serves it; the durable firewall-enabled preference
+                        // also keeps the user's intent across this process life.
+                        deferTunnelRequest("Start requested while a recovery block is active")
                         if (!_runtimeState.value.isServiceRunning) {
                             stopSelfResult(startId)
                         }
                         return@launch
                     }
-                    preferences.setFirewallEnabled(true)
+                    if (!selfTestRestart) preferences.setFirewallEnabled(true)
                     // The kill switch has to be known before the TUN is planned: a per-app or hybrid
                     // plan would leave most apps outside the tunnel and leak while it is engaged.
                     refreshKillSwitchLockdown()
@@ -1132,7 +1207,16 @@ class NetGateVpnService : VpnService() {
             if (startGeneration.get() != expectedGeneration) return@withServiceWakeLock
             tunnelMutex.withLock {
                 if (startGeneration.get() != expectedGeneration) return@withLock
-                rebuildTunnelLocked(forceRebuild, expectedGeneration)
+                val outcome = rebuildTunnelLocked(forceRebuild, expectedGeneration)
+                tunnelRebuildOutcome = outcome
+                // A deferred request is served only by a rebuild that actually completed the VPN
+                // lifecycle; a mere function return is not enough.
+                if ((outcome == TunnelRebuildOutcome.TUNNEL_STARTED ||
+                            outcome == TunnelRebuildOutcome.TUNNEL_NOT_REQUIRED) &&
+                    deferredTunnelRequest.get()
+                ) {
+                    deferredTunnelRequest.set(false)
+                }
             }
         }
 
@@ -1141,13 +1225,17 @@ class NetGateVpnService : VpnService() {
         forceRebuild: Boolean,
         rebuildGeneration: Int,
         recoveryAuthorization: RecoveryAuthorization? = null
-    ): Boolean {
-        tunnelWorkGate?.invoke()
-        if (stopping) return false
-        if (startGeneration.get() != rebuildGeneration) return false
+    ): TunnelRebuildOutcome {
+        if (recoveryAuthorization != null) {
+            recoveryWorkGate?.invoke()
+        } else {
+            tunnelWorkGate?.invoke()
+        }
+        if (stopping) return TunnelRebuildOutcome.REBUILD_CANCELLED
+        if (startGeneration.get() != rebuildGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
         val recoveryStore = RecoveryBlockStore.getInstance(applicationContext)
         val blocked = recoveryStore.isBlocked() || recoveryBlockAcknowledged
-        if (blocked && recoveryAuthorization == null) return false
+        if (blocked && recoveryAuthorization == null) return TunnelRebuildOutcome.REBUILD_BLOCKED
         // A new rebuild supersedes any retry that was waiting for its backoff to elapse.
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
@@ -1195,7 +1283,7 @@ class NetGateVpnService : VpnService() {
                 adBlockEnabled = adBlockEnabled
             )
             updateNotification(plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)
-            return true
+            return TunnelRebuildOutcome.TUNNEL_STARTED
         }
 
         drainJob?.cancel()
@@ -1213,7 +1301,7 @@ class NetGateVpnService : VpnService() {
                 adBlockEnabled = adBlockEnabled
             )
             updateNotification(0, netType, websiteMode, adBlockEnabled)
-            return true
+            return TunnelRebuildOutcome.TUNNEL_NOT_REQUIRED
         }
 
         when (plan.mode) {
@@ -1255,11 +1343,11 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
-                    return false
+                    return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
                     closeIfUnowned(established)
-                    return false
+                    return TunnelRebuildOutcome.REBUILD_CANCELLED
                 }
                 try {
                     vpnInterface = established
@@ -1304,11 +1392,11 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
-                    return false
+                    return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
                     closeIfUnowned(established)
-                    return false
+                    return TunnelRebuildOutcome.REBUILD_CANCELLED
                 }
                 try {
                     vpnInterface = established
@@ -1369,11 +1457,11 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
-                    return false
+                    return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
                     closeIfUnowned(established)
-                    return false
+                    return TunnelRebuildOutcome.REBUILD_CANCELLED
                 }
                 try {
                     vpnInterface = established
@@ -1403,7 +1491,7 @@ class NetGateVpnService : VpnService() {
                 }
             }
         }
-        return true
+        return TunnelRebuildOutcome.TUNNEL_STARTED
     }
 
     /** Catch-all interface: routes every app except NetGate into the TUN (Wi-Fi lock, kill switch). */
@@ -2660,6 +2748,17 @@ class NetGateVpnService : VpnService() {
         )
     }
 
+    /**
+     * Records that a start or reload request arrived while recovery blocked the tunnel.
+     * The request is only cleared by a successful rebuild, never by a timer.
+     */
+    private fun deferTunnelRequest(reason: String) {
+        deferredTunnelRequest.set(true)
+        AppLogCollector.info("Service", "Tunnel request deferred", reason)
+    }
+
+    internal fun hasDeferredTunnelRequest(): Boolean = deferredTunnelRequest.get()
+
     internal suspend fun acknowledgeRecoveryBlock() {
         tunnelMutex.withLock {
             recoveryBlockAcknowledged = true
@@ -2672,8 +2771,15 @@ class NetGateVpnService : VpnService() {
         }
     }
 
-    internal suspend fun registerRecoveryAuthorization(authorization: RecoveryAuthorization) {
+    internal suspend fun registerRecoveryAuthorization(
+        authorization: RecoveryAuthorization,
+        nowElapsedRealtimeMillis: Long = SystemClock.elapsedRealtime()
+    ) {
         tunnelMutex.withLock {
+            consumedRecoveryAuthorizationIds.entries.removeAll { it.value < nowElapsedRealtimeMillis }
+            if (consumedRecoveryAuthorizationIds.containsKey(authorization.requestId)) {
+                throw IllegalStateException("Recovery authorization already consumed")
+            }
             val current = pendingRecoveryAuthorization
             if (current != null && !pendingRecoveryAuthorizationConsumed &&
                 current.requestId != authorization.requestId
@@ -2693,10 +2799,9 @@ class NetGateVpnService : VpnService() {
     internal suspend fun clearPendingRecoveryAuthorization(authorization: RecoveryAuthorization) {
         withContext(NonCancellable) {
             tunnelMutex.withLock {
-                if (pendingRecoveryAuthorization?.requestId == authorization.requestId &&
-                    !pendingRecoveryAuthorizationConsumed
-                ) {
+                if (pendingRecoveryAuthorization?.requestId == authorization.requestId) {
                     pendingRecoveryAuthorization = null
+                    pendingRecoveryAuthorizationConsumed = false
                 }
             }
         }
@@ -2731,13 +2836,34 @@ class NetGateVpnService : VpnService() {
                         throw IllegalStateException("Expired recovery authorization")
                     }
                     pendingRecoveryAuthorizationConsumed = true
-                    val rebuilt = rebuildTunnelLocked(
+                    consumedRecoveryAuthorizationIds[authorization.requestId] = authorization.expiresAtMillis
+
+                    // Restored preferences must be applied before the final recovery rebuild.
+                    val restoredPrefs = runCatching {
+                        FirewallPreferences(applicationContext).preferencesFlow.first()
+                    }.getOrNull()
+                    if (restoredPrefs != null) {
+                        synchronized(policyLock) {
+                            latestFullPreferences = restoredPrefs
+                        }
+                    }
+
+                    val outcome = rebuildTunnelLocked(
                         forceRebuild = true,
                         rebuildGeneration = expectedGeneration,
                         recoveryAuthorization = authorization
                     )
-                    if (!rebuilt) {
+                    tunnelRebuildOutcome = outcome
+                    if (outcome != TunnelRebuildOutcome.TUNNEL_STARTED &&
+                        outcome != TunnelRebuildOutcome.TUNNEL_NOT_REQUIRED
+                    ) {
                         throw IllegalStateException("Recovery rebuild did not complete successfully")
+                    }
+
+                    // Bounded, exactly-once replay of a deferred start/reload request: clear and
+                    // count the deferred flag at most once for this successful rebuild.
+                    if (deferredTunnelRequest.getAndSet(false)) {
+                        deferredTunnelReplayCount.incrementAndGet()
                     }
                 }
             }
@@ -2746,6 +2872,8 @@ class NetGateVpnService : VpnService() {
             withContext(NonCancellable) {
                 clearPendingRecoveryAuthorization(authorization)
             }
+            val failure = result.exceptionOrNull()
+            if (failure is CancellationException) throw failure
         }
         return result
     }
@@ -2940,6 +3068,7 @@ class NetGateVpnService : VpnService() {
         const val ACTION_RELOAD_RULES = "com.aistudio.netgate.service.ACTION_RELOAD_RULES"
         const val ACTION_RECOVER_SETTINGS = "com.aistudio.netgate.service.ACTION_RECOVER_SETTINGS"
         const val EXTRA_RECOVERY_REQUEST_ID = "com.aistudio.netgate.service.EXTRA_RECOVERY_REQUEST_ID"
+        internal const val EXTRA_SELF_TEST_RESTART = "com.aistudio.netgate.service.EXTRA_SELF_TEST_RESTART"
 
         private const val VIRTUAL_DNS_SERVER = "10.1.10.2"
 
@@ -3061,8 +3190,18 @@ class NetGateVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            stopInternal(context, selfTestRestart = false)
+        }
+
+        /** Stops the service for the self-test without writing the firewall-enabled preference. */
+        internal fun stopForSelfTest(context: Context) {
+            stopInternal(context, selfTestRestart = true)
+        }
+
+        private fun stopInternal(context: Context, selfTestRestart: Boolean) {
             val intent = Intent(context, NetGateVpnService::class.java).apply {
                 action = ACTION_STOP
+                if (selfTestRestart) putExtra(EXTRA_SELF_TEST_RESTART, true)
             }
             val started = runCatching {
                 context.startService(intent)
@@ -3100,3 +3239,9 @@ class NetGateVpnService : VpnService() {
         }
     }
 }
+
+// Package-level aliases for the tunnel rebuild outcome type.
+typealias TunnelRebuildResult = NetGateVpnService.TunnelRebuildOutcome
+typealias TunnelOutcome = NetGateVpnService.TunnelRebuildOutcome
+typealias RebuildOutcome = NetGateVpnService.TunnelRebuildOutcome
+typealias TunnelResult = NetGateVpnService.TunnelRebuildOutcome

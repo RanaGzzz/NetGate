@@ -2,17 +2,24 @@ package com.aistudio.netgate.service.backup
 
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
+import com.aistudio.netgate.data.local.AppTimerEntity
+import com.aistudio.netgate.data.local.VpnGuardProfileEntity
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * A durable snapshot of the settings state that existed immediately before an import.
  *
  * The snapshot is stored only in app-private storage that is excluded from Android Auto Backup.
  * It is kept until recovery or an explicit successful import confirms that it is no longer needed.
+ *
+ * Schema 1 covers app rules, website rules, ad filter lists and [com.aistudio.netgate.data.local.FirewallPreferences].
+ * Schema 2 adds app timers, VPN Guard profiles and [com.aistudio.netgate.data.local.AdvancedPreferences],
+ * so a full encrypted backup import can be rolled back completely.
  */
 data class SettingsRecoverySnapshot(
     val schemaVersion: Int = SettingsRecoverySnapshotCodec.SCHEMA_VERSION,
@@ -20,8 +27,18 @@ data class SettingsRecoverySnapshot(
     val appRules: List<AppNetworkRuleEntity>,
     val websiteRules: List<WebsiteRuleEntity>,
     val adFilterLists: List<AdFilterListEntity>,
-    val preferences: Map<String, String>
-)
+    val preferences: Map<String, String>,
+    val timers: List<AppTimerEntity> = emptyList(),
+    val vpnProfiles: List<VpnGuardProfileEntity> = emptyList(),
+    val advancedPreferences: Map<String, String>? = null
+) {
+    /**
+     * True when this snapshot describes every store a backup import can change.
+     * Schema 1 snapshots do not, so recovery must leave the extra tables untouched.
+     */
+    val includesExtendedStores: Boolean
+        get() = schemaVersion >= 2
+}
 
 /**
  * Serializes and validates a [SettingsRecoverySnapshot].
@@ -32,7 +49,7 @@ data class SettingsRecoverySnapshot(
 object SettingsRecoverySnapshotCodec {
 
     const val FORMAT = "netgate_settings_recovery"
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
     const val MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024
 
     fun encode(snapshot: SettingsRecoverySnapshot): String {
@@ -120,6 +137,72 @@ object SettingsRecoverySnapshotCodec {
             prefsObj.put(name, value)
         }
         root.put("preferences", prefsObj)
+
+        val seenTimerPackages = HashSet<String>()
+        val timerArr = JSONArray()
+        for (timer in snapshot.timers) {
+            require(timer.packageName.isNotBlank()) { "App timer package name is blank" }
+            require(timer.packageName !in seenTimerPackages) {
+                "Duplicate app timer: ${timer.packageName}"
+            }
+            seenTimerPackages += timer.packageName
+            require(timer.durationMillis >= 0L) { "App timer duration is invalid: ${timer.packageName}" }
+            require(timer.expiresAtMillis >= 0L) { "App timer expiry is invalid: ${timer.packageName}" }
+            require(timer.createdAtMillis >= 0L) { "App timer creation time is invalid: ${timer.packageName}" }
+            timerArr.put(
+                JSONObject()
+                    .put("packageName", timer.packageName)
+                    .put("blockWifiOnExpire", timer.blockWifiOnExpire)
+                    .put("blockMobileDataOnExpire", timer.blockMobileDataOnExpire)
+                    .put("durationMillis", timer.durationMillis)
+                    .put("expiresAtMillis", timer.expiresAtMillis)
+                    .put("createdAtMillis", timer.createdAtMillis)
+            )
+        }
+        root.put("timers", timerArr)
+
+        val seenProfileIds = HashSet<String>()
+        val profileArr = JSONArray()
+        for (profile in snapshot.vpnProfiles) {
+            require(profile.id.isNotBlank()) { "VPN profile id is blank" }
+            require(profile.id !in seenProfileIds) { "Duplicate VPN profile: ${profile.id}" }
+            seenProfileIds += profile.id
+            require(profile.mtu >= 0) { "VPN profile MTU is invalid: ${profile.id}" }
+            require(profile.createdAt >= 0L) { "VPN profile creation time is invalid: ${profile.id}" }
+            require(profile.lastConnectedAt >= 0L) { "VPN profile last connection time is invalid: ${profile.id}" }
+            profileArr.put(
+                JSONObject()
+                    .put("id", profile.id)
+                    .put("name", profile.name)
+                    .put("providerType", profile.providerType)
+                    .put("rawConfig", profile.rawConfig)
+                    .put("endpointHost", profile.endpointHost)
+                    .put("interfaceAddresses", profile.interfaceAddresses)
+                    .put("dnsServers", profile.dnsServers)
+                    .put("mtu", profile.mtu)
+                    .put("routingMode", profile.routingMode)
+                    .put("targetPackagesCsv", profile.targetPackagesCsv)
+                    .put("createdAt", profile.createdAt)
+                    .put("lastConnectedAt", profile.lastConnectedAt)
+            )
+        }
+        root.put("vpnProfiles", profileArr)
+
+        val advanced = snapshot.advancedPreferences
+        if (advanced == null) {
+            root.put("advancedPreferences", JSONObject.NULL)
+        } else {
+            val seenAdvancedNames = HashSet<String>()
+            val advancedObj = JSONObject()
+            for ((name, value) in advanced) {
+                require(name.isNotBlank()) { "Advanced preference name is blank" }
+                require(name !in seenAdvancedNames) { "Duplicate advanced preference: $name" }
+                seenAdvancedNames += name
+                require(value.length >= 2) { "Advanced preference value is too short: $name" }
+                advancedObj.put(name, value)
+            }
+            root.put("advancedPreferences", advancedObj)
+        }
 
         val encoded = root.toString(2)
         require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES) {
@@ -233,14 +316,100 @@ object SettingsRecoverySnapshotCodec {
             preferences[name] = value
         }
 
+        val timers = if (version >= 2) decodeTimers(root) else emptyList()
+        val vpnProfiles = if (version >= 2) decodeVpnProfiles(root) else emptyList()
+        val advancedPreferences = if (version >= 2) decodeAdvancedPreferences(root) else null
+
         SettingsRecoverySnapshot(
             schemaVersion = version,
             createdAtMillis = createdAtMillis,
             appRules = appRules,
             websiteRules = websiteRules,
             adFilterLists = adFilterLists,
-            preferences = preferences
+            preferences = preferences,
+            timers = timers,
+            vpnProfiles = vpnProfiles,
+            advancedPreferences = advancedPreferences
         )
+    }
+
+    private fun decodeTimers(root: JSONObject): List<AppTimerEntity> {
+        val arr = root.getJSONArray("timers")
+        val seen = HashSet<String>()
+        val timers = ArrayList<AppTimerEntity>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val packageName = obj.getString("packageName").trim()
+            require(packageName.isNotBlank()) { "Snapshot app timer package name is blank" }
+            require(packageName !in seen) { "Duplicate app timer: $packageName" }
+            seen += packageName
+            val durationMillis = obj.getLong("durationMillis")
+            val expiresAtMillis = obj.getLong("expiresAtMillis")
+            val createdAtMillis = obj.getLong("createdAtMillis")
+            require(durationMillis >= 0L) { "Snapshot app timer duration is invalid" }
+            require(expiresAtMillis >= 0L) { "Snapshot app timer expiry is invalid" }
+            require(createdAtMillis >= 0L) { "Snapshot app timer creation time is invalid" }
+            timers += AppTimerEntity(
+                packageName = packageName,
+                blockWifiOnExpire = obj.getBoolean("blockWifiOnExpire"),
+                blockMobileDataOnExpire = obj.getBoolean("blockMobileDataOnExpire"),
+                durationMillis = durationMillis,
+                expiresAtMillis = expiresAtMillis,
+                createdAtMillis = createdAtMillis
+            )
+        }
+        return timers
+    }
+
+    private fun decodeVpnProfiles(root: JSONObject): List<VpnGuardProfileEntity> {
+        val arr = root.getJSONArray("vpnProfiles")
+        val seen = HashSet<String>()
+        val profiles = ArrayList<VpnGuardProfileEntity>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val id = obj.getString("id").trim()
+            require(id.isNotBlank()) { "Snapshot VPN profile id is blank" }
+            require(id !in seen) { "Duplicate VPN profile: $id" }
+            seen += id
+            val mtu = obj.getInt("mtu")
+            val createdAt = obj.getLong("createdAt")
+            val lastConnectedAt = obj.getLong("lastConnectedAt")
+            require(mtu >= 0) { "Snapshot VPN profile MTU is invalid" }
+            require(createdAt >= 0L) { "Snapshot VPN profile creation time is invalid" }
+            require(lastConnectedAt >= 0L) { "Snapshot VPN profile last connection time is invalid" }
+            profiles += VpnGuardProfileEntity(
+                id = id,
+                name = obj.getString("name"),
+                providerType = obj.getString("providerType"),
+                rawConfig = obj.getString("rawConfig"),
+                endpointHost = obj.getString("endpointHost"),
+                interfaceAddresses = obj.getString("interfaceAddresses"),
+                dnsServers = obj.getString("dnsServers"),
+                mtu = mtu,
+                routingMode = obj.getString("routingMode"),
+                targetPackagesCsv = obj.getString("targetPackagesCsv"),
+                createdAt = createdAt,
+                lastConnectedAt = lastConnectedAt
+            )
+        }
+        return profiles
+    }
+
+    private fun decodeAdvancedPreferences(root: JSONObject): Map<String, String>? {
+        if (!root.has("advancedPreferences") || root.isNull("advancedPreferences")) return null
+        val obj = root.getJSONObject("advancedPreferences")
+        val seen = HashSet<String>()
+        val values = LinkedHashMap<String, String>()
+        for (name in obj.keys()) {
+            require(name.isNotBlank()) { "Snapshot advanced preference name is blank" }
+            require(name !in seen) { "Duplicate advanced preference: $name" }
+            seen += name
+            val value = obj.get(name)
+            require(value is String) { "Snapshot advanced preference value must be a string: $name" }
+            require(value.length >= 2) { "Advanced preference value is too short: $name" }
+            values[name] = value
+        }
+        return values
     }
 
     private fun requireNoDuplicatePreferenceKeys(raw: String) {
@@ -248,7 +417,11 @@ object SettingsRecoverySnapshotCodec {
         reader.beginObject()
         while (reader.hasNext()) {
             val fieldName = reader.nextName()
-            if (fieldName == "preferences") {
+            if (fieldName == "preferences" || fieldName == "advancedPreferences") {
+                if (reader.peek() == android.util.JsonToken.NULL) {
+                    reader.skipValue()
+                    continue
+                }
                 reader.beginObject()
                 val seen = HashSet<String>()
                 while (reader.hasNext()) {
@@ -273,7 +446,11 @@ object SettingsRecoverySnapshotCodec {
  * The snapshot is never deleted by reads. It is removed only by [clear], which represents
  * an explicit successful recovery or import confirmation.
  */
-class SettingsRecoverySnapshotStore(private val context: android.content.Context) {
+class SettingsRecoverySnapshotStore(
+    private val context: android.content.Context,
+    private val fileSync: (java.io.FileDescriptor) -> Unit = { descriptor -> descriptor.sync() },
+    private val directorySync: (File) -> DirectorySyncOutcome = RecoveryFileDurability::syncDirectory
+) {
 
     private val directory: File = context.noBackupFilesDir
     private val snapshotFile: File = File(directory, "netgate_settings_recovery_snapshot.json")
@@ -295,6 +472,15 @@ class SettingsRecoverySnapshotStore(private val context: android.content.Context
         SettingsRecoverySnapshotCodec.decode(raw).getOrThrow()
     }
 
+    /**
+     * Writes the snapshot durably, then the pending marker.
+     *
+     * The file content is flushed and synced before the atomic rename, so a power loss cannot
+     * leave a renamed but empty snapshot behind. The parent directory is synced after the rename
+     * and again after the marker write; see [RecoveryFileDurability] for the platform limitation
+     * when the file system refuses directory synchronization. A failed snapshot write never writes
+     * the marker.
+     */
     fun writeSnapshot(snapshot: SettingsRecoverySnapshot): Result<Unit> = runCatching {
         val encoded = SettingsRecoverySnapshotCodec.encode(snapshot)
         val bytes = encoded.toByteArray(Charsets.UTF_8)
@@ -303,19 +489,46 @@ class SettingsRecoverySnapshotStore(private val context: android.content.Context
         }
 
         directory.mkdirs()
-        tempFile.writeText(encoded, Charsets.UTF_8)
-        if (tempFile.renameTo(snapshotFile)) {
-            // Keep the marker write separate so a failed marker write does not remove a snapshot.
-        } else {
-            tempFile.copyTo(snapshotFile, overwrite = true)
-            tempFile.delete()
+        tempFile.delete()
+
+        FileOutputStream(tempFile).use { output ->
+            output.write(bytes)
+            output.flush()
+            fileSync(output.fd)
         }
+
+        if (!tempFile.renameTo(snapshotFile)) {
+            // Some file systems refuse to replace an existing file with renameTo.
+            // Copy the synced bytes over the old snapshot and keep the temp file until it is safe.
+            FileOutputStream(snapshotFile).use { output ->
+                output.write(bytes)
+                output.flush()
+                fileSync(output.fd)
+            }
+            if (snapshotFile.length() != bytes.size.toLong()) {
+                tempFile.delete()
+                throw java.io.IOException("Settings recovery snapshot replacement failed")
+            }
+        }
+        tempFile.delete()
+
+        val written = snapshotFile.length()
+        require(written == bytes.size.toLong()) { "Settings recovery snapshot was truncated" }
+
+        if (directorySync(directory) == DirectorySyncOutcome.FAILED) {
+            throw java.io.IOException("Settings recovery snapshot directory synchronization failed")
+        }
+
         markerFile.writeText("1", Charsets.UTF_8)
+        if (directorySync(directory) == DirectorySyncOutcome.FAILED) {
+            throw java.io.IOException("Settings recovery snapshot directory synchronization failed")
+        }
     }
 
     fun clear() {
         runCatching { markerFile.delete() }
         runCatching { snapshotFile.delete() }
         runCatching { tempFile.delete() }
+        runCatching { directorySync(directory) }
     }
 }

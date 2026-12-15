@@ -27,6 +27,10 @@ private val Context.advancedDataStore: DataStore<Preferences> by preferencesData
  */
 class AdvancedPreferences(private val context: Context) {
 
+    private val dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> by lazy {
+        com.aistudio.netgate.data.local.LockedDataStore(context.advancedDataStore)
+    }
+
     private object Keys {
         val KILL_SWITCH_ENABLED = booleanPreferencesKey("kill_switch_enabled")
         val KILL_SWITCH_ENGAGED = booleanPreferencesKey("kill_switch_engaged")
@@ -66,32 +70,32 @@ class AdvancedPreferences(private val context: Context) {
     suspend fun snapshot(): AdvancedPreferencesState = flow.first()
 
     suspend fun setKillSwitchEnabled(enabled: Boolean) {
-        context.advancedDataStore.edit { it[Keys.KILL_SWITCH_ENABLED] = enabled }
+        dataStore.edit { it[Keys.KILL_SWITCH_ENABLED] = enabled }
     }
 
     suspend fun setKillSwitchEngaged(engaged: Boolean) {
-        context.advancedDataStore.edit { it[Keys.KILL_SWITCH_ENGAGED] = engaged }
+        dataStore.edit { it[Keys.KILL_SWITCH_ENGAGED] = engaged }
     }
 
     suspend fun setAutoReconnectEnabled(enabled: Boolean) {
-        context.advancedDataStore.edit { it[Keys.AUTO_RECONNECT_ENABLED] = enabled }
+        dataStore.edit { it[Keys.AUTO_RECONNECT_ENABLED] = enabled }
     }
 
     suspend fun setTrustedWifi(ssid: String, trusted: Boolean) {
         val clean = ssid.trim()
         if (clean.isEmpty()) return
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = prefs[Keys.TRUSTED_WIFI_SSIDS] ?: emptySet()
             prefs[Keys.TRUSTED_WIFI_SSIDS] = if (trusted) current + clean else current - clean
         }
     }
 
     suspend fun setAutoVpnOnUnknownWifi(enabled: Boolean) {
-        context.advancedDataStore.edit { it[Keys.AUTO_VPN_UNKNOWN_WIFI] = enabled }
+        dataStore.edit { it[Keys.AUTO_VPN_UNKNOWN_WIFI] = enabled }
     }
 
     suspend fun setLastAutoVpnProfileId(profileId: String?) {
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             if (profileId.isNullOrBlank()) {
                 prefs.remove(Keys.LAST_AUTO_VPN_PROFILE_ID)
             } else {
@@ -101,17 +105,17 @@ class AdvancedPreferences(private val context: Context) {
     }
 
     suspend fun setHotspotShareActiveTunnel(enabled: Boolean) {
-        context.advancedDataStore.edit { it[Keys.HOTSPOT_SHARE_ACTIVE_TUNNEL] = enabled }
+        dataStore.edit { it[Keys.HOTSPOT_SHARE_ACTIVE_TUNNEL] = enabled }
     }
 
     suspend fun setHotspotRequireApproval(enabled: Boolean) {
-        context.advancedDataStore.edit { it[Keys.HOTSPOT_REQUIRE_APPROVAL] = enabled }
+        dataStore.edit { it[Keys.HOTSPOT_REQUIRE_APPROVAL] = enabled }
     }
 
     suspend fun approveHotspotClient(clientIp: String) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.HOTSPOT_APPROVED_CLIENT_IPS] = (prefs[Keys.HOTSPOT_APPROVED_CLIENT_IPS] ?: emptySet()) + clean
             prefs[Keys.HOTSPOT_PENDING_CLIENT_IPS] = (prefs[Keys.HOTSPOT_PENDING_CLIENT_IPS] ?: emptySet()) - clean
         }
@@ -120,7 +124,7 @@ class AdvancedPreferences(private val context: Context) {
     suspend fun revokeHotspotClient(clientIp: String) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.HOTSPOT_APPROVED_CLIENT_IPS] = (prefs[Keys.HOTSPOT_APPROVED_CLIENT_IPS] ?: emptySet()) - clean
         }
     }
@@ -128,7 +132,7 @@ class AdvancedPreferences(private val context: Context) {
     suspend fun markHotspotClientPending(clientIp: String) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.HOTSPOT_PENDING_CLIENT_IPS] = (prefs[Keys.HOTSPOT_PENDING_CLIENT_IPS] ?: emptySet()) + clean
         }
     }
@@ -136,7 +140,7 @@ class AdvancedPreferences(private val context: Context) {
     suspend fun setHotspotClientProfile(clientIp: String, profile: HotspotFilterProfile) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val map = parseProfiles(prefs[Keys.HOTSPOT_CLIENT_PROFILES]).toMutableMap()
             map[clean] = profile
             prefs[Keys.HOTSPOT_CLIENT_PROFILES] = map.entries.map { "${it.key}|${it.value.name}" }.toSet()
@@ -146,7 +150,7 @@ class AdvancedPreferences(private val context: Context) {
     suspend fun setHotspotClientSpeedLimit(clientIp: String, bytesPerSec: Long) {
         val clean = clientIp.trim()
         if (clean.isEmpty()) return
-        context.advancedDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val map = parseSpeedLimits(prefs[Keys.HOTSPOT_CLIENT_SPEED_LIMITS]).toMutableMap()
             if (bytesPerSec <= 0L) map.remove(clean) else map[clean] = bytesPerSec
             prefs[Keys.HOTSPOT_CLIENT_SPEED_LIMITS] = map.entries.map { "${it.key}|${it.value}" }.toSet()
@@ -154,13 +158,13 @@ class AdvancedPreferences(private val context: Context) {
     }
 
     suspend fun setOtaManifestUrl(url: String) {
-        context.advancedDataStore.edit {
+        dataStore.edit {
             it[Keys.OTA_MANIFEST_URL] = url.trim().ifEmpty { OtaUpdateClient.DEFAULT_MANIFEST_URL }
         }
     }
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
-        context.advancedDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+        dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
     }
 
     /** Whole-store snapshot for encrypted backups. */
@@ -168,7 +172,15 @@ class AdvancedPreferences(private val context: Context) {
         DataStoreBackupCodec.encode(context.advancedDataStore.data.first())
 
     suspend fun importRawSnapshot(values: Map<String, String>) {
-        context.advancedDataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
+        dataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
+    }
+
+    /** Replaces the whole store with [values] in one atomic edit. */
+    suspend fun restoreRawSnapshot(values: Map<String, String>) {
+        context.advancedDataStore.edit { prefs ->
+            prefs.clear()
+            DataStoreBackupCodec.apply(prefs, values)
+        }
     }
 
     private fun parseProfiles(raw: Set<String>?): Map<String, HotspotFilterProfile> {
