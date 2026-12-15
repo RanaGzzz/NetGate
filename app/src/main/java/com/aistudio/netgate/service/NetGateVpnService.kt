@@ -527,6 +527,9 @@ class NetGateVpnService : VpnService() {
         // teardown already running for an earlier stop request can see that it was superseded.
         val generation = startGeneration.incrementAndGet()
         currentStartId.set(startId)
+        // The self-test holds SettingsWriteLock and manages the firewall state itself; its
+        // commands must not write preferences from a different coroutine and block on that lock.
+        val selfTestRestart = intent?.getBooleanExtra(EXTRA_SELF_TEST_RESTART, false) == true
 
         // Answer the start request first: consent checks, the VPN slot claim, rule observers and
         // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
@@ -539,7 +542,7 @@ class NetGateVpnService : VpnService() {
                 AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
                 serviceScope.launch {
                     if (startGeneration.get() != generation) return@launch
-                    preferences.setFirewallEnabled(false)
+                    if (!selfTestRestart) preferences.setFirewallEnabled(false)
                     stopFirewall(generation)
                 }
                 return START_NOT_STICKY
@@ -618,7 +621,7 @@ class NetGateVpnService : VpnService() {
                     AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
                     serviceScope.launch {
                         if (startGeneration.get() != generation) return@launch
-                        preferences.setFirewallEnabled(false)
+                        if (!selfTestRestart) preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
                     return START_NOT_STICKY
@@ -627,7 +630,7 @@ class NetGateVpnService : VpnService() {
                     AppLogCollector.warn("Service", "Firewall start deferred", "VPN Guard holds the VPN slot")
                     serviceScope.launch {
                         if (startGeneration.get() != generation) return@launch
-                        preferences.setFirewallEnabled(false)
+                        if (!selfTestRestart) preferences.setFirewallEnabled(false)
                         stopFirewall(generation)
                     }
                     return START_NOT_STICKY
@@ -651,7 +654,7 @@ class NetGateVpnService : VpnService() {
                         }
                         return@launch
                     }
-                    preferences.setFirewallEnabled(true)
+                    if (!selfTestRestart) preferences.setFirewallEnabled(true)
                     // The kill switch has to be known before the TUN is planned: a per-app or hybrid
                     // plan would leave most apps outside the tunnel and leak while it is engaged.
                     refreshKillSwitchLockdown()
@@ -3065,6 +3068,7 @@ class NetGateVpnService : VpnService() {
         const val ACTION_RELOAD_RULES = "com.aistudio.netgate.service.ACTION_RELOAD_RULES"
         const val ACTION_RECOVER_SETTINGS = "com.aistudio.netgate.service.ACTION_RECOVER_SETTINGS"
         const val EXTRA_RECOVERY_REQUEST_ID = "com.aistudio.netgate.service.EXTRA_RECOVERY_REQUEST_ID"
+        internal const val EXTRA_SELF_TEST_RESTART = "com.aistudio.netgate.service.EXTRA_SELF_TEST_RESTART"
 
         private const val VIRTUAL_DNS_SERVER = "10.1.10.2"
 
@@ -3186,8 +3190,18 @@ class NetGateVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            stopInternal(context, selfTestRestart = false)
+        }
+
+        /** Stops the service for the self-test without writing the firewall-enabled preference. */
+        internal fun stopForSelfTest(context: Context) {
+            stopInternal(context, selfTestRestart = true)
+        }
+
+        private fun stopInternal(context: Context, selfTestRestart: Boolean) {
             val intent = Intent(context, NetGateVpnService::class.java).apply {
                 action = ACTION_STOP
+                if (selfTestRestart) putExtra(EXTRA_SELF_TEST_RESTART, true)
             }
             val started = runCatching {
                 context.startService(intent)
