@@ -105,14 +105,16 @@ class RecoveryBlockStoreTest {
     }
 
     @Test
-    fun `write failure leaves state blocked`() {
+    fun `write failure with a conclusively absent marker clears the memory block`() {
         temp().mkdirs()
         File(temp(), "child").writeText("x")
         marker().delete()
         val store = store()
 
         assertTrue(store.activate().isFailure)
-        assertTrue(store.isBlocked())
+        assertFalse("no durable marker exists, so the memory block must not stick", store.inMemoryBlocked.get())
+        assertFalse(store.isBlocked())
+        temp().deleteRecursively()
     }
 
     @Test

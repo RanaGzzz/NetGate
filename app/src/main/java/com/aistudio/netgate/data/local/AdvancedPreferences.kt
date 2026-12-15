@@ -175,6 +175,14 @@ class AdvancedPreferences(private val context: Context) {
         dataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
     }
 
+    /** Replaces the whole store with [values] in one atomic edit. */
+    suspend fun restoreRawSnapshot(values: Map<String, String>) {
+        context.advancedDataStore.edit { prefs ->
+            prefs.clear()
+            DataStoreBackupCodec.apply(prefs, values)
+        }
+    }
+
     private fun parseProfiles(raw: Set<String>?): Map<String, HotspotFilterProfile> {
         if (raw.isNullOrEmpty()) return emptyMap()
         val out = LinkedHashMap<String, HotspotFilterProfile>()

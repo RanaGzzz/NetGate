@@ -896,6 +896,16 @@ class FirewallPreferences private constructor(
         dataStore.edit { prefs -> DataStoreBackupCodec.apply(prefs, values) }
     }
 
+    /** Replaces the whole store with [values] in one atomic edit; see branch docs. */
+    suspend fun restoreRawSnapshot(values: Map<String, String>) {
+        // Recovery already holds SettingsWriteLock, including across the NonCancellable restore block,
+        // so this must use the underlying store instead of re-entering the lock.
+        rawDataStore.edit { prefs ->
+            prefs.clear()
+            DataStoreBackupCodec.apply(prefs, values)
+        }
+    }
+
     /** Plain-JSON settings export: everything except keys that identify this device's clients. */
     suspend fun exportSettingsSnapshot(): Map<String, String> =
         exportRawSnapshot().filterKeys { it !in PERSONAL_KEYS_EXCLUDED_FROM_EXPORT }

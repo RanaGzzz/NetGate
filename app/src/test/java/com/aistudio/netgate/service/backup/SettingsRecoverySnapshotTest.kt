@@ -49,7 +49,7 @@ class SettingsRecoverySnapshotTest {
         val encoded = SettingsRecoverySnapshotCodec.encode(snapshot())
         val decoded = SettingsRecoverySnapshotCodec.decode(encoded).getOrThrow()
 
-        assertEquals(1, decoded.schemaVersion)
+        assertEquals(SettingsRecoverySnapshotCodec.SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(42L, decoded.createdAtMillis)
         assertEquals(appRules, decoded.appRules)
         assertEquals(websiteRules, decoded.websiteRules)
@@ -245,5 +245,60 @@ class SettingsRecoverySnapshotTest {
         assertTrue(java.io.File(dir, "netgate_settings_recovery_snapshot.json").exists())
 
         store.clear()
+    }
+
+    @Test
+    fun `extended stores round trip and schema 1 snapshots stay readable`() {
+        val extended = snapshot().copy(
+            timers = listOf(
+                com.aistudio.netgate.data.local.AppTimerEntity(
+                    packageName = "com.example.timed",
+                    blockWifiOnExpire = true,
+                    blockMobileDataOnExpire = false,
+                    durationMillis = 60_000L,
+                    expiresAtMillis = 1_000L,
+                    createdAtMillis = 500L
+                )
+            ),
+            vpnProfiles = listOf(
+                com.aistudio.netgate.data.local.VpnGuardProfileEntity(
+                    id = "profile-1",
+                    name = "Home",
+                    providerType = "CUSTOM_WIREGUARD",
+                    rawConfig = "[Interface]\nPrivateKey = test",
+                    endpointHost = "vpn.example.com:51820",
+                    interfaceAddresses = "10.0.0.2/32",
+                    dnsServers = "1.1.1.1",
+                    mtu = 1420,
+                    routingMode = "WHOLE_SYSTEM",
+                    targetPackagesCsv = "",
+                    createdAt = 1L,
+                    lastConnectedAt = 2L
+                )
+            ),
+            advancedPreferences = mapOf("kill_switch_enabled" to "b:true")
+        )
+
+        val decoded = SettingsRecoverySnapshotCodec.decode(
+            SettingsRecoverySnapshotCodec.encode(extended)
+        ).getOrThrow()
+
+        assertEquals(extended.timers, decoded.timers)
+        assertEquals(extended.vpnProfiles, decoded.vpnProfiles)
+        assertEquals(extended.advancedPreferences, decoded.advancedPreferences)
+        assertEquals(extended.preferences, decoded.preferences)
+
+        val legacy = org.json.JSONObject(SettingsRecoverySnapshotCodec.encode(snapshot())).apply {
+            put("schemaVersion", 1)
+            remove("timers")
+            remove("vpnProfiles")
+            remove("advancedPreferences")
+        }
+        val legacyDecoded = SettingsRecoverySnapshotCodec.decode(legacy.toString()).getOrThrow()
+        assertEquals(1, legacyDecoded.schemaVersion)
+        assertTrue(legacyDecoded.timers.isEmpty())
+        assertTrue(legacyDecoded.vpnProfiles.isEmpty())
+        assertEquals(null, legacyDecoded.advancedPreferences)
+        assertFalse(legacyDecoded.includesExtendedStores)
     }
 }

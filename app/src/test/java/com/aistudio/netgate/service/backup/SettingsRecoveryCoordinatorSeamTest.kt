@@ -441,6 +441,8 @@ class SettingsRecoveryCoordinatorSeamTest {
         var dataStoreResult: Result<Unit> = Result.success(Unit)
         var serviceResult: Result<Unit> = Result.success(Unit)
         var clearResult: Result<Unit> = Result.success(Unit)
+        var writeResult: Result<Unit> = Result.success(Unit)
+        var capturedSnapshot: SettingsRecoverySnapshot = snapshot()
 
         override fun isMarkerBlocked(): Boolean {
             events += "marker.blocked"
@@ -468,6 +470,17 @@ class SettingsRecoveryCoordinatorSeamTest {
         override fun clearSnapshot() {
             events += "snapshot.clear"
             snapshotPresent = false
+        }
+
+        override fun writeSnapshot(snapshot: SettingsRecoverySnapshot): Result<Unit> {
+            events += "snapshot.write"
+            if (writeResult.isSuccess) snapshotPresent = true
+            return writeResult
+        }
+
+        override suspend fun captureSnapshot(): Result<SettingsRecoverySnapshot> {
+            events += "snapshot.capture"
+            return Result.success(capturedSnapshot)
         }
 
         override suspend fun restoreRoom(snapshot: SettingsRecoverySnapshot): Result<Unit> {

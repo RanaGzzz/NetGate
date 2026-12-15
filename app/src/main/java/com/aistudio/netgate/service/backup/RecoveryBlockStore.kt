@@ -128,9 +128,8 @@ class RecoveryBlockStore internal constructor(
 
                 inMemoryBlocked.set(true)
             } catch (throwable: Throwable) {
-                // Preserve current-main fail-closed behavior: any activation failure leaves
-                // the store blocked. (Durability refinement deferred to a later stage.)
-                inMemoryBlocked.set(true)
+                // Fail closed unless the absence of a durable marker is conclusive.
+                inMemoryBlocked.set(!durableMarkerConclusivelyAbsent())
                 throw throwable
             }
         } finally {
@@ -177,6 +176,23 @@ class RecoveryBlockStore internal constructor(
             if (throwable is kotlinx.coroutines.CancellationException) throw throwable
         }
         return result
+    }
+
+    /**
+     * True only when the directory is readable and the marker file is definitively absent.
+     *
+     * A missing directory also counts as absent: activation is the only writer, and it failed.
+     * Any exception, unreadable directory or present marker reports false so the caller stays
+     * blocked.
+     */
+    private fun durableMarkerConclusivelyAbsent(): Boolean {
+        return try {
+            if (!directory.exists()) return true
+            if (!directory.isDirectory || !directory.canRead()) return false
+            !markerFile.exists()
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun computeFileBlocked(): Boolean {
