@@ -1,5 +1,7 @@
 package com.aistudio.netgate.data.local
 
+import org.json.JSONArray
+import org.json.JSONException
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -14,6 +16,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
  * DataStore can travel inside an encrypted backup without listing every key by hand.
  *
  * Tag prefixes: b=boolean, i=int, l=long, f=float, s=string, ss=string set.
+ *
+ * String sets are encoded as a JSON array so member values cannot collide with the former
+ * unit-separator delimiter. Legacy backups that used the separator form are still decoded.
  */
 object DataStoreBackupCodec {
 
@@ -26,9 +31,13 @@ object DataStoreBackupCodec {
                 is Boolean -> "b:$value"
                 is Int -> "i:$value"
                 is Long -> "l:$value"
-                is Float -> "f:$value"
+                is Float -> if (value.isFinite()) "f:$value" else null
                 is String -> "s:$value"
-                is Set<*> -> "ss:" + value.filterIsInstance<String>().joinToString(SET_SEPARATOR.toString())
+                is Set<*> -> {
+                    val strings = value.filterIsInstance<String>()
+                    if (strings.size != value.size) null
+                    else "ss:" + JSONArray(strings).toString()
+                }
                 else -> null
             }
             if (encoded != null) out[key.name] = encoded
@@ -38,10 +47,16 @@ object DataStoreBackupCodec {
 
     fun apply(target: MutablePreferences, encoded: Map<String, String>) {
         for ((name, raw) in encoded) {
-            if (name.isBlank() || raw.length < 2) continue
+            if (name.isBlank()) throw IllegalArgumentException("Blank preference name")
+            if (raw.length < 2) throw IllegalArgumentException("Invalid preference value: $name")
             when {
-                raw.startsWith("b:") ->
-                    target[booleanPreferencesKey(name)] = raw.substring(2).toBoolean()
+                raw.startsWith("b:") -> {
+                    val parsed = raw.substring(2)
+                    if (parsed != "true" && parsed != "false") {
+                        throw IllegalArgumentException("Invalid boolean preference value: $name")
+                    }
+                    target[booleanPreferencesKey(name)] = parsed.toBoolean()
+                }
                 raw.startsWith("i:") -> {
                     val intValue = raw.substring(2).toIntOrNull()
                         ?: throw IllegalArgumentException("Invalid integer preference value: $name")
@@ -59,14 +74,25 @@ object DataStoreBackupCodec {
                     target[floatPreferencesKey(name)] = floatValue
                 }
                 raw.startsWith("ss:") -> {
-                    val values = raw.substring(3)
-                        .split(SET_SEPARATOR)
-                        .filter { it.isNotEmpty() }
-                        .toSet()
+                    val payload = raw.substring(3)
+                    val values = if (payload.startsWith("[")) {
+                        try {
+                            val array = JSONArray(payload)
+                            (0 until array.length()).map { array.getString(it) }.toSet()
+                        } catch (error: JSONException) {
+                            throw IllegalArgumentException("Invalid string-set preference value: $name", error)
+                        }
+                    } else {
+                        payload.split(SET_SEPARATOR)
+                            .filter { it.isNotEmpty() }
+                            .toSet()
+                    }
                     target[stringSetPreferencesKey(name)] = values
                 }
                 raw.startsWith("s:") ->
                     target[stringPreferencesKey(name)] = raw.substring(2)
+                else ->
+                    throw IllegalArgumentException("Unsupported preference value type: $name")
             }
         }
     }
