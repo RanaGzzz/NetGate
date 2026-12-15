@@ -7,6 +7,7 @@ import com.aistudio.netgate.data.local.WebsiteRuleType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * A durable snapshot of the settings state that existed immediately before an import.
@@ -273,7 +274,11 @@ object SettingsRecoverySnapshotCodec {
  * The snapshot is never deleted by reads. It is removed only by [clear], which represents
  * an explicit successful recovery or import confirmation.
  */
-class SettingsRecoverySnapshotStore(private val context: android.content.Context) {
+class SettingsRecoverySnapshotStore(
+    private val context: android.content.Context,
+    private val fileSync: (java.io.FileDescriptor) -> Unit = { descriptor -> descriptor.sync() },
+    private val directorySync: (File) -> DirectorySyncOutcome = RecoveryFileDurability::syncDirectory
+) {
 
     private val directory: File = context.noBackupFilesDir
     private val snapshotFile: File = File(directory, "netgate_settings_recovery_snapshot.json")
@@ -303,19 +308,44 @@ class SettingsRecoverySnapshotStore(private val context: android.content.Context
         }
 
         directory.mkdirs()
-        tempFile.writeText(encoded, Charsets.UTF_8)
-        if (tempFile.renameTo(snapshotFile)) {
-            // Keep the marker write separate so a failed marker write does not remove a snapshot.
-        } else {
-            tempFile.copyTo(snapshotFile, overwrite = true)
-            tempFile.delete()
+        tempFile.delete()
+
+        FileOutputStream(tempFile).use { output ->
+            output.write(bytes)
+            output.flush()
+            fileSync(output.fd)
         }
+
+        if (!tempFile.renameTo(snapshotFile)) {
+            FileOutputStream(snapshotFile).use { output ->
+                output.write(bytes)
+                output.flush()
+                fileSync(output.fd)
+            }
+            if (snapshotFile.length() != bytes.size.toLong()) {
+                tempFile.delete()
+                throw java.io.IOException("Settings recovery snapshot replacement failed")
+            }
+        }
+        tempFile.delete()
+
+        val written = snapshotFile.length()
+        require(written == bytes.size.toLong()) { "Settings recovery snapshot was truncated" }
+
+        if (directorySync(directory) == DirectorySyncOutcome.FAILED) {
+            throw java.io.IOException("Settings recovery snapshot directory synchronization failed")
+        }
+
         markerFile.writeText("1", Charsets.UTF_8)
+        if (directorySync(directory) == DirectorySyncOutcome.FAILED) {
+            throw java.io.IOException("Settings recovery snapshot directory synchronization failed")
+        }
     }
 
     fun clear() {
         runCatching { markerFile.delete() }
         runCatching { snapshotFile.delete() }
         runCatching { tempFile.delete() }
+        runCatching { directorySync(directory) }
     }
 }
