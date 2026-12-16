@@ -84,7 +84,7 @@ class SegmentedVpnHeroCardKillSwitchTest {
             }
         }
         composeRule.onNodeWithTag("vpn_hero_dpi_status_banner").assertIsDisplayed()
-        composeRule.onNodeWithText("DPI Bypass Disconnected").assertIsDisplayed()
+        composeRule.onNodeWithText("DPI Bypass Paused").assertIsDisplayed()
     }
 
     @Test
@@ -142,7 +142,7 @@ class SegmentedVpnHeroCardKillSwitchTest {
         }
         composeRule.onNodeWithTag("vpn_live_telemetry_card").assertIsDisplayed()
         composeRule.onNodeWithText("Tunnel IP: 172.16.0.2").assertIsDisplayed()
-        composeRule.onNodeWithText("DPI Bypass Disconnected").assertIsDisplayed()
+        composeRule.onNodeWithText("DPI Bypass Paused").assertIsDisplayed()
     }
 
     @Test
@@ -166,4 +166,4 @@ class SegmentedVpnHeroCardKillSwitchTest {
         composeRule.onNodeWithText("DPI Bypass Enabled (Autopilot)").assertIsDisplayed()
         composeRule.onNodeWithText("Firewall: Active • Local TUN pauses on VPN connect").assertIsDisplayed()
     }
-}
+}

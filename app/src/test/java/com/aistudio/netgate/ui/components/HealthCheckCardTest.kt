@@ -191,6 +191,9 @@ class HealthCheckCardTest {
             .performScrollTo()
             .assertIsDisplayed()
 
+        composeRule.onNodeWithText("VPN & VPN slot").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("VPN is connected and reports an active tunnel.").performScrollTo().assertIsDisplayed()
+
         assertEquals(13, fullReport.items.size)
         fullReport.items.forEach { item ->
             composeRule.onNodeWithTag("sysperf_health_item_${item.id}").performScrollTo().assertIsDisplayed()

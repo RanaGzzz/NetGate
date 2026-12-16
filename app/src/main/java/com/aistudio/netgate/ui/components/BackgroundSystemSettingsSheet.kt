@@ -52,6 +52,7 @@ import com.aistudio.netgate.data.model.StatusBarSpeedStyle
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.service.NetworkMonitorService
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 
 /**
@@ -160,9 +161,10 @@ fun BackgroundSystemSettingsAccordionBody(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
+                    NetGateSwitch(
                         checked = preferences.isStatusBarSpeedEnabled,
                         onCheckedChange = null,
+                        compact = true,
                         modifier = Modifier.testTag("settings_status_bar_speed_switch")
                     )
                 }
@@ -267,9 +269,10 @@ fun BackgroundSystemSettingsAccordionBody(
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
+                        NetGateSwitch(
                             checked = preferences.showStatusBarDailyUsage,
                             onCheckedChange = onToggleShowDailyUsage,
+                            compact = true,
                             modifier = Modifier.testTag("settings_status_bar_daily_usage_switch")
                         )
                     }
@@ -468,9 +471,10 @@ private fun AccordionToggleBody(
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                compact = true,
                 modifier = Modifier.testTag(switchTestTag)
             )
         }

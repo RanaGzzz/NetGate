@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WifiAccent
 
 /**
@@ -97,9 +98,10 @@ internal fun DnsResponseCacheBentoCard(
                     }
                 }
 
-                Switch(
+                NetGateSwitch(
                     checked = enabled,
                     onCheckedChange = onToggle,
+                    compact = true,
                     modifier = Modifier.testTag("dns_cache_switch")
                 )
             }

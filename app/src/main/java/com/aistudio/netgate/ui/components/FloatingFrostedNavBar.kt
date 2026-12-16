@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.DataUsageSubTab
 
@@ -72,13 +71,9 @@ fun FloatingFrostedNavBar(
     val isAurora = com.aistudio.netgate.ui.theme.LocalRawThemeStyle.current.let {
         it == com.aistudio.netgate.data.model.NetGateThemeStyle.AURORA_BUBBLE
     }
-    val tabIcons = ArrayList<ImageVector>()
-    for (tab in visibleTabs) {
-        tabIcons.add(tab.resolveIcon())
-    }
-    val activeTabIcons = ArrayList<ImageVector>()
-    for (tabId in visibleTabs) {
-        activeTabIcons.add(if (isAurora) AuroraBubbleIcons.forTabActive(tabId) else tabId.resolveIcon())
+    val tabIcons = visibleTabs.map { it.resolveIcon() }
+    val activeTabIcons = visibleTabs.map { tabId ->
+        if (isAurora) AuroraBubbleIcons.forTabActive(tabId) else tabId.resolveIcon()
     }
     val items = remember(
         visibleTabs,

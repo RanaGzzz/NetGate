@@ -61,7 +61,7 @@ fun buildServiceDetail(
             rows += ServiceDetailRow("Blocked apps", vpn.blockedActivePackagesCount.toString())
             rows += ServiceDetailRow("Blocked packets", vpn.blockedPacketsCount.toString())
             vpn.tunnelError?.let { rows += ServiceDetailRow("Tunnel error", it) }
-            rows += ServiceDetailRow("VPN Guard", guard.connectionState.name.lowercase().replace('_', ' '))
+            rows += ServiceDetailRow("VPN", guard.connectionState.name.lowercase().replace('_', ' '))
             rows += ServiceDetailRow("Watchdog recoveries", counters.recoveries.toString())
             rows += ServiceDetailRow("Permission revocations", counters.permissionRevocations.toString())
             rows += ServiceDetailRow("Tunnel errors", counters.tunnelErrors.toString())
@@ -157,9 +157,9 @@ fun buildServiceDetail(
             rows += ServiceDetailRow("Upload", "${formatBytes(guard.txSpeedBytesPerSec)}/s")
             guard.errorMessage?.let { rows += ServiceDetailRow("Last error", it) }
             rows += ServiceDetailRow("Watchdog recoveries", counters.recoveries.toString())
-            notes += "VPN Guard and the firewall share Android's single VPN slot, so only one can route at a time."
+            notes += "VPN and the firewall share Android's single VPN slot, so only one can route at a time."
             Triple(
-                "VPN Guard",
+                "VPN",
                 when (guard.connectionState.name) {
                     "CONNECTED" -> "Connected"
                     "CONNECTING" -> "Connecting"

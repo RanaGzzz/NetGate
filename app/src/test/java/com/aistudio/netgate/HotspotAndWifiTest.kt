@@ -543,4 +543,43 @@ class HotspotAndWifiTest {
         composeRule.onNodeWithTag("hotspot_security_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("1 connected").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `hotspot proxy sharing header and compact qr card render balanced scan badge and enlarge toggle`() {
+        composeRule.setContent {
+            NetGateTheme {
+                HotspotAndWifiContent(
+                    preferences = FirewallPreferencesState(hotspotProxyEnabled = false),
+                    hotspotState = HotspotProxyRuntimeState(isProxyRunning = false, activePort = 8890),
+                    connectionDetails = ConnectionDetails(activeNetworkType = ActiveNetworkType.WIFI),
+                    idleStatus = WifiIdleStatus(),
+                    nowMillis = 1_700_000_000_000L,
+                    onToggleHotspotProxy = {},
+                    onSelectHotspotPort = {},
+                    onToggleApplyNetGateFilters = {},
+                    onToggleClientBlocked = { _, _ -> },
+                    onSetClientDataCap = { _, _ -> },
+                    onSetClientLabel = { _, _ -> },
+                    onResetClientStats = {},
+                    onClearAllHotspotStats = {},
+                    onRefreshHotspot = {},
+                    onCopiedEndpoint = {},
+                    onToggleGlobalWifiLock = {},
+                    onScheduleWifiTimer = {},
+                    onCancelWifiTimer = {},
+                    onToggleAutoIdleLock = {},
+                    onToggleAutoBlockOnWifi = {},
+                    onSelectIdleMinutes = {},
+                    onToggleOpenPanelNotify = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Hotspot Proxy Sharing").assertIsDisplayed()
+        composeRule.onNodeWithTag("hotspot_security_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Quick setup QR").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("SCAN TO CONNECT").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tap QR to enlarge").performScrollTo().performClick()
+        composeRule.onNodeWithText("Compact").assertIsDisplayed()
+    }
 }

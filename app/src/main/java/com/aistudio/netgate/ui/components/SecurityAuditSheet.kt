@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.aistudio.netgate.security.SecurityEvent
+import com.aistudio.netgate.security.DnsPrivacyPolicy
 import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.ui.theme.AuroraGlowingDot
 import com.aistudio.netgate.ui.theme.BlockedRed
@@ -489,7 +490,7 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                                     )
                                     HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.28f))
                                     SecurityGuideBullet(
-                                        label = "Keep 50 / Keep 100",
+                                        label = "Keep 100",
                                         description = "Trims older logs so only the newest 50 or 100 events stay stored (max capacity: 200)."
                                     )
                                     SecurityGuideBullet(

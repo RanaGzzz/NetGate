@@ -53,8 +53,9 @@ fun LanScannerCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val hasError = state.statusMessage != null
-    val accent = if (hasError) BlockedRed else ToolsNeonCyan
+    val accent = if (hasError) BlockedRed else defaultAccent
     val reducedMotion = LocalReducedMotion.current
 
     ToolsMockupCardShell(
@@ -104,7 +105,7 @@ fun LanScannerCard(
             ToolsVibrantActionPill(
                 label = if (state.isScanning) "Stop" else "Scan",
                 onClick = { if (state.isScanning) viewModel.cancel() else viewModel.scan() },
-                accent = if (state.isScanning) WarningAmber else ToolsNeonCyan,
+                accent = if (state.isScanning) WarningAmber else defaultAccent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("lan_scanner_action")
@@ -120,8 +121,8 @@ fun LanScannerCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(CircleShape),
-                color = ToolsNeonCyan,
-                trackColor = ToolsNeonCyan.copy(alpha = 0.16f)
+                color = defaultAccent,
+                trackColor = defaultAccent.copy(alpha = 0.16f)
             )
         }
 
@@ -227,7 +228,7 @@ private fun LanDeviceTableRow(device: LanDevice) {
         )
         Box(modifier = Modifier.weight(0.24f)) {
             val badgeText = if (device.isGateway) "GATEWAY" else if (device.reachable) "ONLINE" else "IDLE"
-            val badgeAccent = if (device.isGateway) ToolsNeonCyan else ToolsNeonEmerald
+            val badgeAccent = if (device.isGateway) MaterialTheme.colorScheme.primary else ToolsNeonEmerald
             Surface(
                 shape = CircleShape,
                 color = badgeAccent.copy(alpha = 0.16f),

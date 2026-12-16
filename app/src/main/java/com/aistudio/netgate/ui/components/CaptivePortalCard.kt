@@ -48,11 +48,12 @@ fun CaptivePortalCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val accent = when (state.result?.status) {
         CaptivePortalStatus.CAPTIVE_PORTAL -> WarningAmber
         CaptivePortalStatus.NO_INTERNET -> BlockedRed
         CaptivePortalStatus.ONLINE -> ToolsNeonEmerald
-        else -> ToolsNeonEmerald
+        else -> defaultAccent
     }
     val reducedMotion = LocalReducedMotion.current
 
@@ -134,7 +135,7 @@ fun CaptivePortalCard(
             label = if (state.isChecking) "Checking…" else "Check",
             onClick = { viewModel.check() },
             enabled = !state.isChecking,
-            accent = ToolsNeonCyan,
+            accent = defaultAccent,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("captive_portal_check")
@@ -146,8 +147,8 @@ fun CaptivePortalCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(CircleShape),
-                color = ToolsNeonCyan,
-                trackColor = ToolsNeonCyan.copy(alpha = 0.16f)
+                color = defaultAccent,
+                trackColor = defaultAccent.copy(alpha = 0.16f)
             )
         }
 

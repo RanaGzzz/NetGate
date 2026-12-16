@@ -84,6 +84,7 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.isSystemRemoveAnimationsEnabled
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
@@ -975,7 +976,7 @@ fun AppearanceSettingsAccordionBody(
                                             )
                                         }
 
-                                        Switch(
+                                        NetGateSwitch(
                                             checked = isVisible,
                                             onCheckedChange = {
                                                 val changed = BottomNavConfigManager.toggleTabVisibility(context, tabId)
@@ -992,6 +993,7 @@ fun AppearanceSettingsAccordionBody(
                                                     ).show()
                                                 }
                                             },
+                                            compact = true,
                                             modifier = Modifier.testTag("nav_toggle_${tabId.name.lowercase()}")
                                         )
                                     }

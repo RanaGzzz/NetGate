@@ -25,6 +25,7 @@ import com.aistudio.netgate.ui.components.NetworkStatsTabContent
 import com.aistudio.netgate.ui.components.ServicesTabContent
 import com.aistudio.netgate.ui.components.ThermalsTabContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import androidx.test.core.app.ApplicationProvider
@@ -570,6 +571,13 @@ class SystemPerformanceScreenTest {
         composeRule.onNodeWithTag("sysperf_thermal_gpu_tile").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_thermal_surface_tile").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_thermal_battery_tile").performScrollTo().assertIsDisplayed()
+        val cpuSize = composeRule.onNodeWithTag("sysperf_thermal_cpu_tile").fetchSemanticsNode().size
+        val gpuSize = composeRule.onNodeWithTag("sysperf_thermal_gpu_tile").fetchSemanticsNode().size
+        val surfaceSize = composeRule.onNodeWithTag("sysperf_thermal_surface_tile").fetchSemanticsNode().size
+        val batterySize = composeRule.onNodeWithTag("sysperf_thermal_battery_tile").fetchSemanticsNode().size
+        assertEquals(cpuSize, gpuSize)
+        assertEquals(cpuSize, surfaceSize)
+        assertEquals(cpuSize, batterySize)
         composeRule.onNodeWithText("Zone: cpu-0-0 • Throttle: None").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Zone: gpuss-0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Health: Good • Charging • AC").performScrollTo().assertIsDisplayed()

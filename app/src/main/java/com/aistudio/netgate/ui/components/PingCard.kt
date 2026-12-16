@@ -63,8 +63,9 @@ fun PingCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val hasError = state.inputError != null || state.result?.error != null
-    val accent = if (hasError) BlockedRed else ToolsNeonCyan
+    val accent = if (hasError) BlockedRed else defaultAccent
     val reducedMotion = LocalReducedMotion.current
 
     ToolsMockupCardShell(
@@ -154,7 +155,7 @@ fun PingCard(
                     stringResource(R.string.pingcard_title)
                 },
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.ping() },
-                accent = if (state.isRunning) WarningAmber else ToolsNeonCyan,
+                accent = if (state.isRunning) WarningAmber else defaultAccent,
                 modifier = Modifier.testTag("ping_action")
             )
         }

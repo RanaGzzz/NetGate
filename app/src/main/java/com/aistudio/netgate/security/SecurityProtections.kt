@@ -63,6 +63,7 @@ object SecurityEventLog {
     fun init(context: android.content.Context) {
         appContext = context.applicationContext
         load()
+        _eventsFlow.value = events.toList()
     }
 
     @Synchronized

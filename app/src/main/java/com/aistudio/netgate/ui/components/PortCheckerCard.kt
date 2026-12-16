@@ -45,12 +45,13 @@ fun PortCheckerCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val hasError = state.inputError != null || state.result?.error != null
     val accent = when (state.result?.outcome) {
         PortCheckOutcome.OPEN -> ToolsNeonEmerald
         PortCheckOutcome.CLOSED -> BlockedRed
         PortCheckOutcome.FILTERED -> BlockedRed
-        null -> if (hasError) BlockedRed else ToolsNeonCyan
+        null -> if (hasError) BlockedRed else defaultAccent
     }
     val reducedMotion = LocalReducedMotion.current
 
@@ -121,7 +122,7 @@ fun PortCheckerCard(
                     stringResource(R.string.portchecker_action_check)
                 },
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.check() },
-                accent = if (state.isRunning) WarningAmber else ToolsNeonCyan,
+                accent = if (state.isRunning) WarningAmber else defaultAccent,
                 modifier = Modifier.testTag("port_checker_action")
             )
         }
@@ -132,8 +133,8 @@ fun PortCheckerCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(CircleShape),
-                color = ToolsNeonCyan,
-                trackColor = ToolsNeonCyan.copy(alpha = 0.16f)
+                color = defaultAccent,
+                trackColor = defaultAccent.copy(alpha = 0.16f)
             )
         }
 

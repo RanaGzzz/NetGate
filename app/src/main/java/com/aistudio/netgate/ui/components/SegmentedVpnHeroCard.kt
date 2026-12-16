@@ -619,13 +619,12 @@ fun SegmentedVpnHeroCard(
                 else -> colorScheme.outline
             }
             val dpiTitle = when {
-                effectiveConnected -> "DPI Bypass Disconnected"
+                effectiveConnected -> "DPI Bypass Paused"
                 hasDpiEnabled -> "DPI Bypass Enabled (${dpiBypassMode.title})"
                 else -> "DPI Bypass Disabled"
             }
             val dpiBadgeLabel = when {
-                effectiveConnected && hasDpiEnabled -> "PAUSED"
-                effectiveConnected -> "OFF"
+                effectiveConnected -> "PAUSED"
                 hasDpiEnabled && isLocalFirewallActive -> "ACTIVE"
                 hasDpiEnabled -> "ENABLED"
                 else -> "OFF"
@@ -637,7 +636,7 @@ fun SegmentedVpnHeroCard(
             }
             val firewallStatusLabel = when {
                 effectiveConnected ->
-                    "Firewall: ${if (isLocalFirewallActive) "Active" else "Paused"} • Single-VPN slot in use"
+                    "Firewall: Paused • Single-VPN slot in use"
                 isLocalFirewallActive ->
                     "Firewall: Active • Local TUN pauses on VPN connect"
                 else ->
@@ -705,7 +704,7 @@ fun SegmentedVpnHeroCard(
                         ) {
                             Text(
                                 text = dpiBadgeLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = dpiAccent,
                                 maxLines = 1,
@@ -731,7 +730,7 @@ fun SegmentedVpnHeroCard(
                     }
                     Text(
                         text = unifiedNoticeMessage,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (hasDpiEnabled || isLocalFirewallActive) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis

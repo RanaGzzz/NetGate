@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiLock
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -63,6 +65,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,9 +101,11 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.security.BiometricAreaSettings
 import com.aistudio.netgate.security.BiometricLockController
+import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.text.SimpleDateFormat
@@ -701,6 +706,37 @@ fun FirewallSettingsSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    val securityAuditEvents by SecurityEventLog.eventsFlow.collectAsState(initial = SecurityEventLog.snapshot())
+                                    val securityAuditCount = securityAuditEvents.size
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenSecurityAudit()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("settings_security_audit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Security,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (securityAuditCount > 0) {
+                                                "Security Audit Log ($securityAuditCount)"
+                                            } else {
+                                                "Security Audit Log"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     FilledTonalButton(
                                         onClick = onOpenSelfTest,
                                         shape = RoundedCornerShape(12.dp),
@@ -761,9 +797,10 @@ fun FirewallSettingsSheet(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Switch(
+                                        NetGateSwitch(
                                             checked = selfTestScheduleEnabled,
                                             onCheckedChange = onSelfTestScheduleToggle,
+                                            compact = true,
                                             modifier = Modifier.testTag("settings_selftest_schedule_toggle")
                                         )
                                     }
@@ -868,25 +905,6 @@ fun FirewallSettingsSheet(
                                         },
                                         testTag = "biometric_area_backup_import"
                                     )
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                onDismiss()
-                                                onOpenSecurityAudit()
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .testTag("settings_security_audit_button")
-                                        ) {
-                                            Text("Security Audit Log", maxLines = 1)
-                                        }
-                                    }
                                 }
                             }
 
@@ -922,21 +940,37 @@ fun FirewallSettingsSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Auto-Reconnect",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            SettingsIconBadge(
+                                                icon = Icons.Rounded.Autorenew,
+                                                accent = if (advancedPreferences.autoReconnectEnabled) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
                                             )
-                                            Text(
-                                                text = "Retry the last profile after a drop or a Wi-Fi ↔ mobile switch",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Auto-Reconnect",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Retry the last profile after a drop or a Wi-Fi ↔ mobile switch",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
-                                        Switch(
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        NetGateSwitch(
                                             checked = advancedPreferences.autoReconnectEnabled,
                                             onCheckedChange = onToggleAutoReconnect,
+                                            compact = true,
                                             modifier = Modifier.testTag("advanced_auto_reconnect")
                                         )
                                     }
@@ -971,21 +1005,37 @@ fun FirewallSettingsSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Connect on unknown Wi-Fi",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            SettingsIconBadge(
+                                                icon = Icons.Rounded.WifiLock,
+                                                accent = if (advancedPreferences.autoVpnOnUnknownWifi) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
                                             )
-                                            Text(
-                                                text = "Automatically start the last VPN Hub profile on untrusted SSIDs",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Connect on unknown Wi-Fi",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Automatically start the last VPN Hub profile on untrusted SSIDs",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
-                                        Switch(
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        NetGateSwitch(
                                             checked = advancedPreferences.autoVpnOnUnknownWifi,
                                             onCheckedChange = onToggleAutoVpnUnknownWifi,
+                                            compact = true,
                                             modifier = Modifier.testTag("advanced_auto_vpn_unknown")
                                         )
                                     }
