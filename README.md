@@ -177,3 +177,13 @@ Where licence information is confirmed, we retain the applicable licence informa
 NetGate's own licensing applies only to original material owned by the NetGate project. It does not replace or override the rights and terms applicable to third-party materials.
 
 Thank you to everyone whose work has helped us build NetGate.
+
+## Development Status and Project Ownership
+
+NetGate is currently under active and substantial development. Its source code, architecture, features, interfaces, and implementation details may change at any time as development progresses.
+
+The project is provided in its current development state. Features, functionality, and compatibility are subject to change without notice.
+
+Original contributions to NetGate remain subject to the rights of their respective authors and contributors. Third-party software, libraries, artwork, fonts, and other materials remain the property of their respective rights holders and are subject to their applicable licences and terms.
+
+See "THIRD_PARTY_NOTICES.md" (THIRD_PARTY_NOTICES.md) for acknowledgements and available third-party licensing information.
