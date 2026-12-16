@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -691,9 +692,10 @@ private fun WifiNetworkTelemetryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                NetGateSwitch(
                     checked = profile?.blockWifi == true,
                     onCheckedChange = onToggleProfile,
+                    compact = true,
                     modifier = Modifier.testTag("wifi_profile_switch_$ssidKey")
                 )
             }

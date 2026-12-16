@@ -86,6 +86,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 
@@ -1074,9 +1075,10 @@ fun WebsiteRuleRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Switch(
+            NetGateSwitch(
                 checked = rule.isEnabled,
                 onCheckedChange = onToggleEnabled,
+                compact = true,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = accent
@@ -1255,9 +1257,10 @@ private fun AllowedBypassAppRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Switch(
+            NetGateSwitch(
                 checked = isBypassEnabled,
                 onCheckedChange = { onToggle() },
+                compact = true,
                 modifier = Modifier.testTag("bypass_app_switch_${app.packageName}")
             )
         }

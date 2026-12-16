@@ -70,8 +70,18 @@ import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.formatSpeedBytesPerSec
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
+import com.aistudio.netgate.ui.theme.AuroraAmberGlow
+import com.aistudio.netgate.ui.theme.AuroraAmberSoft
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraBubbleSwitch
+import com.aistudio.netgate.ui.theme.AuroraCoralBlocked
+import com.aistudio.netgate.ui.theme.AuroraGlowingDot
+import com.aistudio.netgate.ui.theme.AuroraOrbRingIce
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
+import com.aistudio.netgate.ui.theme.AuroraTealAccent
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -79,10 +89,15 @@ import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
+import com.aistudio.netgate.ui.theme.auroraGlassDispersion
+import com.aistudio.netgate.ui.theme.auroraPillGlow
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
@@ -123,6 +138,8 @@ fun FirewallHeaderCard(
     val isDark = LocalIsDarkTheme.current
     val haptics = LocalNetGateHaptics.current
     val themeStyle = LocalThemeStyle.current
+    val rawThemeStyle = LocalRawThemeStyle.current
+    val isAurora = rawThemeStyle.isAuroraBubble
     val blurConfig = LocalBlurEngineConfig.current
     val motionSpec = LocalExpressiveMotion.current
     val effectivePriority = LocalEffectivePerformancePriority.current
@@ -132,7 +149,11 @@ fun FirewallHeaderCard(
     // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
     // border. Status colour: green while the firewall is on, red while it is paused.
     val firewallStatusColor by animateColorAsState(
-        targetValue = if (isFirewallActive) EmeraldPrimary else BlockedRed,
+        targetValue = if (isFirewallActive) {
+            if (isAurora) AuroraTealAccent else EmeraldPrimary
+        } else {
+            if (isAurora) AuroraCoralBlocked else BlockedRed
+        },
         animationSpec = MotionTokens.emphasisSpring(
             priority = effectivePriority,
             damping = 0.85f,
@@ -149,16 +170,33 @@ fun FirewallHeaderCard(
             firewallStatusColor.copy(alpha = if (isDark) 0.72f else 0.80f)
         )
     )
+    val heroShape = RoundedCornerShape((24 + rawThemeStyle.cornerRadiusBoostDp).dp)
 
     FrostedSurface(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        strokeWidth = 1.6.dp,
+                        primaryOverride = if (isFirewallActive) null else AuroraCoralBlocked
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("firewall_header_card"),
-        shape = RoundedCornerShape((24 + themeStyle.cornerRadiusBoostDp).dp),
-        tintColor = firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f),
-        borderAccent = firewallStatusColor,
-        borderBrushOverride = panelBorderBrush,
-        glowAccent = firewallStatusColor
+        shape = heroShape,
+        tintColor = if (isAurora) {
+            null
+        } else {
+            firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f)
+        },
+        borderAccent = if (isAurora) null else firewallStatusColor,
+        borderBrushOverride = if (isAurora) null else panelBorderBrush,
+        glowAccent = if (isAurora) null else firewallStatusColor
     ) {
         Column(
             modifier = Modifier
@@ -183,62 +221,97 @@ fun FirewallHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val statusColor = if (isFirewallActive) EmeraldPrimary else BlockedRed
+                    val statusColor = if (isFirewallActive) {
+                        if (isAurora) AuroraTealAccent else EmeraldPrimary
+                    } else {
+                        if (isAurora) AuroraCoralBlocked else BlockedRed
+                    }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = statusColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .glassGlow(
-                                color = statusColor,
-                                enabled = blurConfig.style != BlurEngineStyle.OFF,
-                                shape = CircleShape,
-                                intensity = if (isFirewallActive) 0.85f else 0.50f,
-                                blurRadius = 10.dp
-                            )
-                            .drawWithCache {
-                                val pad = 3.dp.toPx()
-                                val arcSize = Size(size.width + pad * 2f, size.height + pad * 2f)
-                                val topLeft = Offset(-pad, -pad)
-                                val ringBrush = Brush.sweepGradient(
-                                    colors = listOf(
-                                        statusColor.copy(alpha = if (isFirewallActive) 0.90f else 0.75f),
-                                        statusColor.copy(alpha = 0.35f),
-                                        Color.Transparent
-                                    )
-                                )
-                                val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                                val sweep = if (isFirewallActive) 125f else 95f
-                                onDrawBehind {
-                                    drawArc(
-                                        brush = ringBrush,
-                                        startAngle = 90f,
-                                        sweepAngle = sweep,
-                                        useCenter = false,
-                                        topLeft = topLeft,
-                                        size = arcSize,
-                                        style = stroke
-                                    )
-                                }
-                            }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                    if (isAurora) {
+                        AuroraBubbleOrb(
+                            diameter = 54.dp,
+                            isActive = isFirewallActive,
+                            ringColor = if (isFirewallActive) AuroraOrbRingIce else AuroraCoralBlocked,
+                            accentGlow = if (isFirewallActive) AuroraTealAccent else AuroraCoralBlocked
+                        ) {
+                            AuroraAnimatedIcon(
                                 imageVector = if (isFirewallActive) {
-                                    Icons.Rounded.GppGood
+                                    AuroraBubbleIcons.ShieldCheck
                                 } else {
-                                    Icons.Rounded.Shield
+                                    AuroraBubbleIcons.Firewall
                                 },
                                 contentDescription = if (isFirewallActive) {
                                     stringResource(R.string.firewall_header_status_active)
                                 } else {
                                     stringResource(R.string.firewall_header_status_paused)
                                 },
-                                tint = statusColor,
-                                modifier = Modifier.size(22.dp)
+                                tint = if (isFirewallActive) {
+                                    if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    AuroraCoralBlocked
+                                },
+                                size = 25.dp,
+                                animate = true,
+                                pulseHalo = false,
+                                scaleAmplitude = if (isFirewallActive) 0.06f else 0.03f
                             )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = statusColor.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .glassGlow(
+                                    color = statusColor,
+                                    enabled = blurConfig.style != BlurEngineStyle.OFF,
+                                    shape = CircleShape,
+                                    intensity = if (isFirewallActive) 0.85f else 0.50f,
+                                    blurRadius = 10.dp
+                                )
+                                .drawWithCache {
+                                    val pad = 3.dp.toPx()
+                                    val arcSize = Size(size.width + pad * 2f, size.height + pad * 2f)
+                                    val topLeft = Offset(-pad, -pad)
+                                    val ringBrush = Brush.sweepGradient(
+                                        colors = listOf(
+                                            statusColor.copy(alpha = if (isFirewallActive) 0.90f else 0.75f),
+                                            statusColor.copy(alpha = 0.35f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                    val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                    val sweep = if (isFirewallActive) 125f else 95f
+                                    onDrawBehind {
+                                        drawArc(
+                                            brush = ringBrush,
+                                            startAngle = 90f,
+                                            sweepAngle = sweep,
+                                            useCenter = false,
+                                            topLeft = topLeft,
+                                            size = arcSize,
+                                            style = stroke
+                                        )
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isFirewallActive) {
+                                        Icons.Rounded.GppGood
+                                    } else {
+                                        Icons.Rounded.Shield
+                                    },
+                                    contentDescription = if (isFirewallActive) {
+                                        stringResource(R.string.firewall_header_status_active)
+                                    } else {
+                                        stringResource(R.string.firewall_header_status_paused)
+                                    },
+                                    tint = statusColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
 
@@ -251,8 +324,16 @@ fun FirewallHeaderCard(
                             } else {
                                 stringResource(R.string.firewall_header_paused_title)
                             },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = statusColor
+                            style = if (isAurora) {
+                                MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                            } else {
+                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                            },
+                            color = if (isAurora && isFirewallActive) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                statusColor
+                            }
                         )
                         Spacer(modifier = Modifier.height(1.dp))
                         Text(
@@ -279,12 +360,13 @@ fun FirewallHeaderCard(
 
                 val haptics = LocalNetGateHaptics.current
                 val masterSwitchLabel = stringResource(R.string.cd_master_firewall_switch)
-                Switch(
+                NetGateSwitch(
                     checked = isFirewallActive,
                     onCheckedChange = { next ->
                         haptics.perform(NetGateHapticCue.FIREWALL_POWER)
                         onToggleFirewall(next)
                     },
+                    compact = false,
                     modifier = Modifier
                         .semantics { contentDescription = masterSwitchLabel }
                         .testTag("master_firewall_switch"),
@@ -294,7 +376,9 @@ fun FirewallHeaderCard(
                         uncheckedThumbColor = BlockedRed,
                         uncheckedTrackColor = BlockedRed.copy(alpha = 0.28f),
                         uncheckedBorderColor = BlockedRed.copy(alpha = 0.50f)
-                    )
+                    ),
+                    auroraUncheckedBorderColor = BlockedRed.copy(alpha = 0.55f),
+                    auroraUncheckedTrackColor = BlockedRed.copy(alpha = 0.24f)
                 )
             }
 
@@ -315,9 +399,13 @@ fun FirewallHeaderCard(
                         stringResource(R.string.firewall_header_wifi_off)
                     },
                     isOn = isWifiOn,
-                    icon = if (isWifiOn) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                    activeAccent = primaryColor,
-                    inactiveAccent = BlockedRed,
+                    icon = when {
+                        isAurora -> AuroraBubbleIcons.Wifi
+                        isWifiOn -> Icons.Rounded.Wifi
+                        else -> Icons.Rounded.WifiOff
+                    },
+                    activeAccent = if (isAurora) AuroraTealAccent else primaryColor,
+                    inactiveAccent = if (isAurora) AuroraCoralBlocked else BlockedRed,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("wifi_radio_status_chip")
@@ -330,9 +418,13 @@ fun FirewallHeaderCard(
                         stringResource(R.string.firewall_header_data_off)
                     },
                     isOn = isDataOn,
-                    icon = if (isDataOn) Icons.Rounded.SignalCellularAlt else Icons.Rounded.SignalCellularOff,
-                    activeAccent = primaryColor,
-                    inactiveAccent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    icon = when {
+                        isAurora -> AuroraBubbleIcons.MobileDataArrows
+                        isDataOn -> Icons.Rounded.SignalCellularAlt
+                        else -> Icons.Rounded.SignalCellularOff
+                    },
+                    activeAccent = if (isAurora) AuroraTealAccent else primaryColor,
+                    inactiveAccent = if (isAurora) AuroraCoralBlocked else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("data_radio_status_chip")
@@ -516,10 +608,18 @@ fun FirewallHeaderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
+                    imageVector = if (isAurora) {
+                        AuroraBubbleIcons.Vpn
+                    } else {
+                        ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
+                    },
                     contentDescription = stringResource(R.string.firewall_header_cd_open_vpn),
-                    tint = vpnAccent,
-                    modifier = Modifier.size(15.dp)
+                    tint = if (isAurora && isDark && vpnGuardAccentColor == null) {
+                        Color(0xFFE6E8F4)
+                    } else {
+                        vpnAccent
+                    },
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -534,7 +634,11 @@ fun FirewallHeaderCard(
                         stringResource(R.string.firewall_header_vpn_idle)
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isVpnGuardActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = when {
+                        isAurora && isDark -> Color(0xFFE6E8F4)
+                        isVpnGuardActive -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -542,7 +646,11 @@ fun FirewallHeaderCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = vpnAccent,
+                    tint = if (isAurora && isDark && vpnGuardAccentColor == null) {
+                        Color(0xFFE6E8F4)
+                    } else {
+                        vpnAccent
+                    },
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -587,48 +695,109 @@ private fun RadioStatusChip(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val chipShape = if (isAurora) CircleShape else RoundedCornerShape(14.dp)
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = if (isOn) {
-            activeAccent.copy(alpha = if (isDark) 0.16f else 0.14f)
-        } else if (isDark) {
-            Color.White.copy(alpha = 0.05f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.75f)
+        modifier = modifier
+            .then(
+                if (isAurora && isOn) {
+                    Modifier.auroraPillGlow(shape = chipShape, enabled = true, accentColor = activeAccent)
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (isAurora) {
+                    Modifier.auroraGlassDispersion(
+                        shape = chipShape,
+                        topSpecularAlpha = 0.44f,
+                        cyanEdgeAlpha = 0.34f,
+                        pinkEdgeAlpha = 0.34f
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        shape = chipShape,
+        color = when {
+            isAurora && isDark -> Color(0xFF242638).copy(alpha = 0.56f)
+            isAurora -> Color.White.copy(alpha = 0.78f)
+            isOn -> activeAccent.copy(alpha = if (isDark) 0.16f else 0.14f)
+            isDark -> Color.White.copy(alpha = 0.05f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.75f)
         },
         border = BorderStroke(
             1.dp,
-            if (isOn) {
-                activeAccent.copy(alpha = 0.55f)
-            } else if (isDark) {
-                Color.White.copy(alpha = 0.10f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+            when {
+                isAurora -> Color.White.copy(alpha = if (isDark) 0.16f else 0.72f)
+                isOn -> activeAccent.copy(alpha = 0.55f)
+                isDark -> Color.White.copy(alpha = 0.10f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
             }
         )
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (isOn) activeAccent else inactiveAccent,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isOn) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (isAurora) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
+                    .padding(start = 11.dp, end = 7.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isOn) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                AuroraBubbleSwitch(
+                    checked = isOn,
+                    onCheckedChange = null,
+                    compact = true,
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.12f),
+                    uncheckedTrackColor = if (isDark) Color(0xFF2B2E3B) else Color(0xFFCBD5E1)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (isOn) activeAccent else inactiveAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isOn) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -641,20 +810,34 @@ private fun StatMetricTile(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val tileShape = RoundedCornerShape(if (isAurora) 16.dp else 14.dp)
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = if (isDark) {
-            Color.Black.copy(alpha = 0.22f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
+        modifier = modifier.then(
+            if (isAurora) {
+                Modifier.auroraGlassDispersion(
+                    shape = tileShape,
+                    topSpecularAlpha = 0.44f,
+                    cyanEdgeAlpha = 0.30f,
+                    pinkEdgeAlpha = 0.30f
+                )
+            } else {
+                Modifier
+            }
+        ),
+        shape = tileShape,
+        color = when {
+            isAurora && isDark -> Color(0xFF232538).copy(alpha = 0.50f)
+            isAurora -> Color.White.copy(alpha = 0.78f)
+            isDark -> Color.Black.copy(alpha = 0.22f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
         },
         border = BorderStroke(
             1.dp,
-            if (isDark) {
-                Color.White.copy(alpha = 0.10f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+            when {
+                isAurora -> Color.White.copy(alpha = if (isDark) 0.15f else 0.72f)
+                isDark -> Color.White.copy(alpha = 0.10f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
             }
         )
     ) {
@@ -667,8 +850,9 @@ private fun StatMetricTile(
         ) {
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = accent,
+                style = (if (isAurora) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+                    .copy(fontWeight = FontWeight.Bold),
+                color = if (isAurora) MaterialTheme.colorScheme.onSurface else accent,
                 maxLines = 1
             )
             Spacer(modifier = Modifier.height(1.dp))
@@ -693,10 +877,15 @@ private fun QuickInfoPill(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val haptics = LocalNetGateHaptics.current
+    val pillShape = if (isAurora) CircleShape else RoundedCornerShape(14.dp)
+    val useAuroraPillAura = isAurora && highlighted && !showChevron
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = pillShape,
         color = when {
+            isAurora && isDark -> Color(0xFF232538).copy(alpha = 0.54f)
+            isAurora -> Color.White.copy(alpha = 0.78f)
             highlighted -> accent.copy(alpha = if (isDark) 0.14f else 0.12f)
             isDark -> Color.Black.copy(alpha = 0.20f)
             else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
@@ -704,16 +893,42 @@ private fun QuickInfoPill(
         border = BorderStroke(
             1.dp,
             when {
+                isAurora -> Color.White.copy(alpha = if (isDark) 0.16f else 0.72f)
                 highlighted -> accent.copy(alpha = 0.55f)
                 isDark -> Color.White.copy(alpha = 0.12f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
             }
         ),
         modifier = modifier
-            .heightIn(min = 38.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = if (isAurora) 40.dp else 38.dp)
+            .then(
+                if (useAuroraPillAura) {
+                    Modifier.auroraPillGlow(shape = pillShape, enabled = true, accentColor = AuroraTealAccent)
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (isAurora) {
+                    Modifier.auroraGlassDispersion(
+                        shape = pillShape,
+                        topSpecularAlpha = 0.44f,
+                        cyanEdgeAlpha = 0.30f,
+                        pinkEdgeAlpha = 0.30f
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(pillShape)
             .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onClick() })
     ) {
+        val textColor = when {
+            isAurora && highlighted && showChevron -> if (isDark) AuroraAmberSoft else CloudflareOrange
+            isAurora -> MaterialTheme.colorScheme.onSurface
+            highlighted -> accent
+            else -> MaterialTheme.colorScheme.onSurface
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -724,9 +939,9 @@ private fun QuickInfoPill(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = if (highlighted && !isAurora) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = if (highlighted) accent else MaterialTheme.colorScheme.onSurface,
+                color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -735,7 +950,7 @@ private fun QuickInfoPill(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isAurora) textColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -751,31 +966,46 @@ private fun LiveMonitorStripCard(
     primaryColor: Color,
     onClick: () -> Unit
 ) {
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val liveTelemetry = liveTelemetryFlow?.collectAsStateWithLifecycle()?.value ?: fallbackTelemetry
-    val innerTileColor = if (isDark) {
-        Color.Black.copy(alpha = 0.22f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
+    val stripShape = if (isAurora) CircleShape else RoundedCornerShape(14.dp)
+    val innerTileColor = when {
+        isAurora && isDark -> Color(0xFF232538).copy(alpha = 0.50f)
+        isAurora -> Color.White.copy(alpha = 0.78f)
+        isDark -> Color.Black.copy(alpha = 0.22f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
     }
-    val innerTileBorder = if (isDark) {
-        Color.White.copy(alpha = 0.10f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+    val innerTileBorder = when {
+        isAurora -> Color.White.copy(alpha = if (isDark) 0.15f else 0.72f)
+        isDark -> Color.White.copy(alpha = 0.10f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
     }
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = stripShape,
         color = innerTileColor,
         border = BorderStroke(1.dp, innerTileBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (isAurora) {
+                    Modifier.auroraGlassDispersion(
+                        shape = stripShape,
+                        topSpecularAlpha = 0.44f,
+                        cyanEdgeAlpha = 0.30f,
+                        pinkEdgeAlpha = 0.30f
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(stripShape)
             .clickable(onClick = onClick)
             .testTag("header_live_monitor_strip")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -791,7 +1021,7 @@ private fun LiveMonitorStripCard(
             Text(
                 text = speedText,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isAurora) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
@@ -800,7 +1030,7 @@ private fun LiveMonitorStripCard(
             Text(
                 text = usageText,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = primaryColor,
+                color = if (isAurora && isDark) AuroraAmberSoft else if (isAurora) AuroraAmberGlow else primaryColor,
                 maxLines = 1,
                 softWrap = false
             )

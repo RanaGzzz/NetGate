@@ -56,11 +56,17 @@ import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.DnsCheckState
 import com.aistudio.netgate.data.model.DnsServerIdentity
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import kotlin.math.sin
 
 /**
@@ -85,11 +91,25 @@ internal fun DnsBentoHeroCard(
         else -> WarningAmber
     }
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val heroShape = RoundedCornerShape(22.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = heroShape,
         borderAccent = accent.copy(alpha = 0.45f),
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("active_dns_check_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -103,19 +123,36 @@ internal fun DnsBentoHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (dnsCheckState.isEncrypted) Icons.Rounded.Shield else Icons.Rounded.Dns,
+                    if (isAurora) {
+                        AuroraBubbleOrb(
+                            diameter = 50.dp,
+                            isActive = dnsCheckState.isEncrypted,
+                            accentGlow = accent
+                        ) {
+                            AuroraAnimatedIcon(
+                                imageVector = if (dnsCheckState.isEncrypted) AuroraBubbleIcons.ShieldCheck else AuroraBubbleIcons.Dns,
                                 contentDescription = null,
                                 tint = accent,
-                                modifier = Modifier.size(22.dp)
+                                animate = dnsCheckState.isEncrypted,
+                                pulseHalo = dnsCheckState.isEncrypted,
+                                size = 22.dp
                             )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (dnsCheckState.isEncrypted) Icons.Rounded.Shield else Icons.Rounded.Dns,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -267,9 +304,10 @@ internal fun DnsBentoHeroCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(
+                            NetGateSwitch(
                                 checked = preferences.useDohUpstream,
                                 onCheckedChange = onToggleDohUpstream,
+                                compact = true,
                                 modifier = Modifier.testTag("dns_tab_doh_switch")
                             )
                         }

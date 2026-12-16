@@ -125,6 +125,14 @@ enum class NetGateThemeStyle(
         cornerRadiusBoostDp = 4f,
         springDampingRatio = 0.80f,
         springStiffness = 440f
+    ),
+    AURORA_BUBBLE(
+        title = "Aurora Bubble",
+        subtitle = "Aurora corner glow, cyan-pink liquid dispersion, conic rims & animated icons",
+        badgeLabel = "Aurora",
+        cornerRadiusBoostDp = 6f,
+        springDampingRatio = 0.72f,
+        springStiffness = 420f
     )
 }
 
@@ -136,7 +144,8 @@ enum class NetGateThemeStyle(
 val NetGateThemeStyle.behavior: NetGateThemeStyle
     get() = when (this) {
         NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> NetGateThemeStyle.CYBER_SLATE
+        NetGateThemeStyle.COSMIC_NEBULA,
+        NetGateThemeStyle.AURORA_BUBBLE -> NetGateThemeStyle.CYBER_SLATE
         else -> this
     }
 
@@ -144,7 +153,12 @@ val NetGateThemeStyle.isFuturisticPalette: Boolean
     get() = behavior != this
 
 val NetGateThemeStyle.isFuturisticGlass: Boolean
-    get() = this == NetGateThemeStyle.MIDNIGHT_GLASS || this == NetGateThemeStyle.COSMIC_NEBULA
+    get() = this == NetGateThemeStyle.MIDNIGHT_GLASS ||
+        this == NetGateThemeStyle.COSMIC_NEBULA ||
+        this == NetGateThemeStyle.AURORA_BUBBLE
+
+val NetGateThemeStyle.isAuroraBubble: Boolean
+    get() = this == NetGateThemeStyle.AURORA_BUBBLE
 
 enum class VisualPerformancePriority(
     val title: String,

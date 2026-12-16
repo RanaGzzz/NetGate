@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,14 +15,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
@@ -38,13 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -60,7 +71,8 @@ fun QrCodeCard(
     modifier: Modifier = Modifier,
     compactVertical: Boolean = false,
     expanded: Boolean? = null,
-    onExpandedChange: ((Boolean) -> Unit)? = null
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val bitmap = remember(content) { generateQrBitmap(content) }
@@ -76,7 +88,11 @@ fun QrCodeCard(
         border = BorderStroke(1.dp, DataAccent.copy(alpha = 0.34f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(
+            modifier = Modifier
+                .then(if (compactVertical && !isExpanded) Modifier.fillMaxHeight() else Modifier)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+        ) {
             if (isExpanded) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -96,30 +112,54 @@ fun QrCodeCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = WifiAccent.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { setExpanded(false) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        if (onRefresh != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = WifiAccent.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onRefresh() }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Renew QR code",
+                                        tint = WifiAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = WifiAccent.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { setExpanded(false) }
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ZoomOut,
-                                contentDescription = "Shrink QR code",
-                                tint = WifiAccent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Compact",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WifiAccent,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ZoomOut,
+                                    contentDescription = "Shrink QR code",
+                                    tint = WifiAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Compact",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = WifiAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -153,59 +193,170 @@ fun QrCodeCard(
                 )
             } else if (compactVertical) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                    if (bitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(96.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White)
-                                .clickable { setExpanded(true) }
-                                .padding(6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Hotspot proxy setup QR code",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(84.dp)
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onRefresh != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = WifiAccent.copy(alpha = 0.16f),
+                                border = BorderStroke(0.75.dp, WifiAccent.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onRefresh() }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Renew QR code",
+                                        tint = WifiAccent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                    }
+
+                    if (bitmap != null) {
+                        Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { setExpanded(true) }
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ZoomIn,
-                                contentDescription = "Enlarge QR code",
-                                tint = WifiAccent,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "Tap QR to enlarge",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WifiAccent,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Box(
+                                modifier = Modifier.size(106.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val strokePx = 1.6.dp.toPx()
+                                    val cornerLen = 14.dp.toPx()
+                                    val inset = strokePx / 2f
+                                    val w = size.width - inset
+                                    val h = size.height - inset
+                                    val bracketColor = DataAccent.copy(alpha = 0.72f)
+                                    val stroke = Stroke(
+                                        width = strokePx,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                    val tl = Path().apply {
+                                        moveTo(inset, inset + cornerLen)
+                                        lineTo(inset, inset)
+                                        lineTo(inset + cornerLen, inset)
+                                    }
+                                    val tr = Path().apply {
+                                        moveTo(w - cornerLen, inset)
+                                        lineTo(w, inset)
+                                        lineTo(w, inset + cornerLen)
+                                    }
+                                    val bl = Path().apply {
+                                        moveTo(inset, h - cornerLen)
+                                        lineTo(inset, h)
+                                        lineTo(inset + cornerLen, h)
+                                    }
+                                    val br = Path().apply {
+                                        moveTo(w - cornerLen, h)
+                                        lineTo(w, h)
+                                        lineTo(w, h - cornerLen)
+                                    }
+                                    drawPath(tl, color = bracketColor, style = stroke)
+                                    drawPath(tr, color = bracketColor, style = stroke)
+                                    drawPath(bl, color = bracketColor, style = stroke)
+                                    drawPath(br, color = bracketColor, style = stroke)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(94.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White)
+                                        .clickable { setExpanded(true) }
+                                        .padding(5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = "Hotspot proxy setup QR code",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(84.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = WifiAccent.copy(alpha = 0.14f),
+                                border = BorderStroke(0.75.dp, WifiAccent.copy(alpha = 0.38f)),
+                                modifier = Modifier.clickable { setExpanded(true) }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Wifi,
+                                        contentDescription = null,
+                                        tint = WifiAccent,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "SCAN TO CONNECT",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 8.5.sp,
+                                            letterSpacing = 0.4.sp
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = WifiAccent,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { setExpanded(true) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ZoomIn,
+                                    contentDescription = "Enlarge QR code",
+                                    tint = WifiAccent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "Tap QR to enlarge",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = WifiAccent,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     } else {
                         Text(

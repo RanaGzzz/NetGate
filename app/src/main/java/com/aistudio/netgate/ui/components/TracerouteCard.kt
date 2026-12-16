@@ -73,8 +73,9 @@ fun TracerouteCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val hasError = state.inputError != null || state.result?.error != null
-    val accent = if (hasError) BlockedRed else ToolsNeonCyan
+    val accent = if (hasError) BlockedRed else defaultAccent
     val reducedMotion = LocalReducedMotion.current
 
     ToolsMockupCardShell(
@@ -164,7 +165,7 @@ fun TracerouteCard(
             ToolsVibrantActionPill(
                 label = if (state.isRunning) "Cancel" else "Trace",
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.trace() },
-                accent = if (state.isRunning) WarningAmber else ToolsNeonCyan,
+                accent = if (state.isRunning) WarningAmber else defaultAccent,
                 modifier = Modifier.testTag("traceroute_action")
             )
         }

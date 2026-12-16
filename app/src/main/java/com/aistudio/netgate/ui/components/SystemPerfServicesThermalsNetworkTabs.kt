@@ -90,6 +90,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -635,14 +636,17 @@ private fun OptimizationSwitchTile(
                     maxLines = 1
                 )
             }
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                compact = true,
                 colors = SwitchDefaults.colors(
                     uncheckedThumbColor = BlockedRed,
                     uncheckedTrackColor = BlockedRed.copy(alpha = 0.20f),
                     uncheckedBorderColor = BlockedRed.copy(alpha = 0.65f)
                 ),
+                auroraUncheckedBorderColor = BlockedRed.copy(alpha = 0.65f),
+                auroraUncheckedTrackColor = BlockedRed.copy(alpha = 0.20f),
                 modifier = Modifier
                     .semantics { contentDescription = switchLabel }
                     .testTag(switchTag)

@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 
@@ -115,8 +117,7 @@ fun HotspotSecurityCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Hotspot Security & Device Rules",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -153,6 +154,8 @@ fun HotspotSecurityCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            var qrRefreshCount by remember { mutableStateOf(0) }
+
             // Option 2 Side-by-Side QR + Security Toggles (expands cleanly when user taps QR to enlarge)
             if (qrExpanded) {
                 QrCodeCard(
@@ -162,6 +165,7 @@ fun HotspotSecurityCard(
                     compactVertical = false,
                     expanded = true,
                     onExpandedChange = { qrExpanded = it },
+                    onRefresh = { qrRefreshCount++ },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -202,8 +206,9 @@ fun HotspotSecurityCard(
                         compactVertical = true,
                         expanded = false,
                         onExpandedChange = { qrExpanded = it },
+                        onRefresh = { qrRefreshCount++ },
                         modifier = Modifier
-                            .width(126.dp)
+                            .width(142.dp)
                             .fillMaxHeight()
                     )
 
@@ -370,15 +375,25 @@ private fun BentoSecurityToggleRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Switch(
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    NetGateSwitch(
                         checked = checked,
                         onCheckedChange = onCheckedChange,
+                        compact = true,
                         modifier = Modifier.testTag(testTag)
                     )
                 }
@@ -413,13 +428,22 @@ private fun BentoSecurityToggleRow(
                         .weight(1f)
                         .padding(end = 6.dp)
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(7.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
                             text = title,
@@ -438,9 +462,10 @@ private fun BentoSecurityToggleRow(
                         )
                     }
                 }
-                Switch(
+                NetGateSwitch(
                     checked = checked,
                     onCheckedChange = onCheckedChange,
+                    compact = true,
                     modifier = Modifier.testTag(testTag)
                 )
             }

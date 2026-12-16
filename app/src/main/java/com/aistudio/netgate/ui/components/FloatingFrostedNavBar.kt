@@ -68,10 +68,17 @@ fun FloatingFrostedNavBar(
         else -> BottomNavTabId.FIREWALL
     }
 
+    val isAurora = com.aistudio.netgate.ui.theme.LocalRawThemeStyle.current.let {
+        it == com.aistudio.netgate.data.model.NetGateThemeStyle.AURORA_BUBBLE
+    }
     val tabIcons = visibleTabs.map { it.resolveIcon() }
+    val activeTabIcons = visibleTabs.map { tabId ->
+        if (isAurora) AuroraBubbleIcons.forTabActive(tabId) else tabId.resolveIcon()
+    }
     val items = remember(
         visibleTabs,
         tabIcons,
+        activeTabIcons,
         accentColor,
         vpnAccentColor,
         onSelectFirewall,
@@ -88,11 +95,13 @@ fun FloatingFrostedNavBar(
     ) {
         visibleTabs.mapIndexed { idx, tabId ->
             GlassTabItem(
-                activeIcon = tabIcons[idx],
+                activeIcon = activeTabIcons[idx],
+                inactiveIcon = tabIcons[idx],
                 label = tabId.title,
                 contentDescription = tabId.contentDescriptionText(),
                 testTag = tabId.testTag,
                 accentColor = if (tabId == BottomNavTabId.VPN && vpnAccentColor != null) vpnAccentColor else accentColor,
+                auroraTabId = tabId,
                 onClick = when (tabId) {
                     BottomNavTabId.FIREWALL -> onSelectFirewall
                     BottomNavTabId.AD_BLOCKER -> onSelectWebsites

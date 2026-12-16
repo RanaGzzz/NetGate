@@ -68,11 +68,12 @@ fun BufferbloatCard(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
 
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val gradeAccent = when (state.result?.grade) {
         BufferbloatGrade.A, BufferbloatGrade.B -> ToolsNeonEmerald
         BufferbloatGrade.C, BufferbloatGrade.D -> WarningAmber
         BufferbloatGrade.F -> BlockedRed
-        else -> ToolsNeonEmerald
+        else -> defaultAccent
     }
 
     val gradeLabel = when {
@@ -122,8 +123,8 @@ fun BufferbloatCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(CircleShape),
-                color = ToolsNeonEmerald,
-                trackColor = ToolsNeonEmerald.copy(alpha = 0.16f)
+                color = defaultAccent,
+                trackColor = defaultAccent.copy(alpha = 0.16f)
             )
         }
 
@@ -177,7 +178,7 @@ fun BufferbloatCard(
             ToolsVibrantActionPill(
                 label = if (state.isRunning) "Stop" else "Run test",
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.start() },
-                accent = if (state.isRunning) WarningAmber else ToolsNeonEmerald,
+                accent = if (state.isRunning) WarningAmber else defaultAccent,
                 modifier = Modifier.testTag("bufferbloat_action")
             )
         }

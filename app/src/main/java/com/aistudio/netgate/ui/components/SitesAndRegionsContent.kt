@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.ConnectionRiskLevel
 import com.aistudio.netgate.data.model.CountryTrafficSummary
 import com.aistudio.netgate.data.model.SiteConnectionRecord
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.data.model.SiteTrafficFilter
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.service.DnsPacketFilter
@@ -359,9 +360,10 @@ private fun SiteMonitorBannerCard(
                         )
                     }
                 }
-                Switch(
+                NetGateSwitch(
                     checked = isDeepMonitorEnabled,
                     onCheckedChange = onToggleDeepMonitor,
+                    compact = true,
                     modifier = Modifier.testTag("deep_monitor_toggle_switch")
                 )
             }

@@ -97,12 +97,19 @@ import com.aistudio.netgate.ui.FirewallUiState
 import com.aistudio.netgate.ui.SystemPerfTab
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
+import com.aistudio.netgate.ui.theme.auroraPillGlow
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -242,29 +249,12 @@ internal fun AllVitalsTabContent(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .defaultMinSize(minHeight = 202.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ThermalMonitorCard(
-                thermal = t,
-                onClick = { onSelectTab(SystemPerfTab.THERMALS) },
-                modifier = Modifier
-                    .weight(0.38f)
-                    .fillMaxHeight()
-            )
-            CpuRuntimeCard(
-                deviceInfo = d,
-                cpuDeltas = cpuDeltas,
-                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
-                modifier = Modifier
-                    .weight(0.62f)
-                    .fillMaxHeight()
-            )
-        }
+        CpuRuntimeCard(
+            deviceInfo = d,
+            cpuDeltas = cpuDeltas,
+            onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         AllVitalsActionButtons(
             context = context,
@@ -331,18 +321,29 @@ private fun AllVitalsTopHeader(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        val isAurora = LocalRawThemeStyle.current.isAuroraBubble
         IconButton(
             onClick = onOpenSettings,
             modifier = Modifier
                 .size(44.dp)
                 .testTag("open_settings_button")
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Tune,
-                contentDescription = "Settings",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
+            if (isAurora) {
+                AuroraAnimatedIcon(
+                    imageVector = AuroraBubbleIcons.SlidersTune,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    animate = true,
+                    size = 22.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
@@ -354,6 +355,7 @@ private fun AllVitalsPillTabs(
 ) {
     val scrollState = rememberScrollState()
     val primary = MaterialTheme.colorScheme.primary
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -365,15 +367,25 @@ private fun AllVitalsPillTabs(
     ) {
         SystemPerfTab.entries.forEach { tab ->
             val isSelected = tab == activeTab
+            val pillShape = RoundedCornerShape(20.dp)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = pillShape,
                 color = if (isSelected) primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                 border = BorderStroke(
                     1.dp,
                     if (isSelected) primary.copy(alpha = 0.70f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .then(
+                        when {
+                            isAurora && isSelected -> Modifier
+                                .auroraPillGlow(shape = pillShape, enabled = true, accentColor = primary)
+                                .auroraConicRim(shape = pillShape, variant = AuroraRimVariant.ACTIVE_PILL)
+                            isAurora -> Modifier.auroraSheenBorder(shape = pillShape)
+                            else -> Modifier
+                        }
+                    )
+                    .clip(pillShape)
                     .clickable { onSelectTab(tab) }
                     .testTag(tab.testTag)
             ) {
@@ -490,11 +502,22 @@ private fun DeviceAndVitalsHeroCard(
         perfState.history.takeLast(18).mapNotNull { it.batteryTempC }
     }
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     PerfSectionCard(
         accent = brandAccent,
         testTag = "sysperf_device_overview_card",
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.then(
+            if (isAurora) {
+                Modifier.auroraConicRim(
+                    shape = RoundedCornerShape(22.dp),
+                    variant = AuroraRimVariant.HERO,
+                    primaryOverride = brandAccent
+                )
+            } else {
+                Modifier
+            }
+        )
     ) {
         // 1. Top Header Row: Phone Icon Badge + Device Name & Subtitle + Online Pill
         Row(
@@ -502,19 +525,36 @@ private fun DeviceAndVitalsHeroCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = brandAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
-                border = BorderStroke(1.2.dp, brandAccent.copy(alpha = 0.45f)),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhoneAndroid,
+            if (isAurora) {
+                AuroraBubbleOrb(
+                    diameter = 50.dp,
+                    isActive = perfState.monitoringActive,
+                    accentGlow = brandAccent
+                ) {
+                    AuroraAnimatedIcon(
+                        imageVector = AuroraBubbleIcons.SystemPerf,
                         contentDescription = null,
                         tint = brandAccent,
-                        modifier = Modifier.size(22.dp)
+                        animate = perfState.monitoringActive,
+                        pulseHalo = perfState.monitoringActive,
+                        size = 22.dp
                     )
+                }
+            } else {
+                Surface(
+                    shape = CircleShape,
+                    color = brandAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                    border = BorderStroke(1.2.dp, brandAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            tint = brandAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
 
@@ -1562,6 +1602,7 @@ private fun AppMemoryCard(
     }
 }
 
+@Suppress("unused")
 @Composable
 private fun ThermalMonitorCard(
     thermal: ThermalMetrics,
@@ -1684,21 +1725,14 @@ private fun CpuRuntimeCard(
             subtitle = "CPU step per 2 s",
             icon = Icons.Rounded.DeveloperBoard,
             accent = accent,
-            titleFontSize = 13.sp,
-            titleMaxLines = 1,
-            titleSoftWrap = false,
-            titleOverflow = TextOverflow.Clip,
-            titleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
-            subtitleSoftWrap = false,
-            subtitleOverflow = TextOverflow.Clip,
-            subtitleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
+            titleFontSize = 14.sp
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier
@@ -1716,36 +1750,41 @@ private fun CpuRuntimeCard(
                                 filled = true
                             )
                         ),
-                        height = 76.dp,
+                        height = 80.dp,
                         showLegend = false,
-                        modifier = Modifier.defaultMinSize(minHeight = 76.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 80.dp)
                     )
                     val avgMs = cpuDeltas.average()
                     val minMs = cpuDeltas.min()
                     val maxMs = cpuDeltas.max()
                     fun fmtSec(ms: Double): String = String.format(Locale.US, "%.1f s", ms / 1000.0)
-                    Text(
-                        text = "Avg ${fmtSec(avgMs)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", minMs / 1000.0)}–${String.format(Locale.US, "%.1f", maxMs / 1000.0)} s",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Avg ${fmtSec(avgMs)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Range ${String.format(Locale.US, "%.1f", minMs / 1000.0)}–${String.format(Locale.US, "%.1f", maxMs / 1000.0)} s",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
                 } else {
                     SysPerfNoteText("Collecting CPU samples (updates every 2s)…")
                 }
             }
             Column(
                 modifier = Modifier
-                    .width(72.dp)
+                    .width(130.dp)
                     .wrapContentHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1753,13 +1792,7 @@ private fun CpuRuntimeCard(
                     label = "Uptime",
                     value = deviceInfo?.let { formatDuration(it.appUptimeMs) } ?: "—",
                     accent = EmeraldPrimary,
-                    horizontalPadding = 8.dp,
-                    labelSoftWrap = false,
-                    labelOverflow = TextOverflow.Clip,
-                    labelAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp),
-                    valueSoftWrap = false,
-                    valueOverflow = TextOverflow.Clip,
-                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                    horizontalPadding = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)
@@ -1768,13 +1801,7 @@ private fun CpuRuntimeCard(
                     label = "Open FDs",
                     value = deviceInfo?.openFileDescriptorCount?.toString() ?: "—",
                     accent = WarningAmber,
-                    horizontalPadding = 8.dp,
-                    labelSoftWrap = false,
-                    labelOverflow = TextOverflow.Clip,
-                    labelAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp),
-                    valueSoftWrap = false,
-                    valueOverflow = TextOverflow.Clip,
-                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                    horizontalPadding = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)

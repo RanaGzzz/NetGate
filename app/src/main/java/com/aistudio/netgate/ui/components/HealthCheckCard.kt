@@ -895,13 +895,23 @@ private fun HealthRow(
             )
             Spacer(modifier = Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val displayTitle = if (item.id == "vpn-guard") {
+                    item.title.replace("VPN Guard", "VPN")
+                } else {
+                    item.title
+                }
+                val displayExplanation = if (item.id == "vpn-guard") {
+                    item.explanation.replace("VPN Guard", "VPN")
+                } else {
+                    item.explanation
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = item.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -916,7 +926,7 @@ private fun HealthRow(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = item.explanation,
+                    text = displayExplanation,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

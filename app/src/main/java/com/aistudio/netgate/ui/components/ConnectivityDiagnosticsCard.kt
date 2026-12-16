@@ -47,9 +47,10 @@ fun ConnectivityDiagnosticsCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val allPassed = state.result?.allPassed == true
     val hasIssues = state.result != null && !allPassed
-    val accent = if (hasIssues) WarningAmber else ToolsNeonCyan
+    val accent = if (hasIssues) WarningAmber else defaultAccent
     val reducedMotion = LocalReducedMotion.current
 
     val checkLabels = listOf("Gateway", "DNS", "Internet", "VPN", "IPv4", "IPv6")
@@ -71,8 +72,8 @@ fun ConnectivityDiagnosticsCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(CircleShape),
-                color = ToolsNeonCyan,
-                trackColor = ToolsNeonCyan.copy(alpha = 0.16f)
+                color = defaultAccent,
+                trackColor = defaultAccent.copy(alpha = 0.16f)
             )
         }
 
@@ -112,7 +113,7 @@ fun ConnectivityDiagnosticsCard(
                 label = if (state.isRunning) "Running…" else "Run",
                 onClick = { if (!state.isRunning) viewModel.run() },
                 enabled = !state.isRunning,
-                accent = ToolsNeonCyan,
+                accent = defaultAccent,
                 modifier = Modifier.testTag("connectivity_diagnostics_run")
             )
         }

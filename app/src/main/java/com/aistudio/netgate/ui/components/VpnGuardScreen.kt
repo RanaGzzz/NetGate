@@ -426,9 +426,9 @@ fun VpnGuardContent(
                         isConnected = isConnected,
                         selectedTab = selectedEngineTab,
                         onSelectTab = { tab ->
-                            // While connected, the active engine is authoritative; ignore tab switches so
+                            // While connected or reconnecting, the active engine is authoritative; ignore tab switches so
                             // the session is never silently retargeted.
-                            if (!isConnected) selectedEngineTab = tab
+                            if (!isConnected && !isConnecting) selectedEngineTab = tab
                         },
                         onPrimaryActionClick = {
                             if (isConnected || isConnecting) {
@@ -466,17 +466,27 @@ fun VpnGuardContent(
                         isKillSwitchActive = vpnRuntimeState.isKillSwitchActive,
                         recoveryPending = recoveryPending,
                         onToggleKillSwitch = onToggleKillSwitch,
+                        dpiBypassMode = dpiBypassMode,
+                        isLocalFirewallActive = isLocalFirewallActive,
+                        runtime = runtime,
+                        nowMillis = nowMillis,
                         modifier = Modifier.testTag("vpn_guard_hero_card")
                     )
                 }
 
                 item(key = "vpn_guard_status_block") {
-                    val runtime = state.runtimeState
                     val showStatus = runtime.connectionState != VpnGuardConnectionState.DISCONNECTED
                     if (showStatus) {
                         FrostedSurface(
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            borderAccent = when (runtime.connectionState) {
+                                VpnGuardConnectionState.ERROR -> BlockedRed.copy(alpha = 0.55f)
+                                VpnGuardConnectionState.CONNECTED -> EmeraldPrimary.copy(alpha = 0.45f)
+                                else -> null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("vpn_guard_status_block")
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
@@ -485,11 +495,15 @@ fun VpnGuardContent(
                                         VpnGuardConnectionState.CONNECTING -> "Connecting (${runtime.protocol.label})…"
                                         VpnGuardConnectionState.DISCONNECTING -> "Disconnecting…"
                                         VpnGuardConnectionState.ERROR -> "Error"
-                                        else -> ""
+                                        VpnGuardConnectionState.DISCONNECTED -> ""
                                     },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = when (runtime.connectionState) {
+                                        VpnGuardConnectionState.ERROR -> BlockedRed
+                                        VpnGuardConnectionState.CONNECTED -> EmeraldPrimary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                 )
                                 if (runtime.activeProfileName.isNotBlank()) {
                                     Text(
@@ -509,7 +523,7 @@ fun VpnGuardContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                if (runtime.connectionState == VpnGuardConnectionState.CONNECTED) {
+                                if (isConnected) {
                                     Text(
                                         text = "↓ ${formatDataBytes(runtime.rxBytes)} (${formatSpeedBytesPerSec(runtime.rxSpeedBytesPerSec)})  ↑ ${formatDataBytes(runtime.txBytes)} (${formatSpeedBytesPerSec(runtime.txSpeedBytesPerSec)})",
                                         style = MaterialTheme.typography.labelMedium,
@@ -531,7 +545,7 @@ fun VpnGuardContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (runtime.connectionState == VpnGuardConnectionState.CONNECTED && dpiBypassMode != DpiBypassMode.OFF) {
+                                if (isConnected && dpiBypassMode != DpiBypassMode.OFF) {
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
                                         color = WarningAmber.copy(alpha = 0.10f),
@@ -1335,9 +1349,9 @@ private fun VpnGuardProfileCard(
                 else -> 0.40f
             }
         ),
-        enableBackdropBlur = false,
+        enableBackdropBlur = true,
         publishDiagnostics = false,
-        pressFeedback = false,
+        pressFeedback = true,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
@@ -1599,9 +1613,9 @@ private fun VpnGateServerCard(
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
-        enableBackdropBlur = false,
+        enableBackdropBlur = true,
         publishDiagnostics = false,
-        pressFeedback = false,
+        pressFeedback = true,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1913,9 +1927,9 @@ private fun RemoteVpnServerCard(
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
-        enableBackdropBlur = false,
+        enableBackdropBlur = true,
         publishDiagnostics = false,
-        pressFeedback = false,
+        pressFeedback = true,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {

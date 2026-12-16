@@ -59,8 +59,9 @@ fun WakeOnLanCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val error = state.fieldError != null || state.result?.success == false
-    val accent = if (error) BlockedRed else ToolsNeonEmerald
+    val accent = if (error) BlockedRed else defaultAccent
     val reducedMotion = LocalReducedMotion.current
     var showAdvancedOptions by rememberSaveable { mutableStateOf(false) }
 
@@ -168,7 +169,7 @@ fun WakeOnLanCard(
                 ToolsVibrantActionPill(
                     label = if (state.editingId != null) "Save" else "Add",
                     onClick = { viewModel.saveDraft() },
-                    accent = ToolsNeonEmerald,
+                    accent = defaultAccent,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("wol_save")
@@ -315,17 +316,18 @@ private fun WolDeviceCompactRow(
                 modifier = Modifier.size(15.dp)
             )
         }
+        val themeAccent = MaterialTheme.colorScheme.primary
         if (isSending) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp,
-                color = ToolsNeonEmerald
+                color = themeAccent
             )
         } else {
             ToolsVibrantActionPill(
                 label = "Send",
                 onClick = onSend,
-                accent = ToolsNeonEmerald,
+                accent = themeAccent,
                 modifier = Modifier.testTag("wol_send_${device.id}")
             )
         }
