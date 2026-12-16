@@ -19,8 +19,8 @@ concurrency:
 jobs:
   connected-tests:
     runs-on: ubuntu-latest
-    # Bounds emulator boot, Gradle download and the instrumentation run.
-    timeout-minutes: 45
+    # Bounds both emulator boots, Gradle download, the smoke tests and the process-death run.
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -39,6 +39,10 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
+      # PhysicalProcessDeathRecoveryTest needs processDeathRunId and processDeathSeedPid,
+      # which only scripts/process-death-recovery.sh supplies, and it kills its own process.
+      # AndroidJUnitRunner's notClass filter excludes just this class; all other device
+      # tests still run normally through connectedDebugAndroidTest.
       - name: Run instrumentation smoke tests
         timeout-minutes: 20
         uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
@@ -48,7 +52,25 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: gradle :app:connectedDebugAndroidTest
+          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=com.aistudio.netgate.service.backup.PhysicalProcessDeathRecoveryTest
+
+      # The script kills and restarts the app process, so it runs in its own emulator
+      # step against the same device configuration. The action exports ANDROID_SERIAL
+      # (emulator-<port>) for every script command, so adb and Gradle target this emulator.
+      - name: Run process-death recovery test
+        timeout-minutes: 20
+        uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            test -n "$ANDROID_SERIAL"
+            echo "Process-death recovery target: $ANDROID_SERIAL"
+            gradle :app:installDebug :app:installDebugAndroidTest
+            bash scripts/process-death-recovery.sh
 
       - name: Upload test reports
         if: always()
