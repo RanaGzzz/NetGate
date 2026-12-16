@@ -141,6 +141,7 @@ A manual run with prerelease checked publishes under the rolling `beta` tag, so 
 
 - Architecture baseline: [docs/ARCHITECTURE_BASELINE.md](docs/ARCHITECTURE_BASELINE.md)
 - Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- Licensing and source availability: [docs/licensing/README.md](docs/licensing/README.md)
 - Release process: [docs/RELEASING.md](docs/RELEASING.md)
 
 ## Technology
