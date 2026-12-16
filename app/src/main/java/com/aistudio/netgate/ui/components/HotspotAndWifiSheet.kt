@@ -78,6 +78,12 @@ import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotFilterProfile
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.WifiIdleStatus
 import com.aistudio.netgate.data.model.formatCountdownTimer
@@ -393,12 +399,26 @@ private fun WifiAutomationCard(
         else -> "Standby • Ready"
     }
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val heroShape = RoundedCornerShape(22.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = heroShape,
         borderAccent = cardAccent.copy(alpha = if (isLocked || hasActiveTimer) 0.72f else 0.56f),
         glowAccent = cardAccent,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = cardAccent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("wifi_automation_card")
     ) {
         Column(
@@ -423,26 +443,42 @@ private fun WifiAutomationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = cardAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                        border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.40f)),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isLocked) Icons.Rounded.WifiLock else Icons.Rounded.Wifi,
+                    if (isAurora) {
+                        AuroraBubbleOrb(
+                            diameter = 46.dp,
+                            isActive = !isLocked,
+                            accentGlow = cardAccent
+                        ) {
+                            AuroraAnimatedIcon(
+                                imageVector = AuroraBubbleIcons.Wifi,
                                 contentDescription = null,
                                 tint = cardAccent,
-                                modifier = Modifier.size(20.dp)
+                                animate = !isLocked,
+                                pulseHalo = !isLocked,
+                                size = 20.dp
                             )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = cardAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                            border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.40f)),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isLocked) Icons.Rounded.WifiLock else Icons.Rounded.Wifi,
+                                    contentDescription = null,
+                                    tint = cardAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Global Wi-Fi Traffic Lock",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -460,9 +496,10 @@ private fun WifiAutomationCard(
                         color = if (isLocked) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Switch(
+                    NetGateSwitch(
                         checked = isLocked,
                         onCheckedChange = onToggleGlobalWifiLock,
+                        compact = true,
                         modifier = Modifier
                             .semantics { contentDescription = wifiLockLabel }
                             .testTag("wifi_global_lock_switch")
@@ -890,9 +927,10 @@ private fun WifiAutomationCard(
                             }
                         }
                         val blockOnWifiLabel = stringResource(R.string.cd_block_wifi_on_wifi_switch)
-                        Switch(
+                        NetGateSwitch(
                             checked = preferences.autoBlockWifiOnWifiEnabled,
                             onCheckedChange = onToggleAutoBlockOnWifi,
+                            compact = true,
                             modifier = Modifier
                                 .semantics { contentDescription = blockOnWifiLabel }
                                 .testTag("wifi_network_auto_switch")
@@ -955,9 +993,10 @@ private fun WifiAutomationCard(
                             }
                         }
                         val autoIdleLockLabel = stringResource(R.string.cd_auto_lock_wifi_idle_switch)
-                        Switch(
+                        NetGateSwitch(
                             checked = preferences.autoBlockWifiOnIdleEnabled,
                             onCheckedChange = onToggleAutoIdleLock,
+                            compact = true,
                             modifier = Modifier
                                 .semantics { contentDescription = autoIdleLockLabel }
                                 .testTag("wifi_idle_auto_switch")
@@ -1034,9 +1073,10 @@ private fun WifiAutomationCard(
                             )
                         }
                         val panelNotifyLabel = stringResource(R.string.cd_wifi_panel_notify_switch)
-                        Switch(
+                        NetGateSwitch(
                             checked = preferences.autoBlockWifiOpenPanelNotify,
                             onCheckedChange = onToggleOpenPanelNotify,
+                            compact = true,
                             modifier = Modifier
                                 .semantics { contentDescription = panelNotifyLabel }
                                 .testTag("wifi_panel_notify_switch")

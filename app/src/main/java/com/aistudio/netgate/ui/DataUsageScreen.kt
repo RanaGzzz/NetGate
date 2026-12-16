@@ -123,10 +123,14 @@ import com.aistudio.netgate.ui.components.SecurityAuditContent
 import com.aistudio.netgate.ui.components.SentReceivedSummaryCard
 import com.aistudio.netgate.ui.components.SitesAndRegionsContent
 import com.aistudio.netgate.ui.components.SystemNetworkMonitorCard
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.components.AuroraBubbleIcons
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WifiAccent
 
 @Composable
@@ -606,12 +610,29 @@ private fun DataUsageSubTabBar(
     modifier: Modifier = Modifier
 ) {
     val defaultBadgeColor = MaterialTheme.colorScheme.primary
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val tabItems = USAGE_SUB_TABS.map { tab ->
         val (activeIcon, inactiveIcon) = when (tab) {
-            DataUsageSubTab.OVERVIEW -> Icons.Rounded.BarChart to Icons.Outlined.BarChart
-            DataUsageSubTab.SITES_REGIONS -> Icons.Rounded.Public to Icons.Outlined.Public
-            DataUsageSubTab.SECURITY_AUDIT -> Icons.Rounded.Security to Icons.Outlined.Security
-            else -> Icons.Rounded.BarChart to Icons.Outlined.BarChart
+            DataUsageSubTab.OVERVIEW -> if (isAurora) {
+                AuroraBubbleIcons.Usage to AuroraBubbleIcons.Usage
+            } else {
+                Icons.Rounded.BarChart to Icons.Outlined.BarChart
+            }
+            DataUsageSubTab.SITES_REGIONS -> if (isAurora) {
+                AuroraBubbleIcons.GlobeWeb to AuroraBubbleIcons.GlobeWeb
+            } else {
+                Icons.Rounded.Public to Icons.Outlined.Public
+            }
+            DataUsageSubTab.SECURITY_AUDIT -> if (isAurora) {
+                AuroraBubbleIcons.ShieldCheck to AuroraBubbleIcons.ShieldCheck
+            } else {
+                Icons.Rounded.Security to Icons.Outlined.Security
+            }
+            else -> if (isAurora) {
+                AuroraBubbleIcons.Usage to AuroraBubbleIcons.Usage
+            } else {
+                Icons.Rounded.BarChart to Icons.Outlined.BarChart
+            }
         }
         val badgeText = when (tab) {
             DataUsageSubTab.OVERVIEW -> null
@@ -1210,9 +1231,10 @@ private fun DataUsageLimitCard(
                         )
                     }
                 }
-                Switch(
+                NetGateSwitch(
                     checked = limit.isEnabled,
                     onCheckedChange = onToggle,
+                    compact = true,
                     modifier = Modifier
                         .semantics { contentDescription = limitSwitchLabel }
                         .testTag("data_usage_limit_switch")
@@ -1343,9 +1365,10 @@ private fun DataSpikeAlertCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                NetGateSwitch(
                     checked = settings.isEnabled,
                     onCheckedChange = onToggle,
+                    compact = true,
                     modifier = Modifier
                         .semantics { contentDescription = spikeSwitchLabel }
                         .testTag("data_spike_alert_switch")

@@ -53,8 +53,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,6 +139,7 @@ import com.aistudio.netgate.data.model.AppFilterMode
 import com.aistudio.netgate.data.model.DataUsageSubTab
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
@@ -147,6 +148,9 @@ import com.aistudio.netgate.data.model.WebsiteTabSection
 import com.aistudio.netgate.ui.components.AppChangelogSheet
 import com.aistudio.netgate.ui.components.AppDetailBottomSheet
 import com.aistudio.netgate.ui.components.AppRuleRow
+import com.aistudio.netgate.ui.components.AuroraAnimatedIcon
+import com.aistudio.netgate.ui.components.AuroraAnimatedTabIcon
+import com.aistudio.netgate.ui.components.AuroraBubbleIcons
 import com.aistudio.netgate.ui.components.BackgroundAnimationSheet
 import com.aistudio.netgate.ui.components.BackupAndRestoreRulesDialog
 import com.aistudio.netgate.ui.components.BatchSelectionBar
@@ -184,8 +188,10 @@ import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquefiable
 import kotlinx.coroutines.launch
@@ -501,15 +507,20 @@ fun FirewallScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
+                                val isAurora = LocalRawThemeStyle.current.isAuroraBubble
                                 IconButton(
                                     onClick = { viewModel.openSettings() },
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("open_settings_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = stringResource(R.string.action_settings)
+                                    AuroraAnimatedIcon(
+                                        imageVector = if (isAurora) AuroraBubbleIcons.SlidersTune else Icons.Rounded.Tune,
+                                        contentDescription = stringResource(R.string.action_settings),
+                                        size = 24.dp,
+                                        animate = isAurora,
+                                        rotationAmplitudeDeg = 4f,
+                                        scaleAmplitude = 0.04f
                                     )
                                 }
                             }
@@ -539,25 +550,36 @@ fun FirewallScreen(
                                 }
                         ) {
                             Spacer(modifier = Modifier.height(12.dp))
+                            val isAuroraRail = LocalRawThemeStyle.current.isAuroraBubble
+                            val firewallSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.FIREWALL
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.FIREWALL,
+                                selected = firewallSelected,
                                 onClick = { selectAppDestination(AppDestination.FIREWALL) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = stringResource(R.string.nav_firewall)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.FIREWALL,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Firewall else Icons.Rounded.Shield,
+                                        contentDescription = stringResource(R.string.nav_firewall),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = firewallSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_firewall)) },
                                 modifier = Modifier.testTag("nav_rail_firewall")
                             )
+                            val websitesSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.WEBSITES
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.WEBSITES,
+                                selected = websitesSelected,
                                 onClick = { selectAppDestination(AppDestination.WEBSITES) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Public,
-                                        contentDescription = stringResource(R.string.nav_websites)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.AD_BLOCKER,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.AdBlock else Icons.Rounded.Public,
+                                        contentDescription = stringResource(R.string.nav_websites),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = websitesSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_websites)) },
@@ -567,118 +589,166 @@ fun FirewallScreen(
                                 selected = isSniDpiSelected,
                                 onClick = selectSniDpi,
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = stringResource(R.string.sni_dpi_title)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.SNI_DPI,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.DpiBypass else Icons.Rounded.Bolt,
+                                        contentDescription = stringResource(R.string.sni_dpi_title),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = isSniDpiSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.sni_dpi_title)) },
                                 modifier = Modifier.testTag("nav_rail_sni_dpi")
                             )
+                            val vpnSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.VPN_GUARD
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.VPN_GUARD,
+                                selected = vpnSelected,
                                 onClick = { selectAppDestination(AppDestination.VPN_GUARD) },
                                 icon = {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                                        contentDescription = stringResource(R.string.nav_vpn_guard)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.VPN,
+                                        imageVector = if (isAuroraRail) {
+                                            AuroraBubbleIcons.Vpn
+                                        } else {
+                                            ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
+                                        },
+                                        contentDescription = stringResource(R.string.nav_vpn_guard),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = vpnSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_vpn_guard)) },
                                 modifier = Modifier.testTag("nav_rail_vpn_guard")
                             )
+                            val dnsSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DNS
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DNS,
+                                selected = dnsSelected,
                                 onClick = { selectAppDestination(AppDestination.DNS) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Dns,
-                                        contentDescription = stringResource(R.string.nav_dns)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.DNS,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Dns else Icons.Rounded.Dns,
+                                        contentDescription = stringResource(R.string.nav_dns),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = dnsSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_dns)) },
                                 modifier = Modifier.testTag("nav_rail_dns")
                             )
+                            val hotspotSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.HOTSPOT
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.HOTSPOT,
+                                selected = hotspotSelected,
                                 onClick = { selectAppDestination(AppDestination.HOTSPOT) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WifiTethering,
-                                        contentDescription = stringResource(R.string.nav_hotspot)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.HOTSPOT,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Hotspot else Icons.Rounded.WifiTethering,
+                                        contentDescription = stringResource(R.string.nav_hotspot),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = hotspotSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_hotspot)) },
                                 modifier = Modifier.testTag("nav_rail_hotspot")
                             )
+                            val usageSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                uiState.dataUsageState.selectedSubTab != DataUsageSubTab.WIFI &&
+                                uiState.dataUsageState.selectedSubTab != DataUsageSubTab.SPEED_TEST
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
-                                    uiState.dataUsageState.selectedSubTab != DataUsageSubTab.WIFI &&
-                                    uiState.dataUsageState.selectedSubTab != DataUsageSubTab.SPEED_TEST,
+                                selected = usageSelected,
                                 onClick = {
                                     selectAppDestination(AppDestination.DATA_USAGE)
                                     viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.BarChart,
-                                        contentDescription = stringResource(R.string.nav_data_usage)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.USAGE,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Usage else Icons.Rounded.BarChart,
+                                        contentDescription = stringResource(R.string.nav_data_usage),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = usageSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_data_usage)) },
                                 modifier = Modifier.testTag("nav_rail_data_usage")
                             )
+                            val wifiSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                uiState.dataUsageState.selectedSubTab == DataUsageSubTab.WIFI
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
-                                    uiState.dataUsageState.selectedSubTab == DataUsageSubTab.WIFI,
+                                selected = wifiSelected,
                                 onClick = {
                                     selectAppDestination(AppDestination.DATA_USAGE)
                                     viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Wifi,
-                                        contentDescription = stringResource(R.string.wifi_title)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.WIFI,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Wifi else Icons.Rounded.Wifi,
+                                        contentDescription = stringResource(R.string.wifi_title),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = wifiSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.wifi_title)) },
                                 modifier = Modifier.testTag("nav_rail_wifi")
                             )
+                            val speedSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                uiState.dataUsageState.selectedSubTab == DataUsageSubTab.SPEED_TEST
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
-                                    uiState.dataUsageState.selectedSubTab == DataUsageSubTab.SPEED_TEST,
+                                selected = speedSelected,
                                 onClick = {
                                     selectAppDestination(AppDestination.DATA_USAGE)
                                     viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Speed,
-                                        contentDescription = stringResource(R.string.speed_test_title)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.SPEED_TEST,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.SpeedTest else Icons.Rounded.Speed,
+                                        contentDescription = stringResource(R.string.speed_test_title),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = speedSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.speed_test_title)) },
                                 modifier = Modifier.testTag("nav_rail_speed_test")
                             )
+                            val perfSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.SYSTEM_PERFORMANCE
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.SYSTEM_PERFORMANCE,
+                                selected = perfSelected,
                                 onClick = { selectAppDestination(AppDestination.SYSTEM_PERFORMANCE) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Dashboard,
-                                        contentDescription = stringResource(R.string.nav_system_performance)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.SYSTEM_PERF,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.SystemPerf else Icons.Rounded.Dashboard,
+                                        contentDescription = stringResource(R.string.nav_system_performance),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = perfSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_system_performance)) },
                                 modifier = Modifier.testTag("nav_rail_system_performance")
                             )
+                            val toolsSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.TOOLS
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.TOOLS,
+                                selected = toolsSelected,
                                 onClick = { selectAppDestination(AppDestination.TOOLS) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Handyman,
-                                        contentDescription = stringResource(R.string.nav_tools)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.TOOLS,
+                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Tools else Icons.Rounded.Handyman,
+                                        contentDescription = stringResource(R.string.nav_tools),
+                                        tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = toolsSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_tools)) },
@@ -1019,7 +1089,7 @@ fun FirewallScreen(
                                         state = uiState.vpnGuardState,
                                         allManagedApps = uiState.allManagedApps,
                                         isLocalFirewallActive = isFirewallActive,
-                                        dpiBypassMode = uiState.vpnRuntimeState.dpiBypassMode,
+                                        dpiBypassMode = uiState.preferences.dpiBypassMode,
                                         nowMillis = clockMillis,
                                         loadIcon = viewModel::getAppIconBitmap,
                                         onSelectSubTab = viewModel::selectVpnGuardSubTab,
@@ -1857,22 +1927,23 @@ private fun FirewallSegmentedTabToggle(
     modifier: Modifier = Modifier
 ) {
     val tabs = FirewallContentTab.entries
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val allAppsLabel = stringResource(R.string.firewall_screen_tab_all_apps, totalAppsCount)
     val websitesLabel = stringResource(R.string.firewall_screen_tab_websites)
-    val tabItems = remember(totalAppsCount, allAppsLabel, websitesLabel) {
+    val tabItems = remember(totalAppsCount, allAppsLabel, websitesLabel, isAurora) {
         tabs.map { tab ->
             when (tab) {
                 FirewallContentTab.ALL_APPS -> GlassTabItem(
                     label = allAppsLabel,
                     testTag = "firewall_tab_all_apps",
-                    activeIcon = Icons.Rounded.Apps,
-                    inactiveIcon = Icons.Outlined.Apps
+                    activeIcon = if (isAurora) AuroraBubbleIcons.AllAppsGrid else Icons.Rounded.Apps,
+                    inactiveIcon = if (isAurora) AuroraBubbleIcons.AllAppsGrid else Icons.Outlined.Apps
                 )
                 FirewallContentTab.WEBSITES -> GlassTabItem(
                     label = websitesLabel,
                     testTag = "firewall_tab_websites",
-                    activeIcon = Icons.Rounded.Public,
-                    inactiveIcon = Icons.Outlined.Public
+                    activeIcon = if (isAurora) AuroraBubbleIcons.GlobeWeb else Icons.Rounded.Public,
+                    inactiveIcon = if (isAurora) AuroraBubbleIcons.GlobeWeb else Icons.Outlined.Public
                 )
             }
         }
@@ -1892,11 +1963,21 @@ private fun SearchAndFiltersBlock(
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (AppFilterMode) -> Unit
 ) {
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     // Filters remain visible so app rules are easy to discover without an extra tap.
     Column(modifier = Modifier.fillMaxWidth()) {
+        val searchShape = if (isAurora) CircleShape else RoundedCornerShape(16.dp)
         FrostedSurface(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
+            shape = searchShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isAurora) {
+                        Modifier.auroraSheenBorder(shape = searchShape, strokeWidth = 1.dp)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -1906,7 +1987,7 @@ private fun SearchAndFiltersBlock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = if (isAurora) AuroraBubbleIcons.SearchGlass else Icons.Rounded.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
@@ -2076,17 +2157,18 @@ private fun AppsCollectionContent(
                     .fillMaxSize()
                     .testTag("apps_grid")
             ) {
-                items(
+                gridItemsIndexed(
                     items = uiState.filteredApps,
-                    key = { it.packageName },
-                    contentType = { "app_rule_row" }
-                ) { app ->
+                    key = { _, app -> app.packageName },
+                    contentType = { _, _ -> "app_rule_row" }
+                ) { index, app ->
                     AppRuleRow(
                         app = app,
                         activeNetworkType = uiState.effectiveNetworkType,
                         isFirewallActive = isFirewallActive,
                         isSelectionMode = uiState.isSelectionMode,
                         isSelected = app.packageName in uiState.selectedPackages,
+                        isFeatured = index == 0,
                         clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
@@ -2154,17 +2236,18 @@ private fun AppsCollectionContent(
                     )
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = uiState.filteredApps,
-                    key = { it.packageName },
-                    contentType = { "app_rule_row" }
-                ) { app ->
+                    key = { _, app -> app.packageName },
+                    contentType = { _, _ -> "app_rule_row" }
+                ) { index, app ->
                     AppRuleRow(
                         app = app,
                         activeNetworkType = uiState.effectiveNetworkType,
                         isFirewallActive = isFirewallActive,
                         isSelectionMode = uiState.isSelectionMode,
                         isSelected = app.packageName in uiState.selectedPackages,
+                        isFeatured = index == 0,
                         clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,

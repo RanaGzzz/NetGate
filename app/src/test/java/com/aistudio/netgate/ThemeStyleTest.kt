@@ -37,12 +37,17 @@ import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
+import com.aistudio.netgate.ui.components.AuroraBubbleIcons
+import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
+import com.aistudio.netgate.ui.theme.AuroraBubbleSwitch
+import com.aistudio.netgate.ui.theme.AuroraTealAccent
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
 import com.aistudio.netgate.ui.theme.LocalBackdropLiquidState
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.CyberSlateDarkColorScheme
 import com.aistudio.netgate.ui.theme.EmeraldBright
@@ -52,6 +57,7 @@ import com.aistudio.netgate.ui.theme.PacketMeshDarkBg
 import com.aistudio.netgate.ui.theme.PacketMeshDarkPrimary
 import com.aistudio.netgate.ui.theme.PacketMeshLightBg
 import com.aistudio.netgate.ui.theme.PacketMeshLightPrimary
+import com.aistudio.netgate.ui.theme.SpaceGroteskFontFamily
 import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.theme.wcagContrastRatio
@@ -430,5 +436,83 @@ class ThemeStyleTest {
         assertEquals(PacketMeshDarkBg, capturedBg)
         assertTrue(wcagContrastRatio(capturedOnSurface, capturedSurface) >= 12f)
         assertTrue(wcagContrastRatio(capturedOnSurfaceVariant, capturedSurface) >= 7f)
+    }
+
+    @Test
+    fun `Aurora Bubble applies palette typography thin-line icons conic switch and renders hero cleanly`() {
+        var themeMode by mutableStateOf(ThemeMode.DARK)
+        var themeStyle by mutableStateOf(NetGateThemeStyle.AURORA_BUBBLE)
+        var switchChecked by mutableStateOf(false)
+        var capturedRawStyle = NetGateThemeStyle.NETGATE_DEFAULT
+        var capturedPrimary = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedOnSurface = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedSurface = androidx.compose.ui.graphics.Color.Unspecified
+        var capturedFontFamily: androidx.compose.ui.text.font.FontFamily? = null
+        var capturedIcons: Map<BottomNavTabId, androidx.compose.ui.graphics.vector.ImageVector> = emptyMap()
+
+        composeRule.setContent {
+            NetGateTheme(
+                themeMode = themeMode,
+                themeStyle = themeStyle,
+                dynamicColor = false,
+                blurAnimationEnabled = false
+            ) {
+                capturedRawStyle = LocalRawThemeStyle.current
+                capturedPrimary = MaterialTheme.colorScheme.primary
+                capturedOnSurface = MaterialTheme.colorScheme.onSurface
+                capturedSurface = MaterialTheme.colorScheme.surface
+                capturedFontFamily = MaterialTheme.typography.headlineMedium.fontFamily
+                capturedIcons = BottomNavTabId.entries.associateWith { it.resolveIcon() }
+
+                FrostedBackdrop(isFirewallActive = true) {
+                    FirewallHeaderCard(
+                        isFirewallActive = true,
+                        connectionDetails = com.aistudio.netgate.data.model.ConnectionDetails(),
+                        totalAppsCount = 12,
+                        wifiBlockedCount = 2,
+                        dataBlockedCount = 1,
+                        activeBlockedNowCount = 3,
+                        onToggleFirewall = {},
+                        onOpenConnectionInfo = {},
+                        onOpenDnsProtection = {}
+                    )
+                    AuroraBubbleSwitch(
+                        checked = switchChecked,
+                        onCheckedChange = { switchChecked = it },
+                        modifier = Modifier.testTag("aurora_test_switch")
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertEquals(NetGateThemeStyle.AURORA_BUBBLE, capturedRawStyle)
+        assertEquals(AuroraTealAccent, capturedPrimary)
+        assertEquals(SpaceGroteskFontFamily, capturedFontFamily)
+        assertTrue(wcagContrastRatio(capturedOnSurface, capturedSurface) >= 7f)
+        composeRule.onNodeWithTag("master_firewall_switch").assertIsDisplayed()
+
+        // Toggle custom Aurora switch via accessibility Role.Switch node
+        composeRule.onNodeWithTag("aurora_test_switch").performClick()
+        composeRule.waitForIdle()
+        assertTrue(switchChecked)
+
+        // Verify distinct thin-line Aurora icon mapping for every BottomNavTabId
+        val auroraIconsSnapshot = capturedIcons
+        BottomNavTabId.entries.forEach { tab ->
+            assertEquals(AuroraBubbleIcons.forTab(tab), auroraIconsSnapshot[tab])
+        }
+
+        // Light mode check under AURORA_BUBBLE
+        themeMode = ThemeMode.LIGHT
+        composeRule.waitForIdle()
+        assertTrue(wcagContrastRatio(capturedOnSurface, capturedSurface) >= 7f)
+
+        // Verify non-Aurora themes retain their distinct Material / drawable icons
+        themeStyle = NetGateThemeStyle.CYBER_SLATE
+        composeRule.waitForIdle()
+        BottomNavTabId.entries.forEach { tab ->
+            assertTrue(capturedIcons[tab] != AuroraBubbleIcons.forTab(tab))
+        }
     }
 }

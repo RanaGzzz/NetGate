@@ -59,6 +59,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.ui.theme.BlockedRed
@@ -77,7 +78,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import kotlin.math.sin
 import com.aistudio.netgate.ui.theme.glassGlow
 
@@ -135,12 +142,25 @@ fun DpiBypassShieldCard(
         label = "dpi_tuning_chevron"
     )
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val heroShape = RoundedCornerShape(22.dp)
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = heroShape,
         tintColor = accent.copy(alpha = 0.08f),
         borderAccent = accent.copy(alpha = if (isEnabled) 0.56f else 0.46f),
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("dpi_bypass_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -153,27 +173,44 @@ fun DpiBypassShieldCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
-                        modifier = Modifier
-                            .size(42.dp)
-                            .glassGlow(
-                                color = accent,
-                                enabled = isEnabled,
-                                shape = CircleShape,
-                                intensity = 0.75f,
-                                blurRadius = 10.dp
-                            )
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
+                    if (isAurora) {
+                        AuroraBubbleOrb(
+                            diameter = 50.dp,
+                            isActive = isEnabled,
+                            accentGlow = accent
+                        ) {
+                            AuroraAnimatedIcon(
+                                imageVector = AuroraBubbleIcons.DpiBypass,
                                 contentDescription = null,
                                 tint = accent,
-                                modifier = Modifier.size(22.dp)
+                                animate = isEnabled,
+                                pulseHalo = isEnabled,
+                                size = 23.dp
                             )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                            modifier = Modifier
+                                .size(42.dp)
+                                .glassGlow(
+                                    color = accent,
+                                    enabled = isEnabled,
+                                    shape = CircleShape,
+                                    intensity = 0.75f,
+                                    blurRadius = 10.dp
+                                )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -226,7 +263,7 @@ fun DpiBypassShieldCard(
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
-                Switch(
+                NetGateSwitch(
                     checked = isEnabled,
                     onCheckedChange = { checked ->
                         val nextMode = if (checked) DpiBypassMode.AUTOPILOT else DpiBypassMode.OFF
@@ -235,6 +272,7 @@ fun DpiBypassShieldCard(
                             onRequestEnableFirewall()
                         }
                     },
+                    compact = false,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = primaryAccent
@@ -287,7 +325,7 @@ fun DpiBypassShieldCard(
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDarkHero) 0.36f else 0.72f),
                     border = BorderStroke(1.dp, accent.copy(alpha = if (isEnabled) 0.28f else 0.16f)),
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(1.22f)
                         .height(102.dp)
                 ) {
                     Column(
@@ -302,22 +340,26 @@ fun DpiBypassShieldCard(
                         ) {
                             Text(
                                 text = "TCP Split Waveform",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = accent.copy(alpha = if (isDarkHero) 0.20f else 0.12f)
                             ) {
                                 Text(
                                     text = "${dpiFragmentChunkSize}B Chunk",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     fontWeight = FontWeight.Bold,
                                     color = accent,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -340,7 +382,7 @@ fun DpiBypassShieldCard(
                 }
 
                 Column(
-                    modifier = Modifier.weight(0.92f),
+                    modifier = Modifier.weight(0.85f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
@@ -1000,9 +1042,10 @@ private fun DpiToggleRow(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                compact = true,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = EmeraldPrimary

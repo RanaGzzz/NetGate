@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.DataUsageSubTab
 
@@ -68,10 +69,21 @@ fun FloatingFrostedNavBar(
         else -> BottomNavTabId.FIREWALL
     }
 
-    val tabIcons = visibleTabs.map { it.resolveIcon() }
+    val isAurora = com.aistudio.netgate.ui.theme.LocalRawThemeStyle.current.let {
+        it == com.aistudio.netgate.data.model.NetGateThemeStyle.AURORA_BUBBLE
+    }
+    val tabIcons = ArrayList<ImageVector>()
+    for (tab in visibleTabs) {
+        tabIcons.add(tab.resolveIcon())
+    }
+    val activeTabIcons = ArrayList<ImageVector>()
+    for (tabId in visibleTabs) {
+        activeTabIcons.add(if (isAurora) AuroraBubbleIcons.forTabActive(tabId) else tabId.resolveIcon())
+    }
     val items = remember(
         visibleTabs,
         tabIcons,
+        activeTabIcons,
         accentColor,
         vpnAccentColor,
         onSelectFirewall,
@@ -88,11 +100,13 @@ fun FloatingFrostedNavBar(
     ) {
         visibleTabs.mapIndexed { idx, tabId ->
             GlassTabItem(
-                activeIcon = tabIcons[idx],
+                activeIcon = activeTabIcons[idx],
+                inactiveIcon = tabIcons[idx],
                 label = tabId.title,
                 contentDescription = tabId.contentDescriptionText(),
                 testTag = tabId.testTag,
                 accentColor = if (tabId == BottomNavTabId.VPN && vpnAccentColor != null) vpnAccentColor else accentColor,
+                auroraTabId = tabId,
                 onClick = when (tabId) {
                     BottomNavTabId.FIREWALL -> onSelectFirewall
                     BottomNavTabId.AD_BLOCKER -> onSelectWebsites

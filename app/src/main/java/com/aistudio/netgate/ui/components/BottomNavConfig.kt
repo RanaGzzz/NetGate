@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.R
 import com.aistudio.netgate.data.model.BlurEngineStyle
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,9 @@ enum class BottomNavTabId(
 
     @Composable
     fun resolveIcon(): ImageVector {
+        if (LocalRawThemeStyle.current.isAuroraBubble) {
+            return AuroraBubbleIcons.forTab(this)
+        }
         return when (this) {
             FIREWALL -> Icons.Rounded.Shield
             AD_BLOCKER -> Icons.Rounded.Public

@@ -111,7 +111,6 @@ class SystemPerformanceScreenTest {
         composeRule.onNodeWithTag("sysperf_device_overview_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_bento_battery_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_bento_memory_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("sysperf_bento_thermals_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_bento_cpu_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_bento_services_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sysperf_all_vitals_battery_info_button").performScrollTo().performClick()

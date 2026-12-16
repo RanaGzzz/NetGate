@@ -103,6 +103,32 @@ fun glassTokensFor(style: NetGateThemeStyle, dark: Boolean): GlassStyleTokens = 
         )
     }
 
+    NetGateThemeStyle.AURORA_BUBBLE -> if (dark) {
+        GlassStyleTokens(
+            glowOrbPrimary = AuroraMagentaGlow,
+            glowOrbSecondary = AuroraVioletGlow,
+            particleTint = AuroraIceCyan,
+            glassFillTop = Color(0xFF282A3E).copy(alpha = 0.42f),
+            glassFillBottom = Color(0xFF11121E).copy(alpha = 0.56f),
+            borderTop = Color.White.copy(alpha = 0.30f),
+            borderBottom = Color.White.copy(alpha = 0.12f),
+            ctaGradient = listOf(AuroraTealAccent, AuroraVioletGlow),
+            isGlassTheme = true
+        )
+    } else {
+        GlassStyleTokens(
+            glowOrbPrimary = AuroraMagentaGlow.copy(alpha = 0.28f),
+            glowOrbSecondary = AuroraVioletGlow.copy(alpha = 0.24f),
+            particleTint = AuroraVioletGlow.copy(alpha = 0.30f),
+            glassFillTop = Color.White.copy(alpha = 0.84f),
+            glassFillBottom = Color(0xFFEEF0FA).copy(alpha = 0.90f),
+            borderTop = Color.White.copy(alpha = 0.90f),
+            borderBottom = AuroraVioletGlow.copy(alpha = 0.22f),
+            ctaGradient = listOf(Color(0xFF0D9488), Color(0xFF6242F5)),
+            isGlassTheme = true
+        )
+    }
+
     else -> GlassStyleTokens(
         glowOrbPrimary = Color(0xFF38BDF8).copy(alpha = 0.25f),
         glowOrbSecondary = Color(0xFF10B981).copy(alpha = 0.25f),
@@ -157,64 +183,200 @@ fun GlassBackdrop(
 ) {
     val tokens = remember(style, darkTheme) { glassTokensFor(style, darkTheme) }
 
+    val isAuroraBubble = style == NetGateThemeStyle.AURORA_BUBBLE
+    val auroraMotionActive = isAuroraBubble && animate && rememberAuroraMotionActive()
+    val auroraPhaseState = if (auroraMotionActive) {
+        rememberAuroraMotionPhase(durationMillis = 11_000, label = "auroraBackdropMesh")
+    } else {
+        null
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawWithCache {
-                val width = size.width
-                val height = size.height
-                val maxDim = size.maxDimension
-                val orb1Center = Offset(x = width * 0.22f, y = height * 0.20f)
-                val orb1Radius = maxDim * 0.72f
-                val orb1Alpha = if (darkTheme) 0.32f else 0.22f
-                val orb1Brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha),
-                        0.45f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha * 0.40f),
-                        0.80f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha * 0.08f),
-                        1.0f to Color.Transparent
-                    ),
-                    center = orb1Center,
-                    radius = orb1Radius
-                )
+            .then(
+                if (isAuroraBubble) {
+                    Modifier.drawWithCache {
+                        val width = size.width
+                        val height = size.height
+                        val minDim = size.minDimension.coerceAtLeast(1f)
+                        val maxDim = size.maxDimension.coerceAtLeast(1f)
 
-                val orb2Center = Offset(x = width * 0.82f, y = height * 0.75f)
-                val orb2Radius = maxDim * 0.68f
-                val orb2Alpha = if (darkTheme) 0.28f else 0.18f
-                val orb2Brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha),
-                        0.48f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha * 0.38f),
-                        0.82f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha * 0.06f),
-                        1.0f to Color.Transparent
-                    ),
-                    center = orb2Center,
-                    radius = orb2Radius
-                )
+                        onDrawBehind {
+                            val t = (auroraPhaseState?.value ?: 0.12f) * (2.0 * PI)
+                            val sinT = sin(t).toFloat()
+                            val cosT = cos(t).toFloat()
+                            val sin2T = sin(t * 1.3 + 1.1).toFloat()
+                            val cos2T = cos(t * 0.85 + 2.2).toFloat()
 
-                val particleCenters = staticParticleSeeds.map { seed ->
-                    val dy = sin(seed.phaseOffset.toDouble()).toFloat() * 14.dp.toPx()
-                    val dx = cos(seed.phaseOffset * 0.8).toFloat() * 10.dp.toPx()
-                    val px = (width * seed.xNorm + dx).mod(width.coerceAtLeast(1f))
-                    val py = (height * seed.yNorm + dy).mod(height.coerceAtLeast(1f))
-                    val pAlpha = ((if (darkTheme) 0.28f else 0.18f) * seed.alphaScale * 0.75f)
-                        .coerceIn(0.04f, 0.45f)
-                    Triple(
-                        Offset(px, py),
-                        seed.radiusDp.dp.toPx(),
-                        tokens.particleTint.copy(alpha = pAlpha)
-                    )
-                }
+                            // 1. Top-left Magenta cloud (#E5499B @ ~6%, 8%)
+                            val magentaCenter = Offset(
+                                x = width * (0.08f + 0.055f * sinT),
+                                y = height * (0.09f + 0.045f * cosT)
+                            )
+                            val magentaRadius = (minDim * 0.66f + maxDim * 0.06f) * (1f + 0.08f * sin2T)
+                            val magentaAlpha = if (darkTheme) 0.42f else 0.20f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to AuroraMagentaGlow.copy(alpha = magentaAlpha),
+                                        0.38f to AuroraMagentaGlow.copy(alpha = magentaAlpha * 0.62f),
+                                        0.72f to AuroraMagentaGlow.copy(alpha = magentaAlpha * 0.16f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = magentaCenter,
+                                    radius = magentaRadius
+                                ),
+                                center = magentaCenter,
+                                radius = magentaRadius
+                            )
 
-                onDrawBehind {
-                    drawCircle(brush = orb1Brush, center = orb1Center, radius = orb1Radius)
-                    drawCircle(brush = orb2Brush, center = orb2Center, radius = orb2Radius)
-                    for ((center, radiusPx, color) in particleCenters) {
-                        drawCircle(color = color, radius = radiusPx, center = center)
+                            // 2. Upper-right Electric Violet cloud (#7B5CFF @ ~98%, 28%)
+                            val violetCenter = Offset(
+                                x = width * (0.96f - 0.060f * cos2T),
+                                y = height * (0.28f + 0.055f * sin2T)
+                            )
+                            val violetRadius = (minDim * 0.78f + maxDim * 0.06f) * (1f + 0.09f * cosT)
+                            val violetAlpha = if (darkTheme) 0.38f else 0.18f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to AuroraVioletGlow.copy(alpha = violetAlpha),
+                                        0.40f to AuroraVioletGlow.copy(alpha = violetAlpha * 0.58f),
+                                        0.74f to AuroraVioletGlow.copy(alpha = violetAlpha * 0.14f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = violetCenter,
+                                    radius = violetRadius
+                                ),
+                                center = violetCenter,
+                                radius = violetRadius
+                            )
+
+                            // 3. Lower-right Teal cloud (#2DD4BF @ ~88%, 74%)
+                            val tealCenter = Offset(
+                                x = width * (0.88f - 0.065f * sinT),
+                                y = height * (0.74f - 0.050f * cos2T)
+                            )
+                            val tealRadius = (minDim * 0.74f + maxDim * 0.05f) * (1f + 0.08f * sinT)
+                            val tealAlpha = if (darkTheme) 0.28f else 0.15f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to AuroraTealAccent.copy(alpha = tealAlpha),
+                                        0.40f to AuroraTealAccent.copy(alpha = tealAlpha * 0.55f),
+                                        0.74f to AuroraTealAccent.copy(alpha = tealAlpha * 0.13f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = tealCenter,
+                                    radius = tealRadius
+                                ),
+                                center = tealCenter,
+                                radius = tealRadius
+                            )
+
+                            // 4. Lower-left Warm Amber cloud (#FFB547 @ ~2%, 88%)
+                            val amberCenter = Offset(
+                                x = width * (0.04f + 0.050f * cosT),
+                                y = height * (0.86f - 0.045f * sin2T)
+                            )
+                            val amberRadius = (minDim * 0.68f + maxDim * 0.05f) * (1f + 0.07f * cos2T)
+                            val amberAlpha = if (darkTheme) 0.24f else 0.13f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to AuroraAmberGlow.copy(alpha = amberAlpha),
+                                        0.38f to AuroraAmberGlow.copy(alpha = amberAlpha * 0.54f),
+                                        0.74f to AuroraAmberGlow.copy(alpha = amberAlpha * 0.12f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = amberCenter,
+                                    radius = amberRadius
+                                ),
+                                center = amberCenter,
+                                radius = amberRadius
+                            )
+
+                            // 5. Soft central Ice-Cyan caustic wash behind cards & dock
+                            val iceCenter = Offset(
+                                x = width * (0.50f + 0.08f * sin2T),
+                                y = height * (0.54f + 0.06f * cosT)
+                            )
+                            val iceRadius = minDim * 0.65f
+                            val iceAlpha = if (darkTheme) 0.11f else 0.06f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to AuroraIceCyan.copy(alpha = iceAlpha),
+                                        0.55f to AuroraVioletGlow.copy(alpha = iceAlpha * 0.35f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = iceCenter,
+                                    radius = iceRadius
+                                ),
+                                center = iceCenter,
+                                radius = iceRadius
+                            )
+                        }
+                    }
+                } else {
+                    Modifier.drawWithCache {
+                        val width = size.width
+                        val height = size.height
+                        val maxDim = size.maxDimension
+                        val orb1Center = Offset(x = width * 0.22f, y = height * 0.20f)
+                        val orb1Radius = maxDim * 0.72f
+                        val orb1Alpha = if (darkTheme) 0.32f else 0.22f
+                        val orb1Brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha),
+                                0.45f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha * 0.40f),
+                                0.80f to tokens.glowOrbPrimary.copy(alpha = orb1Alpha * 0.08f),
+                                1.0f to Color.Transparent
+                            ),
+                            center = orb1Center,
+                            radius = orb1Radius
+                        )
+
+                        val orb2Center = Offset(x = width * 0.82f, y = height * 0.75f)
+                        val orb2Radius = maxDim * 0.68f
+                        val orb2Alpha = if (darkTheme) 0.28f else 0.18f
+                        val orb2Brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha),
+                                0.48f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha * 0.38f),
+                                0.82f to tokens.glowOrbSecondary.copy(alpha = orb2Alpha * 0.06f),
+                                1.0f to Color.Transparent
+                            ),
+                            center = orb2Center,
+                            radius = orb2Radius
+                        )
+
+                        val particleCenters = staticParticleSeeds.map { seed ->
+                            val dy = sin(seed.phaseOffset.toDouble()).toFloat() * 14.dp.toPx()
+                            val dx = cos(seed.phaseOffset * 0.8).toFloat() * 10.dp.toPx()
+                            val px = (width * seed.xNorm + dx).mod(width.coerceAtLeast(1f))
+                            val py = (height * seed.yNorm + dy).mod(height.coerceAtLeast(1f))
+                            val pAlpha = ((if (darkTheme) 0.28f else 0.18f) * seed.alphaScale * 0.75f)
+                                .coerceIn(0.04f, 0.45f)
+                            Triple(
+                                Offset(px, py),
+                                seed.radiusDp.dp.toPx(),
+                                tokens.particleTint.copy(alpha = pAlpha)
+                            )
+                        }
+
+                        onDrawBehind {
+                            drawCircle(brush = orb1Brush, center = orb1Center, radius = orb1Radius)
+                            drawCircle(brush = orb2Brush, center = orb2Center, radius = orb2Radius)
+                            for ((center, radiusPx, color) in particleCenters) {
+                                drawCircle(color = color, radius = radiusPx, center = center)
+                            }
+                        }
                     }
                 }
-            }
+            )
     ) {
         content?.invoke(this)
     }

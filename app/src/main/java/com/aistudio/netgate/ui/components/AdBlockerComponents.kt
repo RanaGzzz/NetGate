@@ -94,12 +94,18 @@ import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.ui.WebsiteBlockerUiState
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.providerAccent
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -133,12 +139,26 @@ fun AdBlockerHeroCard(
     // Status colour: green while the blocker is on, red while it is off.
     val activeAccent = if (state.isAdBlockerEnabled) EmeraldPrimary else BlockedRed
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val heroShape = RoundedCornerShape(22.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = heroShape,
         borderAccent = activeAccent.copy(alpha = 0.50f),
         glowAccent = if (state.isAdBlockerEnabled) activeAccent else null,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = activeAccent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("ad_blocker_hero_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -151,30 +171,47 @@ fun AdBlockerHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = activeAccent.copy(alpha = 0.16f),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .glassGlow(
-                                color = activeAccent,
-                                enabled = state.isAdBlockerEnabled,
-                                shape = CircleShape,
-                                intensity = 0.70f,
-                                blurRadius = 9.dp
-                            )
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.isAdBlockerEnabled) {
-                                    Icons.Rounded.GppGood
-                                } else {
-                                    Icons.Rounded.Security
-                                },
+                    if (isAurora) {
+                        AuroraBubbleOrb(
+                            diameter = 50.dp,
+                            isActive = state.isAdBlockerEnabled,
+                            accentGlow = activeAccent
+                        ) {
+                            AuroraAnimatedIcon(
+                                imageVector = AuroraBubbleIcons.AdBlock,
                                 contentDescription = null,
                                 tint = activeAccent,
-                                modifier = Modifier.size(22.dp)
+                                animate = state.isAdBlockerEnabled,
+                                pulseHalo = state.isAdBlockerEnabled,
+                                size = 22.dp
                             )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = activeAccent.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .glassGlow(
+                                    color = activeAccent,
+                                    enabled = state.isAdBlockerEnabled,
+                                    shape = CircleShape,
+                                    intensity = 0.70f,
+                                    blurRadius = 9.dp
+                                )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (state.isAdBlockerEnabled) {
+                                        Icons.Rounded.GppGood
+                                    } else {
+                                        Icons.Rounded.Security
+                                    },
+                                    contentDescription = null,
+                                    tint = activeAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -203,7 +240,7 @@ fun AdBlockerHeroCard(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Switch(
+                NetGateSwitch(
                     checked = state.isAdBlockerEnabled,
                     onCheckedChange = { enabled ->
                         onToggleAdBlocker(enabled)
@@ -211,6 +248,7 @@ fun AdBlockerHeroCard(
                             onRequestEnableFirewall()
                         }
                     },
+                    compact = false,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = activeAccent
@@ -561,11 +599,25 @@ fun HttpsFilteringProxyCard(
         label = "sni_presets_chevron"
     )
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val proxyCardShape = RoundedCornerShape(22.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = proxyCardShape,
         borderAccent = activeAccent.copy(alpha = 0.50f),
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = proxyCardShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = activeAccent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("https_filtering_proxy_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -578,23 +630,40 @@ fun HttpsFilteringProxyCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = activeAccent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.40f)),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.isHttpsProxyEnabled) {
-                                    Icons.Rounded.GppGood
-                                } else {
-                                    Icons.Rounded.GppBad
-                                },
+                    if (isAurora) {
+                        AuroraBubbleOrb(
+                            diameter = 48.dp,
+                            isActive = state.isHttpsProxyEnabled,
+                            accentGlow = activeAccent
+                        ) {
+                            AuroraAnimatedIcon(
+                                imageVector = AuroraBubbleIcons.ShieldCheck,
                                 contentDescription = null,
                                 tint = activeAccent,
-                                modifier = Modifier.size(22.dp)
+                                animate = state.isHttpsProxyEnabled,
+                                pulseHalo = state.isHttpsProxyEnabled,
+                                size = 22.dp
                             )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = activeAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.40f)),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (state.isHttpsProxyEnabled) {
+                                        Icons.Rounded.GppGood
+                                    } else {
+                                        Icons.Rounded.GppBad
+                                    },
+                                    contentDescription = null,
+                                    tint = activeAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -622,7 +691,7 @@ fun HttpsFilteringProxyCard(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Switch(
+                NetGateSwitch(
                     checked = state.isHttpsProxyEnabled,
                     onCheckedChange = { enabled ->
                         onToggleHttpsProxy(enabled)
@@ -630,6 +699,7 @@ fun HttpsFilteringProxyCard(
                             onRequestEnableFirewall()
                         }
                     },
+                    compact = false,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = activeAccent
@@ -1054,9 +1124,10 @@ private fun AdOptionToggleRow(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                compact = true,
                 colors = if (accent != null) {
                     SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -1214,9 +1285,10 @@ fun AdFilterListRow(
                 }
             }
             Spacer(modifier = Modifier.width(4.dp))
-            Switch(
+            NetGateSwitch(
                 checked = item.isEnabled,
                 onCheckedChange = onToggleEnabled,
+                compact = true,
                 modifier = Modifier.testTag("ad_filter_switch_${item.id}")
             )
         }

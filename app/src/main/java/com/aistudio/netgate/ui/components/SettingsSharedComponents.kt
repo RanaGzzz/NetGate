@@ -54,11 +54,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntSize
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import java.util.Locale
 
 private val SettingsCardCorner = 18.dp
@@ -98,12 +102,24 @@ internal fun SettingsIconBadge(
     icon: ImageVector,
     accent: Color
 ) {
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(accent.copy(alpha = 0.14f))
+            .background(accent.copy(alpha = if (isAurora) 0.18f else 0.14f))
+            .then(
+                if (isAurora) {
+                    Modifier.auroraSheenBorder(
+                        shape = RoundedCornerShape(9.dp),
+                        strokeWidth = 0.85.dp,
+                        accentTint = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Icon(
             imageVector = icon,
@@ -434,12 +450,13 @@ internal fun CompactSwitchRow(
                 Spacer(modifier = Modifier.width(10.dp))
             }
             val switchHaptics = LocalNetGateHaptics.current
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = { next ->
                     switchHaptics.performToggle(next)
                     onCheckedChange(next)
                 },
+                compact = true,
                 modifier = Modifier.testTag(testTag)
             )
         }

@@ -100,14 +100,18 @@ import com.aistudio.netgate.data.network.VideoPlaybackReport
 import com.aistudio.netgate.data.network.VideoPlaybackVerdict
 import com.aistudio.netgate.data.network.VideoResolutionTier
 import com.aistudio.netgate.data.network.VideoTierResult
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.ui.theme.countryAccent
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -129,17 +133,32 @@ fun SpeedTestHeroCard(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val hasError = state.phase == SpeedTestPhase.ERROR
-    val accent = if (hasError) BlockedRed else ToolsNeonCyan
+    val accent = if (hasError) BlockedRed else defaultAccent
     val borderBrush = toolsBorderGradient(accent = accent, isActive = state.isRunning, hasError = hasError)
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val heroShape = RoundedCornerShape(18.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(18.dp),
+        shape = heroShape,
         borderAccent = if (hasError) BlockedRed.copy(alpha = 0.72f) else accent.copy(alpha = 0.62f),
-        borderBrushOverride = borderBrush,
+        borderBrushOverride = if (isAurora) null else borderBrush,
         glowAccent = if (state.isRunning) accent else null,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("speed_test_hero_card")
     ) {
         Column(
@@ -496,10 +515,11 @@ fun SpeedTestMetricsBarCard(
         String.format(Locale.US, "%.1f%%", estimatedLoss)
     } ?: "0.0%"
 
+    val themePrimary = MaterialTheme.colorScheme.primary
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
-        borderAccent = ToolsNeonCyan.copy(alpha = 0.50f),
-        borderBrushOverride = toolsBorderGradient(accent = ToolsNeonCyan, isActive = false, hasError = false),
+        borderAccent = themePrimary.copy(alpha = 0.50f),
+        borderBrushOverride = toolsBorderGradient(accent = themePrimary, isActive = false, hasError = false),
         modifier = modifier
             .fillMaxWidth()
             .testTag("speed_test_metrics_bar")

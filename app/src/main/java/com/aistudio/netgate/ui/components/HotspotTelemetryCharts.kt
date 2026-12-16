@@ -86,13 +86,19 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.formatDataBytes
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldBright
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import kotlin.math.max
 
 private data class RelayWaveformSample(
@@ -161,12 +167,26 @@ internal fun HotspotProxyBentoHeroCard(
         "Standby"
     }
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val heroShape = RoundedCornerShape(22.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = heroShape,
         borderAccent = accent.copy(alpha = if (active) 0.55f else 0.35f),
         glowAccent = if (active) accent else null,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("hotspot_proxy_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -175,26 +195,46 @@ internal fun HotspotProxyBentoHeroCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.WifiTethering,
+                if (isAurora) {
+                    AuroraBubbleOrb(
+                        diameter = 48.dp,
+                        isActive = active,
+                        accentGlow = accent
+                    ) {
+                        AuroraAnimatedIcon(
+                            imageVector = AuroraBubbleIcons.Hotspot,
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(22.dp)
+                            animate = active,
+                            pulseHalo = active,
+                            size = 22.dp
                         )
+                    }
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.WifiTethering,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Hotspot Proxy Sharing",
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 22.sp),
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 19.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
@@ -287,9 +327,10 @@ internal fun HotspotProxyBentoHeroCard(
                         softWrap = false
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Switch(
+                    NetGateSwitch(
                         checked = preferences.hotspotProxyEnabled,
                         onCheckedChange = onToggleHotspotProxy,
+                        compact = true,
                         modifier = Modifier.testTag("hotspot_proxy_switch")
                     )
                 }
@@ -938,9 +979,10 @@ internal fun HotspotClientComparisonCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Client Data Comparison Bar Chart",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -1451,9 +1493,10 @@ internal fun HotspotClientBentoCard(
                         color = if (client.isManuallyBlocked) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Switch(
+                    NetGateSwitch(
                         checked = client.isManuallyBlocked,
                         onCheckedChange = { blocked -> onToggleBlocked(blocked) },
+                        compact = true,
                         modifier = Modifier.testTag("hotspot_client_toggle_${client.clientIp}")
                     )
                 }
