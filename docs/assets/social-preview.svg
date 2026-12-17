@@ -1,0 +1,42 @@
+<svg xmlns="http://w3.org" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D1117"/>
+      <stop offset="100%" stop-color="#161B22"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C6FF00"/>
+      <stop offset="100%" stop-color="#00C853"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <circle cx="1100" cy="120" r="320" fill="#00C853" opacity="0.06"/>
+  <circle cx="180" cy="540" r="280" fill="#C6FF00" opacity="0.04"/>
+
+  <!-- Shield Emblem -->
+  <g transform="translate(110, 195)">
+    <rect width="230" height="230" rx="48" fill="#161B22" stroke="url(#accent)" stroke-width="4"/>
+    <path d="M115 46 L175 72 V118 C175 156 149 188 115 198 C81 188 55 156 55 118 V72 Z" fill="url(#accent)"/>
+    <path d="M95 122 L109 136 L138 105" fill="none" stroke="#0D1117" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Title & Tagline -->
+  <text x="390" y="265" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="76" font-weight="800" letter-spacing="-1">NetGate</text>
+  <text x="390" y="325" fill="#9CA3AF" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="500">Root-Free Android Firewall, Ad Blocker &amp; DPI Bypass Shield</text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(390, 370)" font-family="system-ui, -apple-system, sans-serif" font-size="19" font-weight="600">
+    <rect x="0" y="0" width="185" height="44" rx="10" fill="#1F2937" stroke="#374151"/>
+    <text x="92" y="28" fill="#C6FF00" text-anchor="middle">Per-App Firewall</text>
+
+    <rect x="200" y="0" width="165" height="44" rx="10" fill="#1F2937" stroke="#374151"/>
+    <text x="282" y="28" fill="#3DDC84" text-anchor="middle">DNS &amp; Ad Filter</text>
+
+    <rect x="380" y="0" width="165" height="44" rx="10" fill="#1F2937" stroke="#374151"/>
+    <text x="462" y="28" fill="#60A5FA" text-anchor="middle">DPI Bypass</text>
+
+    <rect x="560" y="0" width="175" height="44" rx="10" fill="#1F2937" stroke="#374151"/>
+    <text x="647" y="28" fill="#A78BFA" text-anchor="middle">Hotspot Proxy</text>
+  </g>
+</svg>
