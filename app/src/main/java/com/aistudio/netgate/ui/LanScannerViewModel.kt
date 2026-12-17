@@ -25,7 +25,8 @@ data class LanScannerUiState(
     val scannedHosts: Int = 0,
     val totalHosts: Int = 0,
     val result: LanScanResult? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val statusIsError: Boolean = false
 )
 
 /**
@@ -59,14 +60,16 @@ class LanScannerViewModel(application: Application) : AndroidViewModel(applicati
         if (!network.isLocalNetwork || network.localIp == null) {
             _state.value = LanScannerUiState(
                 network = network,
-                statusMessage = "Connect to Wi-Fi or Ethernet to scan a local network."
+                statusMessage = "Connect to Wi-Fi or Ethernet to scan a local network.",
+                statusIsError = true
             )
             return
         }
         if (LocalNetworkPermission.isRequired() && !LocalNetworkPermission.isGranted(app)) {
             _state.value = LanScannerUiState(
                 network = network,
-                statusMessage = "Allow nearby-device access in Settings so the scan can reach devices on Android 17+."
+                statusMessage = "Allow nearby-device access in Settings so the scan can reach devices on Android 17+.",
+                statusIsError = true
             )
             return
         }
@@ -74,7 +77,8 @@ class LanScannerViewModel(application: Application) : AndroidViewModel(applicati
         if (target == null || target.hosts.isEmpty()) {
             _state.value = LanScannerUiState(
                 network = network,
-                statusMessage = "This network has no scannable addresses."
+                statusMessage = "This network has no scannable addresses.",
+                statusIsError = true
             )
             return
         }
@@ -99,14 +103,15 @@ class LanScannerViewModel(application: Application) : AndroidViewModel(applicati
                 }
             } catch (cancelled: CancellationException) {
                 _state.update {
-                    it.copy(isScanning = false, statusMessage = "Scan stopped.")
+                    it.copy(isScanning = false, statusMessage = "Scan stopped.", statusIsError = false)
                 }
                 throw cancelled
             } catch (error: Throwable) {
                 _state.update {
                     it.copy(
                         isScanning = false,
-                        statusMessage = "Scan failed: ${error.javaClass.simpleName}."
+                        statusMessage = "Scan failed: ${error.javaClass.simpleName}.",
+                        statusIsError = true
                     )
                 }
             }

@@ -248,7 +248,7 @@ fun BlockedVsAllowedBarChart(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Try switching to 7 Days or 30 Days, or tap Refresh.",
+                            text = "Try switching to 7 Days or 30 Days, or tap Sync.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
