@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a new network tool, filter option, or UI improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      placeholder: Explain your use case or limitation.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      placeholder: Describe how you would like this to work in NetGate.
+    validations:
+      required: true
