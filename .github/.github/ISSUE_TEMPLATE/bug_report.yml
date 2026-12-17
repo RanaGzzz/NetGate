@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a crash, firewall leak, DNS issue, or DPI bypass bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NetGate Version
+      placeholder: e.g., v3.11.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android Version
+      placeholder: e.g., Pixel 8 / Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected Feature
+      options:
+        - Per-App Firewall
+        - Ad / Website Blocker
+        - DPI Bypass Shield
+        - DNS / DoH / DoTCP
+        - Hotspot Proxy
+        - WireGuard / WARP
+        - Live Monitor / UI
+    validations:
+      required: true
