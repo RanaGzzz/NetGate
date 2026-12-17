@@ -424,6 +424,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val isFetchingRiseupFlow = MutableStateFlow(false)
     private val isFetchingProtonFlow = MutableStateFlow(false)
     private val isFetchingCommunityOvpnFlow = MutableStateFlow(false)
+    private val warpErrorFlow = MutableStateFlow<String?>(null)
+    private val riseupFetchErrorFlow = MutableStateFlow<String?>(null)
+    private val protonFetchErrorFlow = MutableStateFlow<String?>(null)
+    private val communityOvpnFetchErrorFlow = MutableStateFlow<String?>(null)
     private val vpnGateServersFlow = MutableStateFlow<List<VpnGateServer>>(emptyList())
     private val isLoadingVpnGateFlow = MutableStateFlow(false)
     private val vpnGateErrorFlow = MutableStateFlow<String?>(null)
@@ -1045,12 +1049,29 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     private val providerFetchFlagsFlow = combine(
-        isGeneratingWarpFlow,
-        isFetchingRiseupFlow,
-        isFetchingProtonFlow,
-        isFetchingCommunityOvpnFlow
-    ) { warp, riseup, proton, community ->
-        ProviderFetchFlags(warp, riseup, proton, community)
+        combine(
+            isGeneratingWarpFlow,
+            isFetchingRiseupFlow,
+            isFetchingProtonFlow,
+            isFetchingCommunityOvpnFlow
+        ) { warp, riseup, proton, community ->
+            ProviderFetchFlags(warp, riseup, proton, community)
+        },
+        combine(
+            warpErrorFlow,
+            riseupFetchErrorFlow,
+            protonFetchErrorFlow,
+            communityOvpnFetchErrorFlow
+        ) { warp, riseup, proton, community ->
+            listOf(warp, riseup, proton, community)
+        }
+    ) { flags, errors ->
+        flags.copy(
+            warpError = errors[0],
+            riseupFetchError = errors[1],
+            protonFetchError = errors[2],
+            communityOvpnFetchError = errors[3]
+        )
     }
 
     private val vpnGuardUiFlow = combine(
@@ -1101,6 +1122,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             isFetchingRiseup = fetchFlags.isFetchingRiseup,
             isFetchingProton = fetchFlags.isFetchingProton,
             isFetchingCommunityOvpn = fetchFlags.isFetchingCommunityOvpn,
+            warpError = fetchFlags.warpError,
+            riseupFetchError = fetchFlags.riseupFetchError,
+            protonFetchError = fetchFlags.protonFetchError,
+            communityOvpnFetchError = fetchFlags.communityOvpnFetchError,
             vpnGateServers = filteredServers,
             isLoadingVpnGate = gate.isLoading,
             vpnGateError = gate.errorMessage,
@@ -3067,6 +3092,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    internal var warpProfileFetcherForTesting: (suspend (String, VpnGuardRoutingMode, Set<String>) -> Result<VpnGuardProfile>)? = null
+    internal var riseupProfileFetcherForTesting: (suspend () -> Result<List<VpnGuardProfile>>)? = null
+    internal var protonProfileFetcherForTesting: (suspend (String, String) -> Result<List<VpnGuardProfile>>)? = null
+    internal var communityProfileFetcherForTesting: (suspend () -> Result<List<VpnGuardProfile>>)? = null
+
     fun generateWarpProfile(
         profileName: String = "Cloudflare WARP",
         routingMode: VpnGuardRoutingMode = VpnGuardRoutingMode.WHOLE_SYSTEM,
@@ -3076,7 +3106,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (isGeneratingWarpFlow.value) return
         viewModelScope.launch {
             isGeneratingWarpFlow.value = true
-            val result = WarpConfigGenerator.generateLiveWarpProfile(
+            warpErrorFlow.value = null
+            val result = warpProfileFetcherForTesting?.invoke(
+                profileName.ifBlank { "Cloudflare WARP" },
+                routingMode,
+                targetPackages
+            ) ?: WarpConfigGenerator.generateLiveWarpProfile(
                 profileName = profileName.ifBlank { "Cloudflare WARP" },
                 routingMode = routingMode,
                 targetPackages = targetPackages
@@ -3091,7 +3126,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     _snackbarMessages.trySend("Generated Cloudflare WARP WireGuard .conf — ready to Connect or Download")
                 }
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to generate WARP config right now")
+                val message = err.message ?: "Unable to generate WARP config right now"
+                warpErrorFlow.value = message
+                _snackbarMessages.trySend(message)
             }
         }
     }
@@ -3100,12 +3137,16 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (isFetchingRiseupFlow.value) return
         viewModelScope.launch {
             isFetchingRiseupFlow.value = true
-            val result = LeapVpnClient.fetchProfiles(LeapVpnClient.RISEUP_PRESET)
+            riseupFetchErrorFlow.value = null
+            val result = riseupProfileFetcherForTesting?.invoke()
+                ?: LeapVpnClient.fetchProfiles(LeapVpnClient.RISEUP_PRESET)
             isFetchingRiseupFlow.value = false
             result.onSuccess { fetched ->
                 saveAutoFetchedProfiles(fetched, "RiseupVPN")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to auto-fetch RiseupVPN profiles right now")
+                val message = err.message ?: "Unable to auto-fetch RiseupVPN profiles right now"
+                riseupFetchErrorFlow.value = message
+                _snackbarMessages.trySend(message)
             }
         }
     }
@@ -3114,15 +3155,19 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (isFetchingProtonFlow.value) return
         viewModelScope.launch {
             isFetchingProtonFlow.value = true
-            val result = CommunityOvpnFeedClient.fetchProtonFreeProfiles(
-                username = username,
-                password = password
-            )
+            protonFetchErrorFlow.value = null
+            val result = protonProfileFetcherForTesting?.invoke(username, password)
+                ?: CommunityOvpnFeedClient.fetchProtonFreeProfiles(
+                    username = username,
+                    password = password
+                )
             isFetchingProtonFlow.value = false
             result.onSuccess { fetched ->
                 saveAutoFetchedProfiles(fetched, "Proton Free")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to auto-fetch Proton Free .ovpn configs right now")
+                val message = err.message ?: "Unable to auto-fetch Proton Free .ovpn configs right now"
+                protonFetchErrorFlow.value = message
+                _snackbarMessages.trySend(message)
             }
         }
     }
@@ -3131,12 +3176,16 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (isFetchingCommunityOvpnFlow.value) return
         viewModelScope.launch {
             isFetchingCommunityOvpnFlow.value = true
-            val result = CommunityOvpnFeedClient.fetchCommunityFreeProfiles()
+            communityOvpnFetchErrorFlow.value = null
+            val result = communityProfileFetcherForTesting?.invoke()
+                ?: CommunityOvpnFeedClient.fetchCommunityFreeProfiles()
             isFetchingCommunityOvpnFlow.value = false
             result.onSuccess { fetched ->
                 saveAutoFetchedProfiles(fetched, "Public OpenVPN")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to auto-fetch public .ovpn configs right now")
+                val message = err.message ?: "Unable to auto-fetch public .ovpn configs right now"
+                communityOvpnFetchErrorFlow.value = message
+                _snackbarMessages.trySend(message)
             }
         }
     }
@@ -3537,7 +3586,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val isGeneratingWarp: Boolean,
         val isFetchingRiseup: Boolean,
         val isFetchingProton: Boolean,
-        val isFetchingCommunityOvpn: Boolean
+        val isFetchingCommunityOvpn: Boolean,
+        val warpError: String? = null,
+        val riseupFetchError: String? = null,
+        val protonFetchError: String? = null,
+        val communityOvpnFetchError: String? = null
     )
 
     private data class VpnGateSnapshot(

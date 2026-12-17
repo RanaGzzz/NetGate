@@ -88,8 +88,12 @@
     <string name="portchecker_note_filtered">No response — port %1$d may be filtered.</string>
     <string name="firewall_header_status_active">Firewall active</string>
     <string name="firewall_header_status_paused">Firewall paused</string>
+    <string name="firewall_header_status_kill_switch">Kill switch active</string>
     <string name="firewall_header_active_title">Firewall Active</string>
     <string name="firewall_header_paused_title">Firewall Paused</string>
+    <string name="firewall_header_kill_switch_title">Kill Switch Active</string>
+    <string name="firewall_header_kill_switch_subtitle">Traffic blocked while the tunnel recovers</string>
+    <string name="firewall_header_kill_switch_subtitle_enabled">Firewall enabled • traffic blocked while the tunnel recovers</string>
     <string name="firewall_header_enable_hint">Enable to enforce rules</string>
     <string name="firewall_header_blocked_one">%1$d app blocked</string>
     <string name="firewall_header_blocked_many">%1$d apps blocked</string>
@@ -110,6 +114,8 @@
     <string name="firewall_header_cd_open_hotspot">Open Hotspot and Wi-Fi automation</string>
     <string name="firewall_header_cd_open_vpn">Open VPN</string>
     <string name="firewall_header_vpn_active">VPN • %1$s Active</string>
+    <string name="firewall_header_vpn_connecting">VPN • %1$s Connecting…</string>
+    <string name="firewall_header_vpn_disconnecting">VPN • %1$s Disconnecting…</string>
     <string name="firewall_header_vpn_default_profile">WireGuard &amp; WARP</string>
     <string name="firewall_header_vpn_idle">VPN • WireGuard &amp; WARP</string>
     <string name="firewall_header_queued_rules">%1$d rule(s) queued across %2$d apps — turn on Firewall to apply.</string>

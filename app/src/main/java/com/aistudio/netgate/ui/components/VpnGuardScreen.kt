@@ -324,6 +324,7 @@ fun VpnGuardContent(
     val runtime = state.runtimeState
     val isConnected = runtime.connectionState == VpnGuardConnectionState.CONNECTED
     val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
+    val isDisconnecting = runtime.connectionState == VpnGuardConnectionState.DISCONNECTING
     val selectedProfile = state.profiles.firstOrNull { it.id == state.selectedProfileId }
 
     var selectedEngineTab by rememberSaveable { mutableStateOf(VpnEngineTab.WARP) }
@@ -428,10 +429,12 @@ fun VpnGuardContent(
                         onSelectTab = { tab ->
                             // While connected or reconnecting, the active engine is authoritative; ignore tab switches so
                             // the session is never silently retargeted.
-                            if (!isConnected && !isConnecting) selectedEngineTab = tab
+                            if (!isConnected && !isConnecting && !isDisconnecting) selectedEngineTab = tab
                         },
                         onPrimaryActionClick = {
-                            if (isConnected || isConnecting) {
+                            if (isDisconnecting) {
+                                // Disconnect already in progress; ignore new actions.
+                            } else if (isConnected || isConnecting) {
                                 onDisconnect(false)
                             } else {
                                 when (selectedEngineTab) {
@@ -644,13 +647,14 @@ fun VpnGuardContent(
                 } else {
                     items(state.profiles, key = { it.id }) { profile ->
                         val isActiveProfile = runtime.activeProfileId == profile.id &&
-                            (isConnected || isConnecting)
+                            (isConnected || isConnecting || isDisconnecting)
                         val isSelectedProfile = state.selectedProfileId == profile.id
                         VpnGuardProfileCard(
                             profile = profile,
                             isSelected = isSelectedProfile,
                             isActive = isActiveProfile,
                             isConnecting = isActiveProfile && isConnecting,
+                            isDisconnecting = isDisconnecting,
                             onSelect = { onSelectProfile(profile.id) },
                             onConnect = { connectWithPermissionCheck(profile) },
                             onDisconnect = { onDisconnect(false) },
@@ -818,6 +822,15 @@ fun VpnGuardContent(
                                 Text(if (state.isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf")
                             }
 
+                            if (!state.warpError.isNullOrBlank()) {
+                                Text(
+                                    text = state.warpError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("vpn_guard_warp_error")
+                                )
+                            }
+
                             OutlinedButton(
                                 onClick = { importFileLauncher.launch(arrayOf("*/*")) },
                                 shape = RoundedCornerShape(14.dp),
@@ -935,6 +948,10 @@ fun VpnGuardContent(
                                 isFetchingRiseup = state.isFetchingRiseup,
                                 isFetchingProton = state.isFetchingProton,
                                 isFetchingCommunityOvpn = state.isFetchingCommunityOvpn,
+                                warpError = state.warpError,
+                                riseupFetchError = state.riseupFetchError,
+                                protonFetchError = state.protonFetchError,
+                                communityOvpnFetchError = state.communityOvpnFetchError,
                                 onGenerateWarp = {
                                     onGenerateWarpProfile(
                                         "Cloudflare WARP",
@@ -967,8 +984,10 @@ fun VpnGuardContent(
                             loadingMessage = "Fetching RiseupVPN gateways & anonymous LEAP certs…",
                             errorMessage = state.riseupError,
                             errorTitle = "Unable to reach RiseupVPN gateways",
+                            serverLabel = "RiseupVPN",
                             isConnected = isConnected,
                             isConnecting = isConnecting,
+                            isDisconnecting = isDisconnecting,
                             activeProfileId = runtime.activeProfileId,
                             activeServerIp = runtime.activeServerIp,
                             onSearchChange = onRiseupSearchChange,
@@ -1011,8 +1030,10 @@ fun VpnGuardContent(
                             loadingMessage = "Fetching live Public OpenVPN feed…",
                             errorMessage = state.publicOpenVpnError,
                             errorTitle = "Unable to reach Public OpenVPN feeds",
+                            serverLabel = "Public OpenVPN",
                             isConnected = isConnected,
                             isConnecting = isConnecting,
+                            isDisconnecting = isDisconnecting,
                             activeProfileId = runtime.activeProfileId,
                             activeServerIp = runtime.activeServerIp,
                             onSearchChange = onPublicOpenVpnSearchChange,
@@ -1166,15 +1187,49 @@ fun VpnGuardContent(
                                     }
                                 }
                             }
+                        } else if (state.vpnGateServers.isEmpty()) {
+                            item(key = "vpngate_empty") {
+                                FrostedSurface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("vpngate_empty_state")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = if (state.vpnGateSearchQuery.isNotBlank()) {
+                                                "No VPNGate servers match your filter."
+                                            } else {
+                                                "No VPNGate servers available right now."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                             items(state.vpnGateServers.take(80), key = { "${it.hostName}_${it.ip}" }) { server ->
                                 val deterministicId = "vpngate_${server.hostName.ifBlank { server.ip }.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
-                                val matchesActive = (isConnected || isConnecting) &&
+                                val matchesActive = (isConnected || isConnecting || isDisconnecting) &&
                                     (runtime.activeProfileId == deterministicId || runtime.activeServerIp == server.ip)
                                 VpnGateServerCard(
                                     server = server,
                                     isActive = matchesActive,
                                     isConnecting = isConnecting && matchesActive,
+                                    isDisconnecting = isDisconnecting,
                                     onConnectDirect = { connectVpnGateWithPermissionCheck(server) },
                                     onDisconnect = { onDisconnect(false) },
                                     onSaveProfile = {
@@ -1326,6 +1381,7 @@ private fun VpnGuardProfileCard(
     isSelected: Boolean,
     isActive: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean = false,
     onSelect: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -1530,7 +1586,7 @@ private fun VpnGuardProfileCard(
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnect() },
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isDisconnecting,
                     colors = if (isActive) {
                         ButtonDefaults.buttonColors(containerColor = BlockedRed)
                     } else {
@@ -1538,12 +1594,15 @@ private fun VpnGuardProfileCard(
                     },
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vpn_guard_profile_connect_${profile.id}")
                 ) {
                     Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = when {
+                            isDisconnecting && isActive -> "Disconnecting…"
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
@@ -1598,6 +1657,7 @@ private fun VpnGateServerCard(
     server: VpnGateServer,
     isActive: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean = false,
     onConnectDirect: () -> Unit,
     onDisconnect: () -> Unit,
     onSaveProfile: () -> Unit,
@@ -1683,7 +1743,7 @@ private fun VpnGateServerCard(
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnectDirect() },
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isDisconnecting,
                     colors = if (isActive) {
                         ButtonDefaults.buttonColors(containerColor = BlockedRed)
                     } else {
@@ -1695,7 +1755,7 @@ private fun VpnGateServerCard(
                         .weight(1.25f)
                         .testTag("vpngate_connect_${server.ip}")
                 ) {
-                    if (isConnecting) {
+                    if (isConnecting || (isDisconnecting && isActive)) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(15.dp),
                             strokeWidth = 2.dp,
@@ -1711,6 +1771,7 @@ private fun VpnGateServerCard(
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = when {
+                            isDisconnecting && isActive -> "Disconnecting…"
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
@@ -1776,8 +1837,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
     loadingMessage: String,
     errorMessage: String?,
     errorTitle: String,
+    serverLabel: String,
     isConnected: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean,
     activeProfileId: String?,
     activeServerIp: String,
     onSearchChange: (String) -> Unit,
@@ -1888,15 +1951,49 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                 }
             }
         }
+    } else if (servers.isEmpty()) {
+        item(key = "${tagPrefix}_empty") {
+            FrostedSurface(
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}_empty_state")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (searchQuery.isNotBlank()) {
+                            "No $serverLabel servers match your filter."
+                        } else {
+                            "No $serverLabel servers available right now."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     } else {
         items(servers.take(80), key = { it.id }) { server ->
             val remoteIpPart = server.endpointSummary.substringBefore(':')
-            val matchesActive = (isConnected || isConnecting) &&
+            val matchesActive = (isConnected || isConnecting || isDisconnecting) &&
                 (activeProfileId == server.id || (remoteIpPart.isNotBlank() && activeServerIp == remoteIpPart))
             RemoteVpnServerCard(
                 server = server,
                 isActive = matchesActive,
                 isConnecting = isConnecting && matchesActive,
+                isDisconnecting = isDisconnecting,
                 onConnectDirect = { onConnectServer(server) },
                 onDisconnect = onDisconnect,
                 onSaveProfile = { onSaveServer(server) },
@@ -1912,6 +2009,7 @@ private fun RemoteVpnServerCard(
     server: RemoteVpnServer,
     isActive: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean = false,
     onConnectDirect: () -> Unit,
     onDisconnect: () -> Unit,
     onSaveProfile: () -> Unit,
@@ -1997,7 +2095,7 @@ private fun RemoteVpnServerCard(
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnectDirect() },
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isDisconnecting,
                     colors = if (isActive) {
                         ButtonDefaults.buttonColors(containerColor = BlockedRed)
                     } else {
@@ -2009,7 +2107,7 @@ private fun RemoteVpnServerCard(
                         .weight(1.25f)
                         .testTag("remote_connect_${server.id}")
                 ) {
-                    if (isConnecting) {
+                    if (isConnecting || (isDisconnecting && isActive)) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(15.dp),
                             strokeWidth = 2.dp,
@@ -2025,6 +2123,7 @@ private fun RemoteVpnServerCard(
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = when {
+                            isDisconnecting && isActive -> "Disconnecting…"
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
@@ -2090,6 +2189,10 @@ private fun OpenSourceProvidersSection(
     isFetchingRiseup: Boolean,
     isFetchingProton: Boolean,
     isFetchingCommunityOvpn: Boolean,
+    warpError: String? = null,
+    riseupFetchError: String? = null,
+    protonFetchError: String? = null,
+    communityOvpnFetchError: String? = null,
     onGenerateWarp: () -> Unit,
     onFetchRiseup: () -> Unit,
     onFetchProton: () -> Unit,
@@ -2106,6 +2209,8 @@ private fun OpenSourceProvidersSection(
             description = "Registers a live Curve25519 key directly with Cloudflare WARP, generates a genuine WireGuard .conf file you can download or connect inside NetGate with WhatsApp-only or Whole-System split tunneling.",
             primaryLabel = if (isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf",
             isPrimaryLoading = isGeneratingWarp,
+            errorMessage = warpError,
+            errorTestTag = "provider_warp_error",
             onPrimaryClick = onGenerateWarp,
             accent = VpnGuardProviderType.CLOUDFLARE_WARP.accentColor()
         )
@@ -2117,6 +2222,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = if (isFetchingRiseup) "Fetching RiseupVPN…" else "Auto-Fetch RiseupVPN",
             secondaryLabel = "Browse RiseupVPN",
             isPrimaryLoading = isFetchingRiseup,
+            errorMessage = riseupFetchError,
+            errorTestTag = "provider_riseup_error",
             primaryTestTag = "provider_fetch_riseup_button",
             onPrimaryClick = onFetchRiseup,
             onSecondaryClick = { onOpenUrl("https://riseup.net/en/vpn") },
@@ -2130,6 +2237,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = if (isFetchingProton) "Fetching Proton Free…" else "Auto-Fetch Proton Free",
             secondaryLabel = "Proton Portal",
             isPrimaryLoading = isFetchingProton,
+            errorMessage = protonFetchError,
+            errorTestTag = "provider_proton_error",
             primaryTestTag = "provider_fetch_proton_button",
             onPrimaryClick = onFetchProton,
             onSecondaryClick = { onOpenUrl("https://account.protonvpn.com/downloads") },
@@ -2154,6 +2263,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = if (isFetchingCommunityOvpn) "Fetching Free .ovpn…" else "Auto-Fetch Free .ovpn",
             secondaryLabel = "Load .ovpn File",
             isPrimaryLoading = isFetchingCommunityOvpn,
+            errorMessage = communityOvpnFetchError,
+            errorTestTag = "provider_community_error",
             primaryTestTag = "provider_fetch_community_button",
             onPrimaryClick = onFetchCommunityOvpn,
             onSecondaryClick = onImportConf,
@@ -2182,6 +2293,8 @@ private fun ProviderGuideCard(
     primaryLabel: String,
     secondaryLabel: String? = null,
     isPrimaryLoading: Boolean = false,
+    errorMessage: String? = null,
+    errorTestTag: String? = null,
     primaryTestTag: String? = null,
     onPrimaryClick: () -> Unit,
     onSecondaryClick: (() -> Unit)? = null,
@@ -2265,6 +2378,15 @@ private fun ProviderGuideCard(
                         Text(secondaryLabel)
                     }
                 }
+            }
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = if (errorTestTag != null) Modifier.testTag(errorTestTag) else Modifier
+                )
             }
         }
     }

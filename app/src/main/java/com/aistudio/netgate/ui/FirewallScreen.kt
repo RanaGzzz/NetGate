@@ -238,6 +238,7 @@ fun FirewallScreen(
     val diagnosticsChooserTitle = stringResource(R.string.diagnostics_chooser_title)
     val diagnosticsExportFailed = stringResource(R.string.diagnostics_export_failed)
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+    val recoveryPending by TunnelWatchdog.recoveryPendingFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     var appLockAreaProtected by remember { mutableStateOf(false) }
     var biometricAvailable by remember { mutableStateOf(false) }
@@ -1110,7 +1111,7 @@ fun FirewallScreen(
                                         advancedPreferences = advancedPreferences,
                                         vpnRuntimeState = uiState.vpnRuntimeState,
                                         onToggleKillSwitch = viewModel::setKillSwitchEnabled,
-                                        recoveryPending = TunnelWatchdog.isRecoveryPending,
+                                        recoveryPending = recoveryPending,
                                         onConnectVpnGateServer = viewModel::connectVpnGateServerDirect,
                                         onSaveVpnGateServer = viewModel::saveVpnGateServerProfile,
                                         onApplySplitTunnelPreset = viewModel::applySplitTunnelPreset,
@@ -1260,7 +1261,12 @@ fun FirewallScreen(
                                                     liveTelemetryFlow = viewModel.liveTelemetryFlow,
                                                     isGlobalWifiBlocked = uiState.preferences.globalWifiBlocked,
                                                     isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
-                                                    isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
+                                                    isFirewallEnabled = uiState.preferences.isFirewallEnabled,
+                                                    isKillSwitchActive = uiState.vpnRuntimeState.isKillSwitchActive,
+                                                    isVpnGuardActive = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTED,
+                                                    isVpnGuardConnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTING,
+                                                    isVpnGuardDisconnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
+                                                    vpnGuardError = uiState.vpnGuardState.runtimeState.errorMessage,
                                                     vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
                                                     vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                     blockedWebsitesCount = websiteRulesCount,
@@ -1384,7 +1390,12 @@ fun FirewallScreen(
                                                             liveTelemetryFlow = viewModel.liveTelemetryFlow,
                                                             isGlobalWifiBlocked = uiState.preferences.globalWifiBlocked,
                                                             isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
-                                                            isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
+                                                            isFirewallEnabled = uiState.preferences.isFirewallEnabled,
+                                                            isKillSwitchActive = uiState.vpnRuntimeState.isKillSwitchActive,
+                                                            isVpnGuardActive = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTED,
+                                                            isVpnGuardConnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTING,
+                                                            isVpnGuardDisconnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
+                                                            vpnGuardError = uiState.vpnGuardState.runtimeState.errorMessage,
                                                             vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
                                                             vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                             blockedWebsitesCount = websiteRulesCount,
