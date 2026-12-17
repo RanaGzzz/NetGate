@@ -20,6 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -50,7 +53,14 @@ object TunnelWatchdog {
     private var reconnectJob: Job? = null
     private var recoveryJob: Job? = null
     private val recoveryPending = AtomicBoolean(false)
+    private val _recoveryPendingFlow = MutableStateFlow(false)
+    val recoveryPendingFlow: StateFlow<Boolean> = _recoveryPendingFlow.asStateFlow()
     private val recoveryGeneration = java.util.concurrent.atomic.AtomicLong(0)
+
+    private fun updateRecoveryPending(value: Boolean) {
+        recoveryPending.set(value)
+        _recoveryPendingFlow.value = value
+    }
     private var monitoredWifiJob: Job? = null
     private var transportChangeJob: Job? = null
 
@@ -103,7 +113,7 @@ object TunnelWatchdog {
         val generation = recoveryGeneration.incrementAndGet()
         recoveryJob?.cancel()
         recoveryJob = scope.launch {
-            recoveryPending.set(true)
+            updateRecoveryPending(true)
             if (prefs.killSwitchEnabled) {
                 AdvancedPreferences(ctx).setKillSwitchEngaged(true)
             }
@@ -132,7 +142,7 @@ object TunnelWatchdog {
                 }
             } finally {
                 if (recoveryGeneration.get() == generation) {
-                    recoveryPending.set(false)
+                    updateRecoveryPending(false)
                     recoveryJob = null
                 }
             }
@@ -148,7 +158,7 @@ object TunnelWatchdog {
     internal fun isRecoveryPendingForTesting(): Boolean = isRecoveryPending
 
     internal fun setRecoveryPendingForTesting(value: Boolean) {
-        recoveryPending.set(value)
+        updateRecoveryPending(value)
     }
 
     internal val transportChangeJobForTesting: Job?
@@ -199,7 +209,7 @@ object TunnelWatchdog {
         cancelReconnect()
         recoveryJob?.cancel()
         recoveryJob = null
-        recoveryPending.set(false)
+        updateRecoveryPending(false)
         // Cancel any pending network-change and Wi-Fi-automation jobs so they cannot
         // trigger a spurious reconnect or automation after an intentional disconnect.
         // Do not null the references here: a concurrent callback handler may be assigning

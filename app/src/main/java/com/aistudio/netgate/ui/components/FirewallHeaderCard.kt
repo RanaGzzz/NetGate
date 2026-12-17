@@ -94,6 +94,7 @@ import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.ui.theme.auroraGlassDispersion
@@ -117,6 +118,11 @@ fun FirewallHeaderCard(
     isGlobalWifiBlocked: Boolean = false,
     isHotspotProxyActive: Boolean = false,
     isVpnGuardActive: Boolean = false,
+    isVpnGuardConnecting: Boolean = false,
+    isVpnGuardDisconnecting: Boolean = false,
+    vpnGuardError: String? = null,
+    isFirewallEnabled: Boolean = isFirewallActive,
+    isKillSwitchActive: Boolean = false,
     vpnGuardProfileLabel: String = "",
     vpnGuardAccentColor: Color? = null,
     blockedWebsitesCount: Int = 0,
@@ -147,12 +153,13 @@ fun FirewallHeaderCard(
     val primaryColor = MaterialTheme.colorScheme.primary
     // The card follows the same theme rule as every other card: Cyber Slate / Liquid Glass show a hue
     // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
-    // border. Status colour: green while the firewall is on, red while it is paused.
+    // border. Status colour: green while the firewall is on, amber while it is paused.
+    val isKillSwitchStatus = isKillSwitchActive && !isFirewallActive
     val firewallStatusColor by animateColorAsState(
-        targetValue = if (isFirewallActive) {
-            if (isAurora) AuroraTealAccent else EmeraldPrimary
-        } else {
-            if (isAurora) AuroraCoralBlocked else BlockedRed
+        targetValue = when {
+            isFirewallActive -> if (isAurora) AuroraTealAccent else EmeraldPrimary
+            isKillSwitchStatus -> WarningAmber
+            else -> WarningAmber
         },
         animationSpec = MotionTokens.emphasisSpring(
             priority = effectivePriority,
@@ -181,7 +188,11 @@ fun FirewallHeaderCard(
                         shape = heroShape,
                         variant = AuroraRimVariant.HERO,
                         strokeWidth = 1.6.dp,
-                        primaryOverride = if (isFirewallActive) null else AuroraCoralBlocked
+                        primaryOverride = when {
+                            isFirewallActive -> null
+                            isKillSwitchStatus -> WarningAmber
+                            else -> WarningAmber
+                        }
                     )
                 } else {
                     Modifier
@@ -221,34 +232,42 @@ fun FirewallHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val statusColor = if (isFirewallActive) {
-                        if (isAurora) AuroraTealAccent else EmeraldPrimary
-                    } else {
-                        if (isAurora) AuroraCoralBlocked else BlockedRed
+                    val statusColor = when {
+                        isFirewallActive -> if (isAurora) AuroraTealAccent else EmeraldPrimary
+                        isKillSwitchStatus -> WarningAmber
+                        else -> WarningAmber
                     }
 
                     if (isAurora) {
                         AuroraBubbleOrb(
                             diameter = 54.dp,
                             isActive = isFirewallActive,
-                            ringColor = if (isFirewallActive) AuroraOrbRingIce else AuroraCoralBlocked,
-                            accentGlow = if (isFirewallActive) AuroraTealAccent else AuroraCoralBlocked
+                            ringColor = when {
+                                isFirewallActive -> AuroraOrbRingIce
+                                isKillSwitchStatus -> WarningAmber
+                                else -> WarningAmber
+                            },
+                            accentGlow = when {
+                                isFirewallActive -> AuroraTealAccent
+                                isKillSwitchStatus -> WarningAmber
+                                else -> WarningAmber
+                            }
                         ) {
                             AuroraAnimatedIcon(
-                                imageVector = if (isFirewallActive) {
-                                    AuroraBubbleIcons.ShieldCheck
-                                } else {
-                                    AuroraBubbleIcons.Firewall
+                                imageVector = when {
+                                    isFirewallActive -> AuroraBubbleIcons.ShieldCheck
+                                    isKillSwitchStatus -> AuroraBubbleIcons.Firewall
+                                    else -> AuroraBubbleIcons.Firewall
                                 },
-                                contentDescription = if (isFirewallActive) {
-                                    stringResource(R.string.firewall_header_status_active)
-                                } else {
-                                    stringResource(R.string.firewall_header_status_paused)
+                                contentDescription = when {
+                                    isFirewallActive -> stringResource(R.string.firewall_header_status_active)
+                                    isKillSwitchStatus -> stringResource(R.string.firewall_header_status_kill_switch)
+                                    else -> stringResource(R.string.firewall_header_status_paused)
                                 },
-                                tint = if (isFirewallActive) {
-                                    if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    AuroraCoralBlocked
+                                tint = when {
+                                    isFirewallActive -> if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                                    isKillSwitchStatus -> WarningAmber
+                                    else -> WarningAmber
                                 },
                                 size = 25.dp,
                                 animate = true,
@@ -298,15 +317,15 @@ fun FirewallHeaderCard(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (isFirewallActive) {
-                                        Icons.Rounded.GppGood
-                                    } else {
-                                        Icons.Rounded.Shield
+                                    imageVector = when {
+                                        isFirewallActive -> Icons.Rounded.GppGood
+                                        isKillSwitchStatus -> Icons.Rounded.Block
+                                        else -> Icons.Rounded.Shield
                                     },
-                                    contentDescription = if (isFirewallActive) {
-                                        stringResource(R.string.firewall_header_status_active)
-                                    } else {
-                                        stringResource(R.string.firewall_header_status_paused)
+                                    contentDescription = when {
+                                        isFirewallActive -> stringResource(R.string.firewall_header_status_active)
+                                        isKillSwitchStatus -> stringResource(R.string.firewall_header_status_kill_switch)
+                                        else -> stringResource(R.string.firewall_header_status_paused)
                                     },
                                     tint = statusColor,
                                     modifier = Modifier.size(22.dp)
@@ -319,10 +338,10 @@ fun FirewallHeaderCard(
 
                     Column {
                         Text(
-                            text = if (isFirewallActive) {
-                                stringResource(R.string.firewall_header_active_title)
-                            } else {
-                                stringResource(R.string.firewall_header_paused_title)
+                            text = when {
+                                isFirewallActive -> stringResource(R.string.firewall_header_active_title)
+                                isKillSwitchStatus -> stringResource(R.string.firewall_header_kill_switch_title)
+                                else -> stringResource(R.string.firewall_header_paused_title)
                             },
                             style = if (isAurora) {
                                 MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
@@ -338,15 +357,23 @@ fun FirewallHeaderCard(
                         Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = when {
-                                !isFirewallActive -> stringResource(R.string.firewall_header_enable_hint)
-                                activeBlockedNowCount == 1 -> stringResource(
-                                    R.string.firewall_header_blocked_one,
-                                    activeBlockedNowCount
-                                )
-                                else -> stringResource(
-                                    R.string.firewall_header_blocked_many,
-                                    activeBlockedNowCount
-                                )
+                                isFirewallActive -> if (activeBlockedNowCount == 1) {
+                                    stringResource(
+                                        R.string.firewall_header_blocked_one,
+                                        activeBlockedNowCount
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.firewall_header_blocked_many,
+                                        activeBlockedNowCount
+                                    )
+                                }
+                                isKillSwitchStatus -> if (isFirewallEnabled) {
+                                    stringResource(R.string.firewall_header_kill_switch_subtitle_enabled)
+                                } else {
+                                    stringResource(R.string.firewall_header_kill_switch_subtitle)
+                                }
+                                else -> stringResource(R.string.firewall_header_enable_hint)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -361,7 +388,7 @@ fun FirewallHeaderCard(
                 val haptics = LocalNetGateHaptics.current
                 val masterSwitchLabel = stringResource(R.string.cd_master_firewall_switch)
                 NetGateSwitch(
-                    checked = isFirewallActive,
+                    checked = isFirewallActive || (isKillSwitchStatus && isFirewallEnabled),
                     onCheckedChange = { next ->
                         haptics.perform(NetGateHapticCue.FIREWALL_POWER)
                         onToggleFirewall(next)
@@ -596,7 +623,11 @@ fun FirewallHeaderCard(
             val vpnAccent = when {
                 vpnGuardAccentColor != null -> vpnGuardAccentColor
                 isVpnGuardActive -> primaryColor
+                isVpnGuardConnecting || isVpnGuardDisconnecting -> WarningAmber
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val vpnProfileLabel = vpnGuardProfileLabel.ifBlank {
+                stringResource(R.string.firewall_header_vpn_default_profile)
             }
             Row(
                 modifier = Modifier
@@ -623,20 +654,17 @@ fun FirewallHeaderCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isVpnGuardActive) {
-                        stringResource(
-                            R.string.firewall_header_vpn_active,
-                            vpnGuardProfileLabel.ifBlank {
-                                stringResource(R.string.firewall_header_vpn_default_profile)
-                            }
-                        )
-                    } else {
-                        stringResource(R.string.firewall_header_vpn_idle)
+                    text = when {
+                        isVpnGuardActive -> stringResource(R.string.firewall_header_vpn_active, vpnProfileLabel)
+                        isVpnGuardConnecting -> stringResource(R.string.firewall_header_vpn_connecting, vpnProfileLabel)
+                        isVpnGuardDisconnecting -> stringResource(R.string.firewall_header_vpn_disconnecting, vpnProfileLabel)
+                        else -> stringResource(R.string.firewall_header_vpn_idle)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
                         isAurora && isDark -> Color(0xFFE6E8F4)
-                        isVpnGuardActive -> MaterialTheme.colorScheme.onSurface
+                        isVpnGuardActive || isVpnGuardConnecting || isVpnGuardDisconnecting ->
+                            MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     maxLines = 1,
@@ -655,6 +683,20 @@ fun FirewallHeaderCard(
                 )
             }
 
+            if (!vpnGuardError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = vpnGuardError,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .testTag("header_vpn_guard_error")
+                )
+            }
+
             if (!tunnelError.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -669,7 +711,9 @@ fun FirewallHeaderCard(
                 )
             }
 
-            if (!isFirewallActive && (wifiBlockedCount > 0 || dataBlockedCount > 0)) {
+            if (!isFirewallActive && !(isKillSwitchStatus && isFirewallEnabled) &&
+                (wifiBlockedCount > 0 || dataBlockedCount > 0)
+            ) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = stringResource(

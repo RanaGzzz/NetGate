@@ -741,6 +741,7 @@ fun SegmentedVpnHeroCard(
             // Primary Full-Width Liquid Glass Gradient CTA Pill
             val buttonLabel = when {
                 effectiveConnected -> "Disconnect ${selectedTab.label}"
+                isDisconnecting -> "Disconnecting…"
                 isConnecting -> "Cancel Connecting…"
                 else -> selectedTab.ctaLabel
             }
@@ -752,6 +753,7 @@ fun SegmentedVpnHeroCard(
                     .graphicsLayer {
                         scaleX = ctaScale
                         scaleY = ctaScale
+                        alpha = if (isDisconnecting) 0.7f else 1f
                     }
                     .shadow(
                         elevation = 12.dp,
@@ -766,7 +768,9 @@ fun SegmentedVpnHeroCard(
                         color = ctaBorderColor,
                         shape = CircleShape
                     )
+                    .testTag("vpn_hero_primary_cta")
                     .clickable(
+                        enabled = !isDisconnecting,
                         interactionSource = ctaInteraction,
                         onClick = {
                             haptics.perform(NetGateHapticCue.CARD_TOUCH)
@@ -778,7 +782,7 @@ fun SegmentedVpnHeroCard(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector = if (showDisconnectCta) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Bolt,
+                    imageVector = if (showDisconnectCta || isDisconnecting) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Bolt,
                     contentDescription = null,
                     tint = ctaContentColor,
                     modifier = Modifier.size(20.dp)
