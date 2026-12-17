@@ -338,7 +338,7 @@ internal fun ConnectedWifiHeroCard(
                                     color = accent.copy(alpha = 0.18f)
                                 ) {
                                     Text(
-                                        text = if (goodSignal) "Good ✓" else "Weak",
+                                        text = if (goodSignal) "Good ✓" else quality.label,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = accent,

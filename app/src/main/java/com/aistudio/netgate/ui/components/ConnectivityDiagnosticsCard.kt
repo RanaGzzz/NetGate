@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -173,7 +174,7 @@ private fun DiagnosticTargetPill(
     val pillAccent = when (passed) {
         true -> ToolsNeonEmerald
         false -> BlockedRed
-        null -> ToolsNeonEmerald.copy(alpha = 0.72f)
+        null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
     }
     Surface(
         shape = CircleShape,
@@ -205,7 +206,11 @@ private fun DiagnosticTargetPill(
                 modifier = Modifier.weight(1f)
             )
             Icon(
-                imageVector = if (passed == false) Icons.Rounded.Close else Icons.Rounded.Check,
+                imageVector = when (passed) {
+                    true -> Icons.Rounded.Check
+                    false -> Icons.Rounded.Close
+                    null -> Icons.Rounded.Remove
+                },
                 contentDescription = null,
                 tint = pillAccent,
                 modifier = Modifier.size(13.dp)

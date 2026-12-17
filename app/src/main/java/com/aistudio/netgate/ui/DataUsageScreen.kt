@@ -89,7 +89,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -704,7 +706,10 @@ private fun TimeRangeBar(
                 border = BorderStroke(1.dp, syncAccent.copy(alpha = if (isSyncing) 0.35f else 0.65f)),
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .clickable(enabled = !isSyncing, onClick = onRefresh)
+                    .semantics {
+                        contentDescription = if (hasUsageAccess) "Sync data usage" else "Check usage access"
+                    }
+                    .clickable(enabled = !isSyncing, role = Role.Button, onClick = onRefresh)
                     .testTag("sync_usage_button")
             ) {
                 Row(
@@ -716,7 +721,7 @@ private fun TimeRangeBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Sync data usage",
+                        contentDescription = null,
                         tint = syncAccent,
                         modifier = Modifier.size(16.dp)
                     )
@@ -874,6 +879,10 @@ private fun CategorySummaryCard(
         borderAccent = if (isSelected) accent else accent.copy(alpha = 0.35f),
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
+            .semantics(mergeDescendants = true) {
+                contentDescription = title
+                this.selected = isSelected
+            }
             .clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1253,6 +1262,10 @@ private fun DataUsageLimitCard(
                         },
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = period.label
+                                this.selected = selected
+                            }
                             .clickable { onPeriodChange(period) }
                             .testTag("data_usage_limit_period_${period.name.lowercase()}")
                     ) {

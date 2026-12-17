@@ -47,6 +47,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -290,6 +293,7 @@ internal fun ToolsCompactInputPill(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { focused = it.isFocused }
+                        .semantics { contentDescription = if (prefix.isNotEmpty()) "$prefix: $placeholder" else placeholder }
                         .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
                 )
             }
@@ -333,7 +337,11 @@ internal fun <T> ToolsCompactSegmentedCapsule(
                         .background(
                             if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent
                         )
-                        .clickable { onSelect(option) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = labelFor(option)
+                            this.selected = isSelected
+                        }
+                        .clickable(role = Role.Tab) { onSelect(option) }
                         .padding(horizontal = 9.dp)
                         .testTag(testTagFor(option))
                 ) {
@@ -393,6 +401,7 @@ internal fun ToolsVibrantActionPill(
         modifier = modifier
             .defaultMinSize(minHeight = 44.dp)
             .height(44.dp)
+            .semantics { contentDescription = label }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -423,7 +432,7 @@ internal fun ToolsMockupStatusChip(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
         modifier = modifier
             .height(32.dp)
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) { contentDescription = label }
     ) {
         Box(
             contentAlignment = Alignment.Center,
