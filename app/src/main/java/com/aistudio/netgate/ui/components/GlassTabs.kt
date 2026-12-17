@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1011,7 +1012,10 @@ private fun GlassOptionChip(
             )
             .alpha(if (item.enabled) 1f else 0.5f)
             .clip(chipShape)
-            .semantics { this.selected = selected }
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = item.label
+                this.selected = selected
+            }
             .clickable(
                 enabled = item.enabled,
                 role = Role.Tab,

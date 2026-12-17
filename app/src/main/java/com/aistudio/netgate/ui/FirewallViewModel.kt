@@ -1525,7 +1525,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val granted = repository.hasUsageStatsPermission()
         hasUsageAccessFlow.value = granted
         if (!granted) {
-            usageErrorFlow.value = null
+            hasUsageAccessFlow.value = false
+            if (force) {
+                usageErrorFlow.value =
+                    "Usage Access is required to sync app usage. Grant it in settings, then tap Check again."
+            } else {
+                usageErrorFlow.value = null
+            }
             return
         }
         viewModelScope.launch {

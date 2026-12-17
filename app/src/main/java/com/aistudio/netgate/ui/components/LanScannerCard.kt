@@ -54,7 +54,7 @@ fun LanScannerCard(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val defaultAccent = MaterialTheme.colorScheme.primary
-    val hasError = state.statusMessage != null
+    val hasError = state.statusMessage != null && state.statusIsError
     val accent = if (hasError) BlockedRed else defaultAccent
     val reducedMotion = LocalReducedMotion.current
 
