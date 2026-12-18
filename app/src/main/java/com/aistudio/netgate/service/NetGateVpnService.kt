@@ -617,6 +617,13 @@ class NetGateVpnService : VpnService() {
             else -> {
                 // A fresh firewall start supersedes any in-flight stop of a reused service instance.
                 stoppingState = false
+                // A fresh start clears stale DPI telemetry and then enables recording for the last
+                // known mode. Sharing policyLock with the preference observer keeps a stale OFF
+                // read from disabling telemetry after a newer ON transition. The observer updates
+                // the mode again as soon as fresh preferences arrive.
+                synchronized(policyLock) {
+                    DpiTelemetry.onServiceStarted(latestDpiBypassMode)
+                }
                 if (prepare(this) != null) {
                     AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
                     serviceScope.launch {
@@ -717,6 +724,9 @@ class NetGateVpnService : VpnService() {
             @Suppress("DEPRECATION")
             stopForeground(true)
         }
+        synchronized(policyLock) {
+            DpiTelemetry.onServiceStopped()
+        }
         _runtimeState.value = VpnRuntimeState()
         val stopStartId = currentStartId.get()
         if (stopStartId > 0) {
@@ -766,6 +776,9 @@ class NetGateVpnService : VpnService() {
         BackgroundPowerHelper.releaseServiceWakeLock(TUNNEL_WAKE_LOCK_TAG)
         serviceScope.cancel()
         stopProxyServerLocked()
+        synchronized(policyLock) {
+            DpiTelemetry.onServiceStopped()
+        }
         closeVpnInterface()
         // Socket ownership belongs to this session; nothing may survive a restart.
         synchronized(flowOwnerCacheLock) {
@@ -977,7 +990,11 @@ class NetGateVpnService : VpnService() {
                     latestCustomSniProxyPort = prefs.customSniProxyPort.coerceIn(1, 65535)
                     latestIsDeepMonitorEnabled = prefs.isDeepMonitorEnabled
                     latestGlobalWifiBlocked = prefs.globalWifiBlocked
+                    // Update the shared mode and telemetry together under policyLock so a
+                    // concurrent service start cannot apply an older mode after this one.
                     latestDpiBypassMode = prefs.dpiBypassMode
+                    // DPI OFF clears telemetry; repeated ON updates and DNS reloads keep it.
+                    DpiTelemetry.onDpiModeChanged(prefs.dpiBypassMode)
                     latestDpiFragmentChunkSize = prefs.dpiFragmentChunkSize
                     latestDpiFragmentDelayMs = prefs.dpiFragmentDelayMs
                     latestDpiIdleKeepAliveEnabled = prefs.dpiIdleKeepAliveEnabled
@@ -1620,6 +1637,8 @@ class NetGateVpnService : VpnService() {
                     dpiBypassedCount.incrementAndGet()
                     publishDnsStatsOnly()
                 },
+                // Passive write telemetry; it is separate from the session counters above.
+                dpiTelemetry = DpiTelemetry,
                 onRequestLogged = ::handleProxyLogged,
                 onTrafficRelayed = { host, targetPort, protocol, remoteIp, bytesSent, bytesReceived, decision ->
                     if (latestIsDeepMonitorEnabled) {
@@ -3215,6 +3234,8 @@ class NetGateVpnService : VpnService() {
         }
 
         fun flushDnsAndAutopilotCache(context: Context) {
+            // DPI telemetry is intentionally untouched here. Only service stop/restart or DPI OFF
+            // clears the telemetry ring.
             DpiBypassEngine.clearAutopilotCache()
             DnsResponseCache.clear()
             proxyAddressCache.clear()
