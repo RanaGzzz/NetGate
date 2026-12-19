@@ -27,6 +27,21 @@ class FirewallViewModelMigrationTest {
         }
     }
 
+    private fun awaitSelectedProfileMigrated(
+        prefs: android.content.SharedPreferences,
+        oldId: String
+    ): String? {
+        // The ViewModel also starts migration from init; wait for its continuation to persist.
+        var selected = prefs.getString("selected_profile_id", null)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (selected == oldId && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5L)
+            selected = prefs.getString("selected_profile_id", null)
+        }
+        return selected
+    }
+
     @Test
     fun `selected profile id is remapped after migration`() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -52,14 +67,7 @@ class FirewallViewModelMigrationTest {
         val vm = FirewallViewModel(app)
         await(vm.migrateLegacyVpnGateProfiles())
 
-        // The ViewModel also starts migration from init; wait for its continuation to persist.
-        var newId = prefs.getString("selected_profile_id", null)
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (newId == oldId && System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5L)
-            newId = prefs.getString("selected_profile_id", null)
-        }
+        val newId = awaitSelectedProfileMigrated(prefs, oldId)
         assertTrue("selected=$newId", newId != null)
         assertTrue("selected=$newId old=$oldId", newId != oldId)
         assertTrue(newId!!.startsWith("vpngate_"))
@@ -147,7 +155,7 @@ class FirewallViewModelMigrationTest {
         await(vm.migrateLegacyVpnGateProfiles())
         await(vm.migrateLegacyVpnGateProfiles())
         await(vm.migrateLegacyVpnGateProfiles())
-        val finalId = prefs.getString("selected_profile_id", null)
+        val finalId = awaitSelectedProfileMigrated(prefs, oldId)
         assertTrue(finalId != null && finalId != oldId && !finalId.matches(Regex("""vpngate_\d+\.\d+\.\d+\.\d+""")))
     }
 
@@ -174,9 +182,10 @@ class FirewallViewModelMigrationTest {
 
         val vm = FirewallViewModel(app)
         await(vm.migrateLegacyVpnGateProfiles())
-        val migratedId = prefs.getString("selected_profile_id", null)
+        val migratedId = awaitSelectedProfileMigrated(prefs, oldId)
         await(vm.migrateLegacyVpnGateProfiles())
         await(vm.migrateLegacyVpnGateProfiles())
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(migratedId, prefs.getString("selected_profile_id", null))
     }
 }
