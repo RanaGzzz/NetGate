@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -24,9 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -275,10 +275,11 @@ fun AppRuleRow(
                         modifier = Modifier.size(38.dp)
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Android,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_android),
                         contentDescription = "${app.appName} icon",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -289,7 +290,7 @@ fun AppRuleRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = app.appName,
@@ -374,7 +375,7 @@ fun AppRuleRow(
                 )
             } else {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NetworkRuleToggleButton(
@@ -425,12 +426,13 @@ private fun AppTimerBadge(
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Timer,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                 contentDescription = null,
-                tint = WarningAmber,
+                iconSize = 13.dp,
+                primaryColor = WarningAmber, secondaryColor = WarningAmber.copy(alpha = 0.5f),
                 modifier = Modifier.size(13.dp)
             )
             Text(

@@ -1,17 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
 
 import android.content.Context
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,20 +37,20 @@ enum class BottomNavTabId(
     @Composable
     fun resolveIcon(): ImageVector {
         if (LocalRawThemeStyle.current.isAuroraBubble) {
-            return AuroraBubbleIcons.forTab(this)
+            return IconsaxTwoTone.bottomNavIcon(this)
         }
         return when (this) {
-            FIREWALL -> Icons.Rounded.Shield
-            AD_BLOCKER -> Icons.Rounded.Public
-            SNI_DPI -> Icons.Rounded.Bolt
+            FIREWALL -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
+            AD_BLOCKER -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search)
+            SNI_DPI -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash)
             VPN -> ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
-            DNS -> Icons.Rounded.Dns
-            HOTSPOT -> Icons.Rounded.WifiTethering
-            USAGE -> Icons.Rounded.BarChart
-            WIFI -> Icons.Rounded.Wifi
-            SPEED_TEST -> Icons.Rounded.Speed
-            SYSTEM_PERF -> Icons.Rounded.Dashboard
-            TOOLS -> Icons.Rounded.Handyman
+            DNS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search)
+            HOTSPOT -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square)
+            USAGE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart)
+            WIFI -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
+            SPEED_TEST -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer)
+            SYSTEM_PERF -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
+            TOOLS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting)
         }
     }
 }

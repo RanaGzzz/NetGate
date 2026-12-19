@@ -39,11 +39,10 @@ fun FloatingFrostedNavBar(
     onSelectSpeedTest: () -> Unit = {},
     onSelectSystemPerformance: () -> Unit = {},
     onSelectTools: () -> Unit = {},
-    // Status accent for the bar's glass orb and dots (green when the firewall is on, red when off).
-    // Null keeps the theme's primary colour.
-    accentColor: Color? = null,
-    // Provider colour of the current VPN profile; tints the VPN tab's glass orb when it is selected.
-    vpnAccentColor: Color? = null,
+    // Retained for source compatibility. Group 1 draws the bottom navigation icons and
+    // active indicator from the active theme accent, not from status/provider colors.
+    @Suppress("UNUSED_PARAMETER") accentColor: Color? = null,
+    @Suppress("UNUSED_PARAMETER") vpnAccentColor: Color? = null,
     modifier: Modifier = Modifier
 ) {
     val config = LocalBottomNavConfig.current
@@ -68,19 +67,10 @@ fun FloatingFrostedNavBar(
         else -> BottomNavTabId.FIREWALL
     }
 
-    val isAurora = com.aistudio.netgate.ui.theme.LocalRawThemeStyle.current.let {
-        it == com.aistudio.netgate.data.model.NetGateThemeStyle.AURORA_BUBBLE
-    }
-    val tabIcons = visibleTabs.map { it.resolveIcon() }
-    val activeTabIcons = visibleTabs.map { tabId ->
-        if (isAurora) AuroraBubbleIcons.forTabActive(tabId) else tabId.resolveIcon()
-    }
+    val tabIcons = visibleTabs.map { tabId -> IconsaxTwoTone.bottomNavIcon(tabId) }
     val items = remember(
         visibleTabs,
         tabIcons,
-        activeTabIcons,
-        accentColor,
-        vpnAccentColor,
         onSelectFirewall,
         onSelectWebsites,
         onSelectDataUsage,
@@ -95,12 +85,13 @@ fun FloatingFrostedNavBar(
     ) {
         visibleTabs.mapIndexed { idx, tabId ->
             GlassTabItem(
-                activeIcon = activeTabIcons[idx],
+                activeIcon = tabIcons[idx],
                 inactiveIcon = tabIcons[idx],
                 label = tabId.title,
                 contentDescription = tabId.contentDescriptionText(),
                 testTag = tabId.testTag,
-                accentColor = if (tabId == BottomNavTabId.VPN && vpnAccentColor != null) vpnAccentColor else accentColor,
+                // Null lets GlassTabs use the active theme's primary accent.
+                accentColor = null,
                 auroraTabId = tabId,
                 onClick = when (tabId) {
                     BottomNavTabId.FIREWALL -> onSelectFirewall

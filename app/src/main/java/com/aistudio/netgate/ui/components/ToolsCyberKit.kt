@@ -109,6 +109,7 @@ internal fun ToolsMockupCardShell(
     cardTestTag: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    iconSlot: (@Composable () -> Unit)? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -157,7 +158,10 @@ internal fun ToolsMockupCardShell(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (icon != null) {
+                    if (iconSlot != null) {
+                        iconSlot()
+                        Spacer(modifier = Modifier.width(10.dp))
+                    } else if (icon != null) {
                         if (isAurora) {
                             AuroraBubbleOrb(
                                 diameter = 44.dp,
@@ -181,10 +185,11 @@ internal fun ToolsMockupCardShell(
                                 modifier = Modifier.size(38.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
+                                    IconsaxTwoToneIcon(
                                         imageVector = icon,
                                         contentDescription = null,
-                                        tint = accent,
+                iconSize = 20.dp,
+                                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -397,7 +402,7 @@ internal fun ToolsVibrantActionPill(
             disabledContainerColor = accent.copy(alpha = 0.45f),
             disabledContentColor = contentColor.copy(alpha = 0.72f)
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
         modifier = modifier
             .defaultMinSize(minHeight = 44.dp)
             .height(44.dp)

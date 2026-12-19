@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,17 +26,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.NetworkPing
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -42,7 +53,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.R
@@ -51,7 +61,11 @@ import com.aistudio.netgate.data.network.PingResult
 import com.aistudio.netgate.data.network.TracerouteFamily
 import com.aistudio.netgate.ui.PingViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -75,7 +89,13 @@ fun PingCard(
         isActive = state.isRunning,
         hasError = hasError,
         cardTestTag = "ping_card",
-        icon = Icons.Rounded.NetworkPing,
+        iconSlot = {
+            PingAnimatedIconBadge(
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_activity),
+                accent = accent,
+                isRunning = state.isRunning
+            )
+        },
         headerTrailing = {
             ToolsCompactSegmentedCapsule(
                 options = TracerouteFamily.entries,
@@ -124,7 +144,7 @@ fun PingCard(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("ping_status"),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PingInlineMetric(
@@ -173,10 +193,72 @@ fun PingCard(
 }
 
 @Composable
+private fun PingAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    isRunning: Boolean
+) {
+    val isDark = LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    // Ping radar echo: central signal + expanding rings with echo/return rhythm.
+    val pingIconProgress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (isRunning) 1400 else 2600,
+        label = "ping_icon_radar"
+    ).value
+    val pingOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+        modifier = Modifier.size(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 20.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .size(20.dp)
+                    .drawWithContent {
+                        val glowColor = accent
+                        // Central signal pulse.
+                        val centerPulse = 0.5f + 0.5f * kotlin.math.sin(pingIconProgress * 2f * Math.PI).toFloat()
+                        drawCircle(
+                            color = glowColor.copy(alpha = 0.18f * centerPulse),
+                            radius = size.minDimension / 2f * (0.6f + 0.2f * centerPulse)
+                        )
+                        drawContent()
+                        // Expanding radar rings with echo/return rhythm.
+                        val baseAlpha = if (isRunning) 0.34f else 0.20f
+                        for (i in 0..2) {
+                            val phase = ((pingIconProgress + i * 0.33f) % 1f)
+                            // echo out then return: triangle wave
+                            val t = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
+                            val radius = size.minDimension / 2f * (0.7f + 0.6f * t)
+                            val alpha = (1f - t).coerceIn(0f, 1f) * baseAlpha
+                            if (alpha > 0f) {
+                                drawCircle(
+                                    color = accent.copy(alpha = alpha),
+                                    radius = radius,
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                    }
+            )
+        }
+    }
+}
+
+@Composable
 private fun PingInlineMetric(label: String, value: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Text(
             text = label,
@@ -281,7 +363,7 @@ private fun PingResultBody(result: PingResult) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("ping_result"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         val error = result.error
         if (error != null) {

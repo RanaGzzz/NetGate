@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -17,14 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -143,13 +136,13 @@ fun SelfTestSheet(
                     onClick = { viewModel.runAll(speedTestInProgress) },
                     enabled = !isRunning && !speedTestInProgress,
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                         .testTag("self_test_run_button")
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 20.dp, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when {
@@ -190,13 +183,13 @@ fun SelfTestSheet(
                     OutlinedButton(
                         onClick = { viewModel.cancel() },
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
                             .testTag("self_test_cancel_button")
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Cancel", style = MaterialTheme.typography.labelMedium)
                     }
@@ -232,10 +225,10 @@ fun SelfTestSheet(
                             onClick = { viewModel.runGroup(group, speedTestInProgress) },
                             enabled = !isRunning && !speedTestInProgress,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
+                            IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 14.dp, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Run group", style = MaterialTheme.typography.labelSmall)
                         }
@@ -260,7 +253,7 @@ fun SelfTestSheet(
                     OutlinedButton(
                         onClick = { onOpenLogs(logCategory) },
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
@@ -272,7 +265,7 @@ fun SelfTestSheet(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -283,14 +276,14 @@ fun SelfTestSheet(
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("self_test_copy_failures")
                         ) {
                             Icon(
-                                Icons.Rounded.ContentCopy,
+                                ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -319,13 +312,13 @@ fun SelfTestSheet(
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("self_test_export_button")
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_share), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Export report", style = MaterialTheme.typography.labelMedium)
                         }
@@ -363,7 +356,7 @@ private fun SelfTestSummaryBar(summary: TestSummary) {
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SummaryCount("Pass", summary.pass, EmeraldPrimary)
                 SummaryCount("Fail", summary.fail, BlockedRed)
                 SummaryCount("Warn", summary.warn, WarningAmber)
@@ -400,10 +393,11 @@ private fun SelfTestResultRow(result: TestResult, viewModel: SelfTestViewModel, 
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = statusIcon(result.status),
                 contentDescription = SelfTestReport.statusLabel(result.status),
-                tint = accent,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -451,7 +445,7 @@ private fun SelfTestResultRow(result: TestResult, viewModel: SelfTestViewModel, 
                 enabled = !isRunning && !speedTestInProgress,
                 modifier = Modifier.size(28.dp)
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Run ${result.name}", modifier = Modifier.size(16.dp))
+                IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play), contentDescription = "Run ${result.name}", primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
             }
         }
         if (expanded) {
@@ -467,7 +461,7 @@ private fun SelfTestResultRow(result: TestResult, viewModel: SelfTestViewModel, 
                     Column(
                         modifier = Modifier
                             .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
+                            .padding(6.dp)
                     ) {
                         Text(
                             text = detail,
@@ -491,11 +485,12 @@ private fun statusColor(status: TestStatus): Color = when (status) {
     TestStatus.RUNNING -> WarningAmber
 }
 
+@Composable
 private fun statusIcon(status: TestStatus): ImageVector = when (status) {
-    TestStatus.PASS -> Icons.Rounded.CheckCircle
-    TestStatus.FAIL -> Icons.Rounded.Error
-    TestStatus.WARN -> Icons.Rounded.Warning
-    TestStatus.SKIP -> Icons.AutoMirrored.Rounded.HelpOutline
-    TestStatus.NOT_SUPPORTED -> Icons.AutoMirrored.Rounded.HelpOutline
-    TestStatus.RUNNING -> Icons.Rounded.PlayArrow
+    TestStatus.PASS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
+    TestStatus.FAIL -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger)
+    TestStatus.WARN -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+    TestStatus.SKIP -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle)
+    TestStatus.NOT_SUPPORTED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle)
+    TestStatus.RUNNING -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play)
 }

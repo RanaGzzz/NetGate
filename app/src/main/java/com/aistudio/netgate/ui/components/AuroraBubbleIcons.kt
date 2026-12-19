@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
@@ -504,4 +505,71 @@ fun AuroraAnimatedTabIcon(
         scaleAmplitude = if (selected) abs(amp) else 0f,
         modifier = modifier
     )
+}
+
+/**
+ * Renders an Iconsax Two Tone icon with the same micro-animations as [AuroraAnimatedIcon].
+ * Primary and secondary layers are drawn by [IconsaxTwoToneIcon]; the whole icon is
+ * scaled/rotated together so the two-tone identity is preserved while animating.
+ */
+@Composable
+fun AuroraAnimatedTwoToneIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    primaryColor: Color,
+    secondaryColor: Color,
+    size: Dp = 20.dp,
+    animate: Boolean = false,
+    pulseHalo: Boolean = false,
+    rotationAmplitudeDeg: Float = 0f,
+    scaleAmplitude: Float = 0.09f,
+    modifier: Modifier = Modifier
+) {
+    val auroraActive = LocalRawThemeStyle.current.isAuroraBubble && animate && rememberAuroraMotionActive()
+    if (!auroraActive) {
+        IconsaxTwoToneIcon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            primaryColor = primaryColor,
+            secondaryColor = secondaryColor,
+            iconSize = size,
+            modifier = modifier
+        )
+        return
+    }
+
+    val phase = rememberAuroraMotionPhase(durationMillis = 2800, label = "auroraTwoTone_${imageVector.name}")
+    val wave = sin(phase.value * 2.0 * PI).toFloat()
+    val pulse01 = (wave * 0.5f + 0.5f)
+    val iconScale = 1f + scaleAmplitude * pulse01
+    val iconRot = rotationAmplitudeDeg * wave
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(size)
+    ) {
+        if (pulseHalo) {
+            Canvas(modifier = Modifier.size(size * 1.45f)) {
+                val r = (size.toPx() * 0.48f) * (0.85f + 0.35f * pulse01)
+                drawCircle(
+                    color = primaryColor.copy(alpha = (0.28f * (1f - pulse01 * 0.7f)).coerceIn(0f, 0.32f)),
+                    radius = r,
+                    center = Offset(this.size.width * 0.5f, this.size.height * 0.5f),
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+            }
+        }
+        IconsaxTwoToneIcon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            primaryColor = primaryColor,
+            secondaryColor = secondaryColor,
+            iconSize = size,
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+                rotationZ = iconRot
+            }
+        )
+    }
 }

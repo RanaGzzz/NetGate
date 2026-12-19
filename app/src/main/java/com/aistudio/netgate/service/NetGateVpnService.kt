@@ -539,10 +539,11 @@ class NetGateVpnService : VpnService() {
 
         when (intent?.action) {
             ACTION_STOP -> {
+                val preserveFirewallEnabled = intent?.getBooleanExtra(EXTRA_PRESERVE_FIREWALL_ENABLED, false) == true
                 AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
                 serviceScope.launch {
                     if (startGeneration.get() != generation) return@launch
-                    if (!selfTestRestart) preferences.setFirewallEnabled(false)
+                    if (!selfTestRestart && !preserveFirewallEnabled) preferences.setFirewallEnabled(false)
                     stopFirewall(generation)
                 }
                 return START_NOT_STICKY
@@ -727,6 +728,7 @@ class NetGateVpnService : VpnService() {
         synchronized(policyLock) {
             DpiTelemetry.onServiceStopped()
         }
+        AdBlockAnalyticsHub.flushSnapshot()
         _runtimeState.value = VpnRuntimeState()
         val stopStartId = currentStartId.get()
         if (stopStartId > 0) {
@@ -788,6 +790,7 @@ class NetGateVpnService : VpnService() {
         clientSocketOwnerMemo.set(null)
         // Pooled DoH connections and in-flight lookups belong to the interface that just went away.
         AdBlockFilterEngine.closeDohConnections()
+        AdBlockAnalyticsHub.flushSnapshot()
         _runtimeState.value = VpnRuntimeState()
         VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onDestroy()
@@ -3088,6 +3091,7 @@ class NetGateVpnService : VpnService() {
         const val ACTION_RECOVER_SETTINGS = "com.aistudio.netgate.service.ACTION_RECOVER_SETTINGS"
         const val EXTRA_RECOVERY_REQUEST_ID = "com.aistudio.netgate.service.EXTRA_RECOVERY_REQUEST_ID"
         internal const val EXTRA_SELF_TEST_RESTART = "com.aistudio.netgate.service.EXTRA_SELF_TEST_RESTART"
+        internal const val EXTRA_PRESERVE_FIREWALL_ENABLED = "com.aistudio.netgate.service.EXTRA_PRESERVE_FIREWALL_ENABLED"
 
         private const val VIRTUAL_DNS_SERVER = "10.1.10.2"
 
@@ -3208,8 +3212,8 @@ class NetGateVpnService : VpnService() {
             }
         }
 
-        fun stop(context: Context) {
-            stopInternal(context, selfTestRestart = false)
+        fun stop(context: Context, preserveEnabled: Boolean = false) {
+            stopInternal(context, selfTestRestart = false, preserveEnabled = preserveEnabled)
         }
 
         /** Stops the service for the self-test without writing the firewall-enabled preference. */
@@ -3217,10 +3221,11 @@ class NetGateVpnService : VpnService() {
             stopInternal(context, selfTestRestart = true)
         }
 
-        private fun stopInternal(context: Context, selfTestRestart: Boolean) {
+        private fun stopInternal(context: Context, selfTestRestart: Boolean, preserveEnabled: Boolean = false) {
             val intent = Intent(context, NetGateVpnService::class.java).apply {
                 action = ACTION_STOP
                 if (selfTestRestart) putExtra(EXTRA_SELF_TEST_RESTART, true)
+                if (preserveEnabled) putExtra(EXTRA_PRESERVE_FIREWALL_ENABLED, true)
             }
             val started = runCatching {
                 context.startService(intent)

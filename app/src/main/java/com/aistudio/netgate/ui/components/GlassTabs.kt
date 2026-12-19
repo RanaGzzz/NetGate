@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -42,8 +44,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -113,6 +113,7 @@ import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
@@ -168,7 +169,8 @@ data class GlassTabItem(
     val accentColor: Color? = null,
     val showSelectedCheckmark: Boolean = true,
     val auroraTabId: BottomNavTabId? = null,
-    val onClick: (() -> Unit)? = null
+    val onClick: (() -> Unit)? = null,
+    val twoTone: Boolean = false
 )
 
 /**
@@ -194,8 +196,8 @@ fun GlassTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    variant: GlassTabVariant = GlassTabVariant.TOP_SEGMENTED,
-    minScrollableTabWidth: Dp = 104.dp,
+    variant: GlassTabVariant = GlassTabVariant.CHIP,
+    minScrollableTabWidth: Dp = 72.dp,
     forceEqualWidth: Boolean = false,
     isDimmed: Boolean = false,
     showPageIndicatorDots: Boolean = true
@@ -749,18 +751,19 @@ private fun GlassPillSegmentTabs(
     val hasSelection = selectedIndex in items.indices
     val clampedSelected = if (hasSelection) selectedIndex else 0
     val compact = variant == GlassTabVariant.CHIP
-    val gap = 8.dp
+    val gap = if (compact) 6.dp else 8.dp
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val minRequiredForEqual = if (items.size <= 2 && variant == GlassTabVariant.TOP_SEGMENTED) {
+        val effectiveMinScrollableTabWidth = if (compact) 72.dp else minScrollableTabWidth
+        val minRequiredForEqual = if (items.size <= 2 && variant == GlassTabVariant.CHIP) {
             0.dp
         } else {
-            minScrollableTabWidth * items.size + gap * (items.size - 1)
+            effectiveMinScrollableTabWidth * items.size + gap * (items.size - 1)
         }
         // Never crop a label: if any label would not fit its equal-width slot, the strip becomes
         // swipeable and every chip keeps its full text.
         val measurer = rememberTextMeasurer()
-        val labelStyle = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+        val labelStyle = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge)
             .copy(fontWeight = FontWeight.Bold)
         val badgeStyle = MaterialTheme.typography.labelSmall
         val density = LocalDensity.current
@@ -834,7 +837,7 @@ private fun GlassPillSegmentTabs(
                             onSelect(index)
                         },
                         modifier = Modifier
-                            .defaultMinSize(minWidth = if (compact) 56.dp else minScrollableTabWidth)
+                            .defaultMinSize(minWidth = if (compact) 72.dp else minScrollableTabWidth)
                             .onGloballyPositioned { coords ->
                                 if (index < itemLeftsPx.size) {
                                     val left = coords.positionInParent().x
@@ -1029,28 +1032,42 @@ private fun GlassOptionChip(
         Row(
             modifier = Modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = if (compact) 40.dp else if (isAuroraSegmented) 46.dp else 44.dp)
-                .padding(horizontal = if (compact && fillWidth) 6.dp else 14.dp, vertical = 8.dp),
+                .heightIn(min = if (compact) 32.dp else if (isAuroraSegmented) 46.dp else 44.dp)
+                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 6.dp else 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (displayIcon != null) {
-                AuroraAnimatedIcon(
-                    imageVector = displayIcon,
-                    contentDescription = item.contentDescription,
-                    tint = if (hasAccentOverride || (selected && !rawThemeStyle.isAuroraBubble)) accent else fg,
-                    size = if (compact) 16.dp else 18.dp,
-                    animate = selected && rawThemeStyle.isAuroraBubble,
-                    scaleAmplitude = if (selected) 0.07f else 0f
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+                val tabIconPrimary = if (hasAccentOverride || (selected && !rawThemeStyle.isAuroraBubble)) accent else fg
+                if (item.twoTone) {
+                    AuroraAnimatedTwoToneIcon(
+                        imageVector = displayIcon,
+                        contentDescription = item.contentDescription,
+                        primaryColor = tabIconPrimary,
+                        secondaryColor = tabIconPrimary.copy(alpha = 0.5f),
+                        size = if (compact) 14.dp else 18.dp,
+                        animate = selected && rawThemeStyle.isAuroraBubble,
+                        scaleAmplitude = if (selected) 0.07f else 0f
+                    )
+                } else {
+                    AuroraAnimatedIcon(
+                        imageVector = displayIcon,
+                        contentDescription = item.contentDescription,
+                        tint = tabIconPrimary,
+                        size = if (compact) 14.dp else 18.dp,
+                        animate = selected && rawThemeStyle.isAuroraBubble,
+                        scaleAmplitude = if (selected) 0.07f else 0f
+                    )
+                }
+                Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
             } else if (selected && item.showSelectedCheckmark) {
                 if (rawThemeStyle.isAuroraBubble) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                         contentDescription = null,
-                        tint = fg,
-                        modifier = Modifier.size(16.dp)
+                iconSize = 24.dp,
+                        primaryColor = fg, secondaryColor = fg.copy(alpha = 0.5f),
+                        modifier = Modifier.size(if (compact) 14.dp else 16.dp)
                     )
                 } else {
                     Box(
@@ -1060,19 +1077,20 @@ private fun GlassOptionChip(
                             .background(accent.copy(alpha = 0.20f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                             contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(13.dp)
+                iconSize = 24.dp,
+                            primaryColor = fg, secondaryColor = fg.copy(alpha = 0.5f),
+                            modifier = Modifier.size(if (compact) 11.dp else 13.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
             }
             Text(
                 text = item.label,
-                style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
+                style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge).copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = fg,
@@ -1172,16 +1190,27 @@ private fun GlassBottomNavTabs(
     }
 
     val effectivePriority = LocalEffectivePerformancePriority.current
-    val offsetSpec = MotionTokens.emphasisSpring<Dp>(
-        themeStyle = blur.themeStyle,
-        priority = effectivePriority,
-        isReducedMotion = blur.isReducedMotion
-    )
-    val alphaSpec = MotionTokens.cleanTween<Float>(
-        durationMillis = blur.indicatorTransitionMillis,
-        priority = effectivePriority,
-        isReducedMotion = blur.isReducedMotion
-    )
+    // Selection transitions stay in the 180-250 ms range at Balanced/Quality and snap
+    // when Reduced Motion, lifecycle pause, or disabled motion policy is active.
+    val selectionReducedMotion = blur.isReducedMotion || !LocalAnimationPolicy.current.canAnimate
+    val selectionDurationMillis = (220f * effectivePriority.motionDurationScale)
+        .roundToInt()
+        .coerceIn(180, 250)
+    val offsetSpec = if (selectionReducedMotion) {
+        snap<Dp>()
+    } else {
+        tween<Dp>(durationMillis = selectionDurationMillis, easing = FastOutSlowInEasing)
+    }
+    val alphaSpec = if (selectionReducedMotion) {
+        snap<Float>()
+    } else {
+        tween<Float>(durationMillis = selectionDurationMillis, easing = FastOutSlowInEasing)
+    }
+    val selectionFloatSpec = if (selectionReducedMotion) {
+        snap<Float>()
+    } else {
+        tween<Float>(durationMillis = selectionDurationMillis, easing = FastOutSlowInEasing)
+    }
 
     Column(
         modifier = modifier
@@ -1525,6 +1554,19 @@ private fun GlassBottomNavTabs(
                             )
                         }
 
+                        val selectedSecondaryTint = twoToneNavSecondaryColor(
+                            themeSecondary = MaterialTheme.colorScheme.secondary,
+                            onSurface = MaterialTheme.colorScheme.onSurface,
+                            inactiveContentColor = blur.inactiveContentColor,
+                            selected = true
+                        )
+                        val unselectedSecondaryTint = twoToneNavSecondaryColor(
+                            themeSecondary = MaterialTheme.colorScheme.secondary,
+                            onSurface = MaterialTheme.colorScheme.onSurface,
+                            inactiveContentColor = blur.inactiveContentColor,
+                            selected = false
+                        )
+
                         Row(
                             modifier = Modifier
                                 .width(contentWidth)
@@ -1534,15 +1576,34 @@ private fun GlassBottomNavTabs(
                         ) {
                             items.forEachIndexed { index, item ->
                                 val isSelected = !isDimmed && hasSelection && index == clampedSelected
-                                val colorSpec = MotionTokens.cleanTween<Color>(
-                                    durationMillis = blur.indicatorTransitionMillis,
-                                    priority = effectivePriority,
-                                    isReducedMotion = blur.isReducedMotion
-                                )
+                                val colorSpec = if (selectionReducedMotion) {
+                                    androidx.compose.animation.core.snap<Color>()
+                                } else {
+                                    tween<Color>(
+                                        durationMillis = selectionDurationMillis,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                }
                                 val contentTint by animateColorAsState(
                                     targetValue = if (isSelected) activeOrbContentColor else blur.inactiveContentColor,
                                     animationSpec = colorSpec,
                                     label = "glassBottomNavTabTint"
+                                )
+                                // Icon primary layer uses the active theme accent at full strength.
+                                val iconPrimaryTint by animateColorAsState(
+                                    targetValue = if (isSelected) blur.accentColor else blur.inactiveContentColor,
+                                    animationSpec = colorSpec,
+                                    label = "glassBottomNavIconPrimaryTint"
+                                )
+                                val secondaryTint by animateColorAsState(
+                                    targetValue = if (isSelected) selectedSecondaryTint else unselectedSecondaryTint,
+                                    animationSpec = colorSpec,
+                                    label = "glassBottomNavTabSecondaryTint"
+                                )
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.10f else 1f,
+                                    animationSpec = selectionFloatSpec,
+                                    label = "glassBottomNavIconScale"
                                 )
                                 val iconVector = if (isSelected) {
                                     item.activeIcon
@@ -1576,13 +1637,16 @@ private fun GlassBottomNavTabs(
                                         )
                                 ) {
                                     if (iconVector != null) {
-                                        AuroraAnimatedTabIcon(
-                                            tabId = item.auroraTabId,
+                                        IconsaxTwoToneIcon(
                                             imageVector = iconVector,
                                             contentDescription = item.contentDescription,
-                                            tint = contentTint,
-                                            size = iconSize,
-                                            selected = isSelected
+                                            primaryColor = iconPrimaryTint,
+                                            secondaryColor = secondaryTint,
+                                            iconSize = iconSize,
+                                            modifier = Modifier.graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                     }
@@ -1609,7 +1673,7 @@ private fun GlassBottomNavTabs(
         if (showPageIndicatorDots && dotCount > 1) {
             Spacer(modifier = Modifier.height(5.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.testTag("glass_pill_page_dots")
             ) {
@@ -1722,7 +1786,7 @@ fun GlassGroupTrack(
         shape = shape,
         modifier = modifier
     ) {
-        Box(modifier = Modifier.padding(4.dp)) {
+        Box(modifier = Modifier.padding(0.dp)) {
             content()
         }
     }
@@ -1758,8 +1822,8 @@ fun GlassDropdownMenu(
                 .widthIn(min = 180.dp, max = 280.dp)
         ) {
             Column(
-                modifier = Modifier.padding(4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(0.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 content = content
             )
         }
@@ -1816,10 +1880,11 @@ fun GlassDropdownMenuItem(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leadingIcon != null) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                tint = if (selected) itemFg else (leadingIconTint ?: itemFg),
+                iconSize = 18.dp,
+                primaryColor = if (selected) itemFg else (leadingIconTint ?: itemFg), secondaryColor = if (selected) itemFg else (leadingIconTint ?: itemFg).copy(alpha = 0.5f),
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -1851,8 +1916,8 @@ private fun GlassMenuList(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(0.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             items.forEachIndexed { index, item ->
                 val isSelected = selectedIndex == index

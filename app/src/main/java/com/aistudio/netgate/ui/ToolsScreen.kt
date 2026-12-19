@@ -104,7 +104,7 @@ fun ToolsContent(modifier: Modifier = Modifier) {
             },
             selectedIndex = selectedTab.ordinal,
             onSelect = { index -> selectedTab = ToolsTab.entries[index] },
-            variant = GlassTabVariant.TOP_SEGMENTED,
+            variant = GlassTabVariant.CHIP,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)

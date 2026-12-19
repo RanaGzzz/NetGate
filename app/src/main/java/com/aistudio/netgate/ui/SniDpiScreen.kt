@@ -36,12 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -72,6 +66,9 @@ import com.aistudio.netgate.ui.components.DnsLogsFilterCard
 import com.aistudio.netgate.ui.components.DpiBypassShieldCard
 import com.aistudio.netgate.ui.components.DpiNetworkGuardsCard
 import com.aistudio.netgate.ui.components.EmptyWebsiteRulesCard
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import com.aistudio.netgate.ui.components.FilterLogEntryCard
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
@@ -217,15 +214,15 @@ fun SniDpiContent(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 LazyColumn(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                         .testTag("sni_dpi_settings_list"),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(bottom = 24.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 20.dp)
                                 ) {
                                     item(key = "https_filtering_proxy_card") {
                                         HttpsFilteringProxyCard(
@@ -275,8 +272,8 @@ fun SniDpiContent(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(bottom = 24.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 20.dp)
                                 ) {
                                     item(key = "dpi_network_guards_card") {
                                         DpiNetworkGuardsCard(
@@ -305,7 +302,7 @@ fun SniDpiContent(
                                     top = 8.dp,
                                     bottom = listBottomPadding
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 item(key = "https_filtering_proxy_card") {
                                     HttpsFilteringProxyCard(
@@ -379,7 +376,7 @@ fun SniDpiContent(
                                 top = 8.dp,
                                 bottom = listBottomPadding
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             item(key = "live_logs_header") {
                                 LiveLogsStreamHeroCard(
@@ -412,7 +409,7 @@ fun SniDpiContent(
                                             "No logs match current filter"
                                         },
                                         subtitle = "Enable NetGate Firewall and browse to inspect live ad blocking, DPI bypass, and DNS lookups here.",
-                                        icon = Icons.Rounded.Dns
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal)
                                     )
                                 }
                             } else {
@@ -444,8 +441,8 @@ private fun SniDpiSegmentedTabToggle(
     val tabs = SniDpiTab.entries
     val tabItems = tabs.map { tab ->
         val (activeIcon, inactiveIcon) = when (tab) {
-            SniDpiTab.SETTINGS -> Icons.Rounded.Bolt to Icons.Outlined.Bolt
-            SniDpiTab.LIVE_LOGS -> Icons.Rounded.Terminal to Icons.Outlined.Terminal
+            SniDpiTab.SETTINGS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash)
+            SniDpiTab.LIVE_LOGS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code)
         }
         GlassTabItem(
             label = tab.label,
@@ -458,7 +455,7 @@ private fun SniDpiSegmentedTabToggle(
         items = tabItems,
         selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
         onSelect = { index -> onSelectTab(tabs[index]) },
-        variant = GlassTabVariant.TOP_SEGMENTED,
+        variant = GlassTabVariant.CHIP,
         modifier = modifier.testTag("sni_dpi_segmented_tabs")
     )
 }

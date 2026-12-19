@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -30,30 +33,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Cancel
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.NetworkPing
-import androidx.compose.material.icons.rounded.OndemandVideo
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SignalCellularAlt
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -106,7 +93,9 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -164,9 +153,9 @@ fun SpeedTestHeroCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Top Row: Network Pill, Cloudflare Edge Pill, Country Pill
             HeroTopMetadataRow(
@@ -209,7 +198,7 @@ private fun HeroTopMetadataRow(
     val isCellular = networkLabel.contains("Mobile", ignoreCase = true) ||
         networkLabel.contains("Data", ignoreCase = true) ||
         networkLabel.contains("Cellular", ignoreCase = true)
-    val connectionIcon = if (isCellular) Icons.Rounded.SignalCellularAlt else Icons.Rounded.Wifi
+    val connectionIcon = if (isCellular) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
     val connectionTint = if (isCellular) DataAccent else WifiAccent
     val flagAccent = countryAccent(countryLabel) ?: MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -229,10 +218,11 @@ private fun HeroTopMetadataRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = connectionIcon,
                     contentDescription = null,
-                    tint = connectionTint,
+                iconSize = 14.dp,
+                    primaryColor = connectionTint, secondaryColor = connectionTint.copy(alpha = 0.5f),
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
@@ -256,10 +246,11 @@ private fun HeroTopMetadataRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudDone,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cloud),
                     contentDescription = null,
-                    tint = ToolsNeonCyan,
+                iconSize = 13.dp,
+                    primaryColor = ToolsNeonCyan, secondaryColor = ToolsNeonCyan.copy(alpha = 0.5f),
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -284,10 +275,11 @@ private fun HeroTopMetadataRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocationOn,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_map),
                     contentDescription = null,
-                    tint = flagAccent,
+                iconSize = 13.dp,
+                    primaryColor = flagAccent, secondaryColor = flagAccent.copy(alpha = 0.5f),
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -309,6 +301,29 @@ private fun SpeedometerGauge(
     displayedMbps: Double,
     animatedProgress: Float
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val motionActive by rememberMotionActive(!reducedMotion)
+    val isRunning = state.isRunning
+    val needlePhase by if (!isRunning && !reducedMotion && motionActive) {
+        val infinite = rememberInfiniteTransition(label = "speedNeedleIdle")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "speedNeedlePhase"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
+    val needleSway = if (!isRunning && !reducedMotion) {
+        4f * kotlin.math.sin(needlePhase * 2f * Math.PI).toFloat()
+    } else {
+        0f
+    }
+    val needleColor = MaterialTheme.colorScheme.onSurface
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
     val gaugeGradient = when (state.phase) {
         SpeedTestPhase.UPLOAD -> listOf(DataAccent, ToolsNeonCyan)
@@ -355,6 +370,33 @@ private fun SpeedometerGauge(
                 topLeft = topLeft,
                 size = arcSize,
                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+
+            // Speedometer needle
+            val needleAngleDeg = 150f + 240f * animatedProgress.coerceIn(0f, 1f) + needleSway
+            val needleAngle = Math.toRadians(needleAngleDeg.toDouble())
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val needleLen = (size.minDimension / 2f) - strokeWidth
+            val tip = Offset(
+                center.x + needleLen * kotlin.math.cos(needleAngle).toFloat(),
+                center.y + needleLen * kotlin.math.sin(needleAngle).toFloat()
+            )
+            drawLine(
+                color = needleColor,
+                start = center,
+                end = tip,
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = needleColor,
+                radius = 4.dp.toPx(),
+                center = center
+            )
+            drawCircle(
+                color = gaugeGradient.last(),
+                radius = 2.5.dp.toPx(),
+                center = tip
             )
         }
 
@@ -478,7 +520,7 @@ private fun SpeedTestActionPill(
             containerColor = if (isRunning) BlockedRed else ToolsNeonCyan,
             contentColor = if (isRunning) Color.White else ToolsDarkButtonText
         ),
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 30.dp, vertical = 0.dp),
         modifier = Modifier
             .defaultMinSize(minWidth = 160.dp, minHeight = 42.dp)
             .height(42.dp)
@@ -489,7 +531,7 @@ private fun SpeedTestActionPill(
             .testTag("speed_test_action_button")
     ) {
         Icon(
-            imageVector = if (isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+            imageVector = if (isRunning) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_stop) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play),
             contentDescription = null,
             modifier = Modifier.size(18.dp)
         )
@@ -575,7 +617,7 @@ private fun MetricPillColumn(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Text(
             text = label,
@@ -646,6 +688,13 @@ fun GameLatencySectionCard(
         else -> BlockedRed
     }
 
+    val gameLatencyAnimationPolicy = LocalAnimationPolicy.current
+    val gameLatencyIconProgress = rememberLifecycleMotionProgress(
+        active = gameLatencyAnimationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (isProbing) 900 else 2600,
+        label = "game_latency_icon"
+    ).value
+
     val borderBrush = toolsBorderGradient(accent = ToolsNeonEmerald, isActive = isProbing, hasError = false)
 
     FrostedSurface(
@@ -659,8 +708,8 @@ fun GameLatencySectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Header Bar
             Row(
@@ -672,11 +721,21 @@ fun GameLatencySectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.SportsEsports,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_game),
                         contentDescription = null,
-                        tint = ToolsNeonEmerald,
-                        modifier = Modifier.size(19.dp)
+                iconSize = 19.dp,
+                        primaryColor = ToolsNeonEmerald, secondaryColor = ToolsNeonEmerald.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(19.dp)
+                            .drawWithContent {
+                                val pulse = 0.5f + 0.5f * kotlin.math.sin(gameLatencyIconProgress * 2f * Math.PI).toFloat()
+                                drawCircle(
+                                    color = ToolsNeonEmerald.copy(alpha = (0.15f * pulse).coerceIn(0f, 1f)),
+                                    radius = size.minDimension * 0.8f
+                                )
+                                drawContent()
+                            }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -688,16 +747,17 @@ fun GameLatencySectionCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ToolsMockupStatusChip(
                         label = bestPillText,
                         accent = bestPillColor
                     )
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    IconsaxTwoToneIcon(
+                        imageVector = if (expanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = if (expanded) "Collapse" else "Expand",
-                        tint = ToolsNeonEmerald,
+                iconSize = 20.dp,
+                        primaryColor = ToolsNeonEmerald, secondaryColor = ToolsNeonEmerald.copy(alpha = 0.5f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -710,7 +770,7 @@ fun GameLatencySectionCard(
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // Controls row: Platform filter capsules + "Ping Games" button
                     Row(
@@ -740,7 +800,7 @@ fun GameLatencySectionCard(
                                 containerColor = ToolsNeonEmerald,
                                 contentColor = ToolsDarkButtonText
                             ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.height(36.dp)
                         ) {
                             if (isProbing) {
@@ -751,7 +811,7 @@ fun GameLatencySectionCard(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -765,11 +825,11 @@ fun GameLatencySectionCard(
                     }
 
                     // 2-Column Game Cards Grid with Custom Logos
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         filteredGames.chunked(2).forEach { rowGames ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 rowGames.forEach { game ->
                                     GameLatencyBentoCard(
@@ -813,7 +873,7 @@ private fun GameLatencyBentoCard(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // Custom Game Vector Logo with vibrant gradient
             GameLogoBadge(gameId = item.id, size = 34.dp)
@@ -903,8 +963,8 @@ fun VideoPlaybackTestCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Header Row
             Row(
@@ -923,10 +983,45 @@ fun VideoPlaybackTestCard(
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.OndemandVideo,
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (isTestingVideo) 1000 else 3000,
+                                label = "video_playback_icon"
+                            ).value
+                            val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.62f
+                                if (isTestingVideo) {
+                                    // buffering: rotating arc
+                                    val sweep = 120f
+                                    val start = (progress * 360f)
+                                    drawArc(
+                                        color = heroAccent.copy(alpha = 0.8f),
+                                        startAngle = start,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                    )
+                                } else {
+                                    // idle: subtle neutral pulse
+                                    val pulse = 0.25f + 0.15f * kotlin.math.sin(progress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = neutralColor.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.5f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_video),
                                 contentDescription = null,
-                                tint = heroAccent,
+                iconSize = 19.dp,
+                                primaryColor = heroAccent, secondaryColor = heroAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -966,8 +1061,8 @@ fun VideoPlaybackTestCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(ToolsNeonCyan.copy(alpha = 0.08f))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                        .padding(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -999,7 +1094,7 @@ fun VideoPlaybackTestCard(
             // Quick Resolution Tiers Strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 VideoResolutionTier.entries.forEach { tier ->
                     val tierResult = report?.tiers?.firstOrNull { it.tier == tier }
@@ -1037,7 +1132,7 @@ fun VideoPlaybackTestCard(
                         Column(
                             modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             Text(
                                 text = tier.shortLabel,
@@ -1056,14 +1151,15 @@ fun VideoPlaybackTestCard(
                                 )
                             }
                             if (tierResult != null) {
-                                Icon(
+                                IconsaxTwoToneIcon(
                                     imageVector = when {
-                                        isPass -> Icons.Rounded.CheckCircle
-                                        isBorderline -> Icons.Rounded.WarningAmber
-                                        else -> Icons.Rounded.Cancel
+                                        isPass -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
+                                        isBorderline -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+                                        else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle)
                                     },
                                     contentDescription = null,
-                                    tint = tierTextColor,
+                iconSize = 13.dp,
+                                    primaryColor = tierTextColor, secondaryColor = tierTextColor.copy(alpha = 0.5f),
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
@@ -1076,7 +1172,7 @@ fun VideoPlaybackTestCard(
             if (report != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     VideoTelemetryMicroChip(
                         label = "Startup",
@@ -1119,10 +1215,11 @@ fun VideoPlaybackTestCard(
                         color = ToolsNeonCyan
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = if (detailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    IconsaxTwoToneIcon(
+                        imageVector = if (detailsExpanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = null,
-                        tint = ToolsNeonCyan,
+                iconSize = 16.dp,
+                        primaryColor = ToolsNeonCyan, secondaryColor = ToolsNeonCyan.copy(alpha = 0.5f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1146,7 +1243,7 @@ fun VideoPlaybackTestCard(
                 exit = fadeOut(tween(120)) + shrinkVertically(tween(160))
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.padding(top = 4.dp)
                 ) {
                     report?.tiers?.forEach { tierResult ->

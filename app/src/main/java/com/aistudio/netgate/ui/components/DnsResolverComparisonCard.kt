@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -20,11 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,7 +56,9 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.providerAccent
 import kotlin.math.max
@@ -137,7 +137,7 @@ internal fun DnsResolverComparisonCard(
             .fillMaxWidth()
             .testTag("vpn_upstream_dns_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -150,10 +150,52 @@ internal fun DnsResolverComparisonCard(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Dns,
+                        val resolverPolicy = LocalAnimationPolicy.current
+                        val resolverProgress = rememberLifecycleMotionProgress(
+                            active = resolverPolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (probeState.isTesting) 1100 else 3000,
+                            label = "dns_resolver_compare_icon"
+                        ).value
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val radius = size.minDimension / 2f * 0.72f
+                            if (probeState.isTesting) {
+                                val sweepStart = resolverProgress * 360f
+                                drawArc(
+                                    color = headerAccent.copy(alpha = 0.85f),
+                                    startAngle = sweepStart - 30f,
+                                    sweepAngle = 60f,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = 2.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                    ),
+                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                )
+                            } else if (probeState.latencyMs != null) {
+                                val pulse = 0.30f + 0.20f * kotlin.math.sin(resolverProgress * 2f * kotlin.math.PI).toFloat()
+                                drawCircle(
+                                    color = headerAccent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                    radius = radius * 0.7f,
+                                    center = center,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                                )
+                            } else {
+                                val pulse = 0.18f + 0.10f * kotlin.math.sin(resolverProgress * 2f * kotlin.math.PI).toFloat()
+                                drawCircle(
+                                    color = headerAccent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                    radius = radius * 0.6f,
+                                    center = center,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+                                )
+                            }
+                        }
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                             contentDescription = null,
-                            tint = headerAccent,
+                iconSize = 22.dp,
+                            primaryColor = headerAccent, secondaryColor = headerAccent.copy(alpha = 0.5f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -182,7 +224,7 @@ internal fun DnsResolverComparisonCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -222,7 +264,7 @@ internal fun DnsResolverComparisonCard(
                         }
 
                         // Bar Rows
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             benchmarks.forEach { entry ->
                                 val selected = preferences.selectedUpstreamDns == entry.server
                                 val progress = (entry.latencyMs.toFloat() / maxLatency.toFloat()).coerceIn(0.12f, 1f)
@@ -320,7 +362,7 @@ internal fun DnsResolverComparisonCard(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Speed,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -384,17 +426,18 @@ internal fun DnsResolverComparisonCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = if (providersExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    IconsaxTwoToneIcon(
+                        imageVector = if (providersExpanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = if (providersExpanded) "Collapse upstream providers" else "Expand upstream providers",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
 
             AnimatedVisibility(visible = providersExpanded) {
                 Column(modifier = Modifier.padding(top = 8.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         UpstreamDnsServer.entries.forEach { server ->
                             val selected = preferences.selectedUpstreamDns == server
                             val providerAccent = server.providerAccent()

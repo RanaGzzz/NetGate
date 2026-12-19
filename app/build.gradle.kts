@@ -234,6 +234,8 @@ dependencies {
   implementation(libs.fletchmckee.liquid)
   // Renders the hotspot setup QR card locally (no network calls).
   implementation(libs.zxing.core)
+  // Authentic Iconsax Two Tone vector assets (MIT wrapper).
+  implementation(libs.iconsax.android)
   coreLibraryDesugaring(libs.desugar.jdk.libs)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)

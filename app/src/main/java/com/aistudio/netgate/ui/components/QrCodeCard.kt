@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -24,12 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -114,7 +111,7 @@ fun QrCodeCard(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         if (onRefresh != null) {
                             Surface(
@@ -126,10 +123,11 @@ fun QrCodeCard(
                                     .clickable { onRefresh() }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                         contentDescription = "Renew QR code",
-                                        tint = WifiAccent,
+                iconSize = 16.dp,
+                                        primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -146,10 +144,11 @@ fun QrCodeCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ZoomOut,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_zoom_out),
                                     contentDescription = "Shrink QR code",
-                                    tint = WifiAccent,
+                iconSize = 14.dp,
+                                    primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -169,7 +168,7 @@ fun QrCodeCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color.White, RoundedCornerShape(12.dp))
-                            .padding(10.dp),
+                            .padding(6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -224,10 +223,11 @@ fun QrCodeCard(
                                     .clickable { onRefresh() }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                         contentDescription = "Renew QR code",
-                                        tint = WifiAccent,
+                iconSize = 13.dp,
+                                        primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -290,7 +290,7 @@ fun QrCodeCard(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Color.White)
                                         .clickable { setExpanded(true) }
-                                        .padding(5.dp),
+                                        .padding(1.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Image(
@@ -313,10 +313,11 @@ fun QrCodeCard(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Wifi,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                         contentDescription = null,
-                                        tint = WifiAccent,
+                iconSize = 11.dp,
+                                        primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -342,10 +343,11 @@ fun QrCodeCard(
                                     .clickable { setExpanded(true) }
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ZoomIn,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_zoom_in),
                                     contentDescription = "Enlarge QR code",
-                                    tint = WifiAccent,
+                iconSize = 13.dp,
+                                    primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
@@ -370,7 +372,7 @@ fun QrCodeCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (bitmap != null) {
                         Box(
@@ -379,7 +381,7 @@ fun QrCodeCard(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White)
                                 .clickable { setExpanded(true) }
-                                .padding(6.dp),
+                                .padding(2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -392,7 +394,7 @@ fun QrCodeCard(
                     }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = title,
@@ -417,10 +419,11 @@ fun QrCodeCard(
                                     .clickable { setExpanded(true) }
                                     .padding(vertical = 2.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ZoomIn,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_zoom_in),
                                     contentDescription = "Enlarge QR code",
-                                    tint = WifiAccent,
+                iconSize = 14.dp,
+                                    primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -468,10 +471,11 @@ internal fun PacUrlCopyRow(
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.ContentCopy,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                 contentDescription = "Copy PAC URL",
-                tint = EmeraldPrimary,
+                iconSize = 14.dp,
+                primaryColor = EmeraldPrimary, secondaryColor = EmeraldPrimary.copy(alpha = 0.5f),
                 modifier = Modifier.size(14.dp)
             )
         }

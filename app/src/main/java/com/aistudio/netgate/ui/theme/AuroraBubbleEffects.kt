@@ -689,7 +689,7 @@ fun AuroraBubbleSwitch(
                             indication = ripple(bounded = false, radius = 26.dp),
                             onValueChange = onCheckedChange
                         )
-                        .padding(2.dp)
+                        .padding(0.dp)
                 } else {
                     Modifier
                 }

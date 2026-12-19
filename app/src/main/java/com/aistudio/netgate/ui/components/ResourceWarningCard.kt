@@ -5,8 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,8 +45,8 @@ internal fun ResourceWarningCard(
             .testTag("sysperf_resource_warnings_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             SysPerfCardHeader(
                 title = "Resource warnings",
@@ -55,7 +56,7 @@ internal fun ResourceWarningCard(
                     "${warnings.count { it.severity == ResourceWarningSeverity.CRITICAL }} critical, " +
                         "${warnings.count { it.severity == ResourceWarningSeverity.WARNING }} warning"
                 },
-                icon = Icons.Rounded.Speed,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                 accent = accent
             )
 

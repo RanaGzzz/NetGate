@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import android.Manifest
 import android.content.Context
@@ -8,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,19 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SignalWifi4Bar
-import androidx.compose.material.icons.rounded.SignalWifiBad
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiFind
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -67,9 +57,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -92,7 +86,11 @@ import com.aistudio.netgate.data.model.rssiToSignalPercent
 import com.aistudio.netgate.data.network.WifiConnector
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 
 @Composable
 fun WifiAnalysisContent(
@@ -162,7 +160,7 @@ fun WifiAnalysisContent(
             top = 8.dp,
             bottom = bottomPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "wifi_connected_hero") {
             ConnectedWifiHeroCard(
@@ -226,6 +224,13 @@ fun WifiAnalysisContent(
                             ?.takeIf { it != WifiSignalQuality.UNAVAILABLE }
                             ?.let { wifiQualityAccentColor(it) }
                             ?: WifiAccent
+                        val nearbyScanPolicy = LocalAnimationPolicy.current
+                        val nearbyScanProgress = rememberLifecycleMotionProgress(
+                            active = nearbyScanPolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (state.isRefreshing) 1400 else 4200,
+                            label = "nearby_wifi_scan_icon"
+                        ).value
+                        val nearbyNeutral = MaterialTheme.colorScheme.onSurfaceVariant
                         Surface(
                             shape = CircleShape,
                             color = scanAccent.copy(alpha = 0.16f),
@@ -233,11 +238,50 @@ fun WifiAnalysisContent(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Radar,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_radar),
                                     contentDescription = null,
-                                    tint = scanAccent,
-                                    modifier = Modifier.size(18.dp)
+                iconSize = 18.dp,
+                                    primaryColor = scanAccent, secondaryColor = scanAccent.copy(alpha = 0.5f),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .drawWithContent {
+                                            val center = Offset(size.width / 2f, size.height / 2f)
+                                            val radius = size.minDimension * 0.62f
+                                            if (state.isRefreshing) {
+                                                // Actual scan is running: rotating radar sweep line with a fading wedge.
+                                                val angle = nearbyScanProgress * 360f
+                                                val rad = Math.toRadians(angle.toDouble())
+                                                drawLine(
+                                                    color = scanAccent.copy(alpha = 0.9f),
+                                                    start = center,
+                                                    end = Offset(
+                                                        center.x + radius * kotlin.math.cos(rad).toFloat(),
+                                                        center.y + radius * kotlin.math.sin(rad).toFloat()
+                                                    ),
+                                                    strokeWidth = 1.5.dp.toPx(),
+                                                    cap = StrokeCap.Round
+                                                )
+                                                drawArc(
+                                                    color = scanAccent.copy(alpha = 0.45f),
+                                                    startAngle = angle - 55f,
+                                                    sweepAngle = 55f,
+                                                    useCenter = false,
+                                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                                                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                                                )
+                                            } else {
+                                                // No scan running: only a static neutral ring, no radar sweep.
+                                                drawCircle(
+                                                    color = nearbyNeutral.copy(alpha = 0.30f),
+                                                    radius = radius * 0.75f,
+                                                    center = center,
+                                                    style = Stroke(width = 1.dp.toPx())
+                                                )
+                                            }
+                                            drawContent()
+                                        }
                                 )
                             }
                         }
@@ -286,7 +330,7 @@ private fun SavedWifiAccessCard(
             .fillMaxWidth()
             .testTag("saved_wifi_header_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -303,10 +347,49 @@ private fun SavedWifiAccessCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.savedNetworks.isEmpty()) Icons.Rounded.SignalWifiBad else Icons.Rounded.Wifi,
+                            val hasSaved = state.savedNetworks.isNotEmpty()
+                            val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (hasSaved) 1700 else 3400,
+                                label = "saved_wifi_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val count = state.savedNetworks.size.coerceIn(0, 6)
+                                val radius = size.minDimension / 2f * 0.62f
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                if (count > 0) {
+                                    for (i in 0 until count) {
+                                        val angle = (i.toFloat() / count) * 2f * kotlin.math.PI.toFloat()
+                                        val nx = center.x + radius * kotlin.math.cos(angle)
+                                        val ny = center.y + radius * kotlin.math.sin(angle)
+                                        val pulse = if ((progress * count).toInt().coerceIn(0, count - 1) == i) 0.9f else 0.45f
+                                        drawCircle(
+                                            color = WifiAccent.copy(alpha = pulse),
+                                            radius = 2.4.dp.toPx(),
+                                            center = Offset(nx, ny)
+                                        )
+                                    }
+                                } else {
+                                    // idle: neutral arc sweep
+                                    val sweep = progress * 360f
+                                    drawArc(
+                                        color = neutralColor.copy(alpha = 0.25f),
+                                        startAngle = 0f,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = if (state.savedNetworks.isEmpty()) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                 contentDescription = null,
-                                tint = WifiAccent,
+                iconSize = 20.dp,
+                                primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -332,10 +415,11 @@ private fun SavedWifiAccessCard(
                 }
                 if (state.savedNetworks.any { !it.isCurrentlyConnected }) {
                     IconButton(onClick = onClearObserved) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                             contentDescription = "Clear observed Wi-Fi history",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                     }
                 }
@@ -351,7 +435,7 @@ private fun SavedWifiAccessCard(
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         if (state.savedNetworks.isEmpty()) {
                             Text(
@@ -379,8 +463,8 @@ private fun SavedWifiAccessCard(
 
             Spacer(modifier = Modifier.height(10.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (!state.hasLocationPermission) {
                     Button(
@@ -391,7 +475,7 @@ private fun SavedWifiAccessCard(
                             .testTag("wifi_grant_location_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.WifiFind,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -407,7 +491,7 @@ private fun SavedWifiAccessCard(
                         .testTag("wifi_open_system_settings_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Settings,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -445,7 +529,7 @@ private fun WifiNetworkTelemetryCard(
         glowAccent = if (network.isCurrentlyConnected) accent else null,
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -463,15 +547,40 @@ private fun WifiNetworkTelemetryCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (isConnecting) 900 else 1800,
+                                label = "wifi_net_telemetry_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val downY = center.y + (size.height * 0.25f) * kotlin.math.sin(progress * 2f * kotlin.math.PI).toFloat()
+                                val upY = center.y - (size.height * 0.25f) * kotlin.math.sin((progress + 0.5f) * 2f * kotlin.math.PI).toFloat()
+                                val hasSignal = rssi != null
+                                val downAlpha = if (hasSignal) 0.75f else 0.25f
+                                val upAlpha = if (hasSignal) 0.75f else 0.25f
+                                drawCircle(
+                                    color = EmeraldPrimary.copy(alpha = downAlpha),
+                                    radius = 2.4.dp.toPx(),
+                                    center = Offset(center.x - 5.dp.toPx(), downY)
+                                )
+                                drawCircle(
+                                    color = WarningAmber.copy(alpha = upAlpha),
+                                    radius = 2.4.dp.toPx(),
+                                    center = Offset(center.x + 5.dp.toPx(), upY)
+                                )
+                            }
+                            IconsaxTwoToneIcon(
                                 imageVector = when (network.quality) {
-                                    WifiSignalQuality.EXCELLENT -> Icons.Rounded.SignalWifi4Bar
-                                    WifiSignalQuality.GOOD, WifiSignalQuality.FAIR -> Icons.Rounded.Wifi
-                                    WifiSignalQuality.WEAK -> Icons.Rounded.SignalWifiBad
-                                    WifiSignalQuality.UNAVAILABLE -> Icons.Rounded.WifiOff
+                                    WifiSignalQuality.EXCELLENT -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
+                                    WifiSignalQuality.GOOD, WifiSignalQuality.FAIR -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
+                                    WifiSignalQuality.WEAK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
+                                    WifiSignalQuality.UNAVAILABLE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
                                 },
                                 contentDescription = null,
-                                tint = badgeTint,
+                iconSize = 20.dp,
+                                primaryColor = badgeTint, secondaryColor = badgeTint.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -503,7 +612,7 @@ private fun WifiNetworkTelemetryCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     WifiSignalBarsIndicator(
                         rssiDbm = rssi,
@@ -518,10 +627,11 @@ private fun WifiNetworkTelemetryCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             if (goodSignal) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                                     contentDescription = null,
-                                    tint = accent,
+                iconSize = 13.dp,
+                                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -548,10 +658,10 @@ private fun WifiNetworkTelemetryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 NetworkTelemetryMiniTile(
-                    icon = Icons.Rounded.Router,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
                     label = "Standard & Band",
                     primary = network.standardLabel,
                     secondary = buildWifiFrequencyBandLabel(network),
@@ -562,7 +672,7 @@ private fun WifiNetworkTelemetryCard(
                         .fillMaxHeight()
                 )
                 NetworkTelemetryMiniTile(
-                    icon = Icons.Rounded.SignalWifi4Bar,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                     label = "Signal",
                     primary = rssi?.let { "$it dBm ($percent%)" } ?: "Out of range",
                     secondary = if (rssi != null) network.quality.label else "Unavailable",
@@ -573,7 +683,7 @@ private fun WifiNetworkTelemetryCard(
                         .fillMaxHeight()
                 )
                 NetworkTelemetryMiniTile(
-                    icon = Icons.Rounded.Speed,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                     label = "Link Speed",
                     primary = buildWifiLinkSpeedLabel(network),
                     secondary = if (network.linkSpeedMbps != null || network.rxLinkSpeedMbps != null) {
@@ -604,7 +714,7 @@ private fun WifiNetworkTelemetryCard(
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -616,10 +726,12 @@ private fun WifiNetworkTelemetryCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Icon(
+                            IconsaxTwoToneIcon(
                                 imageVector = wifiSecurityIcon(network.securityLabel),
                                 contentDescription = null,
-                                tint = secColor,
+                                primaryColor = secColor,
+                                secondaryColor = secColor.copy(alpha = 0.5f),
+                                iconSize = 12.dp,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -654,7 +766,7 @@ private fun WifiNetworkTelemetryCard(
                 when {
                     network.isCurrentlyConnected -> WifiActionChip(
                         label = "Connected",
-                        icon = Icons.Rounded.CheckCircle,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                         accent = accent,
                         enabled = false,
                         testTag = "wifi_connected_chip_$ssidKey",
@@ -662,7 +774,7 @@ private fun WifiNetworkTelemetryCard(
                     )
                     onConnect != null -> WifiActionChip(
                         label = if (isConnecting) "Connecting…" else "Connect",
-                        icon = Icons.Rounded.Wifi,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                         accent = WifiAccent,
                         enabled = !isConnecting,
                         testTag = "wifi_connect_$ssidKey",
@@ -730,10 +842,11 @@ private fun NetworkTelemetryMiniTile(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 12.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(12.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -788,10 +901,11 @@ private fun WifiActionChip(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = accent,
+                iconSize = 13.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                 modifier = Modifier.size(13.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
@@ -817,10 +931,11 @@ private fun WifiPasswordDialog(
     FrostedAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
                 contentDescription = null,
-                tint = WifiAccent
+                iconSize = 24.dp,
+                primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f)
             )
         },
         title = { Text("Connect to $ssid") },
@@ -846,7 +961,7 @@ private fun WifiPasswordDialog(
                     trailingIcon = {
                         IconButton(onClick = { isVisible = !isVisible }) {
                             Icon(
-                                imageVector = if (isVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                imageVector = if (isVisible) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_eye_slash) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_eye),
                                 contentDescription = if (isVisible) "Hide password" else "Show password"
                             )
                         }

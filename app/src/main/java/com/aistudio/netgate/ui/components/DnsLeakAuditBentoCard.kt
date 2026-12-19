@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +11,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,14 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +44,9 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 
@@ -81,7 +81,7 @@ internal fun DnsLeakAuditBentoCard(
             .fillMaxWidth()
             .testTag("dns_leak_test_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header Row: Verdict Icon & Status
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -99,15 +99,58 @@ internal fun DnsLeakAuditBentoCard(
                         modifier = Modifier.size(42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            val leakPolicy = LocalAnimationPolicy.current
+                            val leakProgress = rememberLifecycleMotionProgress(
+                                active = leakPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (leakTestState.isRunning) 1200 else 3000,
+                                label = "dns_leak_audit_icon"
+                            ).value
+                            val hasLeak = leakTestState.verdict == DnsLeakVerdict.LEAK_DETECTED
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.72f
+                                if (leakTestState.isRunning) {
+                                    val sweepStart = leakProgress * 360f
+                                    drawArc(
+                                        color = accent.copy(alpha = 0.85f),
+                                        startAngle = sweepStart - 40f,
+                                        sweepAngle = 80f,
+                                        useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 2.dp.toPx(),
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                        ),
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                    )
+                                } else if (hasLeak) {
+                                    val pulse = 0.45f + 0.35f * kotlin.math.sin(leakProgress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = BlockedRed.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                                    )
+                                } else {
+                                    val pulse = 0.20f + 0.12f * kotlin.math.sin(leakProgress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = accent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.7f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
                                 imageVector = when (leakTestState.verdict) {
-                                    DnsLeakVerdict.NO_LEAK -> Icons.Rounded.GppGood
-                                    DnsLeakVerdict.PARTIAL_RISK -> Icons.Rounded.WarningAmber
-                                    DnsLeakVerdict.LEAK_DETECTED -> Icons.Rounded.ErrorOutline
-                                    DnsLeakVerdict.IDLE -> Icons.Rounded.Radar
+                                    DnsLeakVerdict.NO_LEAK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
+                                    DnsLeakVerdict.PARTIAL_RISK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+                                    DnsLeakVerdict.LEAK_DETECTED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger)
+                                    DnsLeakVerdict.IDLE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_radar)
                                 },
                                 contentDescription = null,
-                                tint = accent,
+                iconSize = 22.dp,
+                                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -153,7 +196,7 @@ internal fun DnsLeakAuditBentoCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Text(
                         text = "Leak Protection Matrix",
                         style = MaterialTheme.typography.labelSmall,
@@ -164,7 +207,7 @@ internal fun DnsLeakAuditBentoCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         SecurityMatrixTile(
                             label = "Egress IP",
@@ -184,7 +227,7 @@ internal fun DnsLeakAuditBentoCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         SecurityMatrixTile(
                             label = "WebRTC",
@@ -216,8 +259,8 @@ internal fun DnsLeakAuditBentoCard(
             ) {
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     leakTestState.dohLatencyMs?.let { ms ->
                         LeakTelemetryBadge(
@@ -253,7 +296,7 @@ internal fun DnsLeakAuditBentoCard(
             // Detailed Check Rows
             if (leakTestState.checks.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     leakTestState.checks.forEach { checkItem ->
                         LeakCheckRow(item = checkItem)
                     }
@@ -265,7 +308,7 @@ internal fun DnsLeakAuditBentoCard(
             // Action Buttons Row: Run Leak Test Button + Enable VPN Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Button(
                     onClick = onRunDnsLeakTest,
@@ -287,7 +330,7 @@ internal fun DnsLeakAuditBentoCard(
                         Text("Running Leak Audit…")
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Security,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -307,7 +350,7 @@ internal fun DnsLeakAuditBentoCard(
                             .testTag("leak_enable_firewall_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_logout),
                             contentDescription = "Enable Firewall",
                             modifier = Modifier.size(18.dp)
                         )

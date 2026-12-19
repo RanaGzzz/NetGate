@@ -48,6 +48,7 @@ version-catalog declarations.
 | Koin | 4.1.0 | Kotzilla / Koin contributors | Apache-2.0 | https://github.com/InsertKoinIO/koin |
 | Stately | 2.1.0 | Touchlab | Apache-2.0 | https://github.com/touchlab/Stately |
 | ZXing Core | 3.5.3 | ZXing authors | Apache-2.0 | https://github.com/zxing/zxing |
+| Iconsax Android | 1.0.0 | Eyram Michael (unofficial Iconsax Android wrapper) | MIT (wrapper); Iconsax Free License (icon designs, iconsax.io) | https://github.com/being-eyram/iconsaxandroid |
 | Liquid | 1.1.1 | Fletch McKean | Apache-2.0 | https://github.com/fletchmckee/liquid |
 | Guava ListenableFuture | 1.0 | Google LLC | Apache-2.0 | https://github.com/google/guava |
 | jspecify | 1.0.0 | jspecify contributors | Apache-2.0 | https://github.com/jspecify/jspecify |
@@ -170,6 +171,12 @@ Copyright notices and subsetting notes are in
 
 ## Assets
 
+- Bottom navigation icons use authentic Iconsax Two Tone vector assets from
+  `io.github.being-eyram:iconsax-android:1.0.0` (MIT wrapper). Iconsax icon designs
+  are used under the Iconsax Free License (iconsax.io): free for personal and
+  commercial use in finished products, no attribution required for an app, and no
+  resale or redistribution as standalone icon files. The icons are integrated into
+  the app and are not shipped as a separate icon pack.
 - The shield glyph in `docs/assets/netgate-icon.svg` is from Google Material Design
   Icons, Apache-2.0.
 - Three launcher JPEGs carry C2PA "Created by Google Generative AI" metadata.

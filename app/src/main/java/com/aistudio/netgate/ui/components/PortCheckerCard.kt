@@ -1,27 +1,37 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -35,7 +45,9 @@ import com.aistudio.netgate.data.network.PortCheckOutcome
 import com.aistudio.netgate.data.network.PortCheckResult
 import com.aistudio.netgate.ui.PortCheckerViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 
@@ -73,7 +85,13 @@ fun PortCheckerCard(
         isActive = state.isRunning,
         hasError = hasError,
         cardTestTag = "port_checker_card",
-        icon = Icons.Rounded.Router,
+        iconSlot = {
+            PortCheckerAnimatedIconBadge(
+                accent = accent,
+                isRunning = state.isRunning,
+                outcome = state.result?.outcome
+            )
+        },
         headerTrailing = if (resultChipText != null) {
             {
                 ToolsMockupStatusChip(
@@ -99,7 +117,7 @@ fun PortCheckerCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ToolsCompactInputPill(
                 value = state.portInput,
@@ -165,7 +183,7 @@ private fun PortCheckResultBody(result: PortCheckResult) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("port_checker_result"),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         val error = result.error
         if (error != null) {
@@ -189,6 +207,77 @@ private fun PortCheckResultBody(result: PortCheckResult) {
                 text = it,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PortCheckerAnimatedIconBadge(
+    accent: Color,
+    isRunning: Boolean,
+    outcome: PortCheckOutcome?
+) {
+    val isDark = com.aistudio.netgate.ui.theme.LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val duration = if (isRunning) 900 else 3000
+    val progress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = duration,
+        label = "port_checker_icon"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+        modifier = Modifier.size(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val bodyW = size.width * 0.62f
+                val bodyH = size.height * 0.52f
+                val bodyLeft = (size.width - bodyW) / 2f
+                val bodyTop = (size.height - bodyH) / 2f
+                val portCount = 4
+                val portW = bodyW / (portCount * 2f - 1f)
+                val portGap = portW
+                val resultColor = when (outcome) {
+                    PortCheckOutcome.OPEN -> ToolsNeonEmerald
+                    PortCheckOutcome.CLOSED -> BlockedRed
+                    PortCheckOutcome.FILTERED -> BlockedRed
+                    null -> accent
+                }
+                for (i in 0 until portCount) {
+                    val x = bodyLeft + i * (portW + portGap)
+                    val phase = (progress * portCount).toInt().coerceIn(0, portCount)
+                    val open = if (outcome == null) {
+                        // idle: subtle sequential open/close
+                        i < phase
+                    } else {
+                        outcome == PortCheckOutcome.OPEN
+                    }
+                    val portH = if (open) bodyH else bodyH * 0.45f
+                    val portTop = bodyTop + (bodyH - portH)
+                    val color = if (outcome == null) {
+                        if (open) accent.copy(alpha = 0.7f) else neutral.copy(alpha = 0.35f)
+                    } else {
+                        if (open) resultColor else neutral.copy(alpha = 0.35f)
+                    }
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(x, portTop),
+                        size = androidx.compose.ui.geometry.Size(portW, portH)
+                    )
+                }
+            }
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                contentDescription = null,
+                iconSize = 20.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }

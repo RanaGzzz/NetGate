@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,11 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.MiscellaneousServices
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,10 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -88,9 +89,11 @@ import com.aistudio.netgate.system.SystemPerformanceState
 import com.aistudio.netgate.ui.FirewallUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -236,7 +239,8 @@ internal fun ServicesTabContent(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_services_content"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Card 1: NetGate Health, Live CPU/RAM Telemetry & Complete Resource Warnings
         HealthCheckCard(
@@ -259,13 +263,22 @@ internal fun ServicesTabContent(
                 .testTag("sysperf_runtime_matrix_card")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 SysPerfCardHeader(
                     title = "Active Services Matrix",
                     subtitle = "Background engines, tunnel & active protection tasks",
-                    icon = Icons.Rounded.MiscellaneousServices,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
+                    iconSlot = {
+                        ServicesMatrixAnimatedIconBadge(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
+                            accent = matrixAccent,
+                            activeCount = healthyCount,
+                            totalCount = runtimeRows.size
+                        )
+                    },
                     accent = matrixAccent,
                     trailing = {
                         SysPerfStatusPill(
@@ -287,7 +300,7 @@ internal fun ServicesTabContent(
                         .fillMaxWidth()
                         .padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "Service",
@@ -331,7 +344,7 @@ internal fun ServicesTabContent(
                             .padding(vertical = 4.dp, horizontal = 2.dp)
                             .testTag("sysperf_service_row_${row.number}"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +374,7 @@ internal fun ServicesTabContent(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.weight(0.95f)
                         ) {
                             ServiceActivitySparkbar(
@@ -388,7 +401,7 @@ internal fun ServicesTabContent(
                                 FilledTonalButton(
                                     onClick = onRowAction,
                                     shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 36.dp)
                                         .widthIn(min = 72.dp)
@@ -404,10 +417,11 @@ internal fun ServicesTabContent(
                                     )
                                 }
                             } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
                                     contentDescription = "Inspect ${row.label}",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                iconSize = 18.dp,
+                                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f).copy(alpha = 0.5f),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -432,13 +446,22 @@ internal fun ServicesTabContent(
                 .testTag("sysperf_optimization_card")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SysPerfCardHeader(
                     title = "Optimization & Diagnostics",
                     subtitle = "Adaptive telemetry pacing, power profile & logs",
-                    icon = Icons.Rounded.Bolt,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
+                    iconSlot = {
+                        OptimizationDiagnosticAnimatedIconBadge(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
+                            accent = WarningAmber,
+                            monitoringActive = perfState.monitoringActive,
+                            processCpuPercent = diagnosticReport.processCpuPercent
+                        )
+                    },
                     accent = WarningAmber
                 )
 
@@ -446,7 +469,7 @@ internal fun ServicesTabContent(
                     if (maxWidth >= 290.dp) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OptimizationSwitchTile(
                                 title = "Low power mode",
@@ -464,7 +487,7 @@ internal fun ServicesTabContent(
                             )
                         }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             OptimizationSwitchTile(
                                 title = "Low power mode",
                                 checked = uiState.preferences.lowPowerMode,
@@ -485,7 +508,7 @@ internal fun ServicesTabContent(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     PerfStatusChip(
                         title = "Adaptive monitoring",
@@ -505,19 +528,19 @@ internal fun ServicesTabContent(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(
                         onClick = onClearHistory,
                         shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("sysperf_services_clear_history_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -549,6 +572,144 @@ internal fun ServicesTabContent(
                 resources = resourceSnapshot,
                 onDismiss = { detailServiceId = null }
             )
+        }
+    }
+}
+
+@Composable
+private fun ServicesMatrixAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    activeCount: Int,
+    totalCount: Int
+) {
+    val policy = LocalAnimationPolicy.current
+    val safeTotal = totalCount.coerceAtLeast(1)
+    val safeActive = activeCount.coerceIn(0, safeTotal)
+    val progress = rememberLifecycleMotionProgress(
+        active = policy.infiniteAnimationsEnabled && safeActive > 0,
+        durationMillis = 1800,
+        initialPhase = 0f,
+        label = "services_matrix_nodes"
+    ).value
+    val current = if (policy.infiniteAnimationsEnabled && safeActive > 0) {
+        (progress * safeActive).toInt().coerceIn(0, safeActive - 1)
+    } else {
+        -1
+    }
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clipToBounds()
+            ) {
+                val left = size.width * 0.10f
+                val right = size.width * 0.90f
+                val y = size.height * 0.86f
+                for (i in 0 until safeTotal) {
+                    val x = if (safeTotal == 1) {
+                        size.width * 0.5f
+                    } else {
+                        left + (right - left) * (i.toFloat() / (safeTotal - 1).toFloat())
+                    }
+                    val active = i < safeActive
+                    val isCurrent = i == current
+                    drawCircle(
+                        color = accent.copy(
+                            alpha = when {
+                                isCurrent -> 0.98f
+                                active -> 0.62f
+                                else -> 0.24f
+                            }
+                        ),
+                        radius = (if (isCurrent) 1.5f else if (active) 1.0f else 0.8f).dp.toPx(),
+                        center = Offset(x, y)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptimizationDiagnosticAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    monitoringActive: Boolean,
+    processCpuPercent: Float?
+) {
+    val policy = LocalAnimationPolicy.current
+    val scanning = policy.infiniteAnimationsEnabled && monitoringActive
+    val load = processCpuPercent?.let { (it / 100f).coerceIn(0f, 1f) }
+    val duration = when {
+        load == null -> 2000
+        load >= 0.70f -> 1000
+        load >= 0.35f -> 1500
+        else -> 2000
+    }
+    val progress = rememberLifecycleMotionProgress(
+        active = scanning,
+        durationMillis = duration,
+        initialPhase = 0f,
+        label = "optimization_diagnostic_scan"
+    ).value
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clipToBounds()
+            ) {
+                val x0 = size.width * 0.12f
+                val x1 = size.width * 0.88f
+                val scanY = if (scanning) {
+                    size.height * (0.14f + 0.72f * progress)
+                } else {
+                    size.height * 0.50f
+                }
+                if (scanning) {
+                    val trailY = (scanY - 2.2.dp.toPx()).coerceAtLeast(0f)
+                    drawLine(
+                        color = accent.copy(alpha = 0.38f),
+                        start = Offset(x0, trailY),
+                        end = Offset(x1, trailY),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawLine(
+                    color = accent.copy(alpha = if (monitoringActive) 0.95f else 0.28f),
+                    start = Offset(x0, scanY),
+                    end = Offset(x1, scanY),
+                    strokeWidth = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
         }
     }
 }

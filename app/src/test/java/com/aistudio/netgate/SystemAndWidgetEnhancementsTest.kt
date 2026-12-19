@@ -4,12 +4,13 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.provider.Settings
 import android.widget.FrameLayout
 import android.widget.TextView
-import org.robolectric.Shadows
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,11 +27,14 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.StatusBarSpeedStyle
 import com.aistudio.netgate.service.BackgroundPowerHelper
+import com.aistudio.netgate.service.NetGateVpnService
 import com.aistudio.netgate.service.NetworkMonitorService
+import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.service.StatusBarIconRenderer
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import com.aistudio.netgate.widget.NetGateWidgetProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -273,17 +277,36 @@ class SystemAndWidgetEnhancementsTest {
         assertEquals("Sharing", inflated.findViewById<TextView>(R.id.widget_state_hotspot).text.toString())
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun resetVpnRuntimeState() {
+        val field = NetGateVpnService::class.java.getDeclaredField("_runtimeState")
+        field.isAccessible = true
+        (field.get(null) as MutableStateFlow<VpnRuntimeState>).value = VpnRuntimeState()
+    }
+
     @Test
     fun `NetGateWidgetProvider opens MainActivity for VPN consent when VpnService prepare returns intent`() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Application>()
-        val prefs = FirewallPreferences(context)
+        val baseContext = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = FirewallPreferences(baseContext)
         prefs.setFirewallEnabled(false)
+        runCatching { NetGateVpnService.stop(baseContext) }
+        resetVpnRuntimeState()
 
-        if (VpnService.prepare(context) != null) {
-            NetGateWidgetProvider.handleWidgetAction(context, NetGateWidgetProvider.ACTION_TOGGLE_VPN)
-            val startedIntent = Shadows.shadowOf(context).nextStartedActivity
+        var capturedIntent: Intent? = null
+        val recordingContext = object : ContextWrapper(baseContext) {
+            override fun startActivity(intent: Intent) {
+                capturedIntent = intent
+            }
+            override fun startActivity(intent: Intent, options: android.os.Bundle?) {
+                capturedIntent = intent
+            }
+        }
+
+        if (VpnService.prepare(recordingContext) != null) {
+            NetGateWidgetProvider.handleWidgetAction(recordingContext, NetGateWidgetProvider.ACTION_TOGGLE_VPN)
+            val startedIntent = capturedIntent
             assertNotNull(startedIntent)
-            assertEquals(MainActivity::class.java.name, startedIntent.component?.className)
+            assertEquals(MainActivity::class.java.name, startedIntent!!.component?.className)
             assertTrue(startedIntent.getBooleanExtra(MainActivity.EXTRA_REQUEST_VPN_CONSENT, false))
         }
     }

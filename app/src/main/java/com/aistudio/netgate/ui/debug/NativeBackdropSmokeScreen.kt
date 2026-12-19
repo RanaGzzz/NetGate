@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.debug
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,9 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,8 +72,8 @@ fun NativeBackdropSmokeScreen() {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Material: ${selected.name}",
@@ -82,7 +82,7 @@ fun NativeBackdropSmokeScreen() {
                         fontWeight = FontWeight.Bold
                     )
                     // Material selector covering all seven states.
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         BlurEngineStyle.entries.forEach { style ->
                             Button(onClick = { selected = style }) {
                                 Text(style.name.take(6), fontSize = 10.sp)
@@ -90,7 +90,7 @@ fun NativeBackdropSmokeScreen() {
                         }
                     }
                     // Multiple glass cards.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FrostedSurface(modifier = Modifier.size(140.dp, 90.dp)) {
                             Text("Card A", color = Color.White)
                         }
@@ -109,8 +109,8 @@ fun NativeBackdropSmokeScreen() {
                     // Bottom navigation preview.
                     GlassTabs(
                         items = listOf(
-                            GlassTabItem(activeIcon = Icons.Filled.Home, label = "Home", contentDescription = "Home", testTag = "home"),
-                            GlassTabItem(activeIcon = Icons.Filled.Settings, label = "Tools", contentDescription = "Tools", testTag = "tools"),
+                            GlassTabItem(activeIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_home), label = "Home", contentDescription = "Home", testTag = "home"),
+                            GlassTabItem(activeIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting), label = "Tools", contentDescription = "Tools", testTag = "tools"),
                         ),
                         selectedIndex = 0,
                         onSelect = {},

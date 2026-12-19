@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import android.content.Context
 import android.content.Intent
@@ -18,12 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,12 +101,12 @@ fun BackgroundSystemSettingsAccordionBody(
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag("background_system_settings_view"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         SettingsAccordionCard(
             title = "Status Bar Speed Icon",
             summary = "Live upload/download speed & daily usage",
-            icon = Icons.Rounded.NotificationsActive,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_notification),
             iconAccent = if (preferences.isStatusBarSpeedEnabled && !notificationsBlocked && !channelTooLow) {
                 MaterialTheme.colorScheme.primary
             } else if (preferences.isStatusBarSpeedEnabled) {
@@ -136,7 +133,7 @@ fun BackgroundSystemSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Pins a persistent notification showing live Rx/Tx transfer speed and daily mobile/Wi-Fi usage totals in the status bar.",
@@ -179,14 +176,15 @@ fun BackgroundSystemSettingsAccordionBody(
                             .testTag("settings_status_bar_permission_warning")
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WarningAmber,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2),
                                     contentDescription = null,
-                                    tint = WarningAmber,
+                iconSize = 18.dp,
+                                    primaryColor = WarningAmber, secondaryColor = WarningAmber.copy(alpha = 0.5f),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -283,7 +281,7 @@ fun BackgroundSystemSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Low Power Mode",
             summary = "Fewer telemetry wakeups for long sessions",
-            icon = Icons.Rounded.BatteryChargingFull,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_charging),
             iconAccent = if (preferences.lowPowerMode) {
                 EmeraldPrimary
             } else {
@@ -314,7 +312,7 @@ fun BackgroundSystemSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Update Channel",
             summary = if (preferences.includeBetaUpdates) "Stable and pre-release builds" else "Stable releases only",
-            icon = Icons.Rounded.CheckCircle,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
             iconAccent = if (preferences.includeBetaUpdates) {
                 MaterialTheme.colorScheme.primary
             } else {
@@ -344,7 +342,7 @@ fun BackgroundSystemSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Exclude from Recents",
             summary = "Hide NetGate from Android Recent Apps",
-            icon = Icons.Rounded.VisibilityOff,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_eye_slash),
             iconAccent = if (preferences.excludeFromRecents) {
                 MaterialTheme.colorScheme.primary
             } else {
@@ -378,9 +376,9 @@ fun BackgroundSystemSettingsAccordionBody(
                 "Battery Saver may pause VPN or speed icon"
             },
             icon = if (isIgnoringBatteryOptimizations) {
-                Icons.Rounded.CheckCircle
+                ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
             } else {
-                Icons.Rounded.BatteryChargingFull
+                ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_charging)
             },
             iconAccent = batteryAccent,
             borderAccent = batteryAccent.copy(alpha = 0.45f),
@@ -396,7 +394,7 @@ fun BackgroundSystemSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = if (isIgnoringBatteryOptimizations) {
@@ -412,14 +410,14 @@ fun BackgroundSystemSettingsAccordionBody(
                         BackgroundPowerHelper.requestIgnoreBatteryOptimizations(context)
                     },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("settings_battery_optimization_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.BatteryChargingFull,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_charging),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -452,7 +450,7 @@ private fun AccordionToggleBody(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = description,

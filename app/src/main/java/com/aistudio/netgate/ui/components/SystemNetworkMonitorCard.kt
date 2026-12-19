@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -10,20 +13,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CellTower
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,7 +92,7 @@ fun SystemNetworkMonitorCard(
             .fillMaxWidth()
             .testTag("system_network_monitor_card")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -113,10 +109,45 @@ fun SystemNetworkMonitorCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MonitorHeart,
+                            val isDarkLocal = isDark
+                            val animationPolicy = com.aistudio.netgate.ui.theme.LocalAnimationPolicy.current
+                            val progress = com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = 1600,
+                                label = "net_monitor_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val hasDown = telemetry.downloadBytesPerSec > 0
+                                val hasUp = telemetry.uploadBytesPerSec > 0
+                                // incoming (down) indicator moves downward
+                                val downPhase = progress
+                                val downY = center.y + (size.height * 0.28f) * kotlin.math.sin(downPhase * 2f * kotlin.math.PI).toFloat()
+                                if (hasDown || !isOnline.not()) {
+                                    val downAlpha = if (hasDown) 0.75f else 0.25f
+                                    drawCircle(
+                                        color = EmeraldPrimary.copy(alpha = downAlpha),
+                                        radius = 2.4.dp.toPx(),
+                                        center = Offset(center.x - 6.dp.toPx(), downY)
+                                    )
+                                }
+                                // outgoing (up) indicator moves upward
+                                val upPhase = (progress + 0.5f) % 1f
+                                val upY = center.y - (size.height * 0.28f) * kotlin.math.sin(upPhase * 2f * kotlin.math.PI).toFloat()
+                                if (hasUp || !isOnline.not()) {
+                                    val upAlpha = if (hasUp) 0.75f else 0.25f
+                                    drawCircle(
+                                        color = WarningAmber.copy(alpha = upAlpha),
+                                        radius = 2.4.dp.toPx(),
+                                        center = Offset(center.x + 6.dp.toPx(), upY)
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_activity),
                                 contentDescription = "Live system network monitor",
-                                tint = if (isOnline) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 20.dp,
+                                primaryColor = if (isOnline) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (isOnline) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -183,10 +214,11 @@ fun SystemNetworkMonitorCard(
                         .minimumInteractiveComponentSize()
                         .testTag("reset_live_session_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = "Reset live session counters",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -196,7 +228,7 @@ fun SystemNetworkMonitorCard(
             // Incoming (Download) & Outgoing (Upload) Speed Tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 LiveDirectionTile(
                     label = "Incoming (DL)",
@@ -204,7 +236,7 @@ fun SystemNetworkMonitorCard(
                     peakBytesPerSec = telemetry.peakDownloadBytesPerSec,
                     sessionBytes = telemetry.sessionRxBytes,
                     accent = EmeraldPrimary,
-                    icon = Icons.Rounded.ArrowDownward,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("live_incoming_tile")
@@ -215,7 +247,7 @@ fun SystemNetworkMonitorCard(
                     peakBytesPerSec = telemetry.peakUploadBytesPerSec,
                     sessionBytes = telemetry.sessionTxBytes,
                     accent = WarningAmber,
-                    icon = Icons.Rounded.ArrowUpward,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("live_outgoing_tile")
@@ -237,14 +269,14 @@ fun SystemNetworkMonitorCard(
             // Today's System-Wide Wi-Fi & Mobile Usage (TrafficStats, works without Usage Access)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TodayTransportPill(
                     title = "Today Wi-Fi",
                     rxBytes = telemetry.todayWifiRxBytes,
                     txBytes = telemetry.todayWifiTxBytes,
                     accent = WifiAccent,
-                    icon = Icons.Rounded.Wifi,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                     modifier = Modifier.weight(1f)
                 )
                 TodayTransportPill(
@@ -252,7 +284,7 @@ fun SystemNetworkMonitorCard(
                     rxBytes = telemetry.todayMobileRxBytes,
                     txBytes = telemetry.todayMobileTxBytes,
                     accent = DataAccent,
-                    icon = Icons.Rounded.CellTower,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -268,7 +300,7 @@ fun SystemNetworkMonitorCard(
                         .testTag("open_sites_and_regions_quick_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Public,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -298,12 +330,13 @@ private fun LiveDirectionTile(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 16.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -352,10 +385,11 @@ private fun TodayTransportPill(
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 14.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -401,7 +435,7 @@ private fun LiveThroughputSparkline(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LegendDotLabel(color = EmeraldPrimary, text = "↓ Incoming")
                     LegendDotLabel(color = WarningAmber, text = "↑ Outgoing")
                 }

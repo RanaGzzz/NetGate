@@ -38,6 +38,7 @@ import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.AuroraBubbleIcons
+import com.aistudio.netgate.ui.components.IconsaxTwoTone
 import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
 import com.aistudio.netgate.ui.theme.AuroraBubbleSwitch
@@ -449,6 +450,7 @@ class ThemeStyleTest {
         var capturedSurface = androidx.compose.ui.graphics.Color.Unspecified
         var capturedFontFamily: androidx.compose.ui.text.font.FontFamily? = null
         var capturedIcons: Map<BottomNavTabId, androidx.compose.ui.graphics.vector.ImageVector> = emptyMap()
+        var capturedExpectedIcons: Map<BottomNavTabId, androidx.compose.ui.graphics.vector.ImageVector> = emptyMap()
 
         composeRule.setContent {
             NetGateTheme(
@@ -463,6 +465,7 @@ class ThemeStyleTest {
                 capturedSurface = MaterialTheme.colorScheme.surface
                 capturedFontFamily = MaterialTheme.typography.headlineMedium.fontFamily
                 capturedIcons = BottomNavTabId.entries.associateWith { it.resolveIcon() }
+                capturedExpectedIcons = BottomNavTabId.entries.associateWith { IconsaxTwoTone.bottomNavIcon(it) }
 
                 FrostedBackdrop(isFirewallActive = true) {
                     FirewallHeaderCard(
@@ -497,10 +500,11 @@ class ThemeStyleTest {
         composeRule.waitForIdle()
         assertTrue(switchChecked)
 
-        // Verify distinct thin-line Aurora icon mapping for every BottomNavTabId
+        // Verify Aurora bottom nav uses Iconsax Two Tone icons for every BottomNavTabId
         val auroraIconsSnapshot = capturedIcons
+        val auroraExpectedIconsSnapshot = capturedExpectedIcons
         BottomNavTabId.entries.forEach { tab ->
-            assertEquals(AuroraBubbleIcons.forTab(tab), auroraIconsSnapshot[tab])
+            assertEquals(auroraExpectedIconsSnapshot[tab], auroraIconsSnapshot[tab])
         }
 
         // Light mode check under AURORA_BUBBLE

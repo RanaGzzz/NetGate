@@ -112,6 +112,7 @@ import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.service.CommunityOvpnFeedClient
 import com.aistudio.netgate.service.LeapVpnClient
 import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.service.session.VpnSessionCoordinator
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.service.WarpConfigGenerator
 import com.aistudio.netgate.service.WifiAutomationManager
@@ -3322,9 +3323,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             val wasFirewallEnabled = uiState.value.preferences.isFirewallEnabled
-            if (wasFirewallEnabled) {
-                preferences.setFirewallEnabled(false)
-            }
             val result = VpnGuardManager.connect(getApplication(), profile)
             result.onSuccess {
                 repository.markVpnGuardConnected(profile.id)
@@ -3346,11 +3344,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun disconnectVpnGuard(restoreFirewall: Boolean = false) {
         viewModelScope.launch {
-            VpnGuardManager.disconnect(getApplication(), restoreFirewallIfPaused = restoreFirewall)
-            if (restoreFirewall) {
+            val shouldRestore = restoreFirewall ||
+                VpnSessionCoordinator.instance.state.value.firewallRestorePending
+            VpnGuardManager.disconnect(getApplication(), restoreFirewallIfPaused = shouldRestore)
+            if (shouldRestore) {
                 preferences.setFirewallEnabled(true)
                 _snackbarMessages.trySend("VPN Guard disconnected — NetGate Firewall restored")
             } else {
+                preferences.setFirewallEnabled(false)
                 _snackbarMessages.trySend("VPN Guard disconnected")
             }
         }

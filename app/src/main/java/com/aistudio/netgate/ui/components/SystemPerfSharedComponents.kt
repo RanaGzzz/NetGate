@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import android.content.Context
 import android.content.Intent
@@ -24,10 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +75,7 @@ internal fun SysPerfCardHeader(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    iconSlot: (@Composable () -> Unit)? = null,
     accent: Color = MaterialTheme.colorScheme.primary,
     titleFontSize: TextUnit = 14.sp,
     titleMaxLines: Int = 1,
@@ -85,6 +84,7 @@ internal fun SysPerfCardHeader(
     titleAutoSize: TextAutoSize? = null,
     subtitleSoftWrap: Boolean = true,
     subtitleOverflow: TextOverflow = TextOverflow.Ellipsis,
+    subtitleMaxLines: Int = 1,
     subtitleAutoSize: TextAutoSize? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
@@ -97,7 +97,10 @@ internal fun SysPerfCardHeader(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            if (icon != null) {
+            if (iconSlot != null) {
+                iconSlot()
+                Spacer(modifier = Modifier.width(8.dp))
+            } else if (icon != null) {
                 Surface(
                     shape = CircleShape,
                     color = accent.copy(alpha = 0.16f),
@@ -105,10 +108,12 @@ internal fun SysPerfCardHeader(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
+                        IconsaxTwoToneIcon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = accent,
+                            primaryColor = accent,
+                            secondaryColor = accent.copy(alpha = 0.5f),
+                            iconSize = 18.dp,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -132,7 +137,7 @@ internal fun SysPerfCardHeader(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = subtitleMaxLines,
                         softWrap = subtitleSoftWrap,
                         overflow = subtitleOverflow,
                         autoSize = subtitleAutoSize
@@ -442,7 +447,7 @@ internal fun BatteryAndMultiMetricHistoryCard(
                         .testTag("${testTagPrefix}_clear_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -558,13 +563,13 @@ internal fun DiagnosticsSelfTestActionButton(
             containerColor = WarningAmber,
             contentColor = contentColor
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .testTag(testTag)
     ) {
         Icon(
-            imageVector = Icons.Rounded.Shield,
+            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
             contentDescription = null,
             modifier = Modifier.size(18.dp)
         )
@@ -589,13 +594,13 @@ internal fun BatteryUsageSettingsButton(
     OutlinedButton(
         onClick = { openBatteryUsageSettings(context) },
         shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .testTag(testTag)
     ) {
         Icon(
-            imageVector = Icons.Rounded.BatteryChargingFull,
+            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_charging),
             contentDescription = null,
             modifier = Modifier.size(18.dp)
         )

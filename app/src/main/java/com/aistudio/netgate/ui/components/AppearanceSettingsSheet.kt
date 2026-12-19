@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import com.aistudio.netgate.R
 import android.os.Build
@@ -22,21 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.runtime.LaunchedEffect
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
@@ -88,6 +75,7 @@ import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.isSystemRemoveAnimationsEnabled
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.visualPerformanceRecommendationReason
 import kotlin.math.roundToInt
 
 /**
@@ -135,12 +123,12 @@ fun AppearanceSettingsAccordionBody(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 10.dp)
             .testTag("appearance_settings_view"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         val themeModeIcon = when (preferences.themeMode) {
-            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-            ThemeMode.DARK -> Icons.Rounded.DarkMode
+            ThemeMode.SYSTEM -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_autobrightness)
+            ThemeMode.LIGHT -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sun)
+            ThemeMode.DARK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_moon)
         }
         val themeModeSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             "Mode: ${preferences.themeMode.label} • Dynamic ${if (preferences.useDynamicColor) "On" else "Off"}"
@@ -163,9 +151,9 @@ fun AppearanceSettingsAccordionBody(
                 GlassTabs(
                     items = themeModes.map { mode ->
                         val icon = when (mode) {
-                            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                            ThemeMode.DARK -> Icons.Rounded.DarkMode
+                            ThemeMode.SYSTEM -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_autobrightness)
+                            ThemeMode.LIGHT -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sun)
+                            ThemeMode.DARK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_moon)
                         }
                         GlassTabItem(
                             label = mode.label,
@@ -176,7 +164,7 @@ fun AppearanceSettingsAccordionBody(
                     },
                     selectedIndex = themeModes.indexOf(preferences.themeMode).coerceAtLeast(0),
                     onSelect = { index -> onThemeModeChange(themeModes[index]) },
-                    variant = GlassTabVariant.TOP_SEGMENTED,
+                    variant = GlassTabVariant.CHIP,
                     forceEqualWidth = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -189,7 +177,7 @@ fun AppearanceSettingsAccordionBody(
                         title = "Material You Dynamic Color",
                         summary = "Match your device wallpaper palette",
                         checked = preferences.useDynamicColor,
-                        icon = Icons.Rounded.Palette,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_color_swatch),
                         onCheckedChange = onToggleDynamicColor,
                         testTag = "settings_material_you_switch"
                     )
@@ -200,7 +188,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Theme Style & Motion",
             summary = preferences.themeStyle.subtitle,
-            icon = Icons.Rounded.Layers,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_layer),
             statusLabel = preferences.themeStyle.badgeLabel,
             statusModifier = Modifier.testTag("theme_style_preview_pill"),
             expanded = themeStyleExpanded,
@@ -212,14 +200,14 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 GlassGroupTrack(modifier = Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         NetGateThemeStyle.entries.chunked(2).forEach { rowStyles ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 rowStyles.forEach { style ->
                                     GlassChipPill(
@@ -246,7 +234,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Blur Engine Effect",
             summary = preferences.blurEngineStyle.subtitle,
-            icon = Icons.Rounded.BlurOn,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_blur),
             statusLabel = preferences.blurEngineStyle.title,
             statusModifier = Modifier.testTag("blur_engine_preview_pill"),
             expanded = blurSectionExpanded,
@@ -259,14 +247,14 @@ fun AppearanceSettingsAccordionBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     GlassGroupTrack(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             SelectableGlassStyles.chunked(2).forEach { rowStyles ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     rowStyles.forEach { style ->
                                         GlassChipPill(
@@ -387,7 +375,7 @@ fun AppearanceSettingsAccordionBody(
                     title = "Ambient Motion & Depth Blur",
                     summary = "Spring backdrop drift & modal blur depth",
                     checked = preferences.isBlurAnimationEnabled,
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star),
                     onCheckedChange = onToggleBlurAnimation,
                     testTag = "settings_blur_animation_switch"
                 )
@@ -399,12 +387,9 @@ fun AppearanceSettingsAccordionBody(
         val savedPriority = preferences.visualPerformancePriority
         val computedRuntimePriority = resolveEffectivePerformancePriority(
             savedPriority = savedPriority,
-            lowPowerMode = preferences.lowPowerMode,
             reduceTransparency = reduceTransparency
         )
         val runtimeOverrideReason = when {
-            preferences.lowPowerMode && savedPriority != VisualPerformancePriority.BATTERY_EFFICIENCY ->
-                "Low Power Mode is temporarily stepping graphics down to ${computedRuntimePriority.title}. Your saved preference is preserved."
             reduceTransparency && savedPriority != VisualPerformancePriority.BATTERY_EFFICIENCY ->
                 "System Reduce Transparency / High Contrast is stepping transparency down to ${computedRuntimePriority.title}."
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S && savedPriority == VisualPerformancePriority.VISUAL_QUALITY ->
@@ -413,11 +398,16 @@ fun AppearanceSettingsAccordionBody(
                 "Active runtime priority: ${effectivePriority.title} (saved preference: ${savedPriority.title})."
             else -> null
         }
+        val autoRecommendationReason = if (savedPriority == VisualPerformancePriority.AUTO) {
+            "Auto recommends ${effectivePriority.title} for this device: ${visualPerformanceRecommendationReason(LocalContext.current)}"
+        } else {
+            null
+        }
 
         SettingsAccordionCard(
             title = "Visual Performance Priority",
             summary = savedPriority.subtitle,
-            icon = Icons.Rounded.Speed,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
             statusLabel = savedPriority.badgeLabel,
             statusModifier = Modifier.testTag("performance_priority_preview_pill"),
             expanded = perfPriorityExpanded,
@@ -429,7 +419,7 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val selectionHaptics = LocalNetGateHaptics.current
                 VisualPerformancePriority.entries.forEach { priority ->
@@ -464,7 +454,7 @@ fun AppearanceSettingsAccordionBody(
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
                                 Text(
                                     text = priority.title,
@@ -523,13 +513,34 @@ fun AppearanceSettingsAccordionBody(
                         )
                     }
                 }
+
+                if (autoRecommendationReason != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("performance_priority_auto_recommendation")
+                    ) {
+                        Text(
+                            text = autoRecommendationReason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         }
 
         SettingsAccordionCard(
             title = "Background Animation",
             summary = "Live backdrop rendered behind every screen",
-            icon = Icons.Rounded.Wallpaper,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_gallery),
             statusLabel = preferences.backgroundAnimation.title,
             expanded = backgroundAnimExpanded,
             onToggleExpand = { backgroundAnimExpanded = !backgroundAnimExpanded },
@@ -540,7 +551,7 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Active preset: ${preferences.backgroundAnimation.title}. Preview and switch live shaders behind all screens.",
@@ -550,14 +561,14 @@ fun AppearanceSettingsAccordionBody(
                 FilledTonalButton(
                     onClick = onOpenBackgroundAnimation,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("settings_open_background_animation")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Wallpaper,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_gallery),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -575,7 +586,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "App Icon",
             summary = "Adaptive launcher icon style",
-            icon = Icons.Rounded.Shield,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
             statusLabel = preferences.appIconStyle.title,
             expanded = appIconExpanded,
             onToggleExpand = { appIconExpanded = !appIconExpanded },
@@ -586,7 +597,7 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val selectionHaptics = LocalNetGateHaptics.current
                 AppIconStyle.entries.forEach { style ->
@@ -629,7 +640,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Accessibility",
             summary = if (preferences.isBlurAnimationEnabled) "Motion enabled" else "Reduced motion",
-            icon = Icons.Rounded.Accessibility,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_people),
             statusLabel = if (preferences.isBlurAnimationEnabled) "On" else "Reduced",
             expanded = accessibilityExpanded,
             onToggleExpand = { accessibilityExpanded = !accessibilityExpanded },
@@ -640,13 +651,13 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CompactSwitchRow(
                     title = "Reduce Motion",
                     summary = "Limits nonessential animations and transitions",
                     checked = !preferences.isBlurAnimationEnabled,
-                    icon = Icons.Rounded.Accessibility,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_people),
                     onCheckedChange = { enabled -> onToggleBlurAnimation(!enabled) },
                     testTag = "settings_reduce_motion_switch"
                 )
@@ -667,7 +678,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Bottom Navigation Bar",
             summary = "Visible count, tab visibility & drag order",
-            icon = Icons.Rounded.Navigation,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_map),
             statusLabel = "${navConfig.visibleCount} icons • ${navConfig.activeOrderedTabs.size}/${BottomNavTabId.entries.size}",
             expanded = bottomNavExpanded,
             onToggleExpand = { bottomNavExpanded = !bottomNavExpanded },
@@ -678,10 +689,10 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Section: Icons shown at once
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     val maxVisibleCount = BottomNavTabId.entries.size
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -727,7 +738,7 @@ fun AppearanceSettingsAccordionBody(
                 }
 
                 // Section: Bottom Navigation Bar Blur Effect
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val activeNavBlurLabel = navConfig.blurStyleOverride?.title
                         ?: "Match App (${preferences.blurEngineStyle.title})"
                     Row(
@@ -748,11 +759,11 @@ fun AppearanceSettingsAccordionBody(
                         )
                     }
                     val blurChoices: List<BlurEngineStyle?> = listOf(null) + SelectableGlassStyles
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         blurChoices.chunked(2).forEach { rowChoices ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 rowChoices.forEach { style ->
                                     val label = style?.title ?: "Match App"
@@ -777,7 +788,7 @@ fun AppearanceSettingsAccordionBody(
                 }
 
                 // Section: Visible Tabs & Ordering (drag to reorder)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -872,16 +883,22 @@ fun AppearanceSettingsAccordionBody(
                                     Row(
                                         modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(
+                                        IconsaxTwoToneIcon(
                                             imageVector = tabId.resolveIcon(),
                                             contentDescription = null,
-                                            tint = if (isVisible) {
+                iconSize = 18.dp,
+                                            primaryColor = if (isVisible) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                             },
+                                            secondaryColor = (if (isVisible) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            }).copy(alpha = 0.5f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
@@ -901,7 +918,7 @@ fun AppearanceSettingsAccordionBody(
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
@@ -964,14 +981,20 @@ fun AppearanceSettingsAccordionBody(
                                                 }
                                                 .testTag("nav_drag_handle_${tabId.name.lowercase()}")
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragHandle,
+                                            IconsaxTwoToneIcon(
+                                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_more),
                                                 contentDescription = "Drag to reorder ${tabId.title}",
-                                                tint = if (isDragging) {
+                iconSize = 20.dp,
+                                                primaryColor = if (isDragging) {
                                                     MaterialTheme.colorScheme.primary
                                                 } else {
                                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                                                 },
+                                                secondaryColor = (if (isDragging) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                                }).copy(alpha = 0.5f),
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -1007,14 +1030,14 @@ fun AppearanceSettingsAccordionBody(
                 FilledTonalButton(
                     onClick = { BottomNavConfigManager.resetToDefaults(context) },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
                         .testTag("nav_reset_defaults_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1045,10 +1068,11 @@ private fun AppIconTilePreview(style: AppIconStyle) {
             .background(bgColor)
     ) {
         when (style) {
-            AppIconStyle.EMERALD -> Icon(
-                imageVector = Icons.Rounded.VerifiedUser,
+            AppIconStyle.EMERALD -> IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify),
                 contentDescription = style.title,
-                tint = Color(0xFFD9E533),
+                iconSize = 21.dp,
+                primaryColor = Color(0xFFD9E533), secondaryColor = Color(0xFFD9E533).copy(alpha = 0.5f),
                 modifier = Modifier.size(21.dp)
             )
             AppIconStyle.NEON -> Image(
@@ -1057,7 +1081,7 @@ private fun AppIconTilePreview(style: AppIconStyle) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(26.dp)
-                    .padding(1.dp)
+                    .padding(0.dp)
             )
             AppIconStyle.VIOLET -> Image(
                 painter = painterResource(id = R.drawable.ic_launcher_tunnel_img),
@@ -1065,7 +1089,7 @@ private fun AppIconTilePreview(style: AppIconStyle) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(26.dp)
-                    .padding(1.dp)
+                    .padding(0.dp)
             )
             AppIconStyle.AMBER -> Image(
                 painter = painterResource(id = R.drawable.ic_launcher_bastion_img),
@@ -1073,7 +1097,7 @@ private fun AppIconTilePreview(style: AppIconStyle) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(26.dp)
-                    .padding(1.dp)
+                    .padding(0.dp)
             )
         }
     }

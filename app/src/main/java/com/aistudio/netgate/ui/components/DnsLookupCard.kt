@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -10,6 +13,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,10 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -61,7 +63,9 @@ import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.auroraConicRim
 
@@ -106,8 +110,8 @@ fun DnsLookupCard(
             .testTag("dns_lookup_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Header
             Row(
@@ -121,7 +125,7 @@ fun DnsLookupCard(
                         accentGlow = accent
                     ) {
                         AuroraAnimatedIcon(
-                            imageVector = AuroraBubbleIcons.SearchGlass,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                             contentDescription = null,
                             tint = accent,
                             animate = state.isRunning,
@@ -137,10 +141,54 @@ fun DnsLookupCard(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
+                            val lookupPolicy = LocalAnimationPolicy.current
+                            val lookupProgress = rememberLifecycleMotionProgress(
+                                active = lookupPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (state.isRunning) 1000 else 3000,
+                                label = "dns_lookup_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.72f
+                                if (state.isRunning) {
+                                    // query travelling toward server
+                                    val travel = lookupProgress
+                                    val x = size.width * (0.15f + 0.7f * travel)
+                                    drawCircle(
+                                        color = accent.copy(alpha = 0.9f),
+                                        radius = 2.5.dp.toPx(),
+                                        center = Offset(x, center.y)
+                                    )
+                                    // response pulse returning
+                                    val pulseX = size.width * (0.85f - 0.7f * travel)
+                                    drawCircle(
+                                        color = accent.copy(alpha = 0.45f),
+                                        radius = 2.dp.toPx(),
+                                        center = Offset(pulseX, center.y)
+                                    )
+                                } else if (state.result != null) {
+                                    val pulse = 0.25f + 0.15f * kotlin.math.sin(lookupProgress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = accent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.6f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                } else {
+                                    val pulse = 0.18f + 0.10f * kotlin.math.sin(lookupProgress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = accent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.55f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                                 contentDescription = null,
-                                tint = accent,
+                iconSize = 20.dp,
+                                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -183,12 +231,13 @@ fun DnsLookupCard(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Dns,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                         contentDescription = null,
-                        tint = if (isInputFocused) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
+                iconSize = 17.dp,
+                        primaryColor = if (isInputFocused) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), secondaryColor = if (isInputFocused) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f).copy(alpha = 0.5f),
                         modifier = Modifier.size(17.dp)
                     )
                     Box(
@@ -227,10 +276,11 @@ fun DnsLookupCard(
                             onClick = { viewModel.onHostChanged("") },
                             modifier = Modifier.size(24.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                 contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -249,8 +299,8 @@ fun DnsLookupCard(
 
             // Record type chips styled as clean frosted pills
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 DnsLookupType.entries.forEach { type ->
@@ -301,7 +351,7 @@ fun DnsLookupCard(
             // Action Row: Themed CTA button + status info
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val buttonFg = if (accent.luminance() > 0.5f) Color(0xFF04131B) else Color.White
@@ -365,8 +415,8 @@ private fun DnsLookupResultBody(result: DnsLookupResult, onRetry: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = "${result.resolver} • ${result.transport}",

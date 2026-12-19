@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,13 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -69,10 +65,11 @@ fun ImportRulesDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.FileUpload,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_upload),
                     contentDescription = null,
-                    tint = EmeraldPrimary,
+                iconSize = 22.dp,
+                    primaryColor = EmeraldPrimary, secondaryColor = EmeraldPrimary.copy(alpha = 0.5f),
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -162,10 +159,11 @@ fun ExportRulesDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_download),
                     contentDescription = null,
-                    tint = WifiAccent,
+                iconSize = 22.dp,
+                    primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -192,7 +190,7 @@ fun ExportRulesDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp)
+                                .padding(8.dp)
                                 .verticalScroll(rememberScrollState())
                                 .semantics { contentDescription = "Selectable exported rules text" }
                         ) {
@@ -219,7 +217,7 @@ fun ExportRulesDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = WifiAccent),
                 modifier = Modifier.testTag("export_rules_copy_button")
             ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Copy Rules")
             }
@@ -248,10 +246,11 @@ fun BackupAndRestoreRulesDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.SettingsBackupRestore,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                     contentDescription = null,
-                    tint = EmeraldPrimary,
+                iconSize = 22.dp,
+                    primaryColor = EmeraldPrimary, secondaryColor = EmeraldPrimary.copy(alpha = 0.5f),
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -265,19 +264,19 @@ fun BackupAndRestoreRulesDialog(
                         GlassTabItem(
                             label = "Backup",
                             testTag = "backup_restore_tab_backup",
-                            activeIcon = Icons.Rounded.Download,
-                            inactiveIcon = Icons.Outlined.Download
+                            activeIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_download),
+                            inactiveIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_download)
                         ),
                         GlassTabItem(
                             label = "Restore",
                             testTag = "backup_restore_tab_restore",
-                            activeIcon = Icons.Rounded.Restore,
-                            inactiveIcon = Icons.Rounded.Restore
+                            activeIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
+                            inactiveIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh)
                         )
                     ),
                     selectedIndex = selectedTab,
                     onSelect = { selectedTab = it },
-                    variant = GlassTabVariant.TOP_SEGMENTED
+                    variant = GlassTabVariant.CHIP
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -300,7 +299,7 @@ fun BackupAndRestoreRulesDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(10.dp)
+                                    .padding(6.dp)
                                     .verticalScroll(rememberScrollState())
                                     .semantics { contentDescription = "Selectable backup JSON text" }
                             ) {
@@ -346,7 +345,7 @@ fun BackupAndRestoreRulesDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.testTag("copy_backup_json_button")
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Copy Backup")
                 }
@@ -362,7 +361,7 @@ fun BackupAndRestoreRulesDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.testTag("restore_backup_confirm_button")
                 ) {
-                    Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Restore Backup")
                 }

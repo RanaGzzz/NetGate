@@ -38,6 +38,7 @@ import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.service.NetGateVpnService
+import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.service.NetworkMonitorService
 import com.aistudio.netgate.service.SystemNetworkMonitor
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
@@ -210,6 +211,7 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(appPreferences.isFirewallEnabled) {
                     if (appPreferences.isFirewallEnabled &&
                         !NetGateVpnService.runtimeState.value.isServiceRunning &&
+                        !VpnGuardManager.runtimeState.value.isConnectedOrConnecting &&
                         VpnService.prepare(this@MainActivity) == null
                     ) {
                         NetGateVpnService.startOrReload(this@MainActivity)
