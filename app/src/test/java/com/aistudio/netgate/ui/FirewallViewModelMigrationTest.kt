@@ -52,7 +52,14 @@ class FirewallViewModelMigrationTest {
         val vm = FirewallViewModel(app)
         await(vm.migrateLegacyVpnGateProfiles())
 
-        val newId = prefs.getString("selected_profile_id", null)
+        // The ViewModel also starts migration from init; wait for its continuation to persist.
+        var newId = prefs.getString("selected_profile_id", null)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (newId == oldId && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5L)
+            newId = prefs.getString("selected_profile_id", null)
+        }
         assertTrue("selected=$newId", newId != null)
         assertTrue("selected=$newId old=$oldId", newId != oldId)
         assertTrue(newId!!.startsWith("vpngate_"))
