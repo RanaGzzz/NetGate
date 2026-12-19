@@ -1,6 +1,7 @@
 package com.aistudio.netgate.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,17 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,9 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +52,9 @@ import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -87,7 +89,7 @@ fun HotspotSecurityCard(
             .fillMaxWidth()
             .testTag("hotspot_security_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -105,10 +107,46 @@ fun HotspotSecurityCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
+                            val requireApproval = advanced.hotspotRequireApproval
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (requireApproval) 1700 else 2600,
+                                label = "hotspot_security_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.62f
+                                // shield inspection ring
+                                val ringPhase = progress
+                                val ringRadius = radius * (0.5f + 0.5f * ringPhase)
+                                val ringAlpha = (1f - ringPhase).coerceIn(0f, 1f) * 0.45f
+                                if (ringAlpha > 0f) {
+                                    drawCircle(
+                                        color = headerAccent.copy(alpha = ringAlpha),
+                                        radius = ringRadius,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                }
+                                // deflection indicator only when approval (protection) enabled
+                                if (requireApproval) {
+                                    val deflectionPhase = (progress * 2f) % 1f
+                                    val dx = center.x + radius * 0.5f * kotlin.math.cos(deflectionPhase * 2f * kotlin.math.PI).toFloat()
+                                    val dy = center.y + radius * 0.5f * kotlin.math.sin(deflectionPhase * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = WarningAmber.copy(alpha = 0.7f),
+                                        radius = 2.2.dp.toPx(),
+                                        center = Offset(dx, dy)
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                                 contentDescription = null,
-                                tint = headerAccent,
+                                primaryColor = headerAccent,
+                                secondaryColor = headerAccent.copy(alpha = 0.5f),
+                                iconSize = 20.dp,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -170,7 +208,7 @@ fun HotspotSecurityCard(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 BentoSecurityToggleRow(
-                    icon = Icons.Rounded.WifiTethering,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                     title = "Share VPN Tunnel",
                     subtitle = if (hotspotState.isNetGateVpnActive) {
                         "Tethered traffic exits through NetGate VPN"
@@ -184,7 +222,7 @@ fun HotspotSecurityCard(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 BentoSecurityToggleRow(
-                    icon = Icons.Rounded.Devices,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                     title = "New-Device Approval",
                     subtitle = "Hold unknown devices until you allow them",
                     accent = if (advanced.hotspotRequireApproval) WarningAmber else DataAccent,
@@ -197,7 +235,7 @@ fun HotspotSecurityCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     QrCodeCard(
                         title = "Quick setup QR",
@@ -216,10 +254,10 @@ fun HotspotSecurityCard(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         BentoSecurityToggleRow(
-                            icon = Icons.Rounded.WifiTethering,
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                             title = "Share VPN Tunnel",
                             subtitle = if (hotspotState.isNetGateVpnActive) {
                                 "Exit via active VPN Hub"
@@ -234,7 +272,7 @@ fun HotspotSecurityCard(
                             modifier = Modifier.weight(1f)
                         )
                         BentoSecurityToggleRow(
-                            icon = Icons.Rounded.Devices,
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                             title = "New-Device Approval",
                             subtitle = if (advanced.hotspotRequireApproval) {
                                 "Hold unknown joins"
@@ -299,7 +337,7 @@ fun HotspotSecurityCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             if (hotspotState.clients.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     hotspotState.clients.forEach { client ->
                         HotspotClientRuleRow(
                             client = client,
@@ -323,10 +361,12 @@ fun HotspotSecurityCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                             contentDescription = null,
-                            tint = WifiAccent,
+                            primaryColor = WifiAccent,
+                            secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                            iconSize = 16.dp,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -382,10 +422,12 @@ private fun BentoSecurityToggleRow(
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            IconsaxTwoToneIcon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = accent,
+                                primaryColor = accent,
+                                secondaryColor = accent.copy(alpha = 0.5f),
+                                iconSize = 22.dp,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -435,10 +477,12 @@ private fun BentoSecurityToggleRow(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            IconsaxTwoToneIcon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = accent,
+                                primaryColor = accent,
+                                secondaryColor = accent.copy(alpha = 0.5f),
+                                iconSize = 22.dp,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -504,7 +548,7 @@ private fun HotspotClientRuleRow(
         border = BorderStroke(1.dp, borderTint),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

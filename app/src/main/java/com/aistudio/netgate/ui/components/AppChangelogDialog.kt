@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import android.content.Intent
 import android.net.Uri
@@ -18,12 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -104,10 +101,11 @@ fun AppChangelogSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -131,13 +129,13 @@ fun AppChangelogSheet(
                         onCopiedChangelog("Copied changelog to clipboard")
                     },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("changelog_copy_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                         contentDescription = "Copy changelog",
                         modifier = Modifier.size(16.dp)
                     )
@@ -150,7 +148,7 @@ fun AppChangelogSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 FilledTonalButton(
                     onClick = onCheckUpdates,
@@ -161,7 +159,7 @@ fun AppChangelogSheet(
                         .testTag("changelog_refresh_releases_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -182,7 +180,7 @@ fun AppChangelogSheet(
                             .testTag("changelog_open_latest_release_button")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                             contentDescription = "Open GitHub release",
                             modifier = Modifier.size(18.dp)
                         )
@@ -195,7 +193,7 @@ fun AppChangelogSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
@@ -228,7 +226,7 @@ private fun ChangelogVersionCard(
         borderAccent = if (entry.isRemoteLive) EmeraldPrimary.copy(alpha = 0.45f) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -237,7 +235,7 @@ private fun ChangelogVersionCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = entry.versionLabel,
@@ -269,12 +267,12 @@ private fun ChangelogVersionCard(
                 entry.releaseUrl?.let { url ->
                     OutlinedButton(
                         onClick = { onOpenReleaseUrl(url) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NewReleases,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_notification),
                             contentDescription = "Open release ${entry.versionLabel}",
                             modifier = Modifier.size(16.dp)
                         )

@@ -20,10 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -109,7 +108,7 @@ fun DnsProtectionContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Left Column: Active Hero Card, Leak Audit, and Domain Lookup
                 Column(
@@ -117,7 +116,7 @@ fun DnsProtectionContent(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     DnsBentoHeroCard(
                         dnsCheckState = dnsCheckState,
@@ -148,7 +147,7 @@ fun DnsProtectionContent(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     DnsResolverComparisonCard(
                         preferences = preferences,
@@ -190,7 +189,7 @@ fun DnsProtectionContent(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
                         .padding(top = 8.dp, bottom = portraitBottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // 1. Bento DNS Hero Card with live waveform and Connected DNS check button
                     DnsBentoHeroCard(
@@ -309,14 +308,16 @@ internal fun LeakCheckRow(item: DnsLeakCheckItem) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.Top
         ) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = when (item.status) {
-                    DnsLeakCheckStatus.PASS -> Icons.Rounded.CheckCircle
-                    DnsLeakCheckStatus.WARN -> Icons.Rounded.WarningAmber
-                    DnsLeakCheckStatus.FAIL -> Icons.Rounded.ErrorOutline
+                    DnsLeakCheckStatus.PASS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
+                    DnsLeakCheckStatus.WARN -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+                    DnsLeakCheckStatus.FAIL -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger)
                 },
                 contentDescription = item.status.name,
-                tint = itemAccent,
+                primaryColor = itemAccent,
+                secondaryColor = itemAccent.copy(alpha = 0.5f),
+                iconSize = 18.dp,
                 modifier = Modifier
                     .padding(top = 2.dp)
                     .size(18.dp)

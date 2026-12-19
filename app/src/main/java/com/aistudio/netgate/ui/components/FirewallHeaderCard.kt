@@ -5,6 +5,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.drawWithCache
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
@@ -25,16 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SignalCellularOff
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiLock
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,11 +40,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -58,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -66,12 +63,19 @@ import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.ConnectionDetails
+import com.aistudio.netgate.data.model.VpnGuardConnectionState
+import com.aistudio.netgate.data.model.VpnGuardRuntimeState
+import com.aistudio.netgate.data.model.VpnGuardUiState
 import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.formatSpeedBytesPerSec
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.BuildConfig
+import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import androidx.compose.runtime.LaunchedEffect
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.AuroraAmberGlow
 import com.aistudio.netgate.ui.theme.AuroraAmberSoft
@@ -86,6 +90,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalBlurEngineConfig
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
@@ -94,6 +99,10 @@ import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.ProtectionVisualColors
+import com.aistudio.netgate.ui.theme.ProtectionVisualState
+import com.aistudio.netgate.ui.theme.rememberFirewallStatusTransition
+import com.aistudio.netgate.ui.theme.resolveFirewallVisualState
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.auroraConicRim
@@ -150,25 +159,66 @@ fun FirewallHeaderCard(
     val motionSpec = LocalExpressiveMotion.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
     val primaryColor = MaterialTheme.colorScheme.primary
+
+    val collectedVpnGuardRuntimeState by VpnGuardManager.runtimeState.collectAsStateWithLifecycle()
+    val effectiveIsVpnGuardActive = isVpnGuardActive ||
+        collectedVpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTED
+    val firewallVisualState = resolveFirewallVisualState(
+        isFirewallEnabled = isFirewallEnabled,
+        isServiceRunning = isFirewallActive || isKillSwitchActive,
+        isFirewallActive = isFirewallActive,
+        isVpnActive = effectiveIsVpnGuardActive,
+        isKillSwitchActive = isKillSwitchActive,
+    )
+    LaunchedEffect(firewallVisualState, isFirewallEnabled, collectedVpnGuardRuntimeState.connectionState) {
+        AppLogCollector.info(
+            tag = "FirewallCard",
+            title = "Firewall card state",
+            message = "enabled=$isFirewallEnabled vpn=${collectedVpnGuardRuntimeState.connectionState} visual=$firewallVisualState"
+        )
+    }
+
+    val protectionColors = ProtectionVisualColors(
+        off = BlockedRed,
+        on = if (isAurora) AuroraTealAccent else EmeraldPrimary,
+        paused = WarningAmber
+    )
+    val protectionTransition = rememberFirewallStatusTransition(
+        state = firewallVisualState,
+        colors = protectionColors,
+        reduceMotion = reducedMotion,
+        priority = effectivePriority
+    )
+
+    val statusMotionDuration = when (firewallVisualState) {
+        ProtectionVisualState.OFF -> 6000
+        ProtectionVisualState.PAUSED -> 6000
+        ProtectionVisualState.ON -> 3000
+    }
+    val statusAnimating = animationPolicy.infiniteAnimationsEnabled
+    val statusProgress = rememberLifecycleMotionProgress(
+        active = statusAnimating,
+        durationMillis = statusMotionDuration,
+        initialPhase = 0.14f
+    )
+    val statusRotation = if (statusAnimating) statusProgress.value * 360f else 0f
+    val statusBreathAmplitude = when (firewallVisualState) {
+        ProtectionVisualState.OFF -> 0.035f
+        ProtectionVisualState.PAUSED -> 0.035f
+        ProtectionVisualState.ON -> 0.08f
+    }
+    val statusBreath = if (statusAnimating) {
+        1f + statusBreathAmplitude * kotlin.math.sin(statusProgress.value * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
     // The card follows the same theme rule as every other card: Cyber Slate / Liquid Glass show a hue
     // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
     // border. Status colour: green while the firewall is on, amber while it is paused.
     val isKillSwitchStatus = isKillSwitchActive && !isFirewallActive
-    val firewallStatusColor by animateColorAsState(
-        targetValue = when {
-            isFirewallActive -> if (isAurora) AuroraTealAccent else EmeraldPrimary
-            isKillSwitchStatus -> WarningAmber
-            else -> WarningAmber
-        },
-        animationSpec = MotionTokens.emphasisSpring(
-            priority = effectivePriority,
-            damping = 0.85f,
-            stiffness = Spring.StiffnessMediumLow,
-            isReducedMotion = reducedMotion
-        ),
-        label = "firewallStatusAccent"
-    )
+    val firewallStatusColor = protectionTransition.color
 
     val panelBorderBrush = Brush.linearGradient(
         colors = listOf(
@@ -220,7 +270,7 @@ fun FirewallHeaderCard(
                         isReducedMotion = reducedMotion
                     )
                 )
-                .padding(16.dp)
+                .padding(12.dp)
         ) {
             // 1. Header: Shield + Firewall Active + Blocked Apps + Master Switch
             Row(
@@ -232,10 +282,57 @@ fun FirewallHeaderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val statusColor = when {
-                        isFirewallActive -> if (isAurora) AuroraTealAccent else EmeraldPrimary
-                        isKillSwitchStatus -> WarningAmber
-                        else -> WarningAmber
+                    val statusColor = firewallStatusColor
+
+                    val firewallIconOn = firewallVisualState == ProtectionVisualState.ON
+                    val firewallIconPaused = firewallVisualState == ProtectionVisualState.PAUSED
+                    val firewallIconOff = firewallVisualState == ProtectionVisualState.OFF
+                    val firewallIconActive = firewallIconOn || firewallIconPaused
+                    val firewallIconAnimating = firewallIconActive || firewallIconOff
+                    val firewallOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    val firewallIconProgressOn = rememberLifecycleMotionProgress(
+                        active = firewallIconOn && statusAnimating,
+                        durationMillis = 1800,
+                        label = "firewall_shield_pulse_on"
+                    )
+                    val firewallIconProgressPaused = rememberLifecycleMotionProgress(
+                        active = firewallIconPaused && statusAnimating,
+                        durationMillis = 2800,
+                        label = "firewall_shield_pulse_paused"
+                    )
+                    val firewallIconProgressOff = rememberLifecycleMotionProgress(
+                        active = firewallIconOff && statusAnimating,
+                        durationMillis = 3600,
+                        label = "firewall_shield_pulse_off"
+                    )
+                    val firewallIconProgress = when {
+                        firewallIconOn -> firewallIconProgressOn.value
+                        firewallIconPaused -> firewallIconProgressPaused.value
+                        firewallIconOff -> firewallIconProgressOff.value
+                        else -> 0f
+                    }
+                    val firewallIconScale = when {
+                        firewallIconOn -> 1f + 0.04f * kotlin.math.sin(firewallIconProgress * 2f * Math.PI).toFloat()
+                        firewallIconPaused -> 1f + 0.02f * kotlin.math.sin(firewallIconProgress * 2f * Math.PI).toFloat()
+                        firewallIconOff -> 1f + 0.015f * kotlin.math.sin(firewallIconProgress * 2f * Math.PI).toFloat()
+                        else -> 1f
+                    }
+                    val firewallIconGlowBase by animateFloatAsState(
+                        targetValue = when {
+                            firewallIconOn -> 0.32f
+                            firewallIconPaused -> 0.24f
+                            firewallIconOff -> 0.18f
+                            else -> 0f
+                        },
+                        animationSpec = tween(durationMillis = 400),
+                        label = "firewall_shield_glow"
+                    )
+                    val firewallIconGlowAlpha = firewallIconGlowBase * if (firewallIconAnimating) {
+                        val mid = if (firewallIconOff) 0.62f else 0.72f
+                        val amp = if (firewallIconOff) 0.16f else 0.28f
+                        mid + amp * kotlin.math.sin(firewallIconProgress * 2f * Math.PI).toFloat()
+                    } else {
+                        1f
                     }
 
                     if (isAurora) {
@@ -247,32 +344,33 @@ fun FirewallHeaderCard(
                                 isKillSwitchStatus -> WarningAmber
                                 else -> WarningAmber
                             },
-                            accentGlow = when {
-                                isFirewallActive -> AuroraTealAccent
-                                isKillSwitchStatus -> WarningAmber
-                                else -> WarningAmber
+                            accentGlow = if (firewallVisualState == ProtectionVisualState.ON) {
+                                AuroraTealAccent
+                            } else {
+                                WarningAmber
                             }
                         ) {
                             AuroraAnimatedIcon(
                                 imageVector = when {
-                                    isFirewallActive -> AuroraBubbleIcons.ShieldCheck
-                                    isKillSwitchStatus -> AuroraBubbleIcons.Firewall
-                                    else -> AuroraBubbleIcons.Firewall
+                                    isKillSwitchStatus -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
+                                    firewallVisualState == ProtectionVisualState.ON -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
+                                    firewallVisualState == ProtectionVisualState.PAUSED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
+                                    else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
                                 },
                                 contentDescription = when {
-                                    isFirewallActive -> stringResource(R.string.firewall_header_status_active)
                                     isKillSwitchStatus -> stringResource(R.string.firewall_header_status_kill_switch)
-                                    else -> stringResource(R.string.firewall_header_status_paused)
+                                    firewallVisualState == ProtectionVisualState.PAUSED -> stringResource(R.string.firewall_header_status_paused)
+                                    firewallVisualState == ProtectionVisualState.ON -> stringResource(R.string.firewall_header_status_active)
+                                    else -> stringResource(R.string.firewall_header_status_off)
                                 },
                                 tint = when {
-                                    isFirewallActive -> if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-                                    isKillSwitchStatus -> WarningAmber
+                                    firewallVisualState == ProtectionVisualState.ON -> if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
                                     else -> WarningAmber
                                 },
                                 size = 25.dp,
                                 animate = true,
                                 pulseHalo = false,
-                                scaleAmplitude = if (isFirewallActive) 0.06f else 0.03f
+                                scaleAmplitude = if (firewallVisualState == ProtectionVisualState.ON) 0.06f else 0.03f
                             )
                         }
                     } else {
@@ -282,11 +380,12 @@ fun FirewallHeaderCard(
                             border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
                             modifier = Modifier
                                 .size(44.dp)
+                                .testTag("firewall_status_circle")
                                 .glassGlow(
                                     color = statusColor,
                                     enabled = blurConfig.style != BlurEngineStyle.OFF,
                                     shape = CircleShape,
-                                    intensity = if (isFirewallActive) 0.85f else 0.50f,
+                                    intensity = if (firewallVisualState == ProtectionVisualState.ON) 0.85f else 0.50f,
                                     blurRadius = 10.dp
                                 )
                                 .drawWithCache {
@@ -295,17 +394,17 @@ fun FirewallHeaderCard(
                                     val topLeft = Offset(-pad, -pad)
                                     val ringBrush = Brush.sweepGradient(
                                         colors = listOf(
-                                            statusColor.copy(alpha = if (isFirewallActive) 0.90f else 0.75f),
+                                            statusColor.copy(alpha = if (firewallVisualState == ProtectionVisualState.ON) 0.90f else 0.75f),
                                             statusColor.copy(alpha = 0.35f),
                                             Color.Transparent
                                         )
                                     )
-                                    val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                                    val sweep = if (isFirewallActive) 125f else 95f
+                                    val stroke = Stroke(width = 2.dp.toPx() * statusBreath, cap = StrokeCap.Round)
+                                    val sweep = if (firewallVisualState == ProtectionVisualState.ON) 125f else 95f
                                     onDrawBehind {
                                         drawArc(
                                             brush = ringBrush,
-                                            startAngle = 90f,
+                                            startAngle = 90f + statusRotation,
                                             sweepAngle = sweep,
                                             useCenter = false,
                                             topLeft = topLeft,
@@ -316,19 +415,63 @@ fun FirewallHeaderCard(
                                 }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
+                                IconsaxTwoToneIcon(
                                     imageVector = when {
-                                        isFirewallActive -> Icons.Rounded.GppGood
-                                        isKillSwitchStatus -> Icons.Rounded.Block
-                                        else -> Icons.Rounded.Shield
+                                        isKillSwitchStatus -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+                                        firewallVisualState == ProtectionVisualState.PAUSED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_slash)
+                                        firewallVisualState == ProtectionVisualState.ON -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
+                                        else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
                                     },
                                     contentDescription = when {
-                                        isFirewallActive -> stringResource(R.string.firewall_header_status_active)
                                         isKillSwitchStatus -> stringResource(R.string.firewall_header_status_kill_switch)
-                                        else -> stringResource(R.string.firewall_header_status_paused)
+                                        firewallVisualState == ProtectionVisualState.PAUSED -> stringResource(R.string.firewall_header_status_paused)
+                                        firewallVisualState == ProtectionVisualState.ON -> stringResource(R.string.firewall_header_status_active)
+                                        else -> stringResource(R.string.firewall_header_status_off)
                                     },
-                                    tint = statusColor,
-                                    modifier = Modifier.size(22.dp)
+                                    primaryColor = statusColor,
+                                    secondaryColor = statusColor.copy(alpha = 0.5f),
+                                    iconSize = 24.dp,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = firewallIconScale
+                                            scaleY = firewallIconScale
+                                        }
+                                        .drawWithContent {
+                                            val firewallGlowColor = if (firewallIconOff) firewallOffNeutralColor else statusColor
+                                            if (firewallIconGlowAlpha > 0f) {
+                                                drawCircle(
+                                                    color = firewallGlowColor.copy(alpha = firewallIconGlowAlpha.coerceIn(0f, 1f)),
+                                                    radius = size.minDimension / 2f * 1.18f
+                                                )
+                                            }
+                                            // Protective shield ripple: an expanding ring that fades out.
+                                            val firewallRippleColor = if (firewallIconOff) firewallOffNeutralColor else statusColor
+                                            val firewallRippleAlphaBase = if (firewallIconOff) 0.18f else if (firewallIconPaused) 0.22f else 0.30f
+                                            val firewallRippleAlpha = (1f - firewallIconProgress).coerceIn(0f, 1f) * firewallRippleAlphaBase
+                                            if (firewallRippleAlpha > 0f) {
+                                                drawCircle(
+                                                    color = firewallRippleColor.copy(alpha = firewallRippleAlpha),
+                                                    radius = size.minDimension / 2f * (0.7f + 0.7f * firewallIconProgress),
+                                                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                                                )
+                                            }
+                                            drawContent()
+                                            // Scanning beam travelling across the shield.
+                                            val firewallBeamAlphaBase = if (firewallIconOff) 0.18f else if (firewallIconPaused) 0.22f else 0.32f
+                                            val bandWidth = size.width * 0.34f
+                                            val x = firewallIconProgress * (size.width + bandWidth) - bandWidth
+                                            val highlightAlpha = (kotlin.math.sin(firewallIconProgress * Math.PI).toFloat())
+                                                .coerceIn(0f, 1f) * firewallBeamAlphaBase
+                                            if (highlightAlpha > 0f) {
+                                                val beamColor = if (firewallIconOff) firewallOffNeutralColor else Color.White
+                                                drawRect(
+                                                    color = beamColor.copy(alpha = highlightAlpha),
+                                                    topLeft = Offset(x, 0f),
+                                                    size = Size(bandWidth, size.height)
+                                                )
+                                            }
+                                        }
                                 )
                             }
                         }
@@ -339,16 +482,17 @@ fun FirewallHeaderCard(
                     Column {
                         Text(
                             text = when {
-                                isFirewallActive -> stringResource(R.string.firewall_header_active_title)
                                 isKillSwitchStatus -> stringResource(R.string.firewall_header_kill_switch_title)
-                                else -> stringResource(R.string.firewall_header_paused_title)
+                                firewallVisualState == ProtectionVisualState.PAUSED -> stringResource(R.string.firewall_header_paused_title)
+                                firewallVisualState == ProtectionVisualState.ON -> stringResource(R.string.firewall_header_active_title)
+                                else -> stringResource(R.string.firewall_header_off_title)
                             },
                             style = if (isAurora) {
                                 MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                             } else {
                                 MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                             },
-                            color = if (isAurora && isFirewallActive) {
+                            color = if (isAurora && firewallVisualState == ProtectionVisualState.ON) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
                                 statusColor
@@ -388,7 +532,7 @@ fun FirewallHeaderCard(
                 val haptics = LocalNetGateHaptics.current
                 val masterSwitchLabel = stringResource(R.string.cd_master_firewall_switch)
                 NetGateSwitch(
-                    checked = isFirewallActive || (isKillSwitchStatus && isFirewallEnabled),
+                    checked = isFirewallEnabled || isKillSwitchStatus,
                     onCheckedChange = { next ->
                         haptics.perform(NetGateHapticCue.FIREWALL_POWER)
                         onToggleFirewall(next)
@@ -416,7 +560,7 @@ fun FirewallHeaderCard(
             val isDataOn = connectionDetails.isMobileDataEnabled || connectionDetails.isMobileDataConnected
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioStatusChip(
@@ -427,9 +571,9 @@ fun FirewallHeaderCard(
                     },
                     isOn = isWifiOn,
                     icon = when {
-                        isAurora -> AuroraBubbleIcons.Wifi
-                        isWifiOn -> Icons.Rounded.Wifi
-                        else -> Icons.Rounded.WifiOff
+                        isAurora -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
+                        isWifiOn -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
+                        else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi)
                     },
                     activeAccent = if (isAurora) AuroraTealAccent else primaryColor,
                     inactiveAccent = if (isAurora) AuroraCoralBlocked else BlockedRed,
@@ -446,9 +590,9 @@ fun FirewallHeaderCard(
                     },
                     isOn = isDataOn,
                     icon = when {
-                        isAurora -> AuroraBubbleIcons.MobileDataArrows
-                        isDataOn -> Icons.Rounded.SignalCellularAlt
-                        else -> Icons.Rounded.SignalCellularOff
+                        isAurora -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile)
+                        isDataOn -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile)
+                        else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile)
                     },
                     activeAccent = if (isAurora) AuroraTealAccent else primaryColor,
                     inactiveAccent = if (isAurora) AuroraCoralBlocked else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -463,7 +607,7 @@ fun FirewallHeaderCard(
             // 3. Three Stacked Metric Tiles (WI-FI OFF / DATA OFF / ADS BLK)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatMetricTile(
@@ -517,7 +661,7 @@ fun FirewallHeaderCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 QuickInfoPill(
@@ -581,14 +725,16 @@ fun FirewallHeaderCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
+                            IconsaxTwoToneIcon(
                                 imageVector = if (isGlobalWifiBlocked) {
-                                    Icons.Rounded.WifiLock
+                                    ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock)
                                 } else {
-                                    Icons.Rounded.WifiTethering
+                                    ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square)
                                 },
                                 contentDescription = null,
-                                tint = alertColor,
+                                primaryColor = alertColor,
+                                secondaryColor = alertColor.copy(alpha = 0.5f),
+                                iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -607,10 +753,11 @@ fun FirewallHeaderCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
                             contentDescription = stringResource(R.string.firewall_header_cd_open_hotspot),
-                            tint = alertColor,
+                iconSize = 16.dp,
+                            primaryColor = alertColor, secondaryColor = alertColor.copy(alpha = 0.5f),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -638,18 +785,24 @@ fun FirewallHeaderCard(
                     .testTag("header_vpn_guard_strip"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = if (isAurora) {
-                        AuroraBubbleIcons.Vpn
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
                     } else {
                         ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
                     },
                     contentDescription = stringResource(R.string.firewall_header_cd_open_vpn),
-                    tint = if (isAurora && isDark && vpnGuardAccentColor == null) {
+                iconSize = 16.dp,
+                    primaryColor = if (isAurora && isDark && vpnGuardAccentColor == null) {
                         Color(0xFFE6E8F4)
                     } else {
                         vpnAccent
                     },
+                    secondaryColor = (if (isAurora && isDark && vpnGuardAccentColor == null) {
+                        Color(0xFFE6E8F4)
+                    } else {
+                        vpnAccent
+                    }).copy(alpha = 0.5f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -671,14 +824,20 @@ fun FirewallHeaderCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
                     contentDescription = null,
-                    tint = if (isAurora && isDark && vpnGuardAccentColor == null) {
+                iconSize = 14.dp,
+                    primaryColor = if (isAurora && isDark && vpnGuardAccentColor == null) {
                         Color(0xFFE6E8F4)
                     } else {
                         vpnAccent
                     },
+                    secondaryColor = (if (isAurora && isDark && vpnGuardAccentColor == null) {
+                        Color(0xFFE6E8F4)
+                    } else {
+                        vpnAccent
+                    }).copy(alpha = 0.5f),
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -793,10 +952,12 @@ private fun RadioStatusChip(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = icon,
                         contentDescription = label,
-                        tint = if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        primaryColor = if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        secondaryColor = (if (isOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.5f),
+                        iconSize = 16.dp,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -825,10 +986,11 @@ private fun RadioStatusChip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (isOn) activeAccent else inactiveAccent,
+                iconSize = 16.dp,
+                    primaryColor = if (isOn) activeAccent else inactiveAccent, secondaryColor = if (isOn) activeAccent else inactiveAccent.copy(alpha = 0.5f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -991,10 +1153,11 @@ private fun QuickInfoPill(
             )
             if (showChevron) {
                 Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
                     contentDescription = null,
-                    tint = if (isAurora) textColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 14.dp,
+                    primaryColor = if (isAurora) textColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (isAurora) textColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(14.dp)
                 )
             }

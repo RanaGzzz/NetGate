@@ -1,6 +1,9 @@
 package com.aistudio.netgate.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -19,13 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,8 +57,11 @@ import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -84,6 +83,16 @@ internal fun DnsBentoHeroCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val reducedMotion = LocalReducedMotion.current
+    val dnsQuerying = dnsCheckState.isChecking
+    val dnsHasResponse = dnsCheckState.checkedAtMs > 0L || dnsCheckState.resolvedExitDnsIp != null
+    val dnsNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dnsIconProgress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (dnsQuerying) 1200 else 2600,
+        label = "dns_icon_orbit"
+    ).value
     var dnsServersExpanded by rememberSaveable { mutableStateOf(false) }
     val accent = when {
         dnsCheckState.errorMessage != null -> BlockedRed
@@ -112,7 +121,7 @@ internal fun DnsBentoHeroCard(
             )
             .testTag("active_dns_check_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header Row: Connected DNS Resolver title & encryption badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -130,7 +139,7 @@ internal fun DnsBentoHeroCard(
                             accentGlow = accent
                         ) {
                             AuroraAnimatedIcon(
-                                imageVector = if (dnsCheckState.isEncrypted) AuroraBubbleIcons.ShieldCheck else AuroraBubbleIcons.Dns,
+                                imageVector = if (dnsCheckState.isEncrypted) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                                 contentDescription = null,
                                 tint = accent,
                                 animate = dnsCheckState.isEncrypted,
@@ -146,10 +155,48 @@ internal fun DnsBentoHeroCard(
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (dnsCheckState.isEncrypted) Icons.Rounded.Shield else Icons.Rounded.Dns,
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                    val radius = (size.minDimension / 2f) - 3.dp.toPx()
+                                    val orbitColor = if (dnsQuerying) accent else dnsNeutralColor
+                                    // Orbit ring
+                                    drawCircle(
+                                        color = orbitColor.copy(alpha = 0.16f),
+                                        radius = radius,
+                                        center = center,
+                                        style = Stroke(width = 1.dp.toPx())
+                                    )
+                                    // Query indicator travelling around the globe
+                                    val angle = dnsIconProgress * 2f * kotlin.math.PI
+                                    val dotX = center.x + radius * kotlin.math.cos(angle).toFloat()
+                                    val dotY = center.y + radius * kotlin.math.sin(angle).toFloat()
+                                    val dotAlpha = if (dnsQuerying) 0.95f else 0.55f
+                                    drawCircle(
+                                        color = orbitColor.copy(alpha = dotAlpha),
+                                        radius = 2.6.dp.toPx(),
+                                        center = Offset(dotX, dotY)
+                                    )
+                                    // Separate response pulse
+                                    if (dnsHasResponse) {
+                                        val pulsePhase = (dnsIconProgress * 1.3f) % 1f
+                                        val pulseRadius = radius * (0.25f + 0.75f * pulsePhase)
+                                        val pulseAlpha = (1f - pulsePhase).coerceIn(0f, 1f) * 0.38f
+                                        if (pulseAlpha > 0f) {
+                                            drawCircle(
+                                                color = EmeraldPrimary.copy(alpha = pulseAlpha),
+                                                radius = pulseRadius,
+                                                center = center,
+                                                style = Stroke(width = 1.6.dp.toPx())
+                                            )
+                                        }
+                                    }
+                                }
+                                IconsaxTwoToneIcon(
+                                    imageVector = if (dnsCheckState.isEncrypted) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                                     contentDescription = null,
-                                    tint = accent,
+                                    primaryColor = accent,
+                                    secondaryColor = accent.copy(alpha = 0.5f),
+                                    iconSize = 22.dp,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -191,7 +238,7 @@ internal fun DnsBentoHeroCard(
             // Bento Split: Left Live Latency Waveform, Right Stacked Telemetry & DoH Switch
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // Left Tile: Live Query Latency Waveform Canvas
                 Surface(
@@ -205,7 +252,7 @@ internal fun DnsBentoHeroCard(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp)
+                            .padding(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -249,7 +296,7 @@ internal fun DnsBentoHeroCard(
                 // Right Tile: Stacked Telemetry & DoH switch
                 Column(
                     modifier = Modifier.weight(0.95f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Connected Resolver summary pill
                     Surface(
@@ -336,7 +383,7 @@ internal fun DnsBentoHeroCard(
                         .fillMaxWidth()
                         .testTag("live_verified_exit_resolver_box")
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.padding(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -347,10 +394,12 @@ internal fun DnsBentoHeroCard(
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = EmeraldPrimary
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                                 contentDescription = null,
-                                tint = EmeraldPrimary,
+                                primaryColor = EmeraldPrimary,
+                                secondaryColor = EmeraldPrimary.copy(alpha = 0.5f),
+                                iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -388,7 +437,7 @@ internal fun DnsBentoHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 val transportValue = dnsCheckState.transportLabel.ifBlank {
                     if (preferences.useDohUpstream) "DoH (RFC 8484)" else "UDP/53"
@@ -458,17 +507,18 @@ internal fun DnsBentoHeroCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(
-                            imageVector = if (dnsServersExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        IconsaxTwoToneIcon(
+                            imageVector = if (dnsServersExpanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                             contentDescription = if (dnsServersExpanded) "Collapse DNS servers" else "Expand DNS servers",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                     }
                 }
                 AnimatedVisibility(visible = dnsServersExpanded) {
                     Column(
                         modifier = Modifier.padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         dnsCheckState.systemDnsServers.forEach { server ->
                             DnsServerIdentityRow(server = server)
@@ -499,9 +549,12 @@ internal fun DnsBentoHeroCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Checking Connected DNS…")
                 } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Dns,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                         contentDescription = null,
+                        primaryColor = MaterialTheme.colorScheme.onSurface,
+                        secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        iconSize = 18.dp,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))

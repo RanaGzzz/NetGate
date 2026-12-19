@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -23,19 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -52,7 +42,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -70,9 +64,11 @@ import com.aistudio.netgate.service.DnsPacketFilter
 import com.aistudio.netgate.ui.DataUsageUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 
 @Composable
 fun SitesAndRegionsContent(
@@ -112,7 +108,7 @@ fun SitesAndRegionsContent(
                 top = 6.dp,
                 bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "monitor_banner") {
                 SiteMonitorBannerCard(
@@ -131,25 +127,25 @@ fun SitesAndRegionsContent(
             item(key = "feed_mode_toggle") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassTabs(
                         items = listOf(
                             GlassTabItem(
                                 label = "Live (${state.liveConnections.size})",
-                                activeIcon = Icons.Rounded.RadioButtonChecked,
+                                activeIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_radio),
                                 testTag = "sites_feed_live_button"
                             ),
                             GlassTabItem(
                                 label = "Room History (${state.historicalConnections.size})",
-                                activeIcon = Icons.Rounded.History,
+                                activeIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
                                 testTag = "sites_feed_history_button"
                             )
                         ),
                         selectedIndex = if (state.showLiveSitesFeed) 0 else 1,
                         onSelect = { index -> onSetShowLiveFeed(index == 0) },
-                        variant = GlassTabVariant.TOP_SEGMENTED,
+                        variant = GlassTabVariant.CHIP,
                         forceEqualWidth = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -172,12 +168,13 @@ fun SitesAndRegionsContent(
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(12.dp)
+                            modifier = Modifier.padding(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteSweep,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                                 contentDescription = "Clear site connection history",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 20.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -196,11 +193,36 @@ fun SitesAndRegionsContent(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
+                        val siteSearchPolicy = LocalAnimationPolicy.current
+                        val siteSearchProgress = rememberLifecycleMotionProgress(
+                            active = siteSearchPolicy.infiniteAnimationsEnabled,
+                            durationMillis = 2200,
+                            label = "sites_search_icon"
+                        ).value
+                        val siteSearchAccent = MaterialTheme.colorScheme.primary
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                iconSize = 20.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .drawWithContent {
+                                    if (state.siteSearchQuery.isNotEmpty()) {
+                                        // Active search: a small scan marker moves along the lens edge.
+                                        val angle = (siteSearchProgress * 2f * Math.PI).toFloat()
+                                        val r = size.minDimension * 0.45f
+                                        drawCircle(
+                                            color = siteSearchAccent.copy(alpha = 0.85f),
+                                            radius = 1.5.dp.toPx(),
+                                            center = Offset(
+                                                size.width / 2f + r * kotlin.math.cos(angle),
+                                                size.height / 2f + r * kotlin.math.sin(angle)
+                                            )
+                                        )
+                                    }
+                                    drawContent()
+                                }
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Box(modifier = Modifier.weight(1f)) {
@@ -232,7 +254,7 @@ fun SitesAndRegionsContent(
                                     .testTag("sites_search_clear_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                     contentDescription = "Clear site search",
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -325,7 +347,7 @@ private fun SiteMonitorBannerCard(
         },
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -335,11 +357,54 @@ private fun SiteMonitorBannerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
+                    val monitorIconAccent = if (isFirewallActive && isDeepMonitorEnabled) EmeraldPrimary else MaterialTheme.colorScheme.primary
+                    val monitorPolicy = LocalAnimationPolicy.current
+                    val monitorActive = isFirewallActive && isDeepMonitorEnabled
+                    val monitorProgress = rememberLifecycleMotionProgress(
+                        active = monitorPolicy.infiniteAnimationsEnabled,
+                        durationMillis = if (monitorActive) 1900 else 3800,
+                        label = "site_telemetry_globe_icon"
+                    ).value
+                    val monitorNeutral = MaterialTheme.colorScheme.onSurfaceVariant
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                         contentDescription = null,
-                        tint = if (isFirewallActive && isDeepMonitorEnabled) EmeraldPrimary else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                iconSize = 22.dp,
+                        primaryColor = monitorIconAccent, secondaryColor = monitorIconAccent.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(22.dp)
+                            .drawWithContent {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension * 0.72f
+                                if (monitorActive) {
+                                    // Live capture: endpoint dots orbit the globe along its latitude line.
+                                    val angle = (monitorProgress * 2f * Math.PI).toFloat()
+                                    val count = (sitesCount.coerceAtLeast(1)).coerceAtMost(3)
+                                    for (i in 0 until count) {
+                                        val a = angle + i * (2f * Math.PI.toFloat() / count)
+                                        drawCircle(
+                                            color = monitorIconAccent.copy(alpha = 0.85f),
+                                            radius = 1.7.dp.toPx(),
+                                            center = Offset(
+                                                center.x + radius * kotlin.math.cos(a),
+                                                center.y + radius * 0.40f * kotlin.math.sin(a)
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    // Capture inactive: neutral dot drifts slowly around the globe.
+                                    val angle = (monitorProgress * 2f * Math.PI).toFloat()
+                                    drawCircle(
+                                        color = monitorNeutral.copy(alpha = 0.45f),
+                                        radius = 1.4.dp.toPx(),
+                                        center = Offset(
+                                            center.x + radius * kotlin.math.cos(angle),
+                                            center.y + radius * kotlin.math.sin(angle)
+                                        )
+                                    )
+                                }
+                                drawContent()
+                            }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
@@ -372,7 +437,7 @@ private fun SiteMonitorBannerCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 MiniStatChip(
                     label = "$sitesCount endpoints",
@@ -402,7 +467,7 @@ private fun SiteMonitorBannerCard(
                         .testTag("enable_monitor_vpn_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Shield,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -468,7 +533,7 @@ private fun CountryBreakdownSection(
         }
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(
@@ -495,7 +560,7 @@ private fun CountryBreakdownSection(
                         .clickable { onToggleCountry(summary.countryCode) }
                         .testTag("country_summary_${summary.countryCode.lowercase()}")
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.padding(8.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -596,7 +661,7 @@ private fun SiteConnectionCard(
             .fillMaxWidth()
             .testTag("site_connection_card_${record.domain}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -623,7 +688,7 @@ private fun SiteConnectionCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
@@ -712,10 +777,11 @@ private fun SiteConnectionCard(
                                         .clip(RoundedCornerShape(6.dp))
                                 )
                             } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Apps,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 15.dp,
+                                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
@@ -732,15 +798,36 @@ private fun SiteConnectionCard(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val siteFlowPolicy = LocalAnimationPolicy.current
+                    val siteFlowProgress = rememberLifecycleMotionProgress(
+                        active = siteFlowPolicy.infiniteAnimationsEnabled,
+                        durationMillis = 1600,
+                        label = "site_connection_direction_icons"
+                    ).value
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up),
                             contentDescription = "Sent",
-                            tint = WarningAmber,
-                            modifier = Modifier.size(13.dp)
+                iconSize = 13.dp,
+                            primaryColor = WarningAmber, secondaryColor = WarningAmber.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .size(13.dp)
+                                .drawWithContent {
+                                    if (record.bytesSent > 0L) {
+                                        // Sent traffic: arrow lifts upward and a trailing dot follows it.
+                                        val p = siteFlowProgress
+                                        val lift = (size.height * 0.22f) * kotlin.math.sin(p * 2f * Math.PI).toFloat()
+                                        drawCircle(
+                                            color = WarningAmber.copy(alpha = 0.55f),
+                                            radius = 1.2.dp.toPx(),
+                                            center = Offset(size.width * 0.5f, size.height * 0.92f + lift)
+                                        )
+                                    }
+                                    drawContent()
+                                }
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
@@ -750,11 +837,26 @@ private fun SiteConnectionCard(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                             contentDescription = "Received",
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(13.dp)
+                iconSize = 13.dp,
+                            primaryColor = EmeraldPrimary, secondaryColor = EmeraldPrimary.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .size(13.dp)
+                                .drawWithContent {
+                                    if (record.bytesReceived > 0L) {
+                                        // Received traffic: arrow sinks downward, opposite to Sent.
+                                        val p = siteFlowProgress
+                                        val drop = (size.height * 0.22f) * kotlin.math.sin(p * 2f * Math.PI).toFloat()
+                                        drawCircle(
+                                            color = EmeraldPrimary.copy(alpha = 0.55f),
+                                            radius = 1.2.dp.toPx(),
+                                            center = Offset(size.width * 0.5f, size.height * 0.08f - drop)
+                                        )
+                                    }
+                                    drawContent()
+                                }
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
@@ -797,7 +899,7 @@ private fun SiteConnectionCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     OutlinedButton(
                         onClick = { onQuickBlock(record.domain) },
@@ -810,7 +912,7 @@ private fun SiteConnectionCard(
                             .testTag("block_site_${record.domain}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Block,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -828,7 +930,7 @@ private fun SiteConnectionCard(
                             .testTag("allow_site_${record.domain}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -842,7 +944,7 @@ private fun SiteConnectionCard(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     OutlinedButton(
                         onClick = { onQuickBlockApp(record.appPackage) },
@@ -886,14 +988,55 @@ private fun EmptySitesPlaceholderCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Public,
+            val emptyPolicy = LocalAnimationPolicy.current
+            val listening = isFirewallActive && showLiveFeed && !hasAnyRawRecords
+            val emptyProgress = rememberLifecycleMotionProgress(
+                active = emptyPolicy.infiniteAnimationsEnabled,
+                durationMillis = if (listening) 1900 else 4200,
+                label = "empty_sites_globe_icon"
+            ).value
+            val emptyTint = MaterialTheme.colorScheme.onSurfaceVariant
+            val emptyListeningAccent = MaterialTheme.colorScheme.primary
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(40.dp)
+                iconSize = 40.dp,
+                primaryColor = emptyTint, secondaryColor = emptyTint.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .size(40.dp)
+                    .drawWithContent {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val r = size.minDimension * 0.66f
+                        val angle = (emptyProgress * 2f * Math.PI).toFloat()
+                        if (listening) {
+                            // Live listener active: two dim dots sweep the globe looking for endpoints.
+                            for (i in 0 until 2) {
+                                val a = angle + i * Math.PI.toFloat()
+                                drawCircle(
+                                    color = emptyListeningAccent.copy(alpha = 0.70f),
+                                    radius = 2.dp.toPx(),
+                                    center = Offset(
+                                        center.x + r * kotlin.math.cos(a),
+                                        center.y + r * 0.42f * kotlin.math.sin(a)
+                                    )
+                                )
+                            }
+                        } else {
+                            // Inactive: one neutral marker drifts slowly, no capture implied.
+                            drawCircle(
+                                color = emptyTint.copy(alpha = 0.45f),
+                                radius = 1.8.dp.toPx(),
+                                center = Offset(
+                                    center.x + r * kotlin.math.cos(angle),
+                                    center.y + r * kotlin.math.sin(angle)
+                                )
+                            )
+                        }
+                        drawContent()
+                    }
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(

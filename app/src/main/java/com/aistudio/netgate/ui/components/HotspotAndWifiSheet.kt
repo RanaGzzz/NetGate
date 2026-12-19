@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,15 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.HourglassEmpty
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiLock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -63,6 +56,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -95,7 +91,9 @@ import com.aistudio.netgate.ui.theme.EmeraldBright
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -152,7 +150,7 @@ fun HotspotAndWifiContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Column(
@@ -160,7 +158,7 @@ fun HotspotAndWifiContent(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HotspotProxyBentoHeroCard(
                         preferences = preferences,
@@ -202,7 +200,7 @@ fun HotspotAndWifiContent(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WifiAutomationCard(
                         preferences = preferences,
@@ -233,7 +231,7 @@ fun HotspotAndWifiContent(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
                         .padding(top = 8.dp, bottom = portraitBottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HotspotProxyBentoHeroCard(
                         preferences = preferences,
@@ -346,7 +344,7 @@ private fun HotspotClientsCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hotspot_clients_card"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         HotspotClientComparisonCard(
             hotspotState = hotspotState,
@@ -423,7 +421,7 @@ private fun WifiAutomationCard(
     ) {
         Column(
             modifier = Modifier
-                .padding(16.dp)
+                .padding(12.dp)
                 .animateContentSize(
                     animationSpec = MotionTokens.emphasisSpring(
                         priority = effectivePriority,
@@ -450,7 +448,7 @@ private fun WifiAutomationCard(
                             accentGlow = cardAccent
                         ) {
                             AuroraAnimatedIcon(
-                                imageVector = AuroraBubbleIcons.Wifi,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                 contentDescription = null,
                                 tint = cardAccent,
                                 animate = !isLocked,
@@ -466,10 +464,55 @@ private fun WifiAutomationCard(
                             modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isLocked) Icons.Rounded.WifiLock else Icons.Rounded.Wifi,
+                                val automationPolicy = LocalAnimationPolicy.current
+                                val progress = rememberLifecycleMotionProgress(
+                                    active = automationPolicy.infiniteAnimationsEnabled,
+                                    durationMillis = if (isLocked) 2600 else 1500,
+                                    label = "wifi_automation_icon"
+                                ).value
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                    val radius = size.minDimension / 2f * 0.62f
+                                    if (isLocked) {
+                                        // lock state: subtle static pulse
+                                        val pulse = 0.3f + 0.15f * kotlin.math.sin(progress * 2f * kotlin.math.PI).toFloat()
+                                        drawCircle(
+                                            color = BlockedRed.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                            radius = radius * 0.5f,
+                                            center = center,
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                        )
+                                    } else {
+                                        // automation sequence: travelling indicator
+                                        val travel = progress
+                                        val angle = travel * 2f * kotlin.math.PI.toFloat()
+                                        val px = center.x + radius * kotlin.math.cos(angle)
+                                        val py = center.y + radius * kotlin.math.sin(angle)
+                                        drawCircle(
+                                            color = cardAccent.copy(alpha = 0.8f),
+                                            radius = 2.6.dp.toPx(),
+                                            center = Offset(px, py)
+                                        )
+                                        // connection pulse ring
+                                        val ringPhase = (progress * 2f) % 1f
+                                        val ringRadius = radius * (0.4f + 0.6f * ringPhase)
+                                        val ringAlpha = (1f - ringPhase).coerceIn(0f, 1f) * 0.4f
+                                        if (ringAlpha > 0f) {
+                                            drawCircle(
+                                                color = cardAccent.copy(alpha = ringAlpha),
+                                                radius = ringRadius,
+                                                center = center,
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                            )
+                                        }
+                                    }
+                                }
+                                IconsaxTwoToneIcon(
+                                    imageVector = if (isLocked) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                     contentDescription = null,
-                                    tint = cardAccent,
+                                    primaryColor = cardAccent,
+                                    secondaryColor = cardAccent.copy(alpha = 0.5f),
+                                    iconSize = 20.dp,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -542,7 +585,7 @@ private fun WifiAutomationCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -559,7 +602,7 @@ private fun WifiAutomationCard(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(12.dp),
+                            .padding(8.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
@@ -572,10 +615,12 @@ private fun WifiAutomationCard(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Icon(
-                                imageVector = if (isLocked) Icons.Rounded.WifiLock else Icons.Rounded.Wifi,
+                            IconsaxTwoToneIcon(
+                                imageVector = if (isLocked) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                 contentDescription = null,
-                                tint = cardAccent,
+                                primaryColor = cardAccent,
+                                secondaryColor = cardAccent.copy(alpha = 0.5f),
+                                iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -648,7 +693,7 @@ private fun WifiAutomationCard(
                     modifier = Modifier
                         .weight(1.04f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -679,10 +724,11 @@ private fun WifiAutomationCard(
                                     color = WifiAccent,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                                     contentDescription = null,
-                                    tint = WifiAccent,
+                iconSize = 15.dp,
+                                    primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
@@ -716,10 +762,12 @@ private fun WifiAutomationCard(
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                     contentDescription = null,
-                                    tint = EmeraldPrimary,
+                                    primaryColor = EmeraldPrimary,
+                                    secondaryColor = EmeraldPrimary.copy(alpha = 0.5f),
+                                    iconSize = 13.dp,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -770,17 +818,19 @@ private fun WifiAutomationCard(
                     .fillMaxWidth()
                     .testTag("wifi_timer_card")
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                                 contentDescription = null,
-                                tint = if (hasActiveTimer) WarningAmber else WifiAccent,
+                                primaryColor = if (hasActiveTimer) WarningAmber else WifiAccent,
+                                secondaryColor = (if (hasActiveTimer) WarningAmber else WifiAccent).copy(alpha = 0.5f),
+                                iconSize = 18.dp,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -830,7 +880,7 @@ private fun WifiAutomationCard(
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             listOf(5 to "5m", 15 to "15m", 30 to "30m", 60 to "1h").forEach { (mins, label) ->
                                 Surface(
@@ -895,7 +945,7 @@ private fun WifiAutomationCard(
                     .fillMaxWidth()
                     .testTag("wifi_network_automation_card")
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -905,10 +955,12 @@ private fun WifiAutomationCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Wifi,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                 contentDescription = null,
-                                tint = if (preferences.autoBlockWifiOnWifiEnabled) WifiAccent else MaterialTheme.colorScheme.secondary,
+                                primaryColor = if (preferences.autoBlockWifiOnWifiEnabled) WifiAccent else MaterialTheme.colorScheme.secondary,
+                                secondaryColor = (if (preferences.autoBlockWifiOnWifiEnabled) WifiAccent else MaterialTheme.colorScheme.secondary).copy(alpha = 0.5f),
+                                iconSize = 18.dp,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -961,7 +1013,7 @@ private fun WifiAutomationCard(
                     .fillMaxWidth()
                     .testTag("wifi_idle_card")
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -971,10 +1023,12 @@ private fun WifiAutomationCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.HourglassEmpty,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                                 contentDescription = null,
-                                tint = if (preferences.autoBlockWifiOnIdleEnabled) WarningAmber else MaterialTheme.colorScheme.secondary,
+                                primaryColor = if (preferences.autoBlockWifiOnIdleEnabled) WarningAmber else MaterialTheme.colorScheme.secondary,
+                                secondaryColor = (if (preferences.autoBlockWifiOnIdleEnabled) WarningAmber else MaterialTheme.colorScheme.secondary).copy(alpha = 0.5f),
+                                iconSize = 18.dp,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1059,10 +1113,12 @@ private fun WifiAutomationCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_notification),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                primaryColor = if (preferences.autoBlockWifiOpenPanelNotify) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                secondaryColor = if (preferences.autoBlockWifiOpenPanelNotify) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1097,10 +1153,11 @@ private fun WifiAutomationCard(
                     verticalAlignment = Alignment.Top,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                         contentDescription = null,
-                        tint = WifiAccent,
+                iconSize = 15.dp,
+                        primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                         modifier = Modifier
                             .padding(top = 1.dp)
                             .size(15.dp)
@@ -1140,7 +1197,7 @@ private fun HotspotClientConfigDialog(
         onDismissRequest = onDismiss,
         title = { Text("Manage ${client.clientIp}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
@@ -1156,11 +1213,11 @@ private fun HotspotClientConfigDialog(
                 )
 
                 GlassGroupTrack(modifier = Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         capPresets.chunked(3).forEach { rowPresets ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 rowPresets.forEach { (bytes, title) ->
                                     GlassChipPill(

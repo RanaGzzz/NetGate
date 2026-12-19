@@ -6,12 +6,14 @@ import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,25 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FamilyRestroom
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.GppBad
-import androidx.compose.material.icons.rounded.Http
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -76,13 +59,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,6 +92,8 @@ import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -139,6 +131,16 @@ fun AdBlockerHeroCard(
     // Status colour: green while the blocker is on, red while it is off.
     val activeAccent = if (state.isAdBlockerEnabled) EmeraldPrimary else BlockedRed
 
+    val adBlockEnabled = state.isAdBlockerEnabled
+    val adBlockActive = adBlockEnabled && isFirewallActive
+    val adBlockAnimationPolicy = LocalAnimationPolicy.current
+    val adBlockProgress = rememberLifecycleMotionProgress(
+        active = adBlockAnimationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (adBlockActive) 1500 else if (adBlockEnabled) 2600 else 3400,
+        label = "adblock_icon_intercept"
+    ).value
+    val adBlockNeutral = MaterialTheme.colorScheme.onSurfaceVariant
+
     val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val heroShape = RoundedCornerShape(22.dp)
 
@@ -161,7 +163,7 @@ fun AdBlockerHeroCard(
             )
             .testTag("ad_blocker_hero_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -177,13 +179,15 @@ fun AdBlockerHeroCard(
                             isActive = state.isAdBlockerEnabled,
                             accentGlow = activeAccent
                         ) {
-                            AuroraAnimatedIcon(
-                                imageVector = AuroraBubbleIcons.AdBlock,
+                            AuroraAnimatedTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden),
                                 contentDescription = null,
-                                tint = activeAccent,
-                                animate = state.isAdBlockerEnabled,
+                                primaryColor = activeAccent,
+                                secondaryColor = activeAccent.copy(alpha = 0.5f),
+                                animate = true,
                                 pulseHalo = state.isAdBlockerEnabled,
-                                size = 22.dp
+                                size = 22.dp,
+                                scaleAmplitude = if (state.isAdBlockerEnabled) 0.09f else 0.04f
                             )
                         }
                     } else {
@@ -201,14 +205,71 @@ fun AdBlockerHeroCard(
                                 )
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (state.isAdBlockerEnabled) {
-                                        Icons.Rounded.GppGood
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                    val shieldColor = if (adBlockEnabled) activeAccent else adBlockNeutral
+                                    // Incoming request indicator approaching the shield
+                                    if (adBlockEnabled) {
+                                        val approach = adBlockProgress
+                                        // request starts at edge, moves to center
+                                        val startX = size.width * 0.9f
+                                        val endX = center.x
+                                        val rx = startX + (endX - startX) * approach.coerceIn(0f, 0.85f)
+                                        val ry = center.y + (size.height * 0.15f) * kotlin.math.sin(approach * 2f * kotlin.math.PI).toFloat()
+                                        val reqAlpha = if (approach < 0.85f) 0.85f else (1f - (approach - 0.85f) / 0.15f).coerceIn(0f, 1f) * 0.85f
+                                        if (reqAlpha > 0f) {
+                                            drawCircle(
+                                                color = WifiAccent.copy(alpha = reqAlpha),
+                                                radius = 2.5.dp.toPx(),
+                                                center = Offset(rx, ry)
+                                            )
+                                        }
+                                        // Interception/blocking effect at shield: expanding rejection ring
+                                        if (approach >= 0.8f) {
+                                            val blockPhase = ((approach - 0.8f) / 0.2f).coerceIn(0f, 1f)
+                                            val ringRadius = size.minDimension / 2f * (0.5f + 0.6f * blockPhase)
+                                            val ringAlpha = (1f - blockPhase).coerceIn(0f, 1f) * 0.5f
+                                            if (ringAlpha > 0f) {
+                                                drawCircle(
+                                                    color = BlockedRed.copy(alpha = ringAlpha),
+                                                    radius = ringRadius,
+                                                    center = center,
+                                                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                                                )
+                                            }
+                                            // brief deflection: small line segment
+                                            val deflectionAlpha = (1f - blockPhase).coerceIn(0f, 1f) * 0.6f
+                                            if (deflectionAlpha > 0f) {
+                                                drawLine(
+                                                    color = BlockedRed.copy(alpha = deflectionAlpha),
+                                                    start = Offset(center.x - 4.dp.toPx(), center.y - 4.dp.toPx()),
+                                                    end = Offset(center.x + 4.dp.toPx(), center.y + 4.dp.toPx()),
+                                                    strokeWidth = 1.5.dp.toPx(),
+                                                    cap = StrokeCap.Round
+                                                )
+                                            }
+                                        }
                                     } else {
-                                        Icons.Rounded.Security
+                                        // Disabled: subtle neutral idle pulse
+                                        val idlePhase = adBlockProgress
+                                        val idleAlpha = 0.18f + 0.10f * kotlin.math.sin(idlePhase * 2f * kotlin.math.PI).toFloat()
+                                        drawCircle(
+                                            color = adBlockNeutral.copy(alpha = idleAlpha.coerceIn(0f, 1f)),
+                                            radius = size.minDimension / 2f * 0.6f,
+                                            center = center
+                                        )
+                                    }
+                                }
+                                IconsaxTwoToneIcon(
+                                    imageVector = if (state.isAdBlockerEnabled) {
+                                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
+                                    } else {
+                                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
                                     },
                                     contentDescription = null,
-                                    tint = activeAccent,
+                                    primaryColor = activeAccent,
+                                    secondaryColor = activeAccent.copy(alpha = 0.5f),
+                                    iconSize = 22.dp,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -261,7 +322,7 @@ fun AdBlockerHeroCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AdStatPill(
                     label = "Session Ads",
@@ -305,9 +366,12 @@ fun AdBlockerHeroCard(
                         .height(48.dp)
                         .testTag("ad_blocker_enable_firewall_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PowerSettingsNew,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_toggle_on),
                         contentDescription = null,
+                        primaryColor = MaterialTheme.colorScheme.onSurface,
+                        secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        iconSize = 18.dp,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -326,9 +390,12 @@ fun AdBlockerHeroCard(
                     .height(46.dp)
                     .testTag("sync_ad_lists_button")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Sync,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                     contentDescription = null,
+                    primaryColor = MaterialTheme.colorScheme.onSurface,
+                    secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    iconSize = 18.dp,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -395,8 +462,8 @@ fun AdUpstreamAndPassthroughCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             AdOptionToggleRow(
                 title = "$upstreamTitle DoH Upstream",
@@ -437,6 +504,18 @@ fun SafeSearchAndYoutubeCard(
         isAnySafetyActive -> WarningAmber
         else -> WifiAccent
     }
+    val safetyPolicy = LocalAnimationPolicy.current
+    val safetyEnforcing = isAnySafetyActive && isFirewallActive
+    val safetyProgress = rememberLifecycleMotionProgress(
+        active = safetyPolicy.infiniteAnimationsEnabled,
+        durationMillis = when {
+            safetyEnforcing -> 1700
+            isAnySafetyActive -> 3000
+            else -> 4200
+        },
+        label = "safesearch_guard_icon"
+    ).value
+    val safetyNeutral = MaterialTheme.colorScheme.onSurfaceVariant
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
@@ -445,7 +524,7 @@ fun SafeSearchAndYoutubeCard(
             .fillMaxWidth()
             .testTag("safesearch_youtube_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -461,11 +540,52 @@ fun SafeSearchAndYoutubeCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.FamilyRestroom,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_people),
                                 contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(20.dp)
+                                primaryColor = accent,
+                                secondaryColor = accent.copy(alpha = 0.5f),
+                                iconSize = 20.dp,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .drawWithContent {
+                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                        val radius = size.minDimension / 2f * 1.12f
+                                        if (safetyEnforcing) {
+                                            // Guard sweep: a bright scanner arc circles the family icon while enforcement is live.
+                                            drawArc(
+                                                color = accent.copy(alpha = 0.90f),
+                                                startAngle = safetyProgress * 360f,
+                                                sweepAngle = 105f,
+                                                useCenter = false,
+                                                topLeft = Offset(center.x - radius, center.y - radius),
+                                                size = Size(radius * 2f, radius * 2f),
+                                                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                                            )
+                                        } else if (isAnySafetyActive) {
+                                            // Enabled but firewall paused: marker waits in a tight horizontal rock.
+                                            val angle = (safetyProgress * 2f * Math.PI).toFloat()
+                                            val x = center.x + radius * kotlin.math.cos(angle)
+                                            val y = center.y + radius * 0.30f * kotlin.math.sin(angle)
+                                            drawCircle(
+                                                color = accent.copy(alpha = 0.85f),
+                                                radius = 1.7.dp.toPx(),
+                                                center = Offset(x, y)
+                                            )
+                                        } else {
+                                            // Inactive: neutral marker drifts slowly, with no filtering hint.
+                                            val angle = (safetyProgress * 2f * Math.PI).toFloat()
+                                            drawCircle(
+                                                color = safetyNeutral.copy(alpha = 0.45f),
+                                                radius = 1.4.dp.toPx(),
+                                                center = Offset(
+                                                    center.x + radius * kotlin.math.cos(angle),
+                                                    center.y + radius * kotlin.math.sin(angle)
+                                                )
+                                            )
+                                        }
+                                        drawContent()
+                                    }
                             )
                         }
                     }
@@ -586,6 +706,57 @@ fun HttpsFilteringProxyCard(
         state.isHttpsProxyEnabled -> WarningAmber
         else -> BlockedRed
     }
+    val animationPolicy = LocalAnimationPolicy.current
+    val sniIconOn = state.isHttpsProxyEnabled && isFirewallActive && state.isHttpsProxyActive
+    val sniIconPaused = state.isHttpsProxyEnabled && !sniIconOn
+    val sniIconOff = !state.isHttpsProxyEnabled
+    val sniIconActive = sniIconOn || sniIconPaused
+    val sniIconAnimating = sniIconActive || sniIconOff
+    val sniOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val sniIconProgressOn = rememberLifecycleMotionProgress(
+        active = sniIconOn && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 2000,
+        label = "sni_icon_pulse_on"
+    )
+    val sniIconProgressPaused = rememberLifecycleMotionProgress(
+        active = sniIconPaused && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 2800,
+        label = "sni_icon_pulse_paused"
+    )
+    val sniIconProgressOff = rememberLifecycleMotionProgress(
+        active = sniIconOff && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 3600,
+        label = "sni_icon_pulse_off"
+    )
+    val sniIconProgress = when {
+        sniIconOn -> sniIconProgressOn.value
+        sniIconPaused -> sniIconProgressPaused.value
+        sniIconOff -> sniIconProgressOff.value
+        else -> 0f
+    }
+    val sniIconScale = when {
+        sniIconOn -> 1f + 0.025f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+        sniIconPaused -> 1f + 0.015f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+        sniIconOff -> 1f + 0.012f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+        else -> 1f
+    }
+    val sniIconGlowBase by animateFloatAsState(
+        targetValue = when {
+            sniIconOn -> 0.30f
+            sniIconPaused -> 0.22f
+            sniIconOff -> 0.16f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 400),
+        label = "sni_icon_glow"
+    )
+    val sniIconGlowAlpha = sniIconGlowBase * if (sniIconAnimating) {
+        val mid = if (sniIconOff) 0.62f else 0.75f
+        val amp = if (sniIconOff) 0.16f else 0.25f
+        mid + amp * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
     var customHostInput by remember(state.customSniProxyHost) {
         mutableStateOf(state.customSniProxyHost)
     }
@@ -620,7 +791,7 @@ fun HttpsFilteringProxyCard(
             )
             .testTag("https_filtering_proxy_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -636,13 +807,15 @@ fun HttpsFilteringProxyCard(
                             isActive = state.isHttpsProxyEnabled,
                             accentGlow = activeAccent
                         ) {
-                            AuroraAnimatedIcon(
-                                imageVector = AuroraBubbleIcons.ShieldCheck,
+                            AuroraAnimatedTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick),
                                 contentDescription = null,
-                                tint = activeAccent,
-                                animate = state.isHttpsProxyEnabled,
+                                primaryColor = activeAccent,
+                                secondaryColor = activeAccent.copy(alpha = 0.5f),
+                                animate = true,
                                 pulseHalo = state.isHttpsProxyEnabled,
-                                size = 22.dp
+                                size = 22.dp,
+                                scaleAmplitude = if (state.isHttpsProxyEnabled) 0.09f else 0.04f
                             )
                         }
                     } else {
@@ -653,15 +826,55 @@ fun HttpsFilteringProxyCard(
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
+                                IconsaxTwoToneIcon(
                                     imageVector = if (state.isHttpsProxyEnabled) {
-                                        Icons.Rounded.GppGood
+                                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
                                     } else {
-                                        Icons.Rounded.GppBad
+                                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_slash)
                                     },
                                     contentDescription = null,
-                                    tint = activeAccent,
-                                    modifier = Modifier.size(22.dp)
+                                    primaryColor = activeAccent,
+                                    secondaryColor = activeAccent.copy(alpha = 0.5f),
+                                    iconSize = 22.dp,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = sniIconScale
+                                            scaleY = sniIconScale
+                                        }
+                                        .drawWithContent {
+                                            val sniGlowColor = if (sniIconOff) sniOffNeutralColor else activeAccent
+                                            if (sniIconGlowAlpha > 0f) {
+                                                drawCircle(
+                                                    color = sniGlowColor.copy(alpha = sniIconGlowAlpha.coerceIn(0f, 1f)),
+                                                    radius = size.minDimension / 2f * 1.18f
+                                                )
+                                            }
+                                            // Globe routing: an orbit ring around the icon.
+                                            val orbitColor = if (sniIconOff) sniOffNeutralColor else activeAccent
+                                            val orbitAlpha = if (sniIconOff) 0.16f else if (sniIconPaused) 0.20f else 0.26f
+                                            val orbitRadius = size.minDimension / 2f * 1.05f
+                                            drawCircle(
+                                                color = orbitColor.copy(alpha = orbitAlpha),
+                                                radius = orbitRadius,
+                                                center = Offset(size.width / 2f, size.height / 2f),
+                                                style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                                            )
+                                            drawContent()
+                                            // Moving routing indicator along the orbit.
+                                            if (sniIconOn || sniIconPaused || sniIconOff) {
+                                                val indicatorBase = if (sniIconOff) 0.18f else if (sniIconPaused) 0.24f else 0.34f
+                                                val angle = sniIconProgress * 2f * Math.PI
+                                                val cx = size.width / 2f + orbitRadius * kotlin.math.cos(angle).toFloat()
+                                                val cy = size.height / 2f + orbitRadius * kotlin.math.sin(angle).toFloat()
+                                                val indicatorColor = if (sniIconOff) sniOffNeutralColor else Color.White
+                                                drawCircle(
+                                                    color = indicatorColor.copy(alpha = indicatorBase),
+                                                    radius = 2.2.dp.toPx(),
+                                                    center = Offset(cx, cy)
+                                                )
+                                            }
+                                        }
                                 )
                             }
                         }
@@ -716,7 +929,7 @@ fun HttpsFilteringProxyCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AdStatPill(
                         label = "PROXY BLOCKED",
@@ -782,10 +995,12 @@ fun HttpsFilteringProxyCard(
                             modifier = Modifier.size(30.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                     contentDescription = "Copy $endpoint",
-                                    tint = WifiAccent,
+                                    primaryColor = WifiAccent,
+                                    secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                                    iconSize = 16.dp,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -797,7 +1012,7 @@ fun HttpsFilteringProxyCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AdStatPill(
                         label = "Proxy Blocked",
@@ -856,10 +1071,12 @@ fun HttpsFilteringProxyCard(
                                     .size(28.dp)
                                     .testTag("copy_https_proxy_endpoint")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                     contentDescription = "Copy $endpoint",
-                                    tint = WifiAccent,
+                                    primaryColor = WifiAccent,
+                                    secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                                    iconSize = 16.dp,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -902,10 +1119,11 @@ fun HttpsFilteringProxyCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Http,
-                                contentDescription = null,
-                                tint = primaryAccent,
+                                                            IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_link),
+                                    contentDescription = null,
+                                    primaryColor = primaryAccent,
+                                    secondaryColor = primaryAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -924,10 +1142,12 @@ fun HttpsFilteringProxyCard(
                             modifier = Modifier.size(26.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down_1),
                                     contentDescription = if (detailsExpanded) "Collapse SNI Presets" else "Expand SNI Presets",
-                                    tint = primaryAccent,
+                                    primaryColor = primaryAccent,
+                                    secondaryColor = primaryAccent.copy(alpha = 0.5f),
+                                    iconSize = 18.dp,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .rotate(chevronRotation)
@@ -964,7 +1184,7 @@ fun HttpsFilteringProxyCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp)
+                            .padding(8.dp)
                     ) {
 
                     Text(
@@ -1002,7 +1222,7 @@ fun HttpsFilteringProxyCard(
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             OutlinedTextField(
                                 value = customHostInput,
@@ -1047,7 +1267,7 @@ fun HttpsFilteringProxyCard(
                     val proxyPorts = listOf(8899, 8080, 8888)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -1193,6 +1413,18 @@ fun AdFilterListRow(
             item.category.contains("Phishing", ignoreCase = true) -> BlockedRed
         else -> EmeraldPrimary
     }
+    val listPolicy = LocalAnimationPolicy.current
+    val listSynced = item.lastSyncedAt > 0L
+    val listProgress = rememberLifecycleMotionProgress(
+        active = listPolicy.infiniteAnimationsEnabled,
+        durationMillis = when {
+            item.isEnabled && listSynced -> 1500
+            item.isEnabled -> 2500
+            else -> 4200
+        },
+        label = "ad_filter_list_icon"
+    ).value
+    val listNeutral = MaterialTheme.colorScheme.onSurfaceVariant
 
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
@@ -1216,11 +1448,43 @@ fun AdFilterListRow(
                 modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.FilterList,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter),
                         contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
+                        primaryColor = accent,
+                        secondaryColor = accent.copy(alpha = 0.5f),
+                        iconSize = 20.dp,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .drawWithContent {
+                                if (item.isEnabled) {
+                                    // Enabled list: domain dots stream through the filter funnel.
+                                    val travel = if (listSynced) 1f else 0.45f
+                                    for (i in 0 until 3) {
+                                        val p = (listProgress + i / 3f) % 1f
+                                        val x = size.width * (0.02f + 0.40f * p * travel)
+                                        val y = size.height * (0.22f + 0.28f * i)
+                                        drawCircle(
+                                            color = accent.copy(alpha = (1f - p * 0.65f).coerceIn(0.18f, 0.90f)),
+                                            radius = 1.25.dp.toPx(),
+                                            center = Offset(x, y)
+                                        )
+                                    }
+                                } else {
+                                    // Disabled list: single neutral marker rests and drifts slowly.
+                                    val angle = (listProgress * 2f * Math.PI).toFloat()
+                                    val r = size.minDimension * 0.62f
+                                    drawCircle(
+                                        color = listNeutral.copy(alpha = 0.45f),
+                                        radius = 1.3.dp.toPx(),
+                                        center = Offset(
+                                            size.width / 2f + r * kotlin.math.cos(angle),
+                                            size.height / 2f + r * kotlin.math.sin(angle)
+                                        )
+                                    )
+                                }
+                                drawContent()
+                            }
                     )
                 }
             }
@@ -1228,7 +1492,7 @@ fun AdFilterListRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = item.title,
@@ -1277,10 +1541,11 @@ fun AdFilterListRow(
                         .minimumInteractiveComponentSize()
                         .testTag("delete_custom_filter_${item.id}")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                         contentDescription = "Delete ${item.title}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     )
                 }
             }
@@ -1326,10 +1591,12 @@ fun DnsLogsFilterCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Dns,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                             contentDescription = null,
-                            tint = WifiAccent,
+                            primaryColor = WifiAccent,
+                            secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                            iconSize = 18.dp,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1344,7 +1611,7 @@ fun DnsLogsFilterCard(
                     if (blockedCount != null && allowedCount != null) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
@@ -1393,10 +1660,12 @@ fun DnsLogsFilterCard(
                         .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                         contentDescription = null,
-                        tint = WifiAccent,
+                        primaryColor = WifiAccent,
+                        secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                        iconSize = 18.dp,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1430,9 +1699,12 @@ fun DnsLogsFilterCard(
                             onClick = { onSearchQueryChange("") },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                 contentDescription = "Clear DNS log search",
+                                primaryColor = MaterialTheme.colorScheme.onSurface,
+                                secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                iconSize = 18.dp,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1519,17 +1791,19 @@ fun DnsQueryLogRow(
                 modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = when (entry.status) {
-                            DnsQueryStatus.BLOCKED_AD, DnsQueryStatus.BLOCKED_WEBSITE -> Icons.Rounded.Block
-                            DnsQueryStatus.BLOCKED_HTTPS -> Icons.Rounded.Http
-                            DnsQueryStatus.BLOCKED_APP -> Icons.Rounded.Shield
-                            DnsQueryStatus.PASSTHROUGH -> Icons.Rounded.VerifiedUser
-                            DnsQueryStatus.SAFE_REWRITE -> Icons.Rounded.FamilyRestroom
-                            DnsQueryStatus.ALLOWED -> Icons.Rounded.CheckCircle
+                            DnsQueryStatus.BLOCKED_AD, DnsQueryStatus.BLOCKED_WEBSITE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+                            DnsQueryStatus.BLOCKED_HTTPS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_link)
+                            DnsQueryStatus.BLOCKED_APP -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
+                            DnsQueryStatus.PASSTHROUGH -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify)
+                            DnsQueryStatus.SAFE_REWRITE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_people)
+                            DnsQueryStatus.ALLOWED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
                         },
                         contentDescription = entry.status.label,
-                        tint = accent,
+                        primaryColor = accent,
+                        secondaryColor = accent.copy(alpha = 0.5f),
+                        iconSize = 18.dp,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1556,7 +1830,7 @@ fun DnsQueryLogRow(
             if (isBlocked) {
                 OutlinedButton(
                     onClick = { onAllowDomain(entry.domain) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -1567,7 +1841,7 @@ fun DnsQueryLogRow(
             } else {
                 OutlinedButton(
                     onClick = { onBlockDomain(entry.domain) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()

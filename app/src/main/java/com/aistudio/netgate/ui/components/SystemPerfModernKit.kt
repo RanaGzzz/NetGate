@@ -122,7 +122,9 @@ internal fun PerfRingGauge(
     modifier: Modifier = Modifier,
     caption: String? = null,
     size: Dp = 104.dp,
-    strokeWidth: Dp = 10.dp
+    strokeWidth: Dp = 10.dp,
+    centerTextAutoSize: androidx.compose.foundation.text.TextAutoSize? = null,
+    captionAutoSize: androidx.compose.foundation.text.TextAutoSize? = null
 ) {
     val animated by animateFloatAsState(
         targetValue = (fraction ?: 0f).coerceIn(0f, 1f),
@@ -177,7 +179,9 @@ internal fun PerfRingGauge(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                autoSize = centerTextAutoSize
             )
             if (caption != null) {
                 Text(
@@ -186,7 +190,9 @@ internal fun PerfRingGauge(
                     color = accent,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = captionAutoSize
                 )
             }
         }
@@ -218,7 +224,7 @@ internal fun PerfAreaChart(
     val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) { reveal.animateTo(1f, tween(durationMillis = 800)) }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -302,7 +308,7 @@ internal fun PerfAreaChart(
             }
         }
         if (showLegend) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 series.filter { it.label.isNotBlank() }.forEach { ChartLegendItem(label = it.label, color = it.color) }
             }
         }
@@ -376,7 +382,7 @@ internal fun PerfMeterBar(
         label = "perfMeter"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -455,10 +461,11 @@ internal fun PerfMetricTile(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = accent,
+                iconSize = 15.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))

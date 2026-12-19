@@ -127,18 +127,67 @@ val LocalEffectivePerformancePriority = staticCompositionLocalOf { VisualPerform
 val LocalReducedMotion = staticCompositionLocalOf { false }
 internal val LocalReduceTransparencyState = staticCompositionLocalOf<State<Boolean>?> { null }
 internal val LocalMotionActiveState = staticCompositionLocalOf<State<Boolean>?> { null }
+val LocalAnimationPolicy = staticCompositionLocalOf { animationPolicyFor(VisualPerformancePriority.BALANCED, false, true) }
 internal val LocalSystemRemoveAnimations = staticCompositionLocalOf<Boolean?> { null }
 
 fun resolveEffectivePerformancePriority(
     savedPriority: VisualPerformancePriority,
-    lowPowerMode: Boolean,
     reduceTransparency: Boolean,
-    blurSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    blurSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    recommendedPriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED
 ): VisualPerformancePriority = when {
-    lowPowerMode || reduceTransparency -> VisualPerformancePriority.BATTERY_EFFICIENCY
+    reduceTransparency -> VisualPerformancePriority.BATTERY_EFFICIENCY
     !blurSupported && savedPriority == VisualPerformancePriority.VISUAL_QUALITY ->
         VisualPerformancePriority.BALANCED
+    savedPriority == VisualPerformancePriority.AUTO ->
+        resolveEffectivePerformancePriority(
+            savedPriority = recommendedPriority,
+            reduceTransparency = reduceTransparency,
+            blurSupported = blurSupported
+        )
     else -> savedPriority
+}
+
+data class AnimationPolicy(
+    val priority: VisualPerformancePriority,
+    val reducedMotion: Boolean,
+    val motionActive: Boolean,
+    val durationScale: Float,
+    val glowMultiplier: Float,
+    val allowDecorativeGlow: Boolean,
+    val allowContinuousMotion: Boolean,
+    val allowInfiniteAnimations: Boolean
+) {
+    val canAnimate: Boolean get() = motionActive && !reducedMotion
+    val decorativeGlowEnabled: Boolean get() = canAnimate && allowDecorativeGlow
+    val continuousMotionEnabled: Boolean get() = canAnimate && allowContinuousMotion
+    val infiniteAnimationsEnabled: Boolean get() = canAnimate && allowInfiniteAnimations
+}
+
+fun resolveEffectiveVisualPerformancePriority(
+    savedPriority: VisualPerformancePriority,
+    reduceTransparency: Boolean,
+    blurSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    recommendedPriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED
+): VisualPerformancePriority =
+    resolveEffectivePerformancePriority(savedPriority, reduceTransparency, blurSupported, recommendedPriority)
+
+fun animationPolicyFor(
+    priority: VisualPerformancePriority,
+    reducedMotion: Boolean,
+    motionActive: Boolean
+): AnimationPolicy {
+    val canAnimate = motionActive && !reducedMotion
+    return AnimationPolicy(
+        priority = priority,
+        reducedMotion = reducedMotion,
+        motionActive = motionActive,
+        durationScale = priority.motionDurationScale,
+        glowMultiplier = priority.glowMultiplier,
+        allowDecorativeGlow = priority.allowAnimatedGlows && canAnimate,
+        allowContinuousMotion = priority.allowContinuousBackgroundMotion && canAnimate,
+        allowInfiniteAnimations = priority != VisualPerformancePriority.BATTERY_EFFICIENCY && canAnimate
+    )
 }
 
 object MotionTokens {
@@ -177,6 +226,10 @@ object MotionTokens {
             VisualPerformancePriority.VISUAL_QUALITY -> spring(
                 dampingRatio = damping,
                 stiffness = stiffness
+            )
+            VisualPerformancePriority.AUTO -> spring(
+                dampingRatio = damping.coerceAtLeast(0.76f),
+                stiffness = (stiffness * 1.05f).coerceIn(320f, 650f)
             )
         }
     }

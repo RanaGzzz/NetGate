@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -7,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,22 +31,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircleOutline
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.SettingsBackupRestore
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -79,7 +69,9 @@ import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.ui.theme.AuroraGlowingDot
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -96,7 +88,6 @@ private data class SecurityEventUiMeta(
     val badgeLabel: String,
     val formattedDetail: String,
     val explanation: String,
-    val icon: ImageVector,
     val accentKind: SecurityAccentKind
 )
 
@@ -153,7 +144,7 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FrostedSheetDragHandle()
 
@@ -161,19 +152,19 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     VpnThemeIconBadge(
-                        icon = Icons.Rounded.Security,
                         accent = colorScheme.primary,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                         isActive = events.isNotEmpty(),
                         diameter = 42.dp,
-                        iconSize = 21.dp
+                        iconSize = 21.dp,
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = "Security Audit Log",
@@ -228,12 +219,13 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.HelpOutline,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                                 contentDescription = "Toggle security audit guide",
-                                tint = if (showGuide) colorScheme.primary else colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                                primaryColor = if (showGuide) colorScheme.primary else colorScheme.onSurfaceVariant, secondaryColor = if (showGuide) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
@@ -269,12 +261,13 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                             contentDescription = null,
-                            tint = if (searchFocused) colorScheme.primary else colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                            primaryColor = if (searchFocused) colorScheme.primary else colorScheme.onSurfaceVariant, secondaryColor = if (searchFocused) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(18.dp)
                         )
                         Box(
@@ -310,10 +303,11 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                                 onClick = { query = "" },
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                     contentDescription = "Clear search",
-                                    tint = colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                                    primaryColor = colorScheme.onSurfaceVariant, secondaryColor = colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -327,7 +321,7 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                         types.map { type -> type to formatEventChipLabel(type) }
                     val selectedIndex = filterOptions.indexOfFirst { it.first == selectedType }.coerceAtLeast(0)
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text(
                             text = "Filter by Event Category",
                             style = MaterialTheme.typography.labelSmall,
@@ -351,7 +345,7 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                 }
 
                 // Balanced 2x2 Action Grid (prevents any button squishing or text clipping)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "Retention Limit & Export Controls",
                         style = MaterialTheme.typography.labelSmall,
@@ -359,11 +353,10 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         VpnCapsuleActionPill(
                             label = "Keep 100",
-                            icon = Icons.Rounded.History,
                             onClick = {
                                 SecurityEventLog.trimTo(100)
                             },
@@ -377,11 +370,10 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         VpnCapsuleActionPill(
                             label = "Clear Log",
-                            icon = Icons.Rounded.DeleteOutline,
                             onClick = {
                                 SecurityEventLog.clear()
                                 selectedType = null
@@ -396,7 +388,6 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                         )
                         VpnCapsuleActionPill(
                             label = "Export JSON",
-                            icon = Icons.Rounded.FileDownload,
                             onClick = {
                                 val json = JSONArray().apply {
                                     filteredNewestFirst.forEach { e ->
@@ -441,8 +432,8 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 160.dp, max = 430.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 0.dp)
                 ) {
                     item(key = "security_audit_guide") {
                         AnimatedVisibility(
@@ -463,17 +454,18 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                                     .testTag("security_audit_guide_card")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Info,
+                                        IconsaxTwoToneIcon(
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                                             contentDescription = null,
-                                            tint = colorScheme.primary,
+                iconSize = 16.dp,
+                                            primaryColor = colorScheme.primary, secondaryColor = colorScheme.primary.copy(alpha = 0.5f),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
@@ -521,14 +513,15 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(18.dp),
+                                        .padding(14.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                         contentDescription = null,
-                                        tint = colorScheme.primary,
+                iconSize = 26.dp,
+                                        primaryColor = colorScheme.primary, secondaryColor = colorScheme.primary.copy(alpha = 0.5f),
                                         modifier = Modifier.size(26.dp)
                                     )
                                     Text(
@@ -571,7 +564,7 @@ private fun SecurityGuideBullet(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Top
     ) {
         Text(
@@ -618,8 +611,8 @@ private fun SecurityEventCard(event: SecurityEvent) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.Top
         ) {
             Box(
@@ -629,17 +622,70 @@ private fun SecurityEventCard(event: SecurityEvent) {
                     .clip(CircleShape)
                     .background(accent.copy(alpha = if (isDark) 0.18f else 0.12f))
             ) {
-                Icon(
-                    imageVector = meta.icon,
+                val eventPolicy = LocalAnimationPolicy.current
+                val eventProgress = rememberLifecycleMotionProgress(
+                    active = eventPolicy.infiniteAnimationsEnabled,
+                    durationMillis = when (meta.accentKind) {
+                        SecurityAccentKind.ALERT -> 850
+                        SecurityAccentKind.WARNING -> 1400
+                        else -> 2600
+                    },
+                    label = "security_event_sweep"
+                ).value
+                IconsaxTwoToneIcon(
+                    imageVector = securityEventIcon(event.type),
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 18.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(18.dp)
                 )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val radius = size.minDimension * 0.40f
+                    val sweepAngle = eventProgress * 2f * kotlin.math.PI.toFloat()
+                    val tip = Offset(
+                        center.x + radius * kotlin.math.cos(sweepAngle),
+                        center.y + radius * kotlin.math.sin(sweepAngle)
+                    )
+                    val crown = Offset(
+                        center.x + radius * 0.25f * kotlin.math.cos(sweepAngle),
+                        center.y + radius * 0.25f * kotlin.math.sin(sweepAngle)
+                    )
+                    val trailAngle = sweepAngle - 0.7f
+                    val trail = Offset(
+                        center.x + radius * 0.75f * kotlin.math.cos(trailAngle),
+                        center.y + radius * 0.75f * kotlin.math.sin(trailAngle)
+                    )
+                    val sweepAlpha = when (meta.accentKind) {
+                        SecurityAccentKind.ALERT -> 0.95f
+                        SecurityAccentKind.WARNING -> 0.85f
+                        else -> 0.70f
+                    }
+                    drawLine(
+                        color = accent.copy(alpha = sweepAlpha * 0.55f),
+                        start = center,
+                        end = trail,
+                        strokeWidth = 1.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = accent.copy(alpha = sweepAlpha),
+                        start = crown,
+                        end = tip,
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = accent,
+                        radius = 1.9.dp.toPx(),
+                        center = tip
+                    )
+                }
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -664,7 +710,7 @@ private fun SecurityEventCard(event: SecurityEvent) {
                         Row(
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             AuroraGlowingDot(color = accent, dotSize = 4.dp)
                             Text(
@@ -727,7 +773,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
                     "Biometric unlock hardware became unavailable or was disabled."
                 },
                 explanation = "Device security check",
-                icon = Icons.Rounded.Fingerprint,
                 accentKind = if (nowAvailable) SecurityAccentKind.SUCCESS else SecurityAccentKind.WARNING
             )
         }
@@ -737,7 +782,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
             badgeLabel = "NOTICE",
             formattedDetail = "System fingerprints or face credentials changed since last check.",
             explanation = "Helps detect added/removed device biometrics",
-            icon = Icons.Rounded.Fingerprint,
             accentKind = SecurityAccentKind.WARNING
         )
         "BIOMETRIC_AUTH_FAILED" -> SecurityEventUiMeta(
@@ -750,7 +794,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
                 "Biometric prompt was cancelled or failed."
             },
             explanation = "Sensitive action remained locked",
-            icon = Icons.Rounded.WarningAmber,
             accentKind = SecurityAccentKind.ALERT
         )
         "APP_LOCK_FAILED" -> SecurityEventUiMeta(
@@ -763,7 +806,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
                 "Unlock attempt failed."
             },
             explanation = "App lock stayed engaged",
-            icon = Icons.Rounded.Lock,
             accentKind = SecurityAccentKind.ALERT
         )
         "SETTINGS_IMPORT_APPLIED" -> SecurityEventUiMeta(
@@ -775,7 +817,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
                 .replace(" filters=", " • Filter lists: ")
                 .ifBlank { "Configuration import completed." },
             explanation = "Restored configuration rules",
-            icon = Icons.Rounded.SettingsBackupRestore,
             accentKind = SecurityAccentKind.SUCCESS
         )
         "SETTINGS_IMPORT_REJECTED" -> SecurityEventUiMeta(
@@ -784,7 +825,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
             badgeLabel = "REJECTED",
             formattedDetail = "Blocked invalid or corrupted backup payload ($detail).",
             explanation = "Malicious or malformed import prevented",
-            icon = Icons.Rounded.WarningAmber,
             accentKind = SecurityAccentKind.ALERT
         )
         "UPDATE_SOURCE_REJECTED" -> SecurityEventUiMeta(
@@ -793,7 +833,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
             badgeLabel = "BLOCKED",
             formattedDetail = "Rejected an update URL that did not match trusted release origin.",
             explanation = "Update integrity protection",
-            icon = Icons.Rounded.SystemUpdate,
             accentKind = SecurityAccentKind.ALERT
         )
         "UPDATE_DOWNLOADED" -> SecurityEventUiMeta(
@@ -802,7 +841,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
             badgeLabel = "VERIFIED",
             formattedDetail = "Update package downloaded cleanly for installation.",
             explanation = "Signed release download",
-            icon = Icons.Rounded.CheckCircleOutline,
             accentKind = SecurityAccentKind.SUCCESS
         )
         "UPDATE_DOWNLOAD_FAILED" -> SecurityEventUiMeta(
@@ -811,7 +849,6 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
             badgeLabel = "WARNING",
             formattedDetail = "Unable to complete app update download ($detail).",
             explanation = "No package installed",
-            icon = Icons.Rounded.SystemUpdate,
             accentKind = SecurityAccentKind.WARNING
         )
         else -> SecurityEventUiMeta(
@@ -820,8 +857,21 @@ private fun describeSecurityEvent(event: SecurityEvent): SecurityEventUiMeta {
             badgeLabel = "EVENT",
             formattedDetail = detail.ifBlank { "Recorded security event." },
             explanation = "Local audit record",
-            icon = Icons.Rounded.Security,
             accentKind = SecurityAccentKind.INFO
         )
     }
+}
+
+@Composable
+private fun securityEventIcon(type: String): ImageVector = when (type) {
+    "BIOMETRIC_AVAILABILITY_CHANGED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_finger_scan)
+    "BIOMETRIC_ENROLLMENT_CHANGED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_finger_scan)
+    "BIOMETRIC_AUTH_FAILED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+    "APP_LOCK_FAILED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock)
+    "SETTINGS_IMPORT_APPLIED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh)
+    "SETTINGS_IMPORT_REJECTED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+    "UPDATE_SOURCE_REJECTED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh)
+    "UPDATE_DOWNLOADED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
+    "UPDATE_DOWNLOAD_FAILED" -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh)
+    else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
 }

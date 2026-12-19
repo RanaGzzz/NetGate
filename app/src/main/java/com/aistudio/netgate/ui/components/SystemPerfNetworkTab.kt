@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,11 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,10 +41,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,8 +58,10 @@ import com.aistudio.netgate.ui.FirewallUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -139,7 +142,7 @@ internal fun NetworkStatsTabContent(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_network_content"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Card 1: Live Throughput & Usage
         FrostedSurface(
@@ -150,13 +153,22 @@ internal fun NetworkStatsTabContent(
                 .testTag("sysperf_network_stats_card")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SysPerfCardHeader(
                     title = "Live Throughput & Usage",
                     subtitle = "Real-time speed, Wi-Fi / Mobile mix & session bytes",
-                    icon = Icons.Rounded.Router,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                    iconSlot = {
+                        LiveThroughputAnimatedIconBadge(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                            downloadAccent = WifiAccent,
+                            uploadAccent = DataAccent,
+                            downloadBytesPerSec = t.downloadBytesPerSec,
+                            uploadBytesPerSec = t.uploadBytesPerSec
+                        )
+                    },
                     accent = WifiAccent,
                     trailing = {
                         Surface(
@@ -189,7 +201,7 @@ internal fun NetworkStatsTabContent(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     NetworkSpeedTile(
                         label = "Live down",
@@ -245,7 +257,7 @@ internal fun NetworkStatsTabContent(
                 val todayWifi = t.todayWifiBytes.coerceAtLeast(0L).toFloat()
                 val todayMobile = t.todayMobileBytes.coerceAtLeast(0L).toFloat()
                 val todayTotal = (todayWifi + todayMobile).coerceAtLeast(1f)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     PerfStackedBar(
                         barHeight = 12.dp,
                         segments = listOf(
@@ -253,7 +265,7 @@ internal fun NetworkStatsTabContent(
                             PerfSegment("Mobile", todayMobile / todayTotal, DataAccent)
                         )
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ChartLegendItem("Wi-Fi ${formatBytes(t.todayWifiBytes)}", WifiAccent)
                         ChartLegendItem("Mobile ${formatBytes(t.todayMobileBytes)}", DataAccent)
                     }
@@ -261,10 +273,10 @@ internal fun NetworkStatsTabContent(
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     if (maxWidth >= 290.dp) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 PerfStatusChip(
                                     title = "Session RX",
@@ -281,7 +293,7 @@ internal fun NetworkStatsTabContent(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 PerfStatusChip(
                                     title = "Today Wi-Fi",
@@ -298,7 +310,7 @@ internal fun NetworkStatsTabContent(
                             }
                         }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             PerfStatusChip("Session RX", formatBytes(t.sessionRxBytes), WifiAccent, Modifier.fillMaxWidth())
                             PerfStatusChip("Session TX", formatBytes(t.sessionTxBytes), DataAccent, Modifier.fillMaxWidth())
                             PerfStatusChip("Today Wi-Fi", formatBytes(t.todayWifiBytes), WifiAccent, Modifier.fillMaxWidth())
@@ -318,20 +330,28 @@ internal fun NetworkStatsTabContent(
                 .testTag("sysperf_network_protection_card")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SysPerfCardHeader(
                     title = "DNS, Filtering & Engine Matrix",
                     subtitle = "Resolver enforcement, ad blocking, proxy & DPI shield",
-                    icon = Icons.Rounded.Security,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
+                    iconSlot = {
+                        DnsInspectionAnimatedIconBadge(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
+                            accent = EmeraldPrimary,
+                            allowedDnsQueries = v.allowedDnsQueriesCount,
+                            blockedDnsQueries = v.blockedDnsQueriesCount
+                        )
+                    },
                     accent = EmeraldPrimary
                 )
 
                 val dnsAllowed = v.allowedDnsQueriesCount.toFloat()
                 val dnsBlocked = v.blockedDnsQueriesCount.toFloat()
                 val dnsTotal = (dnsAllowed + dnsBlocked).coerceAtLeast(1f)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     PerfStackedBar(
                         barHeight = 12.dp,
                         segments = listOf(
@@ -339,7 +359,7 @@ internal fun NetworkStatsTabContent(
                             PerfSegment("Blocked", dnsBlocked / dnsTotal, BlockedRed)
                         )
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ChartLegendItem("DNS allowed ${v.allowedDnsQueriesCount}", EmeraldPrimary)
                         ChartLegendItem("DNS blocked ${v.blockedDnsQueriesCount}", BlockedRed)
                     }
@@ -347,10 +367,10 @@ internal fun NetworkStatsTabContent(
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     if (maxWidth >= 290.dp) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 PerfMetricTile(
                                     label = "DNS requests",
@@ -367,7 +387,7 @@ internal fun NetworkStatsTabContent(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 PerfMetricTile(
                                     label = "Blocked packets",
@@ -384,7 +404,7 @@ internal fun NetworkStatsTabContent(
                             }
                         }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             PerfMetricTile("DNS requests", "${v.allowedDnsQueriesCount} / ${v.blockedDnsQueriesCount}", EmeraldPrimary, Modifier.fillMaxWidth())
                             PerfMetricTile("Ads blocked", "${v.blockedAdsCount}", WifiAccent, Modifier.fillMaxWidth())
                             PerfMetricTile("Blocked packets", "${v.blockedPacketsCount}", BlockedRed, Modifier.fillMaxWidth())
@@ -397,7 +417,7 @@ internal fun NetworkStatsTabContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("sysperf_network_engine_rows"),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     NetworkEngineSparkRow(
                         label = "DNS cache (recent)",
@@ -457,19 +477,27 @@ internal fun NetworkStatsTabContent(
                 .testTag("sysperf_network_hotspot_card")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SysPerfCardHeader(
                     title = "Hotspot Relay & Controls",
                     subtitle = "Active tethered clients & relayed session bytes",
-                    icon = Icons.Rounded.WifiTethering,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                    iconSlot = {
+                        HotspotRelayAnimatedIconBadge(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                            accent = WifiAccent,
+                            proxyRunning = hs.isProxyRunning,
+                            clientCount = hs.clients.size
+                        )
+                    },
                     accent = WifiAccent
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     PerfMetricTile(
                         label = "Hotspot clients",
@@ -489,14 +517,14 @@ internal fun NetworkStatsTabContent(
                     onClick = onResetNetworkStats,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("sysperf_reset_network_stats_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -509,6 +537,299 @@ internal fun NetworkStatsTabContent(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveThroughputAnimatedIconBadge(
+    icon: ImageVector,
+    downloadAccent: Color,
+    uploadAccent: Color,
+    downloadBytesPerSec: Long,
+    uploadBytesPerSec: Long
+) {
+    val policy = LocalAnimationPolicy.current
+    val downActive = downloadBytesPerSec > 0L
+    val upActive = uploadBytesPerSec > 0L
+    val maxRate = maxOf(downloadBytesPerSec, uploadBytesPerSec)
+    val duration = when {
+        maxRate >= 1_048_576L -> 900
+        maxRate >= 131_072L -> 1400
+        else -> 2100
+    }
+    val moving = policy.infiniteAnimationsEnabled && (downActive || upActive)
+    val progress = rememberLifecycleMotionProgress(
+        active = moving,
+        durationMillis = duration,
+        initialPhase = 0f,
+        label = "throughput_direction_motion"
+    ).value
+    Surface(
+        shape = CircleShape,
+        color = WifiAccent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clipToBounds()
+            ) {
+                val top = size.height * 0.16f
+                val bottom = size.height * 0.84f
+                val downX = 1.8.dp.toPx()
+                val upX = size.width - 1.8.dp.toPx()
+                val trail = (bottom - top) * 0.22f
+
+                // Download: left lane, travels downward only when real download rate is above zero.
+                if (downActive) {
+                    val y = if (moving) {
+                        top + (bottom - top) * progress
+                    } else {
+                        top + (bottom - top) * 0.5f
+                    }
+                    drawLine(
+                        color = downloadAccent.copy(alpha = 0.55f),
+                        start = Offset(downX, (y - trail).coerceAtLeast(top)),
+                        end = Offset(downX, y),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = downloadAccent.copy(alpha = 0.95f),
+                        radius = 1.5.dp.toPx(),
+                        center = Offset(downX, y)
+                    )
+                } else {
+                    drawCircle(
+                        color = downloadAccent.copy(alpha = 0.22f),
+                        radius = 1.2.dp.toPx(),
+                        center = Offset(downX, top + (bottom - top) * 0.5f)
+                    )
+                }
+
+                // Upload: right lane, travels upward only when real upload rate is above zero.
+                if (upActive) {
+                    val y = if (moving) {
+                        bottom - (bottom - top) * progress
+                    } else {
+                        bottom - (bottom - top) * 0.5f
+                    }
+                    drawLine(
+                        color = uploadAccent.copy(alpha = 0.55f),
+                        start = Offset(upX, (y + trail).coerceAtMost(bottom)),
+                        end = Offset(upX, y),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = uploadAccent.copy(alpha = 0.95f),
+                        radius = 1.5.dp.toPx(),
+                        center = Offset(upX, y)
+                    )
+                } else {
+                    drawCircle(
+                        color = uploadAccent.copy(alpha = 0.22f),
+                        radius = 1.2.dp.toPx(),
+                        center = Offset(upX, bottom - (bottom - top) * 0.5f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DnsInspectionAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    allowedDnsQueries: Long,
+    blockedDnsQueries: Long
+) {
+    val policy = LocalAnimationPolicy.current
+    val allowedActive = allowedDnsQueries > 0L
+    val blockedActive = blockedDnsQueries > 0L
+    val hasQueries = allowedActive || blockedActive
+    val moving = policy.infiniteAnimationsEnabled && hasQueries
+    val progress = rememberLifecycleMotionProgress(
+        active = moving,
+        durationMillis = if (blockedActive) 1500 else 2000,
+        initialPhase = 0.5f,
+        label = "dns_inspection_gate"
+    ).value
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clipToBounds()
+            ) {
+                val midY = size.height * 0.50f
+                val left = size.width * 0.12f
+                val gateX = size.width * 0.50f
+                val right = size.width * 0.88f
+                val bottom = size.height * 0.86f
+                drawLine(
+                    color = accent.copy(alpha = if (hasQueries) 0.55f else 0.25f),
+                    start = Offset(gateX, size.height * 0.22f),
+                    end = Offset(gateX, size.height * 0.78f),
+                    strokeWidth = 1.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                if (!hasQueries) return@Canvas
+                if (!moving) {
+                    if (allowedActive) {
+                        drawCircle(
+                            color = accent.copy(alpha = 0.80f),
+                            radius = 1.5.dp.toPx(),
+                            center = Offset((gateX + right) * 0.5f, midY)
+                        )
+                    }
+                    if (blockedActive) {
+                        drawCircle(
+                            color = BlockedRed.copy(alpha = 0.85f),
+                            radius = 1.5.dp.toPx(),
+                            center = Offset(gateX, (midY + bottom) * 0.5f)
+                        )
+                    }
+                    return@Canvas
+                }
+
+                // Inspection probe approaches the filter gate, then allowed queries pass
+                // through and blocked queries deflect downward, based on real counters.
+                if (progress < 0.5f) {
+                    val q = progress * 2f
+                    drawCircle(
+                        color = accent.copy(alpha = 0.95f),
+                        radius = 1.5.dp.toPx(),
+                        center = Offset(left + (gateX - left) * q, midY)
+                    )
+                } else {
+                    val q = (progress - 0.5f) * 2f
+                    if (allowedActive) {
+                        drawCircle(
+                            color = accent.copy(alpha = 0.95f),
+                            radius = 1.5.dp.toPx(),
+                            center = Offset(gateX + (right - gateX) * q, midY)
+                        )
+                    }
+                    if (blockedActive) {
+                        val y = midY + (bottom - midY) * q
+                        drawLine(
+                            color = BlockedRed.copy(alpha = 0.50f),
+                            start = Offset(gateX, midY),
+                            end = Offset(gateX, y),
+                            strokeWidth = 1.2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            color = BlockedRed.copy(alpha = 0.95f),
+                            radius = 1.5.dp.toPx(),
+                            center = Offset(gateX, y)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HotspotRelayAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    proxyRunning: Boolean,
+    clientCount: Int
+) {
+    val policy = LocalAnimationPolicy.current
+    val relayActive = proxyRunning && clientCount > 0
+    val moving = policy.infiniteAnimationsEnabled && relayActive
+    val progress = rememberLifecycleMotionProgress(
+        active = moving,
+        durationMillis = if (clientCount > 1) 1500 else 2000,
+        initialPhase = 0f,
+        label = "hotspot_relay_broadcast"
+    ).value
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clipToBounds()
+            ) {
+                val left = size.width * 0.10f
+                val right = size.width * 0.88f
+                val y = size.height * 0.86f
+                drawLine(
+                    color = accent.copy(alpha = if (relayActive) 0.28f else 0.20f),
+                    start = Offset(left, y),
+                    end = Offset(right, y),
+                    strokeWidth = 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                // Never show a moving relay packet or client node when the proxy is off
+                // or no clients are connected.
+                if (!relayActive) return@Canvas
+                drawCircle(
+                    color = accent.copy(alpha = 0.65f),
+                    radius = 1.2.dp.toPx(),
+                    center = Offset(right, y)
+                )
+                if (!moving) {
+                    drawCircle(
+                        color = accent.copy(alpha = 0.90f),
+                        radius = 1.7.dp.toPx(),
+                        center = Offset((left + right) * 0.5f, y)
+                    )
+                    return@Canvas
+                }
+                val packetX = left + (right - left) * progress
+                drawLine(
+                    color = accent.copy(alpha = 0.55f),
+                    start = Offset((packetX - 3.dp.toPx()).coerceAtLeast(left), y),
+                    end = Offset(packetX, y),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = accent.copy(alpha = 0.98f),
+                    radius = 1.7.dp.toPx(),
+                    center = Offset(packetX, y)
+                )
             }
         }
     }
@@ -539,7 +860,7 @@ private fun NetworkSpeedTile(
         ) {
             Column(
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 Text(
                     text = label,
@@ -606,7 +927,7 @@ private fun NetworkEngineSparkRow(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 NetworkSignalSparkbar(
                     isActive = isActive,

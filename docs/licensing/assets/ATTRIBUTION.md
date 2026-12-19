@@ -14,6 +14,16 @@ protected in the remediation brief were not read, changed, or re-encoded.
 - Attribution: "Shield icon from Google Material Design Icons, Apache-2.0."
 - License text: [`../licenses/Apache-2.0.txt`](../licenses/Apache-2.0.txt)
 
+## Iconsax Two Tone bottom navigation icons
+
+- Authentic Iconsax Two Tone vector assets are provided by the MIT-licensed
+  `io.github.being-eyram:iconsax-android:1.0.0` wrapper. The underlying icon designs
+  are used under the Iconsax Free License (https://iconsax.io/): free for personal
+  and commercial use in finished products, with no attribution required for an app.
+  The icons are not resold or redistributed as standalone files.
+- NetGate draws the two Iconsax layers with its active theme colors instead of the
+  wrapper's baked preview color. No separate hardcoded icon palette is used.
+
 ## AI-generated launcher artwork
 
 Three JPEG assets carry C2PA metadata stating "Created by Google Generative AI":

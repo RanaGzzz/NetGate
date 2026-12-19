@@ -1,6 +1,10 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,14 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.GppMaybe
-import androidx.compose.material.icons.rounded.Lan
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -37,7 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,7 +50,9 @@ import com.aistudio.netgate.data.model.SecurityAuditCheckItem
 import com.aistudio.netgate.data.model.SecurityAuditStatus
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WarningAmber
 import java.text.DateFormat
 import java.util.Date
@@ -84,7 +86,7 @@ fun SecurityAuditContent(
                 top = 6.dp,
                 bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "security_hero_card") {
                 FrostedSurface(
@@ -95,7 +97,7 @@ fun SecurityAuditContent(
                         .fillMaxWidth()
                         .testTag("security_audit_hero_card")
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -111,15 +113,59 @@ fun SecurityAuditContent(
                                     modifier = Modifier.size(44.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(
+                                        val heroPolicy = LocalAnimationPolicy.current
+                                        val heroProgress = rememberLifecycleMotionProgress(
+                                            active = heroPolicy.infiniteAnimationsEnabled,
+                                            durationMillis = when (report.overallStatus) {
+                                                SecurityAuditStatus.WARNING -> 1200
+                                                SecurityAuditStatus.NOTICE -> 2000
+                                                SecurityAuditStatus.SECURE -> 3000
+                                            },
+                                            label = "security_audit_hero_icon"
+                                        ).value
+                                        IconsaxTwoToneIcon(
                                             imageVector = when (report.overallStatus) {
-                                                SecurityAuditStatus.SECURE -> Icons.Rounded.VerifiedUser
-                                                SecurityAuditStatus.NOTICE -> Icons.Rounded.Security
-                                                SecurityAuditStatus.WARNING -> Icons.Rounded.GppMaybe
+                                                SecurityAuditStatus.SECURE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify)
+                                                SecurityAuditStatus.NOTICE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
+                                                SecurityAuditStatus.WARNING -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
                                             },
                                             contentDescription = report.verdictLabel,
-                                            tint = heroAccent,
-                                            modifier = Modifier.size(24.dp)
+                iconSize = 24.dp,
+                                            primaryColor = heroAccent, secondaryColor = heroAccent.copy(alpha = 0.5f),
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .drawWithContent {
+                                                    val center = Offset(size.width / 2f, size.height / 2f)
+                                                    val radius = size.minDimension * 0.72f
+                                                    // Verdict scan: a rotating wedge sweeps around the icon, faster for warnings.
+                                                    val sweepStart = heroProgress * 360f
+                                                    val sweep = when (report.overallStatus) {
+                                                        SecurityAuditStatus.WARNING -> 95f
+                                                        SecurityAuditStatus.NOTICE -> 70f
+                                                        SecurityAuditStatus.SECURE -> 40f
+                                                    }
+                                                    drawArc(
+                                                        color = heroAccent.copy(alpha = 0.90f),
+                                                        startAngle = sweepStart,
+                                                        sweepAngle = sweep,
+                                                        useCenter = false,
+                                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                                        size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                                                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                                                    )
+                                                    if (report.isScanning) {
+                                                        val angle = (heroProgress * 2f * Math.PI).toFloat()
+                                                        drawCircle(
+                                                            color = heroAccent.copy(alpha = 0.9f),
+                                                            radius = 1.8.dp.toPx(),
+                                                            center = Offset(
+                                                                center.x + radius * kotlin.math.cos(angle),
+                                                                center.y + radius * kotlin.math.sin(angle)
+                                                            )
+                                                        )
+                                                    }
+                                                    drawContent()
+                                                }
                                         )
                                     }
                                 }
@@ -179,7 +225,7 @@ fun SecurityAuditContent(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -237,7 +283,7 @@ fun SecurityAuditContent(
                                 .testTag("run_security_audit_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Radar,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_radar),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -301,9 +347,9 @@ private fun SecurityCheckCard(
         SecurityAuditStatus.WARNING -> BlockedRed
     }
     val icon = when (item.status) {
-        SecurityAuditStatus.SECURE -> Icons.Rounded.CheckCircle
-        SecurityAuditStatus.NOTICE -> Icons.Rounded.Security
-        SecurityAuditStatus.WARNING -> Icons.Rounded.Warning
+        SecurityAuditStatus.SECURE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
+        SecurityAuditStatus.NOTICE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
+        SecurityAuditStatus.WARNING -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
     }
 
     FrostedSurface(
@@ -317,17 +363,55 @@ private fun SecurityCheckCard(
             .fillMaxWidth()
             .testTag("security_check_${item.id}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = item.status.name,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(22.dp)) {
+                    val checkPolicy = LocalAnimationPolicy.current
+                    val checkProgress = rememberLifecycleMotionProgress(
+                        active = checkPolicy.infiniteAnimationsEnabled,
+                        durationMillis = when (item.status) {
+                            SecurityAuditStatus.WARNING -> 1200
+                            SecurityAuditStatus.NOTICE -> 2000
+                            SecurityAuditStatus.SECURE -> 3000
+                        },
+                        label = "security_check_icon"
+                    ).value
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val radius = size.minDimension / 2f * 0.85f
+                        // Status ring stays static as a shape; a moving sweep and marker show the check state.
+                        drawCircle(
+                            color = accent.copy(alpha = 0.30f),
+                            radius = radius,
+                            center = center,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.3.dp.toPx())
+                        )
+                        val sweep = when (item.status) {
+                            SecurityAuditStatus.WARNING -> 100f
+                            SecurityAuditStatus.NOTICE -> 75f
+                            SecurityAuditStatus.SECURE -> 50f
+                        }
+                        drawArc(
+                            color = accent.copy(alpha = 0.95f),
+                            startAngle = checkProgress * 360f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = Offset(center.x - radius, center.y - radius),
+                            size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    IconsaxTwoToneIcon(
+                        imageVector = icon,
+                        contentDescription = item.status.name,
+                iconSize = 22.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -379,15 +463,54 @@ private fun ActiveSocketRowCard(socket: ActiveSocketInfo) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Lan,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(20.dp)) {
+                val socketPolicy = LocalAnimationPolicy.current
+                val socketProgress = rememberLifecycleMotionProgress(
+                    active = socketPolicy.infiniteAnimationsEnabled,
+                    durationMillis = when {
+                        socket.isSuspicious -> 900
+                        socket.isListening -> 2200
+                        else -> 1500
+                    },
+                    label = "active_socket_orbit"
+                ).value
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_devices),
+                    contentDescription = null,
+                iconSize = 20.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                    modifier = Modifier.size(20.dp)
+                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val orbitRadius = size.minDimension * 0.40f
+                    val headAngle = socketProgress * 2f * kotlin.math.PI.toFloat()
+                    val tailAngle = headAngle - 1.15f
+                    val head = Offset(
+                        center.x + orbitRadius * kotlin.math.cos(headAngle),
+                        center.y + orbitRadius * kotlin.math.sin(headAngle)
+                    )
+                    val tail = Offset(
+                        center.x + orbitRadius * kotlin.math.cos(tailAngle),
+                        center.y + orbitRadius * kotlin.math.sin(tailAngle)
+                    )
+                    drawLine(
+                        color = accent.copy(alpha = if (socket.isSuspicious) 0.95f else 0.85f),
+                        start = tail,
+                        end = head,
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = accent,
+                        radius = 2.0.dp.toPx(),
+                        center = head
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

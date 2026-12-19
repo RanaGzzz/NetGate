@@ -35,14 +35,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -80,6 +72,10 @@ import com.aistudio.netgate.ui.components.AdBlockerHeroCard
 import com.aistudio.netgate.ui.components.AdFilterListRow
 import com.aistudio.netgate.ui.components.AdUpstreamAndPassthroughCard
 import com.aistudio.netgate.ui.components.EmptyWebsiteRulesCard
+import com.aistudio.netgate.ui.components.IconsaxTwoToneIcon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
@@ -212,15 +208,15 @@ fun WebsiteBlockerContent(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 LazyColumn(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                         .testTag("ad_blocker_dashboard_list"),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(bottom = 24.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 20.dp)
                                 ) {
                                     item(key = "ad_blocker_card") {
                                         AdBlockerHeroCard(
@@ -258,8 +254,8 @@ fun WebsiteBlockerContent(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(bottom = 24.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 20.dp)
                                 ) {
                                     item(key = "smart_protection_profile_card") {
                                         SmartProtectionProfileCard(
@@ -286,7 +282,7 @@ fun WebsiteBlockerContent(
                                         top = 8.dp,
                                         bottom = listBottomPadding
                                     ),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     item(key = "ad_blocker_card") {
                                         AdBlockerHeroCard(
@@ -347,7 +343,7 @@ fun WebsiteBlockerContent(
                                     top = 8.dp,
                                     bottom = listBottomPadding
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 item(key = "ad_lists_header") {
                                     AdListsHeaderRow(
@@ -389,8 +385,8 @@ private fun AdBlockerTopPillTabs(
     val tabs = AdBlockerTab.entries
     val tabItems = tabs.map { tab ->
         val (activeIcon, inactiveIcon) = when (tab) {
-            AdBlockerTab.DASHBOARD -> Icons.Rounded.Dashboard to Icons.Outlined.Dashboard
-            AdBlockerTab.ADVANCED -> Icons.Rounded.Settings to Icons.Outlined.Settings
+            AdBlockerTab.DASHBOARD -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
+            AdBlockerTab.ADVANCED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting)
         }
         GlassTabItem(
             label = tab.label,
@@ -407,7 +403,7 @@ private fun AdBlockerTopPillTabs(
             items = tabItems,
             selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
             onSelect = { index -> onSelectTab(tabs[index]) },
-            variant = GlassTabVariant.TOP_SEGMENTED,
+            variant = GlassTabVariant.CHIP,
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .testTag("ad_blocker_tab_bar")
@@ -426,9 +422,12 @@ private fun AddCustomFilterButton(onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .testTag("open_add_custom_filter_button")
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Add,
+        IconsaxTwoToneIcon(
+            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_add),
             contentDescription = null,
+            primaryColor = MaterialTheme.colorScheme.primary,
+            secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+            iconSize = 18.dp,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -481,7 +480,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.adFilterSectionItems(
             EmptyWebsiteRulesCard(
                 title = "Loading ad filter lists…",
                 subtitle = "Built-in ad & tracker protection core is active whenever Ad Blocker is turned on.",
-                icon = Icons.Rounded.FilterList
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter)
             )
         }
     } else {
@@ -512,7 +511,7 @@ private fun AddCustomFilterListDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Custom Filter List") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Supports Hosts (0.0.0.0), Adblock (||domain^), and OISD wildcard (*.domain) lists over HTTPS.",
                     style = MaterialTheme.typography.bodySmall,

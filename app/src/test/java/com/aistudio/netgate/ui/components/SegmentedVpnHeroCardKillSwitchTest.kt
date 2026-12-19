@@ -164,6 +164,6 @@ class SegmentedVpnHeroCardKillSwitchTest {
         }
         composeRule.onNodeWithTag("vpn_hero_dpi_status_banner").assertIsDisplayed()
         composeRule.onNodeWithText("DPI Bypass Enabled (Autopilot)").assertIsDisplayed()
-        composeRule.onNodeWithText("Firewall: Active • Local TUN pauses on VPN connect").assertIsDisplayed()
+        composeRule.onNodeWithText("Firewall Bypass ON").assertIsDisplayed()
     }
 }

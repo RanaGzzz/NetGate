@@ -60,28 +60,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.FilterListOff
-import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Search
 import android.net.VpnService
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -149,8 +128,10 @@ import com.aistudio.netgate.ui.components.AppChangelogSheet
 import com.aistudio.netgate.ui.components.AppDetailBottomSheet
 import com.aistudio.netgate.ui.components.AppRuleRow
 import com.aistudio.netgate.ui.components.AuroraAnimatedIcon
+import com.aistudio.netgate.ui.components.IconsaxTwoTone
+import com.aistudio.netgate.ui.components.IconsaxTwoToneIcon
+import io.eyram.iconsax.R as IconsaxR
 import com.aistudio.netgate.ui.components.AuroraAnimatedTabIcon
-import com.aistudio.netgate.ui.components.AuroraBubbleIcons
 import com.aistudio.netgate.ui.components.BackgroundAnimationSheet
 import com.aistudio.netgate.ui.components.BackupAndRestoreRulesDialog
 import com.aistudio.netgate.ui.components.BatchSelectionBar
@@ -181,6 +162,7 @@ import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropContentModifier
 import com.aistudio.netgate.service.AppLogCollector
+import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -229,6 +211,7 @@ fun FirewallScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val vpnGuardRuntimeState by VpnGuardManager.runtimeState.collectAsStateWithLifecycle()
     val advancedPreferences by viewModel.advancedPreferences.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
     val appLogsCount by AppLogCollector.count.collectAsStateWithLifecycle()
@@ -505,7 +488,7 @@ fun FirewallScreen(
                         actions = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
                                 val isAurora = LocalRawThemeStyle.current.isAuroraBubble
@@ -515,13 +498,12 @@ fun FirewallScreen(
                                         .size(48.dp)
                                         .testTag("open_settings_button")
                                 ) {
-                                    AuroraAnimatedIcon(
-                                        imageVector = if (isAurora) AuroraBubbleIcons.SlidersTune else Icons.Rounded.Tune,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting),
                                         contentDescription = stringResource(R.string.action_settings),
-                                        size = 24.dp,
-                                        animate = isAurora,
-                                        rotationAmplitudeDeg = 4f,
-                                        scaleAmplitude = 0.04f
+                                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                        iconSize = 24.dp,
                                     )
                                 }
                             }
@@ -559,9 +541,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.FIREWALL,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Firewall else Icons.Rounded.Shield,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                         contentDescription = stringResource(R.string.nav_firewall),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = firewallSelected
                                     )
@@ -576,9 +558,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.AD_BLOCKER,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.AdBlock else Icons.Rounded.Public,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                                         contentDescription = stringResource(R.string.nav_websites),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = websitesSelected
                                     )
@@ -592,9 +574,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.SNI_DPI,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.DpiBypass else Icons.Rounded.Bolt,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
                                         contentDescription = stringResource(R.string.sni_dpi_title),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = isSniDpiSelected
                                     )
@@ -610,12 +592,12 @@ fun FirewallScreen(
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.VPN,
                                         imageVector = if (isAuroraRail) {
-                                            AuroraBubbleIcons.Vpn
+                                            ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
                                         } else {
                                             ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
                                         },
                                         contentDescription = stringResource(R.string.nav_vpn_guard),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = vpnSelected
                                     )
@@ -630,9 +612,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.DNS,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Dns else Icons.Rounded.Dns,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                                         contentDescription = stringResource(R.string.nav_dns),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = dnsSelected
                                     )
@@ -647,9 +629,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.HOTSPOT,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Hotspot else Icons.Rounded.WifiTethering,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
                                         contentDescription = stringResource(R.string.nav_hotspot),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = hotspotSelected
                                     )
@@ -669,9 +651,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.USAGE,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Usage else Icons.Rounded.BarChart,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
                                         contentDescription = stringResource(R.string.nav_data_usage),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = usageSelected
                                     )
@@ -690,9 +672,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.WIFI,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Wifi else Icons.Rounded.Wifi,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                         contentDescription = stringResource(R.string.wifi_title),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = wifiSelected
                                     )
@@ -711,9 +693,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.SPEED_TEST,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.SpeedTest else Icons.Rounded.Speed,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                                         contentDescription = stringResource(R.string.speed_test_title),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = speedSelected
                                     )
@@ -728,9 +710,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.SYSTEM_PERF,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.SystemPerf else Icons.Rounded.Dashboard,
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1),
                                         contentDescription = stringResource(R.string.nav_system_performance),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = perfSelected
                                     )
@@ -745,9 +727,9 @@ fun FirewallScreen(
                                 icon = {
                                     AuroraAnimatedTabIcon(
                                         tabId = BottomNavTabId.TOOLS,
-                                        imageVector = if (isAuroraRail) AuroraBubbleIcons.Tools else Icons.Rounded.Handyman,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_designtools) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_designtools),
                                         contentDescription = stringResource(R.string.nav_tools),
-                                        tint = androidx.compose.material3.LocalContentColor.current,
+                tint = androidx.compose.material3.LocalContentColor.current,
                                         size = 22.dp,
                                         selected = toolsSelected
                                     )
@@ -1090,6 +1072,7 @@ fun FirewallScreen(
                                         state = uiState.vpnGuardState,
                                         allManagedApps = uiState.allManagedApps,
                                         isLocalFirewallActive = isFirewallActive,
+                                        isFirewallEnabled = uiState.preferences.isFirewallEnabled,
                                         dpiBypassMode = uiState.preferences.dpiBypassMode,
                                         nowMillis = clockMillis,
                                         loadIcon = viewModel::getAppIconBitmap,
@@ -1241,7 +1224,7 @@ fun FirewallScreen(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .padding(horizontal = 20.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
                                             Column(
                                                 modifier = Modifier
@@ -1263,11 +1246,11 @@ fun FirewallScreen(
                                                     isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
                                                     isFirewallEnabled = uiState.preferences.isFirewallEnabled,
                                                     isKillSwitchActive = uiState.vpnRuntimeState.isKillSwitchActive,
-                                                    isVpnGuardActive = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTED,
-                                                    isVpnGuardConnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTING,
-                                                    isVpnGuardDisconnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
-                                                    vpnGuardError = uiState.vpnGuardState.runtimeState.errorMessage,
-                                                    vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
+                                                    isVpnGuardActive = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTED,
+                                                    isVpnGuardConnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTING,
+                                                    isVpnGuardDisconnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
+                                                    vpnGuardError = vpnGuardRuntimeState.errorMessage,
+                                                    vpnGuardProfileLabel = vpnGuardRuntimeState.activeProfileName,
                                                     vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                     blockedWebsitesCount = websiteRulesCount,
                                                     websiteRulesBadgeText = websiteRulesBadge,
@@ -1320,8 +1303,8 @@ fun FirewallScreen(
                                                         modifier = Modifier
                                                             .fillMaxSize()
                                                             .testTag("firewall_websites_list"),
-                                                        contentPadding = PaddingValues(bottom = 24.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                                        contentPadding = PaddingValues(bottom = 20.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         websiteManagementItems(
                                                             state = websiteState,
@@ -1392,11 +1375,11 @@ fun FirewallScreen(
                                                             isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
                                                             isFirewallEnabled = uiState.preferences.isFirewallEnabled,
                                                             isKillSwitchActive = uiState.vpnRuntimeState.isKillSwitchActive,
-                                                            isVpnGuardActive = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTED,
-                                                            isVpnGuardConnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.CONNECTING,
-                                                            isVpnGuardDisconnecting = uiState.vpnGuardState.runtimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
-                                                            vpnGuardError = uiState.vpnGuardState.runtimeState.errorMessage,
-                                                            vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
+                                                            isVpnGuardActive = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTED,
+                                                            isVpnGuardConnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTING,
+                                                            isVpnGuardDisconnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
+                                                            vpnGuardError = vpnGuardRuntimeState.errorMessage,
+                                                            vpnGuardProfileLabel = vpnGuardRuntimeState.activeProfileName,
                                                             vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                             blockedWebsitesCount = websiteRulesCount,
                                                             websiteRulesBadgeText = websiteRulesBadge,
@@ -1459,7 +1442,7 @@ fun FirewallScreen(
                                                             top = 8.dp,
                                                             bottom = rememberBottomNavClearancePadding()
                                                         ),
-                                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         item(key = "firewall_websites_header") {
                                                             firewallHeaderBlock()
@@ -1941,20 +1924,24 @@ private fun FirewallSegmentedTabToggle(
     val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val allAppsLabel = stringResource(R.string.firewall_screen_tab_all_apps, totalAppsCount)
     val websitesLabel = stringResource(R.string.firewall_screen_tab_websites)
+    val allAppsIcon = if (isAurora) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1)
+    val websitesIcon = if (isAurora) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search)
     val tabItems = remember(totalAppsCount, allAppsLabel, websitesLabel, isAurora) {
         tabs.map { tab ->
             when (tab) {
                 FirewallContentTab.ALL_APPS -> GlassTabItem(
                     label = allAppsLabel,
                     testTag = "firewall_tab_all_apps",
-                    activeIcon = if (isAurora) AuroraBubbleIcons.AllAppsGrid else Icons.Rounded.Apps,
-                    inactiveIcon = if (isAurora) AuroraBubbleIcons.AllAppsGrid else Icons.Outlined.Apps
+                    activeIcon = allAppsIcon,
+                    inactiveIcon = allAppsIcon,
+                    twoTone = true
                 )
                 FirewallContentTab.WEBSITES -> GlassTabItem(
                     label = websitesLabel,
                     testTag = "firewall_tab_websites",
-                    activeIcon = if (isAurora) AuroraBubbleIcons.GlobeWeb else Icons.Rounded.Public,
-                    inactiveIcon = if (isAurora) AuroraBubbleIcons.GlobeWeb else Icons.Outlined.Public
+                    activeIcon = websitesIcon,
+                    inactiveIcon = websitesIcon,
+                    twoTone = true
                 )
             }
         }
@@ -1963,7 +1950,7 @@ private fun FirewallSegmentedTabToggle(
         items = tabItems,
         selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
         onSelect = { index -> onSelectTab(tabs[index]) },
-        variant = GlassTabVariant.TOP_SEGMENTED,
+        variant = GlassTabVariant.CHIP,
         modifier = modifier.testTag("firewall_segmented_tabs")
     )
 }
@@ -1997,10 +1984,12 @@ private fun SearchAndFiltersBlock(
                     .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (isAurora) AuroraBubbleIcons.SearchGlass else Icons.Rounded.Search,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    iconSize = 20.dp,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -2032,9 +2021,12 @@ private fun SearchAndFiltersBlock(
                             .size(36.dp)
                             .testTag("clear_search_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                             contentDescription = stringResource(R.string.firewall_screen_cd_clear_search),
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            iconSize = 18.dp,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -2084,10 +2076,11 @@ private fun SearchAndFiltersBlock(
                     .padding(horizontal = 4.dp)
                     .testTag("app_list_hint")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.TouchApp,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_finger_scan),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                iconSize = 15.dp,
+                    primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -2162,8 +2155,8 @@ private fun AppsCollectionContent(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 contentPadding = PaddingValues(bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("apps_grid")
@@ -2217,7 +2210,7 @@ private fun AppsCollectionContent(
                 top = 8.dp,
                 bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("apps_list")
@@ -2330,7 +2323,18 @@ internal fun AppLockOverlay(
             },
                 enabled = com.aistudio.netgate.security.BiometricLockController.isAvailable(context) &&
                 !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
-            ) { Text(stringResource(R.string.firewall_screen_unlock)) }
+            ) {
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
+                    contentDescription = null,
+                    iconSize = 18.dp,
+                    primaryColor = MaterialTheme.colorScheme.onPrimary,
+                    secondaryColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.firewall_screen_unlock))
+            }
         }
     }
 }
@@ -2348,14 +2352,15 @@ private fun EmptyAppsPlaceholder(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.FilterListOff,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter_remove),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 44.dp,
+                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(44.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))

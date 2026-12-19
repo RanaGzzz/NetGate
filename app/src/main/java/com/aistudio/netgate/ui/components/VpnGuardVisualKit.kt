@@ -5,6 +5,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,16 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.EnhancedEncryption
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -66,6 +58,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -101,6 +95,8 @@ import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.auroraConicRim
@@ -166,7 +162,7 @@ internal fun VpnLiquidCardShell(
                 .animateContentSize(
                     animationSpec = MotionTokens.emphasisSpring(isReducedMotion = reducedMotion)
                 )
-                .padding(16.dp),
+                .padding(12.dp),
             content = content
         )
     }
@@ -186,6 +182,54 @@ internal fun VpnThemeIconBadge(
     val isAurora = style.isAuroraBubble
     val isFuturisticGlass = style.isFuturisticGlass
     val tokens = remember(style, isDark) { glassTokensFor(style, isDark) }
+    val animationPolicy = LocalAnimationPolicy.current
+
+    val vpnIconActive = isActive
+    val vpnIconOff = !isActive
+    val vpnOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val vpnIconProgressState = rememberLifecycleMotionProgress(
+        active = vpnIconActive && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 1900,
+        label = "vpn_icon_pulse"
+    )
+    val vpnIconProgressOffState = rememberLifecycleMotionProgress(
+        active = vpnIconOff && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 3200,
+        label = "vpn_icon_pulse_off"
+    )
+    val vpnIconProgress = if (vpnIconActive) vpnIconProgressState.value else if (vpnIconOff) vpnIconProgressOffState.value else 0f
+    val vpnIconScale = if (vpnIconActive) {
+        1f + 0.02f * kotlin.math.sin(vpnIconProgress * 2f * Math.PI).toFloat()
+    } else if (vpnIconOff) {
+        1f + 0.012f * kotlin.math.sin(vpnIconProgress * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
+    // Mechanical shackle lift: a stepped up-hold-down-hold cycle, not a smooth sine.
+    val vpnShackleLift = if (vpnIconActive || vpnIconOff) {
+        val p = vpnIconProgress
+        val amp = if (vpnIconOff) 0.04f else 0.08f
+        when {
+            p < 0.2f -> -amp * (p / 0.2f)
+            p < 0.5f -> -amp
+            p < 0.7f -> -amp * (1f - (p - 0.5f) / 0.2f)
+            else -> 0f
+        }
+    } else {
+        0f
+    }
+    val vpnIconGlowBase by animateFloatAsState(
+        targetValue = if (vpnIconActive) 0.30f else if (vpnIconOff) 0.18f else 0f,
+        animationSpec = tween(durationMillis = 400),
+        label = "vpn_icon_glow"
+    )
+    val vpnIconGlowAlpha = vpnIconGlowBase * if (vpnIconActive || vpnIconOff) {
+        val mid = if (vpnIconOff) 0.62f else 0.75f
+        val amp = if (vpnIconOff) 0.16f else 0.25f
+        mid + amp * kotlin.math.sin(vpnIconProgress * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
 
     if (isAurora) {
         AuroraBubbleOrb(
@@ -198,9 +242,10 @@ internal fun VpnThemeIconBadge(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accent,
-                animate = isActive,
+                animate = true,
                 pulseHalo = isActive,
-                size = iconSize
+                size = iconSize,
+                scaleAmplitude = if (isActive) 0.09f else 0.04f
             )
         }
     } else {
@@ -228,11 +273,41 @@ internal fun VpnThemeIconBadge(
                     shape = CircleShape
                 )
         ) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(iconSize)
+                iconSize = 24.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        scaleX = vpnIconScale
+                        scaleY = vpnIconScale
+                        translationY = vpnShackleLift * 22f
+                    }
+                    .drawWithContent {
+                        val vpnGlowColor = if (vpnIconOff) vpnOffNeutralColor else accent
+                        if (vpnIconGlowAlpha > 0f) {
+                            drawCircle(
+                                color = vpnGlowColor.copy(alpha = vpnIconGlowAlpha.coerceIn(0f, 1f)),
+                                radius = size.minDimension / 2f * 1.20f
+                            )
+                        }
+                        drawContent()
+                        // Connection pulse through the lock body: a horizontal bar at the centre
+                        // whose width and alpha pulse (not a travelling scan).
+                        val vpnPulseColor = if (vpnIconOff) vpnOffNeutralColor else accent
+                        val vpnPulseBase = if (vpnIconOff) 0.16f else 0.26f
+                        val vpnPulseAlpha = vpnPulseBase * (0.4f + 0.6f * (0.5f + 0.5f * kotlin.math.sin(vpnIconProgress * 2f * Math.PI).toFloat()))
+                        val vpnPulseWidth = size.width * (0.25f + 0.35f * (0.5f + 0.5f * kotlin.math.sin(vpnIconProgress * 2f * Math.PI).toFloat()))
+                        if (vpnPulseAlpha > 0f) {
+                            drawRect(
+                                color = vpnPulseColor.copy(alpha = vpnPulseAlpha.coerceIn(0f, 1f)),
+                                topLeft = Offset((size.width - vpnPulseWidth) / 2f, size.height * 0.45f),
+                                size = Size(vpnPulseWidth, size.height * 0.12f)
+                            )
+                        }
+                    }
             )
         }
     }
@@ -285,18 +360,18 @@ internal fun VpnLiveTelemetryCard(
         featured = isConnected,
         modifier = modifier.testTag("vpn_live_telemetry_card")
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VpnThemeIconBadge(
-                    icon = Icons.Rounded.Shield,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                     accent = cardAccent,
                     isActive = isConnected || isConnecting,
                     diameter = 40.dp,
-                    iconSize = 19.dp
+                    iconSize = 19.dp,
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -332,7 +407,7 @@ internal fun VpnLiveTelemetryCard(
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         AuroraGlowingDot(color = cardAccent, dotSize = 6.dp)
                         Text(
@@ -397,7 +472,7 @@ internal fun VpnLiveTelemetryCard(
                 // 2x2 Frosted Telemetry Stat Pills + Full-width Engine/Uptime Pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     VpnTelemetryStatPill(
                         text = "↓ ${formatDataBytes(runtime.rxBytes)} (${formatSpeedBytesPerSec(runtime.rxSpeedBytesPerSec)})",
@@ -413,7 +488,7 @@ internal fun VpnLiveTelemetryCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     VpnTelemetryStatPill(
                         text = "Scope: $scopeBadge",
@@ -459,7 +534,7 @@ internal fun VpnLiveTelemetryCard(
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AuroraGlowingDot(
                         color = if (isLocalFirewallActive) EmeraldPrimary else colorScheme.outline,
@@ -593,12 +668,12 @@ internal fun VpnTelemetryWaveformWell(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -614,7 +689,7 @@ internal fun VpnTelemetryWaveformWell(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -686,7 +761,7 @@ internal fun VpnGlassProgressBar(
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -795,7 +870,7 @@ internal fun VpnCapsuleSearchAndRefreshBar(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Surface(
             shape = CircleShape,
@@ -813,12 +888,13 @@ internal fun VpnCapsuleSearchAndRefreshBar(
                     .fillMaxSize()
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                     contentDescription = null,
-                    tint = if (focused) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                    primaryColor = if (focused) accent else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (focused) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(18.dp)
                 )
                 Box(
@@ -854,10 +930,11 @@ internal fun VpnCapsuleSearchAndRefreshBar(
                         onClick = { onQueryChange("") },
                         modifier = Modifier.size(28.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                             contentDescription = "Clear search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -884,10 +961,11 @@ internal fun VpnCapsuleSearchAndRefreshBar(
                         color = accent
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = refreshContentDescription,
-                        tint = accent,
+                iconSize = 20.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -911,7 +989,7 @@ internal fun VpnCapsuleActionPill(
     isPrimary: Boolean = false,
     isDestructive: Boolean = false,
     accent: Color = MaterialTheme.colorScheme.primary,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
 ) {
     val style = LocalRawThemeStyle.current
     val isDark = LocalIsDarkTheme.current
@@ -1001,10 +1079,11 @@ internal fun VpnCapsuleActionPill(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             } else if (icon != null) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = contentColor,
+                iconSize = 16.dp,
+                    primaryColor = contentColor, secondaryColor = contentColor.copy(alpha = 0.5f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
@@ -1043,10 +1122,11 @@ internal fun VpnCapsuleIconButton(
             .clickable(onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.onSurface,
+                iconSize = 18.dp,
+                primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1076,17 +1156,17 @@ internal fun VpnAddConfigBentoCard(
         featured = true,
         modifier = modifier
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 VpnThemeIconBadge(
-                    icon = Icons.Rounded.Cloud,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cloud),
                     accent = accent,
                     isActive = isGeneratingWarp,
                     diameter = 44.dp,
-                    iconSize = 22.dp
+                    iconSize = 22.dp,
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     Text(
                         text = "Load or Generate Profiles",
                         style = MaterialTheme.typography.titleMedium,
@@ -1105,12 +1185,12 @@ internal fun VpnAddConfigBentoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VpnAddConfigBentoTile(
                     title = if (isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf",
                     subtitle = "Instant live tunnel",
-                    icon = Icons.Rounded.Bolt,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
                     accent = accent,
                     highlighted = true,
                     isLoading = isGeneratingWarp,
@@ -1124,7 +1204,7 @@ internal fun VpnAddConfigBentoCard(
                 VpnAddConfigBentoTile(
                     title = "Load .conf / .ovpn File",
                     subtitle = "Browse device files",
-                    icon = Icons.Rounded.FileOpen,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_folder_open),
                     accent = secondary,
                     onClick = onImportConf,
                     modifier = Modifier
@@ -1138,12 +1218,12 @@ internal fun VpnAddConfigBentoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 VpnAddConfigBentoTile(
                     title = "Paste Config Text",
                     subtitle = "Raw WireGuard / OVPN",
-                    icon = Icons.Rounded.ContentPaste,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clipboard),
                     accent = tertiary,
                     onClick = onPasteConf,
                     modifier = Modifier
@@ -1154,7 +1234,7 @@ internal fun VpnAddConfigBentoCard(
                 VpnAddConfigBentoTile(
                     title = "New Keypair .conf",
                     subtitle = "Curve25519 template",
-                    icon = Icons.Rounded.EnhancedEncryption,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
                     accent = EmeraldPrimary,
                     onClick = onGenerateKeypair,
                     modifier = Modifier
@@ -1208,7 +1288,7 @@ private fun VpnAddConfigBentoTile(
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1225,15 +1305,16 @@ private fun VpnAddConfigBentoTile(
                         color = accent
                     )
                 } else {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = accent,
+                iconSize = 18.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,

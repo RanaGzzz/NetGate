@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import android.content.Context
 import android.content.Intent
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,27 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.DonutLarge
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +79,9 @@ import com.aistudio.netgate.system.HourlyRollup
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
@@ -139,7 +124,7 @@ internal fun AppAndRamTabContent(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_app_ram_content"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CpuProcessHealthCard(perfState = perfState, trendSamples = trendSamples)
         HistoricalAnalyticsCard(trendSamples = trendSamples, hourlyRollups = hourlyRollups)
@@ -168,8 +153,8 @@ private fun CpuProcessHealthCard(
             .testTag("sysperf_cpu_process_health_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -183,7 +168,41 @@ private fun CpuProcessHealthCard(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = DataAccent, modifier = Modifier.size(18.dp))
+                        IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram), contentDescription = null, primaryColor = DataAccent, secondaryColor = DataAccent.copy(alpha = 0.5f), iconSize = 18.dp, modifier = Modifier.size(18.dp))
+                        val processPolicy = LocalAnimationPolicy.current
+                        val processProgress = rememberLifecycleMotionProgress(
+                            active = processPolicy.infiniteAnimationsEnabled,
+                            durationMillis = when {
+                                d == null -> 3600
+                                d.threadCount > 24 -> 1200
+                                else -> 1600
+                            },
+                            label = "cpu_process_core_dots"
+                        ).value
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val orbit = size.minDimension * 0.40f
+                            val activeIndex = if (d != null) (processProgress * 4f).toInt().coerceIn(0, 3) else -1
+                            for (i in 0..3) {
+                                val angle = (-90f + i * 90f) * (kotlin.math.PI / 180f).toFloat()
+                                val point = Offset(
+                                    center.x + orbit * kotlin.math.cos(angle),
+                                    center.y + orbit * kotlin.math.sin(angle)
+                                )
+                                val isCurrent = i == activeIndex
+                                drawCircle(
+                                    color = DataAccent.copy(
+                                        alpha = when {
+                                            isCurrent -> 0.98f
+                                            d != null -> 0.32f
+                                            else -> 0.22f
+                                        }
+                                    ),
+                                    radius = (if (isCurrent) 2.2.dp else 1.4.dp).toPx(),
+                                    center = point
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -210,34 +229,34 @@ private fun CpuProcessHealthCard(
             if (d == null) {
                 Text("Loading…", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                     KpiTile(
                         label = "CPU Time (est.)",
                         value = String.format(Locale.US, "%,d ms", d.processCpuTimeMs),
-                        icon = Icons.Rounded.Speed,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                         accent = DataAccent,
                         modifier = Modifier.width(144.dp)
                     )
                     KpiTile(
                         label = "Process RAM",
                         value = formatBytes(d.processMemoryBytes),
-                        icon = Icons.Rounded.Memory,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram),
                         accent = WifiAccent,
                         modifier = Modifier.width(144.dp)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                     KpiTile(
                         label = "Threads",
                         value = String.format(Locale.US, "%,d", d.threadCount),
-                        icon = Icons.Rounded.Layers,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_layer),
                         accent = EmeraldPrimary,
                         modifier = Modifier.width(144.dp)
                     )
                     KpiTile(
                         label = "Open FDs",
                         value = String.format(Locale.US, "%,d", d.openFileDescriptorCount),
-                        icon = Icons.Rounded.Description,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_text),
                         accent = WarningAmber,
                         modifier = Modifier.width(144.dp)
                     )
@@ -248,7 +267,7 @@ private fun CpuProcessHealthCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("CPU & Memory Trend", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             Text("Last 2 minutes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -280,12 +299,12 @@ private fun CpuProcessHealthCard(
                     }
                 }
 
-                SectionHeader(icon = Icons.Rounded.DonutLarge, title = "Memory Breakdown", accent = WifiAccent)
+                SectionHeader(icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart), title = "Memory Breakdown", accent = WifiAccent)
                 MemoryBreakdownTile(d = d)
-                SectionHeader(icon = Icons.Rounded.Memory, title = "System RAM", accent = DataAccent)
+                SectionHeader(icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram), title = "System RAM", accent = DataAccent)
                 SystemRamTile(d = d)
-                SectionHeader(icon = Icons.Rounded.Schedule, title = "Runtime Information", accent = EmeraldPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock), title = "Runtime Information", accent = EmeraldPrimary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                     PerfMetricTile(
                         label = "App Uptime",
                         value = formatDuration(d.appUptimeMs),
@@ -377,7 +396,8 @@ private fun KpiTile(
         ) {
             Surface(shape = CircleShape, color = accent.copy(alpha = 0.15f), border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)), modifier = Modifier.size(36.dp)) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+                    IconsaxTwoToneIcon(icon, contentDescription = null,
+                iconSize = 28.dp, primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f), modifier = Modifier.size(28.dp))
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -412,7 +432,7 @@ private fun MemoryBreakdownTile(d: DeviceInfo) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.matchParentSize()) {
                     val stroke = 14.dp.toPx()
@@ -437,7 +457,7 @@ private fun MemoryBreakdownTile(d: DeviceInfo) {
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 MemoryBreakdownRow("Java Heap", java, process, EmeraldPrimary)
                 MemoryBreakdownRow("Native Heap", native, process, WarningAmber)
                 MemoryBreakdownRow("Other", other, process, WifiAccent)
@@ -455,7 +475,7 @@ private fun MemoryBreakdownRow(label: String, value: Float, total: Float, color:
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), maxLines = 1)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(formatBytes(value.toLong()), style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), fontWeight = FontWeight.SemiBold)
             Text(String.format(Locale.US, "%.0f%%", pct), style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = color, fontWeight = FontWeight.Bold)
         }
@@ -472,10 +492,10 @@ private fun SystemRamTile(d: DeviceInfo) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = DataAccent, modifier = Modifier.size(14.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram), contentDescription = null, primaryColor = DataAccent, secondaryColor = DataAccent.copy(alpha = 0.5f), iconSize = 14.dp, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("System RAM", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
@@ -505,16 +525,64 @@ private fun SystemRamTile(d: DeviceInfo) {
 }
 
 @Composable
+private fun HistoricalAnalyticsIconBadge(
+    accent: Color,
+    hasAnalyticsData: Boolean
+) {
+    val isDark = LocalIsDarkTheme.current
+    val policy = LocalAnimationPolicy.current
+    val progress = rememberLifecycleMotionProgress(
+        active = policy.infiniteAnimationsEnabled,
+        durationMillis = if (hasAnalyticsData) 2200 else 3600,
+        label = "historical_analytics_orbit"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val orbit = size.minDimension * 0.40f
+                val baseAngle = progress * 2f * kotlin.math.PI.toFloat()
+                for (i in 0..2) {
+                    val angle = baseAngle + i * (2f * kotlin.math.PI.toFloat() / 3f)
+                    val point = Offset(
+                        center.x + orbit * kotlin.math.cos(angle),
+                        center.y + orbit * kotlin.math.sin(angle)
+                    )
+                    drawCircle(
+                        color = accent.copy(alpha = if (hasAnalyticsData) 0.95f else 0.35f),
+                        radius = (if (i == 0) 2.0.dp else 1.4.dp).toPx(),
+                        center = point
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollups: List<HourlyRollup>) {
     var range by remember { mutableStateOf("1H") }
     var metric by remember { mutableStateOf("CPU") }
     val ranges = listOf("1H", "6H", "24H", "7D")
     val metrics = listOf("CPU", "Memory", "Traffic", "Restarts")
     val metricIcons = mapOf(
-        "CPU" to Icons.Rounded.Memory,
-        "Memory" to Icons.Rounded.Storage,
-        "Traffic" to Icons.Rounded.SwapVert,
-        "Restarts" to Icons.Rounded.Refresh
+        "CPU" to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram),
+        "Memory" to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_archive),
+        "Traffic" to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_swap_horizontal),
+        "Restarts" to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh)
     )
     val metricAccents = mapOf(
         "CPU" to EmeraldPrimary,
@@ -631,9 +699,19 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
             .fillMaxWidth()
             .testTag("sysperf_historical_analytics_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SysPerfCardHeader(title = "Historical Analytics", subtitle = "Long-term trends", icon = Icons.Rounded.BarChart, accent = WifiAccent)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SysPerfCardHeader(
+                title = "Historical Analytics",
+                subtitle = "Long-term trends",
+                iconSlot = {
+                    HistoricalAnalyticsIconBadge(
+                        accent = WifiAccent,
+                        hasAnalyticsData = chartSeries.first().values.filterNotNull().isNotEmpty()
+                    )
+                },
+                accent = WifiAccent
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 ranges.forEach { r ->
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -647,7 +725,7 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 metrics.forEach { m ->
                     val mAccent = metricAccents[m]!!
                     Surface(
@@ -657,7 +735,8 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
                         modifier = Modifier.weight(1f).height(36.dp).clickable { metric = m }
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(metricIcons[m]!!, contentDescription = null, tint = mAccent, modifier = Modifier.size(12.dp))
+                            IconsaxTwoToneIcon(metricIcons[m]!!, contentDescription = null,
+                iconSize = 12.dp, primaryColor = mAccent, secondaryColor = mAccent.copy(alpha = 0.5f), modifier = Modifier.size(12.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 m,
@@ -689,13 +768,62 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
                 "Traffic" -> ChartLegend(listOf("RX (MB)" to EmeraldPrimary, "TX (MB)" to WifiAccent))
                 else -> ChartLegend(listOf("Restarts (count)" to WarningAmber))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiTile(label = "Avg CPU", value = avgCpu?.let { String.format(Locale.US, "%,.0f ms", it) } ?: "—", icon = Icons.Rounded.Speed, accent = EmeraldPrimary, modifier = Modifier.width(144.dp))
-                KpiTile(label = "Peak CPU", value = peakCpu?.let { String.format(Locale.US, "%,.0f ms", it) } ?: "—", icon = Icons.Rounded.BarChart, accent = DataAccent, modifier = Modifier.width(144.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                KpiTile(label = "Avg CPU", value = avgCpu?.let { String.format(Locale.US, "%,.0f ms", it) } ?: "—", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer), accent = EmeraldPrimary, modifier = Modifier.width(144.dp))
+                KpiTile(label = "Peak CPU", value = peakCpu?.let { String.format(Locale.US, "%,.0f ms", it) } ?: "—", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart), accent = DataAccent, modifier = Modifier.width(144.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiTile(label = "Total RX", value = if (trafficAvailable) formatBytes(totalRxBytes) else "Not available", icon = Icons.Rounded.ArrowDownward, accent = EmeraldPrimary, modifier = Modifier.width(144.dp))
-                KpiTile(label = "Total TX", value = if (trafficAvailable) formatBytes(totalTxBytes) else "Not available", icon = Icons.Rounded.ArrowUpward, accent = WifiAccent, modifier = Modifier.width(144.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                KpiTile(label = "Total RX", value = if (trafficAvailable) formatBytes(totalRxBytes) else "Not available", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down), accent = EmeraldPrimary, modifier = Modifier.width(144.dp))
+                KpiTile(label = "Total TX", value = if (trafficAvailable) formatBytes(totalTxBytes) else "Not available", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up), accent = WifiAccent, modifier = Modifier.width(144.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceHealthTimelineIconBadge(
+    accent: Color,
+    hasTimelineData: Boolean
+) {
+    val isDark = LocalIsDarkTheme.current
+    val policy = LocalAnimationPolicy.current
+    val progress = rememberLifecycleMotionProgress(
+        active = policy.infiniteAnimationsEnabled,
+        durationMillis = if (hasTimelineData) 1700 else 3600,
+        label = "health_timeline_marker"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_heart),
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val startX = 7.dp.toPx()
+                val endX = size.width - 7.dp.toPx()
+                val baselineY = size.height - 5.5.dp.toPx()
+                drawLine(
+                    color = accent.copy(alpha = if (hasTimelineData) 0.35f else 0.20f),
+                    start = Offset(startX, baselineY),
+                    end = Offset(endX, baselineY),
+                    strokeWidth = 1.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                val markerX = startX + progress * (endX - startX)
+                drawCircle(
+                    color = accent.copy(alpha = if (hasTimelineData) 0.98f else 0.40f),
+                    radius = 2.0.dp.toPx(),
+                    center = Offset(markerX, baselineY)
+                )
             }
         }
     }
@@ -738,13 +866,23 @@ private fun DeviceHealthTimelineCard(
             .fillMaxWidth()
             .testTag("sysperf_device_health_timeline_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SysPerfCardHeader(title = "Device Health Timeline", subtitle = "Battery, temperature & memory", icon = Icons.Rounded.Favorite, accent = EmeraldPrimary)
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SysPerfCardHeader(
+                title = "Device Health Timeline",
+                subtitle = "Battery, temperature & memory",
+                iconSlot = {
+                    DeviceHealthTimelineIconBadge(
+                        accent = EmeraldPrimary,
+                        hasTimelineData = hasEnough
+                    )
+                },
+                accent = EmeraldPrimary
+            )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HealthTile(label = "Battery %", value = battery.levelPercent?.let { "$it%" } ?: "—", icon = Icons.Rounded.BatteryFull, accent = EmeraldPrimary, modifier = Modifier.width(93.dp).height(52.dp))
-                HealthTile(label = "Temp", value = battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—", icon = Icons.Rounded.Thermostat, accent = WarningAmber, modifier = Modifier.width(93.dp).height(52.dp))
-                HealthTile(label = "Status", value = battery.chargingStatus, icon = Icons.Rounded.Bolt, accent = DataAccent, modifier = Modifier.width(93.dp).height(52.dp), valueSize = 12.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)) {
+                HealthTile(label = "Battery %", value = battery.levelPercent?.let { "$it%" } ?: "—", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_full), accent = EmeraldPrimary, modifier = Modifier.width(93.dp).height(52.dp))
+                HealthTile(label = "Temp", value = battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sun), accent = WarningAmber, modifier = Modifier.width(93.dp).height(52.dp))
+                HealthTile(label = "Status", value = battery.chargingStatus, icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash), accent = DataAccent, modifier = Modifier.width(93.dp).height(52.dp), valueSize = 12.sp)
             }
 
             if (!hasEnough) {
@@ -778,7 +916,7 @@ private fun DeviceHealthTimelineCard(
                 Text("View all", style = MaterialTheme.typography.labelSmall, color = DataAccent, modifier = Modifier.clickable { showAllEvents = true })
             }
             if (resolvedEvents.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     resolvedEvents.takeLast(3).reversed().forEachIndexed { index, e ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(28.dp)) {
                             val color = when (e.kind) {
@@ -801,9 +939,9 @@ private fun DeviceHealthTimelineCard(
                 SysPerfNoteText("No events yet")
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ActionTile(label = "Diagnostics", icon = Icons.Rounded.Shield, accent = WarningAmber, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_diagnostics_button"), onClick = onOpenSelfTest)
-                ActionTile(label = "Export Report", icon = Icons.Rounded.Description, accent = DataAccent, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_export_report_button"), onClick = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)) {
+                ActionTile(label = "Diagnostics", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield), accent = WarningAmber, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_diagnostics_button"), onClick = onOpenSelfTest)
+                ActionTile(label = "Export Report", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_text), accent = DataAccent, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_export_report_button"), onClick = {
                     val report = buildString {
                         appendLine("NetGate Diagnostics Report")
                         appendLine("Device: ${d?.manufacturer} ${d?.model}")
@@ -821,7 +959,7 @@ private fun DeviceHealthTimelineCard(
                     }
                     context.startActivity(Intent.createChooser(intent, "Export Report"))
                 })
-                ActionTile(label = "Clear History", icon = Icons.Rounded.DeleteSweep, accent = BlockedRed, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_app_ram_history_clear_button"), onClick = { showClearDialog = true })
+                ActionTile(label = "Clear History", icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash), accent = BlockedRed, modifier = Modifier.width(93.dp).height(56.dp).testTag("sysperf_app_ram_history_clear_button"), onClick = { showClearDialog = true })
             }
         }
     }
@@ -842,7 +980,7 @@ private fun DeviceHealthTimelineCard(
 
     if (showAllEvents) {
         ModalBottomSheet(onDismissRequest = { showAllEvents = false }, sheetState = sheetState) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("All Events", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 resolvedEvents.takeLast(100).reversed().forEach { e ->
                     Text("${SimpleDateFormat("HH:mm", Locale.US).format(Date(e.timestampMs))} ${e.message}", style = MaterialTheme.typography.bodySmall)
@@ -861,11 +999,12 @@ private fun ActionTile(label: String, icon: ImageVector, accent: Color, modifier
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            IconsaxTwoToneIcon(icon, contentDescription = null,
+                iconSize = 18.dp, primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
             Spacer(Modifier.height(4.dp))
             Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Clip, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp))
         }
@@ -875,7 +1014,8 @@ private fun ActionTile(label: String, icon: ImageVector, accent: Color, modifier
 @Composable
 private fun SectionHeader(icon: ImageVector, title: String, accent: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+        IconsaxTwoToneIcon(icon, contentDescription = null,
+                iconSize = 14.dp, primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Text(title, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), fontWeight = FontWeight.SemiBold, color = accent)
     }
@@ -895,7 +1035,8 @@ private fun HealthTile(label: String, value: String, icon: ImageVector, accent: 
             verticalArrangement = Arrangement.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+                IconsaxTwoToneIcon(icon, contentDescription = null,
+                iconSize = 12.dp, primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f), modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
@@ -924,11 +1065,11 @@ private fun buildHealthXLabels(points: List<HealthPoint>): List<String> {
 private fun ChartLegend(items: List<Pair<String, Color>>) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEach { (label, color) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(color))
                 Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }

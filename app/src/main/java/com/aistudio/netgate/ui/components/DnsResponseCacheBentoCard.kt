@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -15,9 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cached
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -57,7 +59,7 @@ internal fun DnsResponseCacheBentoCard(
             .fillMaxWidth()
             .testTag("dns_cache_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header Row with Switch
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -75,10 +77,44 @@ internal fun DnsResponseCacheBentoCard(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Cached,
+                            val cachePolicy = LocalAnimationPolicy.current
+                            val cacheProgress = rememberLifecycleMotionProgress(
+                                active = cachePolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (enabled) 2000 else 3400,
+                                label = "dns_cache_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.72f
+                                if (enabled) {
+                                    val sweep = 360f * cacheProgress
+                                    drawArc(
+                                        color = accent.copy(alpha = 0.55f),
+                                        startAngle = -90f,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 2.dp.toPx(),
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                        ),
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                    )
+                                } else {
+                                    val pulse = 0.20f + 0.12f * kotlin.math.sin(cacheProgress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = accent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.6f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                 contentDescription = null,
-                                tint = accent,
+                iconSize = 22.dp,
+                                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -118,7 +154,7 @@ internal fun DnsResponseCacheBentoCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1.1f)) {

@@ -80,7 +80,7 @@ fun SpeedTestContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Column(
@@ -90,7 +90,7 @@ fun SpeedTestContent(
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SpeedTestHeroCard(
                         state = state,
@@ -109,7 +109,7 @@ fun SpeedTestContent(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SpeedTestErrorBanner(errorMessage = state.errorMessage)
                     GameLatencySectionCard(
@@ -133,7 +133,7 @@ fun SpeedTestContent(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 4.dp)
                         .padding(top = 2.dp, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Card 1: Hero Speedometer Gauge + Waveform + Start Test
@@ -186,7 +186,7 @@ private fun SpeedTestErrorBanner(errorMessage: String?) {
                 text = err,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(12.dp)
+                modifier = Modifier.padding(8.dp)
             )
         }
     }

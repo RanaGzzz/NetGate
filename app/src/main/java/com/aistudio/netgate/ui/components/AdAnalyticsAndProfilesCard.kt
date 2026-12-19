@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,22 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.FamilyRestroom
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.Gamepad
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Phishing
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.TrackChanges
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,7 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +45,10 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.accentColor
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -80,7 +72,7 @@ fun SmartProtectionProfileCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -101,7 +93,7 @@ fun SmartProtectionProfileCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 SmartProtectionProfile.entries.forEach { profile ->
                     val isSelected = profile == currentProfile
@@ -139,10 +131,11 @@ fun SmartProtectionProfileCard(
                                         .background(chipAccent.copy(alpha = 0.25f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                                         contentDescription = "Selected",
-                                        tint = chipAccent,
+                iconSize = 13.dp,
+                                        primaryColor = chipAccent, secondaryColor = chipAccent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -174,17 +167,40 @@ fun SmartProtectionProfileCard(
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val profilePolicy = LocalAnimationPolicy.current
+                val profileProgress = rememberLifecycleMotionProgress(
+                    active = profilePolicy.infiniteAnimationsEnabled,
+                    durationMillis = 1500,
+                    label = "smart_profile_icon"
+                ).value
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
+                        .padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
                         contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
+                iconSize = 16.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .drawWithContent {
+                                // Two charge sparks travel diagonally along the bolt.
+                                for (i in 0 until 2) {
+                                    val p = (profileProgress + i * 0.5f) % 1f
+                                    drawCircle(
+                                        color = accent.copy(alpha = (1f - p * 0.65f).coerceIn(0.18f, 0.92f)),
+                                        radius = 1.15.dp.toPx(),
+                                        center = Offset(
+                                            size.width * (0.12f + 0.76f * p),
+                                            size.height * (0.88f - 0.76f * p)
+                                        )
+                                    )
+                                }
+                                drawContent()
+                            }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -245,41 +261,41 @@ fun AdAnalyticsMetricsSection(
         // 5 Category Breakdown Tiles (Ads, Trackers, Malware, Phishing, Telemetry)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             CategoryPill(
                 label = "Ads",
                 count = analytics.adsBlocked,
                 color = BlockedRed,
-                icon = Icons.Rounded.Shield,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                 modifier = Modifier.weight(1f)
             )
             CategoryPill(
                 label = "Trackers",
                 count = analytics.trackersBlocked,
                 color = WifiAccent,
-                icon = Icons.Rounded.TrackChanges,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                 modifier = Modifier.weight(1f)
             )
             CategoryPill(
                 label = "Malware",
                 count = analytics.malwareBlocked,
                 color = WarningAmber,
-                icon = Icons.Rounded.BugReport,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                 modifier = Modifier.weight(1f)
             )
             CategoryPill(
                 label = "Phishing",
                 count = analytics.phishingBlocked,
                 color = Color(0xFFE91E63),
-                icon = Icons.Rounded.Phishing,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                 modifier = Modifier.weight(1f)
             )
             CategoryPill(
                 label = "Telemetry",
                 count = analytics.telemetryBlocked,
                 color = DataAccent,
-                icon = Icons.Rounded.Public,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -300,8 +316,8 @@ fun AdAnalyticsMetricsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 val latencyLabel = if (avgLookupLatencyMicros in 1..9999) {
                     String.format(Locale.US, "%.1f ms", avgLookupLatencyMicros / 1000.0)
@@ -311,21 +327,21 @@ fun AdAnalyticsMetricsSection(
                     "< 1 ms"
                 }
                 EngineMetric(
-                    icon = Icons.Rounded.Speed,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                     tint = EmeraldPrimary,
                     text = "DNS Latency: $latencyLabel",
                     textColor = EmeraldPrimary,
                     bold = true
                 )
                 EngineMetric(
-                    icon = Icons.Rounded.FolderZip,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_folder),
                     tint = DataAccent,
                     text = "GZIP: ${formatBytesCompact(compressedCacheBytes)}",
                     textColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (duplicatesRemovedCount > 0) {
                     EngineMetric(
-                        icon = Icons.Rounded.Analytics,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
                         tint = EmeraldPrimary,
                         text = "Dedup: -${formatStatNumber(duplicatesRemovedCount.toLong())}",
                         textColor = EmeraldPrimary
@@ -354,6 +370,16 @@ fun AdAnalyticsDashboardCard(
 ) {
     // Blocked activity is about what was stopped, so the card carries the "blocked" red.
     val accent = BlockedRed
+    val analyticsPolicy = LocalAnimationPolicy.current
+    val hasBlockedActivity = analytics.totalBlockedRequests > 0L ||
+        analytics.topBlockedDomains.isNotEmpty() ||
+        analytics.topApps.isNotEmpty()
+    val analyticsProgress = rememberLifecycleMotionProgress(
+        active = analyticsPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (hasBlockedActivity) 1800 else 3600,
+        label = "ad_analytics_icon"
+    ).value
+    val analyticsNeutral = MaterialTheme.colorScheme.onSurfaceVariant
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = accent.copy(alpha = 0.36f),
@@ -364,7 +390,7 @@ fun AdAnalyticsDashboardCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -376,11 +402,50 @@ fun AdAnalyticsDashboardCard(
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Analytics,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
                             contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(20.dp)
+                iconSize = 20.dp,
+                            primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .drawWithContent {
+                                    if (hasBlockedActivity) {
+                                        // A request dot approaches from the right and is deflected away from the activity icon.
+                                        val p = analyticsProgress
+                                        if (p < 0.72f) {
+                                            val approach = p / 0.72f
+                                            drawCircle(
+                                                color = WifiAccent.copy(alpha = 0.88f),
+                                                radius = 1.7.dp.toPx(),
+                                                center = Offset(size.width * (1.18f - 0.42f * approach), size.height * 0.5f)
+                                            )
+                                        } else {
+                                            val d = (p - 0.72f) / 0.28f
+                                            drawCircle(
+                                                color = BlockedRed.copy(alpha = (1f - d).coerceIn(0f, 1f)),
+                                                radius = 2.1.dp.toPx(),
+                                                center = Offset(
+                                                    size.width * (0.80f + 0.28f * d),
+                                                    size.height * (0.50f - 0.30f * d)
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        // No blocked activity recorded yet: neutral marker orbits slowly.
+                                        val angle = (analyticsProgress * 2f * Math.PI).toFloat()
+                                        val r = size.minDimension * 0.64f
+                                        drawCircle(
+                                            color = analyticsNeutral.copy(alpha = 0.50f),
+                                            radius = 1.3.dp.toPx(),
+                                            center = Offset(
+                                                size.width / 2f + r * kotlin.math.cos(angle),
+                                                size.height / 2f + r * kotlin.math.sin(angle)
+                                            )
+                                        )
+                                    }
+                                    drawContent()
+                                }
                         )
                     }
                 }
@@ -419,7 +484,7 @@ fun AdAnalyticsDashboardCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     analytics.topBlockedDomains.take(5).forEach { top ->
                         Row(
                             modifier = Modifier
@@ -463,7 +528,7 @@ fun AdAnalyticsDashboardCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     analytics.topApps.take(4).forEach { app ->
                         Row(
                             modifier = Modifier
@@ -532,10 +597,11 @@ private fun EngineMetric(
     bold: Boolean = false
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
+        IconsaxTwoToneIcon(
             imageVector = icon,
             contentDescription = null,
-            tint = tint,
+                iconSize = 15.dp,
+            primaryColor = tint, secondaryColor = tint.copy(alpha = 0.5f),
             modifier = Modifier.size(15.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
@@ -565,10 +631,11 @@ private fun CategoryPill(
             modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = color,
+                iconSize = 13.dp,
+                primaryColor = color, secondaryColor = color.copy(alpha = 0.5f),
                 modifier = Modifier.size(13.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))

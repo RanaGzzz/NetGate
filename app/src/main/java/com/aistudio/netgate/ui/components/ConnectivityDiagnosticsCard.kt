@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -6,19 +9,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -38,7 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.data.network.ConnectivityCheck
 import com.aistudio.netgate.ui.ConnectivityDiagnosticsViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 
@@ -64,7 +69,14 @@ fun ConnectivityDiagnosticsCard(
         isActive = state.isRunning,
         hasError = hasIssues,
         cardTestTag = "connectivity_diagnostics_card",
-        icon = Icons.Rounded.NetworkCheck,
+        iconSlot = {
+            ConnectivityDiagnosticsAnimatedIconBadge(
+                accent = accent,
+                isRunning = state.isRunning,
+                resolvedCount = resolvedChecks.count { it.passed },
+                totalCount = resolvedChecks.size
+            )
+        },
         modifier = modifier
     ) {
         if (state.isRunning) {
@@ -85,16 +97,16 @@ fun ConnectivityDiagnosticsCard(
                     if (state.result != null) Modifier.testTag("connectivity_diagnostics_result") else Modifier
                 ),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 checkLabels.chunked(3).forEach { rowLabels ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         rowLabels.forEach { label ->
                             val matched: ConnectivityCheck? = resolvedChecks.firstOrNull {
@@ -131,7 +143,7 @@ fun ConnectivityDiagnosticsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("connectivity_diagnostics_status"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Text(
                         text = if (allPassed) {
@@ -205,15 +217,82 @@ private fun DiagnosticTargetPill(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = when (passed) {
-                    true -> Icons.Rounded.Check
-                    false -> Icons.Rounded.Close
-                    null -> Icons.Rounded.Remove
+                    true -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
+                    false -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle)
+                    null -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle)
                 },
                 contentDescription = null,
-                tint = pillAccent,
+                iconSize = 13.dp,
+                primaryColor = pillAccent, secondaryColor = pillAccent.copy(alpha = 0.5f),
                 modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+@Composable
+private fun ConnectivityDiagnosticsAnimatedIconBadge(
+    accent: Color,
+    isRunning: Boolean,
+    resolvedCount: Int,
+    totalCount: Int
+) {
+    val isDark = com.aistudio.netgate.ui.theme.LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val duration = if (isRunning) 1400 else 3400
+    val progress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = duration,
+        label = "conn_diag_icon"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+        modifier = Modifier.size(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension / 2f * 0.62f
+                val checkpointCount = 6
+                // checkpoints around ring
+                for (i in 0 until checkpointCount) {
+                    val angle = (i.toFloat() / checkpointCount) * 2f * kotlin.math.PI.toFloat() - (kotlin.math.PI / 2).toFloat()
+                    val cx = center.x + radius * kotlin.math.cos(angle)
+                    val cy = center.y + radius * kotlin.math.sin(angle)
+                    val litThreshold = (i + 1).toFloat() / checkpointCount
+                    val lit = if (totalCount > 0) {
+                        i < resolvedCount
+                    } else {
+                        progress >= litThreshold * 0.9f || isRunning && progress >= (i.toFloat() / checkpointCount)
+                    }
+                    val color = if (lit) {
+                        if (totalCount > 0) ToolsNeonEmerald else accent
+                    } else {
+                        neutral.copy(alpha = 0.35f)
+                    }
+                    drawCircle(color = color, radius = 2.6.dp.toPx(), center = Offset(cx, cy))
+                }
+                // travelling signal
+                val travelAngle = (progress * 2f * kotlin.math.PI).toFloat() - (kotlin.math.PI / 2).toFloat()
+                val tx = center.x + radius * kotlin.math.cos(travelAngle)
+                val ty = center.y + radius * kotlin.math.sin(travelAngle)
+                drawCircle(
+                    color = accent.copy(alpha = 0.85f),
+                    radius = 3.2.dp.toPx(),
+                    center = Offset(tx, ty)
+                )
+            }
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
+                contentDescription = null,
+                iconSize = 20.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }

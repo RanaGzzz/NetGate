@@ -2,6 +2,7 @@ package com.aistudio.netgate.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,13 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -51,11 +45,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,15 +64,14 @@ import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -135,6 +133,57 @@ fun DpiBypassShieldCard(
         animationSpec = MotionTokens.cleanTween(240, effectivePriority, reducedMotion),
         label = "dpi_bypass_accent"
     )
+    val animationPolicy = LocalAnimationPolicy.current
+    val dpiIconOn = isEnabled && isFirewallActive && !isPausedByVpn
+    val dpiIconPaused = isEnabled && (isPausedByVpn || !isFirewallActive)
+    val dpiIconOff = !isEnabled
+    val dpiIconActive = dpiIconOn || dpiIconPaused
+    val dpiIconAnimating = dpiIconActive || dpiIconOff
+    val dpiOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dpiIconProgressOn = rememberLifecycleMotionProgress(
+        active = dpiIconOn && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 1800,
+        label = "dpi_icon_pulse_on"
+    )
+    val dpiIconProgressPaused = rememberLifecycleMotionProgress(
+        active = dpiIconPaused && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 2800,
+        label = "dpi_icon_pulse_paused"
+    )
+    val dpiIconProgressOff = rememberLifecycleMotionProgress(
+        active = dpiIconOff && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 3600,
+        label = "dpi_icon_pulse_off"
+    )
+    val dpiIconProgress = when {
+        dpiIconOn -> dpiIconProgressOn.value
+        dpiIconPaused -> dpiIconProgressPaused.value
+        dpiIconOff -> dpiIconProgressOff.value
+        else -> 0f
+    }
+    val dpiIconScale = when {
+        dpiIconOn -> 1f + 0.03f * kotlin.math.sin(dpiIconProgress * 2f * Math.PI).toFloat()
+        dpiIconPaused -> 1f + 0.015f * kotlin.math.sin(dpiIconProgress * 2f * Math.PI).toFloat()
+        dpiIconOff -> 1f + 0.012f * kotlin.math.sin(dpiIconProgress * 2f * Math.PI).toFloat()
+        else -> 1f
+    }
+    val dpiIconGlowBase by animateFloatAsState(
+        targetValue = when {
+            dpiIconOn -> 0.30f
+            dpiIconPaused -> 0.22f
+            dpiIconOff -> 0.16f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 400),
+        label = "dpi_icon_glow"
+    )
+    val dpiIconGlowAlpha = dpiIconGlowBase * if (dpiIconAnimating) {
+        val mid = if (dpiIconOff) 0.62f else 0.75f
+        val amp = if (dpiIconOff) 0.16f else 0.25f
+        mid + amp * kotlin.math.sin(dpiIconProgress * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
     var tuningExpanded by rememberSaveable { mutableStateOf(initiallyTuningExpanded) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (tuningExpanded) 180f else 0f,
@@ -163,7 +212,7 @@ fun DpiBypassShieldCard(
             )
             .testTag("dpi_bypass_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -179,13 +228,15 @@ fun DpiBypassShieldCard(
                             isActive = isEnabled,
                             accentGlow = accent
                         ) {
-                            AuroraAnimatedIcon(
-                                imageVector = AuroraBubbleIcons.DpiBypass,
+                            AuroraAnimatedTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
                                 contentDescription = null,
-                                tint = accent,
-                                animate = isEnabled,
+                                primaryColor = accent,
+                                secondaryColor = accent.copy(alpha = 0.5f),
+                                animate = true,
                                 pulseHalo = isEnabled,
-                                size = 23.dp
+                                size = 23.dp,
+                                scaleAmplitude = if (isEnabled) 0.09f else 0.04f
                             )
                         }
                     } else {
@@ -204,11 +255,56 @@ fun DpiBypassShieldCard(
                                 )
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                     contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(22.dp)
+                                    primaryColor = accent,
+                                    secondaryColor = accent.copy(alpha = 0.5f),
+                                    iconSize = 22.dp,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = dpiIconScale
+                                            scaleY = dpiIconScale
+                                        }
+                                        .drawWithContent {
+                                            val glowRadius = size.minDimension / 2f * if (dpiIconOn) {
+                                                1.12f + 0.08f * kotlin.math.sin(dpiIconProgress * 2f * Math.PI).toFloat()
+                                            } else {
+                                                1.12f
+                                            }
+                                            val dpiGlowColor = if (dpiIconOff) dpiOffNeutralColor else accent
+                                            if (dpiIconGlowAlpha > 0f) {
+                                                drawCircle(
+                                                    color = dpiGlowColor.copy(alpha = dpiIconGlowAlpha.coerceIn(0f, 1f)),
+                                                    radius = glowRadius
+                                                )
+                                            }
+                                            // Faint traversal path through the shield.
+                                            val pathColor = if (dpiIconOff) dpiOffNeutralColor else if (dpiIconPaused) WarningAmber else accent
+                                            drawLine(
+                                                color = pathColor.copy(alpha = 0.22f),
+                                                start = Offset(size.width / 2f, 0f),
+                                                end = Offset(size.width / 2f, size.height),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                            drawContent()
+                                            // Packet passage: small indicators travel top->bottom along the path.
+                                            val packetBase = if (dpiIconOff) 0.18f else if (dpiIconPaused) 0.22f else 0.32f
+                                            val packetColor = if (dpiIconOff) dpiOffNeutralColor else if (dpiIconPaused) WarningAmber else Color.White
+                                            for (i in 0..2) {
+                                                val phase = ((dpiIconProgress + i * 0.33f) % 1f)
+                                                val y = size.height * (0.12f + 0.76f * phase)
+                                                val alpha = kotlin.math.sin(phase * Math.PI).toFloat().coerceIn(0f, 1f) * packetBase
+                                                if (alpha > 0f) {
+                                                    drawCircle(
+                                                        color = packetColor.copy(alpha = alpha),
+                                                        radius = 2.dp.toPx(),
+                                                        center = Offset(size.width / 2f, y)
+                                                    )
+                                                }
+                                            }
+                                        }
                                 )
                             }
                         }
@@ -217,7 +313,7 @@ fun DpiBypassShieldCard(
                     Column {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -291,13 +387,15 @@ fun DpiBypassShieldCard(
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                             contentDescription = null,
-                            tint = WarningAmber,
+                            primaryColor = WarningAmber,
+                            secondaryColor = WarningAmber.copy(alpha = 0.5f),
+                            iconSize = 16.dp,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -318,7 +416,7 @@ fun DpiBypassShieldCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -383,7 +481,7 @@ fun DpiBypassShieldCard(
 
                 Column(
                     modifier = Modifier.weight(0.85f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -398,12 +496,14 @@ fun DpiBypassShieldCard(
                                 .fillMaxSize()
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Speed,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                                 contentDescription = null,
-                                tint = accent,
+                                primaryColor = accent,
+                                secondaryColor = accent.copy(alpha = 0.5f),
+                                iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -438,12 +538,14 @@ fun DpiBypassShieldCard(
                                 .fillMaxSize()
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Link,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_link),
                                 contentDescription = null,
-                                tint = WifiAccent,
+                                primaryColor = WifiAccent,
+                                secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                                iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -470,7 +572,7 @@ fun DpiBypassShieldCard(
             // 3-Metric Live Telemetry Strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 DpiMetricPill(
                     label = if (collapsibleTuning) "BYPASSED" else "DPI Bypassed",
@@ -502,9 +604,12 @@ fun DpiBypassShieldCard(
                         .height(48.dp)
                         .testTag("dpi_enable_firewall_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PowerSettingsNew,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_toggle_on),
                         contentDescription = null,
+                        primaryColor = MaterialTheme.colorScheme.onSurface,
+                        secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        iconSize = 18.dp,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -548,10 +653,12 @@ fun DpiBypassShieldCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoFixHigh,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star),
                                 contentDescription = null,
-                                tint = primaryAccent,
+                                primaryColor = primaryAccent,
+                                secondaryColor = primaryAccent.copy(alpha = 0.5f),
+                                iconSize = 18.dp,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -570,10 +677,12 @@ fun DpiBypassShieldCard(
                             modifier = Modifier.size(26.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down_1),
                                     contentDescription = if (tuningExpanded) "Collapse Bypass Tuning" else "Expand Bypass Tuning",
-                                    tint = primaryAccent,
+                                    primaryColor = primaryAccent,
+                                    secondaryColor = primaryAccent.copy(alpha = 0.5f),
+                                    iconSize = 18.dp,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .rotate(chevronRotation)
@@ -612,7 +721,7 @@ fun DpiBypassShieldCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp)
+                            .padding(8.dp)
                     ) {
                     Text(
                         text = "DPI Reshaping Mode",
@@ -811,7 +920,7 @@ fun DpiNetworkGuardsCard(
             .fillMaxWidth()
             .testTag("dpi_network_guards_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -828,10 +937,12 @@ fun DpiNetworkGuardsCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                                 contentDescription = null,
-                                tint = headerAccent,
+                                primaryColor = headerAccent,
+                                secondaryColor = headerAccent.copy(alpha = 0.5f),
+                                iconSize = 20.dp,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -902,7 +1013,7 @@ private fun DpiGuardsAndActionsBody(
     onFlushCache: () -> Unit,
     onOpenVpnDpiLogs: (() -> Unit)?
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DpiToggleRow(
             title = "Block QUIC (HTTP/3)",
             subtitle = if (quicStrippedCount > 0L) {
@@ -946,9 +1057,12 @@ private fun DpiGuardsAndActionsBody(
             .height(48.dp)
             .testTag("flush_dpi_cache_button")
     ) {
-        Icon(
-            imageVector = Icons.Rounded.CleaningServices,
+        IconsaxTwoToneIcon(
+            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_broom),
             contentDescription = null,
+            primaryColor = MaterialTheme.colorScheme.onSurface,
+            secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            iconSize = 18.dp,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -1020,10 +1134,12 @@ private fun DpiToggleRow(
                 modifier = Modifier.size(30.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                         contentDescription = null,
-                        tint = stateAccent,
+                        primaryColor = stateAccent,
+                        secondaryColor = stateAccent.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
                         modifier = Modifier.size(16.dp)
                     )
                 }

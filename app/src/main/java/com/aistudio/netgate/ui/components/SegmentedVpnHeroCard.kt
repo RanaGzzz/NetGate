@@ -31,12 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +52,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -116,6 +113,7 @@ fun SegmentedVpnHeroCard(
     recoveryPending: Boolean = false,
     onToggleKillSwitch: (Boolean) -> Unit = {},
     dpiBypassMode: DpiBypassMode = DpiBypassMode.OFF,
+    isFirewallEnabled: Boolean = false,
     isLocalFirewallActive: Boolean = false,
     runtime: VpnGuardRuntimeState = VpnGuardRuntimeState(),
     nowMillis: Long = System.currentTimeMillis(),
@@ -270,30 +268,30 @@ fun SegmentedVpnHeroCard(
                 .fillMaxWidth()
                 .then(if (isAurora) Modifier.auroraGlassDispersion(shape = heroShape) else Modifier)
                 .animateContentSize(animationSpec = MotionTokens.emphasisSpring(isReducedMotion = reducedMotion))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Top Header: Animated Theme Shield Orb + Status Title & LIVE/READY Pill + Logs Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 VpnThemeIconBadge(
-                    icon = if (isAurora) AuroraBubbleIcons.Vpn else Icons.Rounded.Shield,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                     accent = heroAccent,
                     isActive = effectiveConnected || isConnecting,
                     diameter = 48.dp,
-                    iconSize = 23.dp
+                    iconSize = 23.dp,
                 )
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = statusTitle,
@@ -312,7 +310,7 @@ fun SegmentedVpnHeroCard(
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
                                 AuroraGlowingDot(color = heroAccent, dotSize = 5.dp)
                                 Text(
@@ -350,12 +348,13 @@ fun SegmentedVpnHeroCard(
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Terminal,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
                             contentDescription = "Logs",
-                            tint = colorScheme.onSurfaceVariant,
+                iconSize = 14.dp,
+                            primaryColor = colorScheme.onSurfaceVariant, secondaryColor = colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
@@ -382,8 +381,8 @@ fun SegmentedVpnHeroCard(
                         shape = CircleShape
                     )
                     .horizontalScroll(rememberScrollState())
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 VpnEngineTab.entries.forEach { tab ->
                     val isSelected = tab == selectedTab
@@ -480,7 +479,7 @@ fun SegmentedVpnHeroCard(
                 )
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("vpn_live_telemetry_card")
@@ -500,7 +499,7 @@ fun SegmentedVpnHeroCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         VpnTelemetryStatPill(
                             text = "↓ ${formatDataBytes(runtime.rxBytes)} (${formatSpeedBytesPerSec(runtime.rxSpeedBytesPerSec)})",
@@ -516,7 +515,7 @@ fun SegmentedVpnHeroCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         VpnTelemetryStatPill(
                             text = "Scope: $scopeBadge",
@@ -559,12 +558,12 @@ fun SegmentedVpnHeroCard(
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AuroraGlowingDot(
                             color = if (killSwitchEnabled) heroAccent else colorScheme.outline,
@@ -587,10 +586,11 @@ fun SegmentedVpnHeroCard(
                             onClick = { showKillSwitchInfo = true },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                                 contentDescription = "Kill Switch information",
-                                tint = colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                                primaryColor = colorScheme.onSurfaceVariant, secondaryColor = colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -616,7 +616,7 @@ fun SegmentedVpnHeroCard(
                 effectiveConnected && hasDpiEnabled -> WarningAmber
                 effectiveConnected -> colorScheme.outline
                 hasDpiEnabled -> EmeraldPrimary
-                else -> colorScheme.outline
+                else -> BlockedRed
             }
             val dpiTitle = when {
                 effectiveConnected -> "DPI Bypass Paused"
@@ -625,22 +625,24 @@ fun SegmentedVpnHeroCard(
             }
             val dpiBadgeLabel = when {
                 effectiveConnected -> "PAUSED"
-                hasDpiEnabled && isLocalFirewallActive -> "ACTIVE"
-                hasDpiEnabled -> "ENABLED"
+                hasDpiEnabled -> "ON"
                 else -> "OFF"
             }
-            val firewallStatusDot = when {
-                effectiveConnected -> WarningAmber
-                isLocalFirewallActive -> EmeraldPrimary
-                else -> colorScheme.outline
+            val firewallBypassEnabled = isFirewallEnabled || isLocalFirewallActive
+            val firewallBypassAccent = when {
+                effectiveConnected && firewallBypassEnabled -> WarningAmber
+                !effectiveConnected && firewallBypassEnabled -> EmeraldPrimary
+                else -> BlockedRed
             }
-            val firewallStatusLabel = when {
-                effectiveConnected ->
-                    "Firewall: Paused • Single-VPN slot in use"
-                isLocalFirewallActive ->
-                    "Firewall: Active • Local TUN pauses on VPN connect"
-                else ->
-                    "Firewall: Inactive"
+            val firewallBypassTitle = when {
+                effectiveConnected && firewallBypassEnabled -> "Firewall Bypass Paused"
+                !effectiveConnected && firewallBypassEnabled -> "Firewall Bypass ON"
+                else -> "Firewall Bypass OFF"
+            }
+            val firewallBypassBadge = when {
+                effectiveConnected && firewallBypassEnabled -> "PAUSED"
+                !effectiveConnected && firewallBypassEnabled -> "ON"
+                else -> "OFF"
             }
             val unifiedNoticeMessage = when {
                 effectiveConnected && hasDpiEnabled ->
@@ -680,12 +682,12 @@ fun SegmentedVpnHeroCard(
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AuroraGlowingDot(color = dpiAccent, dotSize = 6.dp)
                         Text(
@@ -716,17 +718,33 @@ fun SegmentedVpnHeroCard(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        AuroraGlowingDot(color = firewallStatusDot, dotSize = 5.dp)
+                        AuroraGlowingDot(color = firewallBypassAccent, dotSize = 6.dp)
                         Text(
-                            text = firewallStatusLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = colorScheme.onSurface,
+                            text = firewallBypassTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (firewallBypassEnabled) firewallBypassAccent else colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        Surface(
+                            shape = CircleShape,
+                            color = firewallBypassAccent.copy(alpha = if (darkTheme) 0.20f else 0.12f),
+                            border = BorderStroke(0.75.dp, firewallBypassAccent.copy(alpha = 0.42f))
+                        ) {
+                            Text(
+                                text = firewallBypassBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = firewallBypassAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                     Text(
                         text = unifiedNoticeMessage,
@@ -781,10 +799,11 @@ fun SegmentedVpnHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = if (showDisconnectCta || isDisconnecting) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Bolt,
+                IconsaxTwoToneIcon(
+                    imageVector = if (showDisconnectCta || isDisconnecting) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_logout) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
                     contentDescription = null,
-                    tint = ctaContentColor,
+                iconSize = 20.dp,
+                    primaryColor = ctaContentColor, secondaryColor = ctaContentColor.copy(alpha = 0.5f),
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -808,8 +827,8 @@ fun SegmentedVpnHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "What is Kill Switch?",

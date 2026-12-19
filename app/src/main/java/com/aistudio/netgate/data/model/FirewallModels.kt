@@ -215,6 +215,20 @@ enum class VisualPerformancePriority(
         allowNoiseGrain = false,
         allowAnimatedGlows = false,
         allowContinuousBackgroundMotion = false
+    ),
+    AUTO(
+        title = "Auto (Recommended)",
+        subtitle = "Automatically chooses the best profile for this device",
+        badgeLabel = "Auto",
+        blurRadiusScale = 1.0f,
+        saturationBoostScale = 1.0f,
+        glowMultiplier = 1.00f,
+        motionDurationScale = 1.0f,
+        allowRefraction = true,
+        allowChromaticBorder = true,
+        allowNoiseGrain = true,
+        allowAnimatedGlows = true,
+        allowContinuousBackgroundMotion = true
     )
 }
 
