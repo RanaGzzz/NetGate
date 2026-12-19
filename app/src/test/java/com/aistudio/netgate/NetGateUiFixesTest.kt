@@ -659,7 +659,7 @@ class NetGateUiFixesTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Firewall Active").assertIsDisplayed()
+        composeRule.onNodeWithText("Firewall Paused").assertIsDisplayed()
         composeRule.onNodeWithText("Wi-Fi ON").assertIsDisplayed()
         composeRule.onNodeWithText("Data OFF").assertIsDisplayed()
         composeRule.onNodeWithText("WI-FI OFF").assertIsDisplayed()

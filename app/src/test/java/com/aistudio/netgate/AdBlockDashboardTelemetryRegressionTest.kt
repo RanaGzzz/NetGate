@@ -35,6 +35,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -43,6 +44,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp")
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
 class AdBlockDashboardTelemetryRegressionTest {
 
     @get:Rule
@@ -68,6 +70,11 @@ class AdBlockDashboardTelemetryRegressionTest {
     fun tearDown() {
         runtimeStateFlow().value = VpnRuntimeState()
         AdBlockAnalyticsHub.clear()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).clearNextStartedActivities()
+        composeRule.waitForIdle()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -107,22 +114,27 @@ class AdBlockDashboardTelemetryRegressionTest {
 
     @Test
     fun `real service blocked ads publish nonzero session count and analytics flow`() {
-        val service = Robolectric.buildService(NetGateVpnService::class.java).create().get()
-        val counterField = NetGateVpnService::class.java.getDeclaredField("blockedAdsCount")
-        counterField.isAccessible = true
-        val counter = counterField.get(service) as AtomicLong
-        counter.set(7L)
+        val controller = Robolectric.buildService(NetGateVpnService::class.java).create()
+        try {
+            val service = controller.get()
+            val counterField = NetGateVpnService::class.java.getDeclaredField("blockedAdsCount")
+            counterField.isAccessible = true
+            val counter = counterField.get(service) as AtomicLong
+            counter.set(7L)
 
-        recordBlockedAd(service, "ad.example.com")
-        AdBlockAnalyticsHub.flushSnapshot()
+            recordBlockedAd(service, "ad.example.com")
+            AdBlockAnalyticsHub.flushSnapshot()
 
-        val publish = NetGateVpnService::class.java.getDeclaredMethod("publishDnsStatsNow")
-        publish.isAccessible = true
-        publish.invoke(service)
+            val publish = NetGateVpnService::class.java.getDeclaredMethod("publishDnsStatsNow")
+            publish.isAccessible = true
+            publish.invoke(service)
 
-        org.junit.Assert.assertEquals(7L, NetGateVpnService.runtimeState.value.blockedAdsCount)
-        org.junit.Assert.assertEquals(1L, AdBlockAnalyticsHub.uiSummaryFlow.value.adsBlocked)
-        org.junit.Assert.assertEquals(1L, AdBlockAnalyticsHub.uiSummaryFlow.value.totalBlockedRequests)
+            org.junit.Assert.assertEquals(7L, NetGateVpnService.runtimeState.value.blockedAdsCount)
+            org.junit.Assert.assertEquals(1L, AdBlockAnalyticsHub.uiSummaryFlow.value.adsBlocked)
+            org.junit.Assert.assertEquals(1L, AdBlockAnalyticsHub.uiSummaryFlow.value.totalBlockedRequests)
+        } finally {
+            controller.destroy()
+        }
     }
 
     @Test
@@ -179,60 +191,65 @@ class AdBlockDashboardTelemetryRegressionTest {
 
     @Test
     fun `dashboard card displays nonzero telemetry from real source values`() {
-        val service = Robolectric.buildService(NetGateVpnService::class.java).create().get()
-        val counterField = NetGateVpnService::class.java.getDeclaredField("blockedAdsCount")
-        counterField.isAccessible = true
-        val counter = counterField.get(service) as AtomicLong
-        counter.set(7L)
-        repeat(3) { recordBlockedAd(service, "ad$it.example.com") }
-        repeat(4) {
-            AdBlockAnalyticsHub.recordEvent(
-                domain = "allowed$it.example.com",
-                status = DnsQueryStatus.ALLOWED,
-                blockReason = AdBlockReason.NONE,
-                filterListName = "",
-                appPackage = "com.example.app",
-                appName = "Example"
-            )
-        }
-        AdBlockAnalyticsHub.flushSnapshot()
-        val publish = NetGateVpnService::class.java.getDeclaredMethod("publishDnsStatsNow")
-        publish.isAccessible = true
-        publish.invoke(service)
-
-        var state by mutableStateOf(
-            WebsiteBlockerUiState(
-                isAdBlockerEnabled = true,
-                blockedAdsCount = NetGateVpnService.runtimeState.value.blockedAdsCount,
-                analytics = AdBlockAnalyticsHub.uiSummaryFlow.value
-            )
-        )
-        composeRule.setContent {
-            NetGateTheme(themeMode = com.aistudio.netgate.data.model.ThemeMode.DARK, dynamicColor = false) {
-                AdBlockerHeroCard(
-                    state = state,
-                    isFirewallActive = true,
-                    onToggleAdBlocker = {},
-                    onSyncFilterLists = {},
-                    onToggleEssentialPassthrough = {},
-                    onToggleUseDohUpstream = {},
-                    onRequestEnableFirewall = {}
+        val controller = Robolectric.buildService(NetGateVpnService::class.java).create()
+        try {
+            val service = controller.get()
+            val counterField = NetGateVpnService::class.java.getDeclaredField("blockedAdsCount")
+            counterField.isAccessible = true
+            val counter = counterField.get(service) as AtomicLong
+            counter.set(7L)
+            repeat(3) { recordBlockedAd(service, "ad$it.example.com") }
+            repeat(4) {
+                AdBlockAnalyticsHub.recordEvent(
+                    domain = "allowed$it.example.com",
+                    status = DnsQueryStatus.ALLOWED,
+                    blockReason = AdBlockReason.NONE,
+                    filterListName = "",
+                    appPackage = "com.example.app",
+                    appName = "Example"
                 )
             }
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Session Ads").assertIsDisplayed()
-        // Session Ads (7) and Total Requests (7) both show the real nonzero source values.
-        composeRule.onAllNodesWithText("7").assertCountEquals(2)
-        // Total Blocked (3) and Ads category (3) both show the real blocked-ad analytics.
-        composeRule.onAllNodesWithText("3").assertCountEquals(2)
+            AdBlockAnalyticsHub.flushSnapshot()
+            val publish = NetGateVpnService::class.java.getDeclaredMethod("publishDnsStatsNow")
+            publish.isAccessible = true
+            publish.invoke(service)
 
-        state = state.copy(
-            blockedAdsCount = 9L,
-            analytics = state.analytics.copy(totalRequests = 9L, totalBlockedRequests = 5L, adsBlocked = 5L)
-        )
-        composeRule.waitForIdle()
-        composeRule.onAllNodesWithText("9").assertCountEquals(2)
-        composeRule.onAllNodesWithText("5").assertCountEquals(2)
+            var state by mutableStateOf(
+                WebsiteBlockerUiState(
+                    isAdBlockerEnabled = true,
+                    blockedAdsCount = NetGateVpnService.runtimeState.value.blockedAdsCount,
+                    analytics = AdBlockAnalyticsHub.uiSummaryFlow.value
+                )
+            )
+            composeRule.setContent {
+                NetGateTheme(themeMode = com.aistudio.netgate.data.model.ThemeMode.DARK, dynamicColor = false) {
+                    AdBlockerHeroCard(
+                        state = state,
+                        isFirewallActive = true,
+                        onToggleAdBlocker = {},
+                        onSyncFilterLists = {},
+                        onToggleEssentialPassthrough = {},
+                        onToggleUseDohUpstream = {},
+                        onRequestEnableFirewall = {}
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Session Ads").assertIsDisplayed()
+            // Session Ads (7) and Total Requests (7) both show the real nonzero source values.
+            composeRule.onAllNodesWithText("7").assertCountEquals(2)
+            // Total Blocked (3) and Ads category (3) both show the real blocked-ad analytics.
+            composeRule.onAllNodesWithText("3").assertCountEquals(2)
+
+            state = state.copy(
+                blockedAdsCount = 9L,
+                analytics = state.analytics.copy(totalRequests = 9L, totalBlockedRequests = 5L, adsBlocked = 5L)
+            )
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithText("9").assertCountEquals(2)
+            composeRule.onAllNodesWithText("5").assertCountEquals(2)
+        } finally {
+            controller.destroy()
+        }
     }
 }
