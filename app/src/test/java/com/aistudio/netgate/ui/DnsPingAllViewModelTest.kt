@@ -94,7 +94,7 @@ class DnsPingAllViewModelTest {
         )
 
         vm.pingAllDnsResolvers()
-        assertTrue(waitFor { !vm.uiState.value.dnsPingAllState.isRunning && calls.size == samples.size })
+        assertTrue(waitFor { !vm.uiState.value.dnsPingAllState.isRunning && calls.size == samples.size && vm.uiState.value.dnsPingAllState.results.size == samples.size })
 
         val state = vm.uiState.value.dnsPingAllState
         assertFalse(state.isRunning)
