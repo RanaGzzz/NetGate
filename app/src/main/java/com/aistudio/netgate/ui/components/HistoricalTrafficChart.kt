@@ -322,7 +322,19 @@ fun HistoricalTrafficChartCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val textMeasurer = rememberTextMeasurer()
-    var selectedDayIndex by remember(dailyHistory.size) {
+    val historySignature = remember(dailyHistory) {
+        dailyHistory.map { point ->
+            listOf(
+                point.dateEpochDay,
+                point.wifiRxBytes,
+                point.wifiTxBytes,
+                point.mobileRxBytes,
+                point.mobileTxBytes,
+                point.appsCount
+            )
+        }
+    }
+    var selectedDayIndex by remember(historySignature) {
         mutableStateOf(if (dailyHistory.isNotEmpty()) dailyHistory.lastIndex else -1)
     }
 
