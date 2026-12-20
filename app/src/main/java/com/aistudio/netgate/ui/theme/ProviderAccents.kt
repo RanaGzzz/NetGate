@@ -37,6 +37,7 @@ fun UpstreamDnsServer.providerAccent(): Color = when (this) {
     UpstreamDnsServer.ADGUARD_DNS -> AdGuardGreen
     UpstreamDnsServer.QUAD9_SECURITY -> Quad9Cyan
     UpstreamDnsServer.GOOGLE_DNS -> GoogleDnsBlue
+    UpstreamDnsServer.OPENDNS -> Color(0xFF049FD9)
     UpstreamDnsServer.CUSTOM_DNS -> DataAccent
 }
 

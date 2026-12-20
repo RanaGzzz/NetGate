@@ -2,6 +2,7 @@ package com.aistudio.netgate
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +22,7 @@ import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.ui.components.DnsBentoHeroCard
 import com.aistudio.netgate.ui.components.DnsProtectionContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.Assert.assertEquals
@@ -130,6 +132,11 @@ class DnsBentoPageTest {
         composeRule.onNodeWithText("ENCRYPTED").assertIsDisplayed()
         composeRule.onNodeWithTag("live_verified_exit_resolver_box").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("🇩🇪 104.28.19.42").assertIsDisplayed()
+        // The latency tile must show the real measured value, never a fallback or synthetic curve.
+        composeRule.onNodeWithTag("dns_latency_value").assertTextEquals("14 ms")
+        composeRule.onNodeWithTag("dns_latency_caption").assertTextEquals("Measured lookup RTT")
+        composeRule.onNodeWithText("12 ms").assertDoesNotExist()
+        composeRule.onNodeWithText("Real-time RTT response curve").assertDoesNotExist()
 
         composeRule.onNodeWithTag("check_active_dns_button").performScrollTo().performClick()
         assertTrue(dnsCheckClicked)
@@ -172,5 +179,26 @@ class DnsBentoPageTest {
         composeRule.onNodeWithTag("toggle_private_dns_hostnames").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dns_preset_cloudflare_fast").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `dns hero latency tile shows honest empty state when no probe value exists`() {
+        composeRule.setContent {
+            NetGateTheme {
+                DnsBentoHeroCard(
+                    dnsCheckState = DnsCheckState(),
+                    preferences = FirewallPreferencesState(),
+                    isFirewallActive = false,
+                    onRunDnsCheck = {},
+                    onToggleDohUpstream = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dns_latency_value").assertTextEquals("—")
+        composeRule.onNodeWithTag("dns_latency_caption").assertTextEquals("No measurement yet")
+        composeRule.onNodeWithText("12 ms").assertDoesNotExist()
+        composeRule.onNodeWithText("14 ms").assertDoesNotExist()
+        composeRule.onNodeWithText("Real-time RTT response curve").assertDoesNotExist()
     }
 }
