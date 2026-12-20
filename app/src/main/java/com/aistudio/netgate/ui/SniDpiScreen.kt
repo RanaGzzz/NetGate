@@ -83,6 +83,7 @@ import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.HttpsFilteringProxyCard
 import com.aistudio.netgate.ui.components.LiveLogsStreamHeroCard
+import com.aistudio.netgate.ui.components.SniProxyLiveAnalyticsCard
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
@@ -442,6 +443,16 @@ fun SniDpiContent(
                                     allowedCount = allowedLogCount,
                                     compactHeader = true,
                                     showFilterCounts = true
+                                )
+                            }
+                            item(key = "sni_proxy_live_analytics") {
+                                SniProxyLiveAnalyticsCard(
+                                    filteredLogs = filteredLogs,
+                                    totalLogsCount = state.dnsQueryLogs.size,
+                                    blockedCount = blockedLogCount,
+                                    allowedCount = allowedLogCount,
+                                    isFilterActive = selectedLogFilter != DnsLogFilter.ALL || logSearchQuery.isNotBlank(),
+                                    isWide = isWide
                                 )
                             }
                             if (filteredLogs.isEmpty()) {

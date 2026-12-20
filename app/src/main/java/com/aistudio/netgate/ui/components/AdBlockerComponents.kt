@@ -1092,6 +1092,21 @@ fun HttpsFilteringProxyCard(
                     }
                 }
             }
+            val logCounts = remember(state.dnsQueryLogs) {
+                val blocked = state.dnsQueryLogs.count { SniProxyAnalyticsComputer.isBlockedStatus(it.status) }
+                val allowed = (state.dnsQueryLogs.size - blocked).coerceAtLeast(0)
+                blocked to allowed
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            SniProxyLiveAnalyticsCard(
+                filteredLogs = state.dnsQueryLogs,
+                totalLogsCount = state.dnsQueryLogs.size,
+                blockedCount = logCounts.first,
+                allowedCount = logCounts.second,
+                isFilterActive = false,
+                isWide = !collapsibleDetails,
+                embedded = true
+            )
             if (collapsibleDetails) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(

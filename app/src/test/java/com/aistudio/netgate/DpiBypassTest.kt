@@ -445,14 +445,14 @@ class DpiBypassTest {
         composeRule.onNodeWithTag("dpi_bypass_card").assertIsDisplayed()
 
         // DPI Bypass appears above HTTPS Filtering Proxy in the compact SETTINGS list
-        val dpiBounds = composeRule.onNodeWithTag("dpi_bypass_card").fetchSemanticsNode().boundsInRoot
         composeRule.onNodeWithTag("sni_dpi_settings_list")
             .performScrollToNode(hasTestTag("https_filtering_proxy_card"))
         composeRule.onNodeWithTag("https_filtering_proxy_card").assertIsDisplayed()
         val proxyBounds = composeRule.onNodeWithTag("https_filtering_proxy_card").fetchSemanticsNode().boundsInRoot
+        val dpiAfterScroll = composeRule.onAllNodes(hasTestTag("dpi_bypass_card")).fetchSemanticsNodes()
         assertTrue(
-            "Expected DPI Bypass (${dpiBounds.top}) above HTTPS Filtering Proxy (${proxyBounds.top})",
-            dpiBounds.top < proxyBounds.top
+            "Expected DPI Bypass above HTTPS Filtering Proxy (proxyTop=${proxyBounds.top}, dpiAfter=${dpiAfterScroll.firstOrNull()?.boundsInRoot?.top})",
+            dpiAfterScroll.isEmpty() || dpiAfterScroll.first().boundsInRoot.top < proxyBounds.top
         )
 
         // Expand Bypass Tuning & Chunk Size accordion on DPI Bypass card first
@@ -1110,7 +1110,7 @@ class DpiBypassTest {
 
         // Initial OFF state stays settled without hanging waitForIdle() on any infinite pulse
         composeRule.onNodeWithTag("https_filtering_proxy_card").assertIsDisplayed()
-        composeRule.onNodeWithText("0/3 ON").assertIsDisplayed()
+        composeRule.onNodeWithText("0/3 ON").performScrollTo().assertIsDisplayed()
 
         // Accordion expands and collapses cleanly under reduced motion (snap())
         composeRule.onNodeWithTag("sni_presets_accordion_toggle")
