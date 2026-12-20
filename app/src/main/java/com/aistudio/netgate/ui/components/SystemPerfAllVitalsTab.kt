@@ -1110,7 +1110,7 @@ private fun LiveVitalSparkRow(
 }
 
 @Composable
-private fun VitalInlineSparklineCanvas(
+internal fun VitalInlineSparklineCanvas(
     samples: List<Float>,
     fraction: Float?,
     accent: Color,
@@ -1123,15 +1123,15 @@ private fun VitalInlineSparklineCanvas(
         if (w <= 0f || h <= 0f) return@Canvas
         val padY = 3.dp.toPx()
         val usableH = (h - padY * 2f).coerceAtLeast(1f)
+        val hasLine = samples.size >= 2
         val path = Path()
         val fill = Path()
-        fill.moveTo(0f, h)
-
-        if (samples.size >= 2) {
+        if (hasLine) {
             val minV = (samples.min() - 4f).coerceAtLeast(0f)
             val maxV = (samples.max() + 4f).coerceAtLeast(minV + 6f)
             val range = (maxV - minV).coerceAtLeast(1f)
             val stepX = w / (samples.size - 1).coerceAtLeast(1)
+            fill.moveTo(0f, h)
             samples.forEachIndexed { idx, v ->
                 val x = idx * stepX
                 val ratio = ((v - minV) / range).coerceIn(0.08f, 0.95f)
@@ -1140,34 +1140,35 @@ private fun VitalInlineSparklineCanvas(
                 fill.lineTo(x, y)
             }
             fill.lineTo(w, h)
-        } else {
-            val steps = 32
-            val level = (fraction ?: 0.25f).coerceIn(0.15f, 0.85f)
-            val base = padY + usableH * (1f - level * 0.65f)
-            val amp = usableH * if (fraction != null) 0.26f else 0.10f
-            for (i in 0..steps) {
-                val x = w * i / steps
-                val t = (i / steps.toFloat()) * 4.2f * Math.PI.toFloat() + phaseOffset
-                val env = 0.45f + 0.55f * sin((i / steps.toFloat()) * Math.PI).toFloat()
-                val y = (base - amp * env * sin(t.toDouble()).toFloat()).coerceIn(padY, h - padY)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                fill.lineTo(x, y)
-            }
-            fill.lineTo(w, h)
-        }
-        fill.close()
+            fill.close()
 
-        drawPath(
-            path = fill,
-            brush = Brush.verticalGradient(
-                colors = listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.0f))
+            drawPath(
+                path = fill,
+                brush = Brush.verticalGradient(
+                    colors = listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.0f))
+                )
             )
-        )
-        drawPath(
-            path = path,
-            color = accent,
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+            drawPath(
+                path = path,
+                color = accent,
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        } else if (samples.size == 1) {
+            val v = samples[0]
+            val minV = (v - 4f).coerceAtLeast(0f)
+            val maxV = (v + 4f).coerceAtLeast(minV + 6f)
+            val range = (maxV - minV).coerceAtLeast(1f)
+            val ratio = ((v - minV) / range).coerceIn(0.08f, 0.95f)
+            val y = padY + usableH * (1f - ratio)
+            // Show the single real sample as a point; no extra points are invented.
+            drawCircle(
+                color = accent,
+                radius = 2.2.dp.toPx(),
+                center = Offset(w / 2f, y)
+            )
+        } else {
+            // Truthful empty state: no fabricated telemetry or synthetic points.
+        }
     }
 }
 
@@ -1765,104 +1766,7 @@ private fun AppMemoryCard(
     }
 }
 
-@Suppress("unused")
-@Composable
-private fun ThermalMonitorCard(
-    thermal: ThermalMetrics,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = thermalAccentColor(thermal)
-    val statusLabel = thermal.statusLabel.ifBlank { "Unavailable" }
-    val statusText = if (statusLabel == "None") "Not available" else statusLabel
-    val hasData = thermal.cpuTemperatureCelsius != null || thermal.gpuTemperatureCelsius != null || thermal.skinTemperatureCelsius != null
 
-    PerfSectionCard(
-        accent = accent,
-        testTag = "sysperf_bento_thermals_card",
-        onClick = onClick,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                Text(
-                    text = "Device Thermal",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                    maxLines = 2,
-                    softWrap = true,
-                    overflow = TextOverflow.Clip,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 1.sp)
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    PerfMeterBar(
-                        label = "CPU",
-                        valueText = if (hasData) thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
-                        fraction = if (hasData) thermal.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
-                        accent = BlockedRed,
-                        barHeight = 6.dp,
-                        valueFontSize = 11.sp
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    PerfMeterBar(
-                        label = "GPU",
-                        valueText = if (hasData) thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
-                        fraction = if (hasData) thermal.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
-                        accent = WarningAmber,
-                        barHeight = 6.dp,
-                        valueFontSize = 11.sp
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    PerfMeterBar(
-                        label = "Surface",
-                        valueText = if (hasData) thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
-                        fraction = if (hasData) thermal.skinTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
-                        accent = WifiAccent,
-                        barHeight = 6.dp,
-                        valueFontSize = 11.sp
-                    )
-                }
-            }
-        }
-    }
-}
 
 // -----------------------------------------------------------------------------
 // 6. CPU & APP RUNTIME

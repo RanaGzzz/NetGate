@@ -95,7 +95,7 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-private data class ChartSeries(
+internal data class ChartSeries(
     val label: String,
     val color: Color,
     val values: List<Float?>,
@@ -106,7 +106,7 @@ private data class ChartSeries(
     val unit: String? = null
 )
 
-private enum class ChartAxis { LEFT, RIGHT, HIDDEN }
+internal enum class ChartAxis { LEFT, RIGHT, HIDDEN }
 
 @Composable
 internal fun AppAndRamTabContent(
@@ -281,6 +281,7 @@ private fun CpuProcessHealthCard(
                             }
                         }
                         val memVals: List<Float?> = samples.map { it.processMemoryBytes.toFloat() / 1048576f }
+                        val (ramMinFixed, ramMaxFixed) = processRamChartRange(memVals)
                         if (samples.size < 2) {
                             SysPerfNoteText("Collecting data…")
                         } else {
@@ -288,7 +289,7 @@ private fun CpuProcessHealthCard(
                                 height = 118.dp,
                                 series = listOf(
                                     ChartSeries("CPU delta", EmeraldPrimary, cpuVals, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "ms/2s"),
-                                    ChartSeries("Process RAM", WifiAccent, memVals, ChartAxis.RIGHT, minFixed = 0f, unit = "MB")
+                                    ChartSeries("Process RAM", WifiAccent, memVals, ChartAxis.RIGHT, minFixed = ramMinFixed, maxFixed = ramMaxFixed, unit = "MB")
                                 ),
                                 leftUnit = "ms/2s",
                                 rightUnit = "MB",
@@ -573,7 +574,7 @@ private fun HistoricalAnalyticsIconBadge(
 }
 
 @Composable
-private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollups: List<HourlyRollup>) {
+internal fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollups: List<HourlyRollup>) {
     var range by remember { mutableStateOf("1H") }
     var metric by remember { mutableStateOf("CPU") }
     val ranges = listOf("1H", "6H", "24H", "7D")
@@ -613,6 +614,7 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
     } else {
         samples.map { it.processMemoryBytes.toFloat() / 1048576f }
     }
+    val (ramMinFixed, ramMaxFixed) = processRamChartRange(memValues)
     val rxValues: List<Float?> = if (is7D) {
         hourlyRollups.map { it.rxBytes?.toFloat()?.let { v -> v / 1048576f } }
     } else {
@@ -672,7 +674,7 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
 
     val chartSeries = when (metric) {
         "CPU" -> listOf(ChartSeries("CPU delta", EmeraldPrimary, cpuValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "ms/2s"))
-        "Memory" -> listOf(ChartSeries("Process RAM", DataAccent, memValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "MB"))
+        "Memory" -> listOf(ChartSeries("Process RAM", DataAccent, memValues, ChartAxis.LEFT, minFixed = ramMinFixed, maxFixed = ramMaxFixed, filled = true, unit = "MB"))
         "Traffic" -> listOf(
             ChartSeries("RX", EmeraldPrimary, rxValues, ChartAxis.LEFT, minFixed = 0f, filled = true, unit = "MB"),
             ChartSeries("TX", WifiAccent, txValues, ChartAxis.LEFT, minFixed = 0f, unit = "MB")
@@ -688,7 +690,7 @@ private fun HistoricalAnalyticsCard(trendSamples: List<TrendSample>, hourlyRollu
     val xLabels = when (range) {
         "1H" -> listOf("-60m", "-45m", "-30m", "-15m", "now")
         "6H" -> listOf("-6h", "-4.5h", "-3h", "-1.5h", "now")
-        "24H" -> listOf("00:00", "06:00", "12:00", "18:00", "now")
+        "24H" -> buildHistoricalAnalyticsXLabels(samples)
         else -> listOf("Mon", "Tue", "Wed", "Thu", "Sun")
     }
 
@@ -1061,6 +1063,34 @@ private fun buildHealthXLabels(points: List<HealthPoint>): List<String> {
     )
 }
 
+internal fun buildHistoricalAnalyticsXLabels(samples: List<TrendSample>): List<String> {
+    if (samples.isEmpty()) return emptyList()
+    val fmt = SimpleDateFormat("HH:mm", Locale.US)
+    val n = samples.size
+    val indices = linkedSetOf(0, n / 4, n / 2, n * 3 / 4).filter { it in samples.indices }
+    val labels = indices.map { i ->
+        val ts = samples[i].timestampMs
+        if (ts <= 0L) "" else fmt.format(Date(ts))
+    }
+    if (labels.none { it.isNotBlank() }) return emptyList()
+    return labels + "now"
+}
+
+internal fun buildHistoricalXLabels(samples: List<TrendSample>): List<String> =
+    buildHistoricalAnalyticsXLabels(samples)
+
+internal fun buildHistoricalAnalytics24HXLabels(samples: List<TrendSample>): List<String> =
+    buildHistoricalAnalyticsXLabels(samples)
+
+internal fun build24HXLabels(samples: List<TrendSample>): List<String> =
+    buildHistoricalAnalyticsXLabels(samples)
+
+internal fun historicalAnalyticsXLabels(samples: List<TrendSample>): List<String> =
+    buildHistoricalAnalyticsXLabels(samples)
+
+internal fun historicalAnalytics24HXLabels(samples: List<TrendSample>): List<String> =
+    buildHistoricalAnalyticsXLabels(samples)
+
 @Composable
 private fun ChartLegend(items: List<Pair<String, Color>>) {
     Row(
@@ -1076,6 +1106,56 @@ private fun ChartLegend(items: List<Pair<String, Color>>) {
         }
     }
 }
+
+internal fun netChartRange(series: List<ChartSeries>, axis: ChartAxis): Pair<Float, Float> {
+    val relevant = series.filter { it.axis == axis }
+    val fixedMin = relevant.mapNotNull { it.minFixed }.firstOrNull()
+    val fixedMax = relevant.mapNotNull { it.maxFixed }.firstOrNull()
+    val vals = relevant.flatMap { it.values }.filterNotNull()
+    val rawMin = fixedMin ?: (vals.minOrNull() ?: 0f)
+    val rawMax = fixedMax ?: (vals.maxOrNull() ?: 0f)
+    val minV = fixedMin ?: if (vals.all { it == vals.firstOrNull() } && vals.isNotEmpty()) {
+        vals.first() - 1f
+    } else rawMin
+    val maxV = fixedMax ?: if (vals.all { it == vals.firstOrNull() } && vals.isNotEmpty()) {
+        vals.first() + 1f
+    } else niceCeil((rawMax * 1.15f).coerceAtLeast(rawMin + 1f))
+    val lo = if (fixedMin != null) (fixedMin) else minV.coerceAtMost(maxV - 0.001f)
+    val hi = maxV.coerceAtLeast(lo + 0.001f)
+    return lo to hi
+}
+
+internal fun netChartAxisRange(series: List<ChartSeries>, axis: ChartAxis): Pair<Float, Float> =
+    netChartRange(series, axis)
+
+internal fun chartAxisRange(series: List<ChartSeries>, axis: ChartAxis): Pair<Float, Float> =
+    netChartRange(series, axis)
+
+internal fun processRamChartRange(values: List<Float?>): Pair<Float, Float> {
+    val max = values.filterNotNull().maxOrNull() ?: 0f
+    val min = values.filterNotNull().minOrNull() ?: 0f
+    val frac = if (max > 0f) (max - min) / max else 0f
+    val minFixed = if (frac < 0.02f) max * 0.85f else 0f
+    val maxFixed = (max * 1.15f).coerceAtLeast(1f)
+    return minFixed to maxFixed
+}
+
+internal fun buildProcessRamChartRange(values: List<Float?>): Pair<Float, Float> =
+    processRamChartRange(values)
+
+internal fun buildRamChartRange(values: List<Float?>): Pair<Float, Float> =
+    processRamChartRange(values)
+
+internal fun processRamChartAxisRange(values: List<Float?>): Pair<Float, Float> {
+    val (minFixed, maxFixed) = processRamChartRange(values)
+    return netChartRange(
+        listOf(ChartSeries("Process RAM", Color.Gray, values, ChartAxis.LEFT, minFixed = minFixed, maxFixed = maxFixed, unit = "MB")),
+        ChartAxis.LEFT
+    )
+}
+
+internal fun buildProcessRamChartAxisRange(values: List<Float?>): Pair<Float, Float> =
+    processRamChartAxisRange(values)
 
 @Composable
 private fun NetChart(
@@ -1101,23 +1181,7 @@ private fun NetChart(
     }
 
     // axis ranges
-    fun rangeFor(axis: ChartAxis): Pair<Float, Float> {
-        val relevant = series.filter { it.axis == axis }
-        val fixedMin = relevant.mapNotNull { it.minFixed }.firstOrNull()
-        val fixedMax = relevant.mapNotNull { it.maxFixed }.firstOrNull()
-        val vals = relevant.flatMap { it.values }.filterNotNull()
-        val rawMin = fixedMin ?: (vals.minOrNull() ?: 0f)
-        val rawMax = fixedMax ?: (vals.maxOrNull() ?: 0f)
-        val minV = fixedMin ?: if (vals.all { it == vals.firstOrNull() } && vals.isNotEmpty()) {
-            vals.first() - 1f
-        } else rawMin
-        val maxV = fixedMax ?: if (vals.all { it == vals.firstOrNull() } && vals.isNotEmpty()) {
-            vals.first() + 1f
-        } else niceCeil((rawMax * 1.15f).coerceAtLeast(rawMin + 1f))
-        val lo = if (fixedMin != null) (fixedMin) else minV.coerceAtMost(maxV - 0.001f)
-        val hi = maxV.coerceAtLeast(lo + 0.001f)
-        return lo to hi
-    }
+    fun rangeFor(axis: ChartAxis): Pair<Float, Float> = netChartRange(series, axis)
     val leftRange = rangeFor(ChartAxis.LEFT)
     val rightRange = rangeFor(ChartAxis.RIGHT)
 

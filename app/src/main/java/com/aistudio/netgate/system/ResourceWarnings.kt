@@ -15,15 +15,38 @@ data class NetGateResourceSnapshot(
 )
 
 /** Derives the CPU estimate from the monitor's existing 2 s history samples. */
+fun totalCpuCapacityPercent(
+    cpuDeltaMs: Long,
+    wallDeltaMs: Long,
+    coreCount: Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+): Float? {
+    if (wallDeltaMs <= 0L || cpuDeltaMs < 0L) return null
+    val cores = coreCount.coerceAtLeast(1)
+    val value = cpuDeltaMs.toDouble() / wallDeltaMs.toDouble() * 100.0 / cores.toDouble()
+    return value.toFloat().coerceAtMost(100f)
+}
+
 object CpuEstimate {
 
     private fun logicalCoreCount(): Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
 
+    /**
+     * Returns the last adjacent-or-widened pair of samples usable for a CPU estimate, or null.
+     * Uses the last sample plus the nearest earlier sample with cpuTimeMs > 0.
+     */
+    fun lastValidPair(history: List<SystemHistorySample>): Pair<SystemHistorySample, SystemHistorySample>? {
+        val last = history.lastOrNull() ?: return null
+        if (last.cpuTimeMs <= 0L) return null
+        val previous = history.dropLast(1).lastOrNull { it.cpuTimeMs > 0L } ?: return null
+        return previous to last
+    }
+
     /** Total logical CPU capacity percentage (0-100%). */
     fun percent(history: List<SystemHistorySample>, coreCount: Int = logicalCoreCount()): Float? {
-        val oneCore = oneCorePercent(history) ?: return null
-        val cores = coreCount.coerceAtLeast(1)
-        return (oneCore / cores.toFloat()).coerceAtMost(100f)
+        val (previous, last) = lastValidPair(history) ?: return null
+        val windowMs = last.timestampMs - previous.timestampMs
+        val cpuMs = last.cpuTimeMs - previous.cpuTimeMs
+        return totalCpuCapacityPercent(cpuMs, windowMs, coreCount)
     }
 
     /** One-core equivalent percentage; may exceed 100% on multi-core devices. */
@@ -42,8 +65,7 @@ object CpuEstimate {
         percent(history, coreCount)
 
     fun windowMs(history: List<SystemHistorySample>): Long {
-        val last = history.lastOrNull() ?: return 0L
-        val previous = history.dropLast(1).lastOrNull { it.cpuTimeMs > 0L } ?: return 0L
+        val (previous, last) = lastValidPair(history) ?: return 0L
         return (last.timestampMs - previous.timestampMs).coerceAtLeast(0L)
     }
 }

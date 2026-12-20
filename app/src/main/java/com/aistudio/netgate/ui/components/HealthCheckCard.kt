@@ -71,6 +71,7 @@ import com.aistudio.netgate.system.ResourceWarning
 import com.aistudio.netgate.system.ResourceWarningPolicy
 import com.aistudio.netgate.system.ResourceWarningSeverity
 import com.aistudio.netgate.system.SystemHistorySample
+import com.aistudio.netgate.system.totalCpuCapacityPercent
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
@@ -369,19 +370,28 @@ private fun LiveResourceWavePanel(
         if (recent.size < 2) {
             emptyList<Float?>() to emptyList<Float?>()
         } else {
-            val cpus = ArrayList<Float?>(recent.size - 1)
-            val mems = ArrayList<Float?>(recent.size - 1)
-            for (i in 1 until recent.size) {
-                val prev = recent[i - 1]
-                val curr = recent[i]
-                val dt = curr.timestampMs - prev.timestampMs
-                val dCpu = curr.cpuTimeMs - prev.cpuTimeMs
-                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                val cpu = if (dt > 0L && prev.cpuTimeMs > 0L && curr.cpuTimeMs > 0L && dCpu >= 0L) {
-                    (dCpu.toFloat() / dt.toFloat()) * 100f / cores.toFloat()
-                } else {
-                    null
-                }
+                            val cpus = ArrayList<Float?>(recent.size - 1)
+                val mems = ArrayList<Float?>(recent.size - 1)
+                for (i in 1 until recent.size) {
+                    val curr = recent[i]
+                    // Use the same last-valid-pair selection as CpuEstimate when the
+                    // immediately preceding sample is unusable.
+                    val prev = run {
+                        if (recent[i - 1].cpuTimeMs > 0L) recent[i - 1]
+                        else recent.subList(0, i).lastOrNull { it.cpuTimeMs > 0L }
+                    }
+                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                    val cpu = if (prev != null && curr.cpuTimeMs > 0L) {
+                        val dt = curr.timestampMs - prev.timestampMs
+                        val dCpu = curr.cpuTimeMs - prev.cpuTimeMs
+                        if (dt > 0L && dCpu >= 0L) {
+                            totalCpuCapacityPercent(dCpu, dt, cores)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                 val memMb = if (curr.processMemoryBytes > 0L) {
                     curr.processMemoryBytes.toFloat() / (1024f * 1024f)
                 } else {

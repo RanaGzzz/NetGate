@@ -154,7 +154,7 @@ internal fun ServiceDetailContent(model: ServiceDetailModel) {
         )
         SysPerfInfoRow(
             label = "CPU estimate",
-            value = resources.cpuEstimatePercent?.let { "~${it.toInt()}% of one core" } ?: "Not available",
+            value = resources.cpuEstimatePercent?.let { "~${it.toInt()}% of total CPU capacity" } ?: "Not available",
             showDivider = true
         )
         SysPerfInfoRow(
