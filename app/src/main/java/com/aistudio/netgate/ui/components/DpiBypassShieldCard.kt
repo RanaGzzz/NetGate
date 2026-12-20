@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -70,20 +69,14 @@ import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.service.DpiWaveState
 import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.NetGateSwitch
-import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.auroraConicRim
-import kotlin.math.sin
 import com.aistudio.netgate.ui.theme.glassGlow
 
 private val CHUNK_SIZE_OPTIONS = listOf(2, 3, 4, 8, 16)
@@ -114,6 +107,7 @@ fun DpiBypassShieldCard(
     collapsibleTuning: Boolean = false,
     initiallyTuningExpanded: Boolean = false,
     showBottomGuardsInCard: Boolean = true,
+    waveState: DpiWaveState = DpiWaveState.EMPTY,
     modifier: Modifier = Modifier
 ) {
     val isEnabled = dpiBypassMode != DpiBypassMode.OFF
@@ -424,11 +418,11 @@ fun DpiBypassShieldCard(
                     border = BorderStroke(1.dp, accent.copy(alpha = if (isEnabled) 0.28f else 0.16f)),
                     modifier = Modifier
                         .weight(1.22f)
-                        .height(102.dp)
+                        .heightIn(min = 102.dp)
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Row(
@@ -462,19 +456,13 @@ fun DpiBypassShieldCard(
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        DpiFragmentationWaveformCanvas(
+                        DpiWaveChart(
+                            waveState = waveState,
                             isEnabled = isEnabled,
+                            isFirewallActive = isFirewallActive,
+                            isPausedByVpn = isPausedByVpn,
                             accentColor = accent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        )
-                        Text(
-                            text = if (isEnabled) "Active TLS SNI fragmentation" else "Engine standby",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -532,6 +520,7 @@ fun DpiBypassShieldCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(47.dp)
+                            .testTag("dpi_status_pill")
                     ) {
                         Row(
                             modifier = Modifier
@@ -541,22 +530,27 @@ fun DpiBypassShieldCard(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             IconsaxTwoToneIcon(
-                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_link),
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                 contentDescription = null,
-                                primaryColor = WifiAccent,
-                                secondaryColor = WifiAccent.copy(alpha = 0.5f),
+                                primaryColor = accent,
+                                secondaryColor = accent.copy(alpha = 0.5f),
                                 iconSize = 16.dp,
                                 modifier = Modifier.size(16.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Bypassed Stream",
+                                    text = "Status",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = "$dpiBypassedConnectionsCount pkts",
+                                    text = when {
+                                        !isEnabled -> "Off"
+                                        isPausedByVpn -> "Paused"
+                                        isFirewallActive -> "Active"
+                                        else -> "Standby"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -575,22 +569,28 @@ fun DpiBypassShieldCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 DpiMetricPill(
-                    label = if (collapsibleTuning) "BYPASSED" else "DPI Bypassed",
-                    value = dpiBypassedConnectionsCount.toString(),
+                    label = "Bypassed Flows",
+                    value = "$dpiBypassedConnectionsCount flows",
                     accent = EmeraldPrimary,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dpi_metric_bypassed_flows")
                 )
                 DpiMetricPill(
-                    label = if (collapsibleTuning) "LEARNED HOSTS" else "Learned Hosts",
+                    label = "Learned Hosts",
                     value = dpiAutopilotLearnedCount.toString(),
                     accent = primaryAccent,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dpi_metric_learned_hosts")
                 )
                 DpiMetricPill(
-                    label = if (collapsibleTuning) "QUIC" else "Spoof / QUIC",
+                    label = "Spoof / QUIC",
                     value = "${antiDnsPoisonBlockedCount + quicStrippedCount}",
                     accent = if (antiDnsPoisonBlockedCount > 0L) BlockedRed else WarningAmber,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dpi_metric_spoof_quic")
                 )
             }
 
@@ -830,72 +830,6 @@ fun DpiBypassShieldCard(
 }
 
 @Composable
-private fun DpiFragmentationWaveformCanvas(
-    isEnabled: Boolean,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalIsDarkTheme.current
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-
-        val fillPath = Path()
-        val primaryPath = Path()
-        val secondaryPath = Path()
-
-        val points = 24
-        val stepX = w / (points - 1)
-        val amp = if (isEnabled) h * 0.28f else h * 0.08f
-        val midY = h * 0.5f
-
-        for (i in 0 until points) {
-            val x = i * stepX
-            val wave1 = sin(i * 0.55f) * amp
-            val wave2 = sin(i * 0.40f + 1.4f) * (amp * 0.75f)
-
-            val y1 = (midY + wave1).coerceIn(4f, h - 4f)
-            val y2 = (midY + wave2).coerceIn(4f, h - 4f)
-
-            if (i == 0) {
-                primaryPath.moveTo(x, y1)
-                secondaryPath.moveTo(x, y2)
-                fillPath.moveTo(x, h)
-                fillPath.lineTo(x, y1)
-            } else {
-                primaryPath.lineTo(x, y1)
-                secondaryPath.lineTo(x, y2)
-                fillPath.lineTo(x, y1)
-            }
-        }
-        fillPath.lineTo(w, h)
-        fillPath.close()
-
-        val activeLineColor = if (isEnabled) accentColor else Color.Gray.copy(alpha = 0.5f)
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    activeLineColor.copy(alpha = if (isEnabled) 0.26f else 0.08f),
-                    Color.Transparent
-                )
-            )
-        )
-        drawPath(
-            path = secondaryPath,
-            color = WifiAccent.copy(alpha = if (isDark) 0.38f else 0.28f),
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
-        )
-        drawPath(
-            path = primaryPath,
-            color = activeLineColor,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        )
-    }
-}
-
-@Composable
 fun DpiNetworkGuardsCard(
     blockQuicForDpiBypass: Boolean,
     antiDnsPoisonEnabled: Boolean,
@@ -910,8 +844,15 @@ fun DpiNetworkGuardsCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     val activeGuardsCount = listOf(blockQuicForDpiBypass, antiDnsPoisonEnabled, dpiIdleKeepAliveEnabled).count { it }
-    val headerAccent = if (activeGuardsCount > 0) EmeraldPrimary else BlockedRed
+    val targetHeaderAccent = if (activeGuardsCount > 0) EmeraldPrimary else BlockedRed
+    val headerAccent by animateColorAsState(
+        targetValue = targetHeaderAccent,
+        animationSpec = MotionTokens.cleanTween(220, effectivePriority, reducedMotion),
+        label = "dpi_guards_header_accent"
+    )
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
@@ -1115,7 +1056,14 @@ private fun DpiToggleRow(
     switchTestTag: String
 ) {
     val isDark = LocalIsDarkTheme.current
-    val stateAccent = if (checked) EmeraldPrimary else BlockedRed
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
+    val targetStateAccent = if (checked) EmeraldPrimary else BlockedRed
+    val stateAccent by animateColorAsState(
+        targetValue = targetStateAccent,
+        animationSpec = MotionTokens.cleanTween(180, effectivePriority, reducedMotion),
+        label = "dpi_guard_row_accent"
+    )
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.34f else 0.72f),
