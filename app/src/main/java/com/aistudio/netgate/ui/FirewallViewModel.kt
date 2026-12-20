@@ -50,9 +50,13 @@ import com.aistudio.netgate.data.model.DataUsageLimitPeriod
 import com.aistudio.netgate.data.model.DataUsageSubTab
 import com.aistudio.netgate.data.model.DataUsageSummary
 import com.aistudio.netgate.data.model.DeviceSecurityAuditReport
+import com.aistudio.netgate.data.model.DnsCheckProbeStatus
 import com.aistudio.netgate.data.model.DnsCheckState
 import com.aistudio.netgate.data.model.DnsLeakTestState
 import com.aistudio.netgate.data.model.DnsProbeState
+import com.aistudio.netgate.data.model.DnsResolverPingAllState
+import com.aistudio.netgate.data.model.DnsResolverPingResult
+import com.aistudio.netgate.data.model.DnsResolverPingStatus
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
@@ -90,7 +94,10 @@ import com.aistudio.netgate.data.model.WebsiteRuleItem
 import com.aistudio.netgate.data.model.WifiDiagnosticsUiState
 import com.aistudio.netgate.data.model.WifiIdleStatus
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
+import com.aistudio.netgate.data.network.DNS_BENCHMARK_PROVIDERS
 import com.aistudio.netgate.data.network.DnsConnectionChecker
+import com.aistudio.netgate.data.network.DnsResolverBenchmarker
+import com.aistudio.netgate.data.network.selectFastestSuccessfulResolver
 import com.aistudio.netgate.data.network.SpeedTestPhase
 import com.aistudio.netgate.data.network.SpeedTestRunner
 import com.aistudio.netgate.data.network.SpeedTestState
@@ -101,6 +108,8 @@ import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.AdEnginePerfStats
 import com.aistudio.netgate.service.ConnectionMonitorHub
+import com.aistudio.netgate.service.DpiTelemetry
+import com.aistudio.netgate.service.DpiWaveModel
 import com.aistudio.netgate.service.HotspotProxyManager
 import com.aistudio.netgate.service.HotspotProxyService
 import com.aistudio.netgate.service.NetGateVpnService
@@ -123,9 +132,14 @@ import com.aistudio.netgate.data.model.VpnDpiLogEntry
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.service.WireGuardConfigHelper
 import com.aistudio.netgate.ui.AppIconManager
+import com.aistudio.netgate.ui.components.DpiWaveChartData
+import com.aistudio.netgate.ui.components.DpiWaveChartMapper
 import com.aistudio.netgate.widget.NetGateWidgetProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -226,6 +240,7 @@ data class WebsiteBlockerUiState(
     val dpiAutopilotLearnedCount: Int = 0,
     val antiDnsPoisonBlockedCount: Long = 0L,
     val quicStrippedCount: Long = 0L,
+    val dpiWaveChartData: DpiWaveChartData = DpiWaveChartData.EMPTY,
     val smartProtectionProfile: SmartProtectionProfile = SmartProtectionProfile.BALANCED,
     val analytics: AdAnalyticsSummary = AdAnalyticsSummary(),
     val duplicatesRemovedCount: Int = 0,
@@ -252,6 +267,7 @@ data class FirewallUiState(
     val isConnectionInfoOpen: Boolean = false,
     val isDnsProtectionOpen: Boolean = false,
     val dnsProbeState: DnsProbeState = DnsProbeState(),
+    val dnsPingAllState: DnsResolverPingAllState = DnsResolverPingAllState(),
     val dnsLeakTestState: DnsLeakTestState = DnsLeakTestState(),
     val dnsCheckState: DnsCheckState = DnsCheckState(),
     val isSpeedTestOpen: Boolean = false,
@@ -383,6 +399,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val isConnectionInfoOpenFlow = MutableStateFlow(false)
     private val isDnsProtectionOpenFlow = MutableStateFlow(false)
     private val dnsProbeStateFlow = MutableStateFlow(DnsProbeState())
+    private val dnsPingAllStateFlow = MutableStateFlow(DnsResolverPingAllState())
+    private var dnsPingAllJob: Job? = null
     private val dnsLeakTestStateFlow = MutableStateFlow(DnsLeakTestState())
     private val dnsCheckStateFlow = MutableStateFlow(DnsCheckState())
     private val isSpeedTestOpenFlow = MutableStateFlow(false)
@@ -729,6 +747,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        dnsPingAllJob?.cancel()
         runCatching {
             connectivityManager?.unregisterNetworkCallback(networkCallback)
         }
@@ -811,10 +830,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val dnsUiFlow = combine(
         isDnsProtectionOpenFlow,
         dnsProbeStateFlow,
+        dnsPingAllStateFlow,
         dnsLeakTestStateFlow,
         dnsCheckStateFlow
-    ) { dnsOpen, dnsProbe, dnsLeak, dnsCheck ->
-        DnsUiSnapshot(dnsOpen, dnsProbe, dnsLeak, dnsCheck)
+    ) { dnsOpen, dnsProbe, dnsPingAll, dnsLeak, dnsCheck ->
+        DnsUiSnapshot(dnsOpen, dnsProbe, dnsPingAll, dnsLeak, dnsCheck)
     }
 
     private val diagnosticsOverlayFlow = combine(
@@ -845,6 +865,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             connInfoOpen = connInfoOpen,
             dnsOpen = dnsUi.dnsOpen,
             dnsProbeState = dnsUi.dnsProbeState,
+            dnsPingAllState = dnsUi.dnsPingAllState,
             dnsLeakTestState = dnsUi.dnsLeakTestState,
             dnsCheckState = dnsUi.dnsCheckState,
             speedTestOpen = speedTestOpen,
@@ -1225,6 +1246,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             dpiAutopilotLearnedCount = base.vpnState.dpiAutopilotLearnedCount,
             antiDnsPoisonBlockedCount = base.vpnState.antiDnsPoisonBlockedCount,
             quicStrippedCount = base.vpnState.quicStrippedCount,
+            dpiWaveChartData = DpiWaveChartMapper.map(DpiWaveModel.fromSnapshot(DpiTelemetry.snapshot())),
             smartProtectionProfile = base.prefs.smartProtectionProfile,
             analytics = analytics,
             duplicatesRemovedCount = perfStats.duplicatesRemovedCount,
@@ -1260,6 +1282,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             isConnectionInfoOpen = sheets.connInfoOpen,
             isDnsProtectionOpen = sheets.dnsOpen,
             dnsProbeState = sheets.dnsProbeState,
+            dnsPingAllState = sheets.dnsPingAllState,
             dnsLeakTestState = sheets.dnsLeakTestState,
             dnsCheckState = effectiveDnsCheck,
             isSpeedTestOpen = sheets.speedTestOpen,
@@ -1341,6 +1364,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectDestination(destination: AppDestination) {
+        if (currentDestinationFlow.value == AppDestination.DNS && destination != AppDestination.DNS) {
+            cancelDnsPingAll()
+        }
         currentDestinationFlow.value = destination
         if (destination != AppDestination.FIREWALL && isSelectionModeFlow.value) {
             exitSelectionMode()
@@ -1968,6 +1994,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closeDnsProtection() {
+        cancelDnsPingAll()
         isDnsProtectionOpenFlow.value = false
         if (currentDestinationFlow.value == AppDestination.DNS) {
             selectDestination(AppDestination.FIREWALL)
@@ -1992,6 +2019,85 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 }
             )
         }
+    }
+
+    /**
+     * User-initiated Ping All DNS session. Repeated taps while a session is active are ignored.
+     * This function never changes the selected upstream provider or DNS preferences.
+     */
+    fun pingAllDnsResolvers() {
+        if (dnsPingAllStateFlow.value.isRunning || dnsPingAllJob?.isActive == true) return
+        dnsPingAllJob = viewModelScope.launch {
+            val providers = DNS_BENCHMARK_PROVIDERS
+            val results = LinkedHashMap<UpstreamDnsServer, DnsResolverPingResult>()
+            providers.forEach { server -> results[server] = DnsResolverPingResult(server) }
+            dnsPingAllStateFlow.value = DnsResolverPingAllState(
+                isRunning = true,
+                results = results.toMap(),
+                fastestServer = null
+            )
+            val benchmarker = dnsResolverBenchmarkerForTesting ?: DnsResolverBenchmarker()
+            try {
+                for (server in providers) {
+                    currentCoroutineContext().ensureActive()
+                    results[server] = DnsResolverPingResult(
+                        server = server,
+                        status = DnsResolverPingStatus.TESTING
+                    )
+                    dnsPingAllStateFlow.value = dnsPingAllStateFlow.value.copy(
+                        results = results.toMap(),
+                        fastestServer = null
+                    )
+                    val result = try {
+                        benchmarker.benchmarkProvider(server)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        DnsResolverPingResult(
+                            server = server,
+                            status = DnsResolverPingStatus.FAILED,
+                            sampleCount = 0,
+                            successfulSampleCount = 0,
+                            errorMessage = error.message ?: error.javaClass.simpleName
+                        )
+                    }
+                    currentCoroutineContext().ensureActive()
+                    results[server] = result
+                    dnsPingAllStateFlow.value = dnsPingAllStateFlow.value.copy(
+                        results = results.toMap(),
+                        fastestServer = null
+                    )
+                }
+                dnsPingAllStateFlow.value = DnsResolverPingAllState(
+                    isRunning = false,
+                    results = results.toMap(),
+                    fastestServer = selectFastestSuccessfulResolver(results.toMap())
+                )
+            } catch (cancelled: CancellationException) {
+                val cancelledResults = results.mapValues { (_, result) ->
+                    if (result.status == DnsResolverPingStatus.TESTING) {
+                        result.copy(status = DnsResolverPingStatus.NOT_TESTED)
+                    } else {
+                        result
+                    }
+                }
+                dnsPingAllStateFlow.value = DnsResolverPingAllState(
+                    isRunning = false,
+                    results = cancelledResults,
+                    fastestServer = null
+                )
+                throw cancelled
+            } finally {
+                if (dnsResolverBenchmarkerForTesting == null) {
+                    runCatching { benchmarker.close() }
+                }
+                dnsPingAllJob = null
+            }
+        }
+    }
+
+    fun cancelDnsPingAll() {
+        dnsPingAllJob?.cancel()
     }
 
     fun selectUpstreamDns(server: UpstreamDnsServer) {
@@ -2029,20 +2135,47 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun runDnsCheck() {
         if (dnsCheckStateFlow.value.isChecking) return
-        refreshConnectionDetails()
         viewModelScope.launch {
             val currentSnapshot = uiState.value
+            val prefs = currentSnapshot.preferences
+            val vpnState = currentSnapshot.vpnRuntimeState
+            // Use a fresh capture so a check never reports stale or missing interface DNS data.
+            val details = try {
+                withContext(Dispatchers.IO) { repository.detectConnectionDetails() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                currentSnapshot.connectionDetails
+            }
+            connectionDetailsFlow.value = details
             val instant = DnsConnectionChecker.buildInstantSnapshot(
-                prefs = currentSnapshot.preferences,
-                vpnState = currentSnapshot.vpnRuntimeState,
-                connectionDetails = currentSnapshot.connectionDetails
+                prefs = prefs,
+                vpnState = vpnState,
+                connectionDetails = details
             )
-            dnsCheckStateFlow.value = instant.copy(isChecking = true)
-            val result = repository.runLiveDnsCheck(
-                prefs = currentSnapshot.preferences,
-                vpnState = currentSnapshot.vpnRuntimeState,
-                connectionDetails = currentSnapshot.connectionDetails
+            dnsCheckStateFlow.value = instant.copy(
+                isChecking = true,
+                probeStatus = DnsCheckProbeStatus.CHECKING
             )
+            val result = try {
+                repository.runLiveDnsCheck(
+                    prefs = prefs,
+                    vpnState = vpnState,
+                    connectionDetails = details
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = "Connected DNS check failed: " +
+                    (error.message ?: error.javaClass.simpleName)
+                instant.copy(
+                    isChecking = false,
+                    probeStatus = DnsCheckProbeStatus.FAILED,
+                    checkedAtMs = System.currentTimeMillis(),
+                    summary = message,
+                    errorMessage = message
+                )
+            }
             dnsCheckStateFlow.value = result
         }
     }
@@ -3099,6 +3232,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    internal var dnsResolverBenchmarkerForTesting: DnsResolverBenchmarker? = null
     internal var warpProfileFetcherForTesting: (suspend (String, VpnGuardRoutingMode, Set<String>) -> Result<VpnGuardProfile>)? = null
     internal var riseupProfileFetcherForTesting: (suspend () -> Result<List<VpnGuardProfile>>)? = null
     internal var protonProfileFetcherForTesting: (suspend (String, String) -> Result<List<VpnGuardProfile>>)? = null
@@ -3550,6 +3684,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private data class DnsUiSnapshot(
         val dnsOpen: Boolean,
         val dnsProbeState: DnsProbeState,
+        val dnsPingAllState: DnsResolverPingAllState,
         val dnsLeakTestState: DnsLeakTestState,
         val dnsCheckState: DnsCheckState
     )
@@ -3567,6 +3702,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val connInfoOpen: Boolean,
         val dnsOpen: Boolean,
         val dnsProbeState: DnsProbeState,
+        val dnsPingAllState: DnsResolverPingAllState,
         val dnsLeakTestState: DnsLeakTestState,
         val dnsCheckState: DnsCheckState,
         val speedTestOpen: Boolean,

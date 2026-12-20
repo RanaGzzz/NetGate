@@ -446,6 +446,14 @@ enum class UpstreamDnsServer(
         secondaryUdpIp = "8.8.4.4",
         dotHostname = "dns.google"
     ),
+    OPENDNS(
+        title = "OpenDNS",
+        subtitle = "Cisco OpenDNS DoH & UDP resolver",
+        dohUrl = "https://doh.opendns.com/dns-query",
+        primaryUdpIp = "208.67.222.222",
+        secondaryUdpIp = "208.67.220.220",
+        dotHostname = "dns.opendns.com"
+    ),
     CUSTOM_DNS(
         title = "Custom Upstream DNS",
         subtitle = "Your own DoH URL or custom UDP resolver IP",
@@ -494,6 +502,31 @@ data class DnsProbeState(
     val errorMessage: String? = null
 )
 
+enum class DnsResolverPingStatus {
+    NOT_TESTED,
+    TESTING,
+    SUCCESS,
+    TIMEOUT,
+    FAILED
+}
+
+/** One provider's result from a user-initiated Ping All DNS session. */
+data class DnsResolverPingResult(
+    val server: UpstreamDnsServer,
+    val status: DnsResolverPingStatus = DnsResolverPingStatus.NOT_TESTED,
+    val medianLatencyMs: Int? = null,
+    val sampleCount: Int = 0,
+    val successfulSampleCount: Int = 0,
+    val errorMessage: String? = null
+)
+
+/** State of the current Ping All DNS session; cleared only by a new user tap. */
+data class DnsResolverPingAllState(
+    val isRunning: Boolean = false,
+    val results: Map<UpstreamDnsServer, DnsResolverPingResult> = emptyMap(),
+    val fastestServer: UpstreamDnsServer? = null
+)
+
 data class DnsServerIdentity(
     val address: String,
     val providerName: String,
@@ -501,8 +534,18 @@ data class DnsServerIdentity(
     val isEncrypted: Boolean = false
 )
 
+enum class DnsCheckProbeStatus {
+    IDLE,
+    CHECKING,
+    SUCCESS,
+    TIMEOUT,
+    FAILED,
+    UNAVAILABLE
+}
+
 data class DnsCheckState(
     val isChecking: Boolean = false,
+    val probeStatus: DnsCheckProbeStatus = DnsCheckProbeStatus.IDLE,
     val connectedProvider: String = "Checking DNS…",
     val transportLabel: String = "",
     val isEncrypted: Boolean = false,

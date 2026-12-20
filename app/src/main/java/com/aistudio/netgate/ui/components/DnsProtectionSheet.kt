@@ -46,6 +46,7 @@ import com.aistudio.netgate.data.model.DnsLeakCheckItem
 import com.aistudio.netgate.data.model.DnsLeakCheckStatus
 import com.aistudio.netgate.data.model.DnsLeakTestState
 import com.aistudio.netgate.data.model.DnsProbeState
+import com.aistudio.netgate.data.model.DnsResolverPingAllState
 import com.aistudio.netgate.data.model.DnsProviderPreset
 import com.aistudio.netgate.data.model.DnsServerIdentity
 import com.aistudio.netgate.data.model.DnsTransportMode
@@ -79,6 +80,8 @@ fun DnsProtectionContent(
     onRunDnsCheck: () -> Unit,
     onRunDnsLeakTest: () -> Unit,
     onTestCloudflareDoh: () -> Unit,
+    dnsPingAllState: DnsResolverPingAllState = DnsResolverPingAllState(),
+    onPingAllDnsResolvers: () -> Unit = {},
     onSelectDpiMode: (DpiBypassMode) -> Unit,
     onSelectDpiChunkSize: (Int) -> Unit,
     onToggleDpiIdleKeepAlive: (Boolean) -> Unit,
@@ -154,7 +157,9 @@ fun DnsProtectionContent(
                         probeState = probeState,
                         onSelectUpstreamDns = onSelectUpstreamDns,
                         onSaveCustomDns = onSaveCustomDns,
-                        onTestCloudflareDoh = onTestCloudflareDoh
+                        onTestCloudflareDoh = onTestCloudflareDoh,
+                        benchmarkState = dnsPingAllState,
+                        onPingAllDnsResolvers = onPingAllDnsResolvers
                     )
 
                     DnsResponseCacheBentoCard(
@@ -206,7 +211,9 @@ fun DnsProtectionContent(
                         probeState = probeState,
                         onSelectUpstreamDns = onSelectUpstreamDns,
                         onSaveCustomDns = onSaveCustomDns,
-                        onTestCloudflareDoh = onTestCloudflareDoh
+                        onTestCloudflareDoh = onTestCloudflareDoh,
+                        benchmarkState = dnsPingAllState,
+                        onPingAllDnsResolvers = onPingAllDnsResolvers
                     )
 
                     // 3. DNS Leak & Encryption Audit Bento Card with Run DNS Leak Test button
