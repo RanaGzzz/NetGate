@@ -264,96 +264,6 @@ internal fun SysPerfNoteText(text: String) {
     }
 }
 
-@Composable
-internal fun BatteryRingGauge(
-    battery: BatteryMetrics,
-    modifier: Modifier = Modifier
-) {
-    val pct = (battery.levelPercent ?: 0).coerceIn(0, 100)
-    val animatedSweep by animateFloatAsState(
-        targetValue = (pct / 100f) * 280f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "batteryGaugeSweep"
-    )
-    val ringColor = when {
-        battery.isCharging == true -> EmeraldPrimary
-        battery.levelPercent == null -> MaterialTheme.colorScheme.outline
-        pct <= 20 -> BlockedRed
-        pct <= 40 -> WarningAmber
-        else -> EmeraldPrimary
-    }
-    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-    val powerText = if (battery.currentMa != null && battery.voltageMv != null) {
-        String.format(Locale.US, "%.0f mW", (battery.currentMa * battery.voltageMv) / 1000f)
-    } else {
-        null
-    }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier.size(116.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val strokeWidth = 10.dp.toPx()
-                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
-                drawArc(
-                    color = trackColor,
-                    startAngle = 130f,
-                    sweepAngle = 280f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-                if (battery.levelPercent != null) {
-                    drawArc(
-                        brush = Brush.sweepGradient(listOf(ringColor, ringColor.copy(alpha = 0.72f), ringColor)),
-                        startAngle = 130f,
-                        sweepAngle = animatedSweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = battery.levelPercent?.let { "$it%" } ?: "Unavailable",
-                    style = if (battery.levelPercent != null) {
-                        MaterialTheme.typography.titleLarge
-                    } else {
-                        MaterialTheme.typography.labelMedium
-                    },
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = battery.temperatureCelsius?.let { String.format(Locale.US, "%.1f °C", it) } ?: "— °C",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ringColor,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = listOfNotNull(
-                powerText,
-                battery.chargingStatus
-            ).joinToString(" • "),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
 
 @Composable
 internal fun BatteryAndMultiMetricHistoryCard(
@@ -470,6 +380,38 @@ internal fun BatteryAndMultiMetricHistoryCard(
     }
 }
 
+internal fun multiMetricTempValues(samples: List<SystemHistorySample>): List<Float?> {
+    val useCpu = samples.any { it.cpuTempC != null }
+    val useBattery = !useCpu && samples.any { it.batteryTempC != null }
+    return samples.map { s ->
+        when {
+            useCpu -> s.cpuTempC
+            useBattery -> s.batteryTempC
+            else -> null
+        }
+    }
+}
+
+internal fun buildMultiMetricTempValues(samples: List<SystemHistorySample>): List<Float?> =
+    multiMetricTempValues(samples)
+
+internal fun multiMetricTempLabel(samples: List<SystemHistorySample>): String? {
+    return when {
+        samples.any { it.cpuTempC != null } -> "CPU Temp °C"
+        samples.any { it.batteryTempC != null } -> "Battery Temp °C"
+        else -> null
+    }
+}
+
+internal fun buildMultiMetricTempLabel(samples: List<SystemHistorySample>): String? =
+    multiMetricTempLabel(samples)
+
+internal fun multiMetricTrendTempValues(samples: List<SystemHistorySample>): List<Float?> =
+    multiMetricTempValues(samples)
+
+internal fun multiMetricTrendTempLabel(samples: List<SystemHistorySample>): String? =
+    multiMetricTempLabel(samples)
+
 @Composable
 internal fun MultiMetricTrendChart(
     samples: List<SystemHistorySample>,
@@ -479,30 +421,35 @@ internal fun MultiMetricTrendChart(
     val battColor = EmeraldPrimary
     val tempColor = WarningAmber
     val memColor = WifiAccent
-    val temps = samples.map { it.cpuTempC ?: it.batteryTempC }
+    val temps = multiMetricTempValues(samples)
+    val tempLabel = multiMetricTempLabel(samples)
     val knownTemps = temps.filterNotNull()
     val mems = samples.map { it.processMemoryBytes.toFloat() }
     val minM = mems.minOrNull() ?: 0f
     val maxM = mems.maxOrNull() ?: 1f
 
-    PerfAreaChart(
-        modifier = modifier,
-        height = 110.dp,
-        series = listOf(
+    val series = buildList {
+        add(
             PerfSeries(
                 label = "Battery %",
                 color = battColor,
                 values = samples.map { it.batteryPercent?.toFloat() },
                 min = 0f,
                 max = 100f
-            ),
-            PerfSeries(
-                label = "Temp °C",
-                color = tempColor,
-                values = temps,
-                min = if (knownTemps.isNotEmpty()) (knownTemps.min() - 5f).coerceAtLeast(0f) else null,
-                max = if (knownTemps.isNotEmpty()) (knownTemps.max() + 5f).coerceAtLeast(60f) else null
-            ),
+            )
+        )
+        if (tempLabel != null && knownTemps.isNotEmpty()) {
+            add(
+                PerfSeries(
+                    label = tempLabel,
+                    color = tempColor,
+                    values = temps,
+                    min = (knownTemps.min() - 5f).coerceAtLeast(0f),
+                    max = (knownTemps.max() + 5f).coerceAtLeast(60f)
+                )
+            )
+        }
+        add(
             PerfSeries(
                 label = "Memory",
                 color = memColor,
@@ -511,6 +458,12 @@ internal fun MultiMetricTrendChart(
                 max = (maxM * 1.1f).coerceAtLeast(minM + 1024f)
             )
         )
+    }
+
+    PerfAreaChart(
+        modifier = modifier,
+        height = 110.dp,
+        series = series
     )
 }
 

@@ -3,6 +3,7 @@ package com.aistudio.netgate.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -58,6 +59,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
@@ -126,9 +129,12 @@ internal fun PerfRingGauge(
     centerTextAutoSize: androidx.compose.foundation.text.TextAutoSize? = null,
     captionAutoSize: androidx.compose.foundation.text.TextAutoSize? = null
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val canAnimate = !reducedMotion && animationPolicy.canAnimate
     val animated by animateFloatAsState(
         targetValue = (fraction ?: 0f).coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        animationSpec = if (canAnimate) spring(stiffness = Spring.StiffnessLow) else snap(),
         label = "perfRingSweep"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -221,8 +227,15 @@ internal fun PerfAreaChart(
     showLegend: Boolean = true
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-    val reveal = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(durationMillis = 800)) }
+    val reducedMotion = LocalReducedMotion.current
+    val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.animateTo(1f, tween(durationMillis = 800))
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(
@@ -324,11 +337,14 @@ internal fun PerfStackedBar(
     modifier: Modifier = Modifier,
     barHeight: Dp = 16.dp
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val canAnimate = !reducedMotion && animationPolicy.canAnimate
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { started = true }
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 700),
+        animationSpec = if (canAnimate) tween(durationMillis = 700) else snap(),
         label = "perfStackedBar"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -376,9 +392,12 @@ internal fun PerfMeterBar(
     barHeight: Dp = 8.dp,
     valueFontSize: TextUnit = 13.sp
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val canAnimate = !reducedMotion && animationPolicy.canAnimate
     val animated by animateFloatAsState(
         targetValue = (fraction ?: 0f).coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        animationSpec = if (canAnimate) spring(stiffness = Spring.StiffnessLow) else snap(),
         label = "perfMeter"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
