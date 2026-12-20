@@ -4,10 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -91,8 +90,11 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.NetGateSwitch
@@ -700,60 +702,58 @@ fun HttpsFilteringProxyCard(
     val context = LocalContext.current
     val endpoint = "127.0.0.1:${state.httpsProxyPort}"
     val primaryAccent = MaterialTheme.colorScheme.primary
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reducedMotion = LocalReducedMotion.current
     // Green while running, amber while waiting for the firewall, red while off.
-    val activeAccent = when {
+    val targetAccent = when {
         state.isHttpsProxyEnabled && isFirewallActive && state.isHttpsProxyActive -> EmeraldPrimary
         state.isHttpsProxyEnabled -> WarningAmber
         else -> BlockedRed
     }
+    val activeAccent by animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = MotionTokens.cleanTween(240, effectivePriority, reducedMotion),
+        label = "https_proxy_accent"
+    )
     val animationPolicy = LocalAnimationPolicy.current
     val sniIconOn = state.isHttpsProxyEnabled && isFirewallActive && state.isHttpsProxyActive
     val sniIconPaused = state.isHttpsProxyEnabled && !sniIconOn
     val sniIconOff = !state.isHttpsProxyEnabled
     val sniIconActive = sniIconOn || sniIconPaused
-    val sniIconAnimating = sniIconActive || sniIconOff
+    val allowIconPulse = animationPolicy.infiniteAnimationsEnabled && !reducedMotion
+    val sniIconAnimating = sniIconActive && allowIconPulse
     val sniOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
     val sniIconProgressOn = rememberLifecycleMotionProgress(
-        active = sniIconOn && animationPolicy.infiniteAnimationsEnabled,
+        active = sniIconOn && allowIconPulse,
         durationMillis = 2000,
         label = "sni_icon_pulse_on"
     )
     val sniIconProgressPaused = rememberLifecycleMotionProgress(
-        active = sniIconPaused && animationPolicy.infiniteAnimationsEnabled,
+        active = sniIconPaused && allowIconPulse,
         durationMillis = 2800,
         label = "sni_icon_pulse_paused"
     )
-    val sniIconProgressOff = rememberLifecycleMotionProgress(
-        active = sniIconOff && animationPolicy.infiniteAnimationsEnabled,
-        durationMillis = 3600,
-        label = "sni_icon_pulse_off"
-    )
     val sniIconProgress = when {
-        sniIconOn -> sniIconProgressOn.value
-        sniIconPaused -> sniIconProgressPaused.value
-        sniIconOff -> sniIconProgressOff.value
+        sniIconOn && allowIconPulse -> sniIconProgressOn.value
+        sniIconPaused && allowIconPulse -> sniIconProgressPaused.value
         else -> 0f
     }
     val sniIconScale = when {
-        sniIconOn -> 1f + 0.025f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
-        sniIconPaused -> 1f + 0.015f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
-        sniIconOff -> 1f + 0.012f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+        sniIconOn && allowIconPulse -> 1f + 0.025f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+        sniIconPaused && allowIconPulse -> 1f + 0.015f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
         else -> 1f
     }
     val sniIconGlowBase by animateFloatAsState(
         targetValue = when {
             sniIconOn -> 0.30f
             sniIconPaused -> 0.22f
-            sniIconOff -> 0.16f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = MotionTokens.cleanTween(240, effectivePriority, reducedMotion),
         label = "sni_icon_glow"
     )
     val sniIconGlowAlpha = sniIconGlowBase * if (sniIconAnimating) {
-        val mid = if (sniIconOff) 0.62f else 0.75f
-        val amp = if (sniIconOff) 0.16f else 0.25f
-        mid + amp * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
+        0.75f + 0.25f * kotlin.math.sin(sniIconProgress * 2f * Math.PI).toFloat()
     } else {
         1f
     }
@@ -766,7 +766,12 @@ fun HttpsFilteringProxyCard(
     var detailsExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (detailsExpanded) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = MotionTokens.emphasisSpring(
+            priority = effectivePriority,
+            damping = 0.85f,
+            stiffness = Spring.StiffnessMedium,
+            isReducedMotion = reducedMotion
+        ),
         label = "sni_presets_chevron"
     )
 
@@ -812,10 +817,14 @@ fun HttpsFilteringProxyCard(
                                 contentDescription = null,
                                 primaryColor = activeAccent,
                                 secondaryColor = activeAccent.copy(alpha = 0.5f),
-                                animate = true,
-                                pulseHalo = state.isHttpsProxyEnabled,
+                                animate = sniIconActive && allowIconPulse,
+                                pulseHalo = sniIconOn && allowIconPulse,
                                 size = 22.dp,
-                                scaleAmplitude = if (state.isHttpsProxyEnabled) 0.09f else 0.04f
+                                scaleAmplitude = when {
+                                    sniIconOn -> 0.09f
+                                    sniIconPaused -> 0.04f
+                                    else -> 0f
+                                }
                             )
                         }
                     } else {
@@ -861,15 +870,14 @@ fun HttpsFilteringProxyCard(
                                                 style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
                                             )
                                             drawContent()
-                                            // Moving routing indicator along the orbit.
-                                            if (sniIconOn || sniIconPaused || sniIconOff) {
-                                                val indicatorBase = if (sniIconOff) 0.18f else if (sniIconPaused) 0.24f else 0.34f
+                                            // Moving routing indicator along the orbit only while proxy is enabled.
+                                            if (sniIconOn || sniIconPaused) {
+                                                val indicatorBase = if (sniIconPaused) 0.24f else 0.34f
                                                 val angle = sniIconProgress * 2f * Math.PI
                                                 val cx = size.width / 2f + orbitRadius * kotlin.math.cos(angle).toFloat()
                                                 val cy = size.height / 2f + orbitRadius * kotlin.math.sin(angle).toFloat()
-                                                val indicatorColor = if (sniIconOff) sniOffNeutralColor else Color.White
                                                 drawCircle(
-                                                    color = indicatorColor.copy(alpha = indicatorBase),
+                                                    color = Color.White.copy(alpha = indicatorBase),
                                                     radius = 2.2.dp.toPx(),
                                                     center = Offset(cx, cy)
                                                 )
@@ -1163,8 +1171,10 @@ fun HttpsFilteringProxyCard(
             val showBody = !collapsibleDetails || detailsExpanded
             AnimatedVisibility(
                 visible = showBody,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = fadeIn(MotionTokens.cleanTween(180, effectivePriority, reducedMotion)) +
+                    expandVertically(MotionTokens.cleanTween(220, effectivePriority, reducedMotion)),
+                exit = fadeOut(MotionTokens.cleanTween(140, effectivePriority, reducedMotion)) +
+                    shrinkVertically(MotionTokens.cleanTween(180, effectivePriority, reducedMotion))
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),

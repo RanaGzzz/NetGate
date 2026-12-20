@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,11 +57,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.TempAllowDuration
+import com.aistudio.netgate.service.DpiTelemetry
+import com.aistudio.netgate.service.DpiWaveModel
+import com.aistudio.netgate.service.DpiWaveState
 import com.aistudio.netgate.ui.components.DnsLogFilter
 import com.aistudio.netgate.ui.components.DnsLogsFilterCard
 import com.aistudio.netgate.ui.components.DpiBypassShieldCard
@@ -80,6 +87,8 @@ import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 enum class SniDpiTab(val label: String) {
     SETTINGS("DPI Bypass"),
@@ -112,11 +121,44 @@ fun SniDpiContent(
     onBlockDomainPermanently: (domain: String) -> Unit,
     onReportFalsePositive: (domain: String) -> Unit,
     onNotifyCopied: (String) -> Unit,
+    waveState: DpiWaveState? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SniDpiTab.SETTINGS) }
     var logSearchQuery by rememberSaveable { mutableStateOf("") }
     var selectedLogFilter by rememberSaveable { mutableStateOf(DnsLogFilter.ALL) }
+    var liveWaveState by remember { mutableStateOf(DpiWaveState.EMPTY) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(
+        waveState,
+        state.dpiBypassMode,
+        isFirewallActive,
+        isVpnActive,
+        selectedTab,
+        lifecycleOwner
+    ) {
+        if (waveState != null || state.dpiBypassMode == DpiBypassMode.OFF) {
+            liveWaveState = DpiWaveState.EMPTY
+            return@LaunchedEffect
+        }
+        if (selectedTab != SniDpiTab.SETTINGS) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            liveWaveState = DpiWaveModel.fromSnapshot(DpiTelemetry.snapshot())
+            if (isFirewallActive && !isVpnActive) {
+                while (isActive) {
+                    delay(500L)
+                    liveWaveState = DpiWaveModel.fromSnapshot(DpiTelemetry.snapshot())
+                }
+            }
+        }
+    }
+
+    val resolvedWaveState = if (state.dpiBypassMode == DpiBypassMode.OFF) {
+        DpiWaveState.EMPTY
+    } else {
+        waveState ?: liveWaveState
+    }
 
     BackHandler(enabled = selectedTab != SniDpiTab.SETTINGS) {
         selectedTab = SniDpiTab.SETTINGS
@@ -224,21 +266,6 @@ fun SniDpiContent(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     contentPadding = PaddingValues(bottom = 20.dp)
                                 ) {
-                                    item(key = "https_filtering_proxy_card") {
-                                        HttpsFilteringProxyCard(
-                                            state = state,
-                                            isFirewallActive = isFirewallActive,
-                                            onToggleHttpsProxy = onToggleHttpsProxy,
-                                            onSelectProxyPort = onSelectProxyPort,
-                                            onToggleStripTracking = onToggleProxyStripTracking,
-                                            onSelectSniPreset = onSelectSniPreset,
-                                            onSaveCustomSniProxy = onSaveCustomSniProxy,
-                                            onRequestEnableFirewall = onRequestEnableFirewall,
-                                            onCopiedEndpoint = onCopiedProxyEndpoint,
-                                            collapsibleDetails = true,
-                                            initiallyExpanded = false
-                                        )
-                                    }
                                     item(key = "dpi_bypass_card") {
                                         DpiBypassShieldCard(
                                             dpiBypassMode = state.dpiBypassMode,
@@ -264,7 +291,23 @@ fun SniDpiContent(
                                             onOpenVpnDpiLogs = onOpenDpiLogs,
                                             collapsibleTuning = true,
                                             initiallyTuningExpanded = false,
-                                            showBottomGuardsInCard = false
+                                            showBottomGuardsInCard = false,
+                                            waveState = resolvedWaveState
+                                        )
+                                    }
+                                    item(key = "https_filtering_proxy_card") {
+                                        HttpsFilteringProxyCard(
+                                            state = state,
+                                            isFirewallActive = isFirewallActive,
+                                            onToggleHttpsProxy = onToggleHttpsProxy,
+                                            onSelectProxyPort = onSelectProxyPort,
+                                            onToggleStripTracking = onToggleProxyStripTracking,
+                                            onSelectSniPreset = onSelectSniPreset,
+                                            onSaveCustomSniProxy = onSaveCustomSniProxy,
+                                            onRequestEnableFirewall = onRequestEnableFirewall,
+                                            onCopiedEndpoint = onCopiedProxyEndpoint,
+                                            collapsibleDetails = true,
+                                            initiallyExpanded = false
                                         )
                                     }
                                 }
@@ -304,21 +347,6 @@ fun SniDpiContent(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                item(key = "https_filtering_proxy_card") {
-                                    HttpsFilteringProxyCard(
-                                        state = state,
-                                        isFirewallActive = isFirewallActive,
-                                        onToggleHttpsProxy = onToggleHttpsProxy,
-                                        onSelectProxyPort = onSelectProxyPort,
-                                        onToggleStripTracking = onToggleProxyStripTracking,
-                                        onSelectSniPreset = onSelectSniPreset,
-                                        onSaveCustomSniProxy = onSaveCustomSniProxy,
-                                        onRequestEnableFirewall = onRequestEnableFirewall,
-                                        onCopiedEndpoint = onCopiedProxyEndpoint,
-                                        collapsibleDetails = true,
-                                        initiallyExpanded = false
-                                    )
-                                }
                                 item(key = "dpi_bypass_card") {
                                     DpiBypassShieldCard(
                                         dpiBypassMode = state.dpiBypassMode,
@@ -344,7 +372,23 @@ fun SniDpiContent(
                                         onOpenVpnDpiLogs = onOpenDpiLogs,
                                         collapsibleTuning = true,
                                         initiallyTuningExpanded = false,
-                                        showBottomGuardsInCard = false
+                                        showBottomGuardsInCard = false,
+                                        waveState = resolvedWaveState
+                                    )
+                                }
+                                item(key = "https_filtering_proxy_card") {
+                                    HttpsFilteringProxyCard(
+                                        state = state,
+                                        isFirewallActive = isFirewallActive,
+                                        onToggleHttpsProxy = onToggleHttpsProxy,
+                                        onSelectProxyPort = onSelectProxyPort,
+                                        onToggleStripTracking = onToggleProxyStripTracking,
+                                        onSelectSniPreset = onSelectSniPreset,
+                                        onSaveCustomSniProxy = onSaveCustomSniProxy,
+                                        onRequestEnableFirewall = onRequestEnableFirewall,
+                                        onCopiedEndpoint = onCopiedProxyEndpoint,
+                                        collapsibleDetails = true,
+                                        initiallyExpanded = false
                                     )
                                 }
                                 item(key = "dpi_network_guards_card") {
