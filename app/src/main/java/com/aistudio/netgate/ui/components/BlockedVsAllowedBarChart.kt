@@ -4,7 +4,9 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -58,6 +60,7 @@ import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldBright
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.components.IconsaxTwoToneIcon
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -76,6 +79,9 @@ fun BlockedVsAllowedBarChart(
 ) {
     val isDark = LocalIsDarkTheme.current
     val textMeasurer = rememberTextMeasurer()
+    val animationPolicy = LocalAnimationPolicy.current
+    val reducedMotion = LocalReducedMotion.current || !animationPolicy.canAnimate || !animationPolicy.infiniteAnimationsEnabled
+    val barAnimationSpec: AnimationSpec<Float> = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f)
 
     val maxBarBytes = when (chartMode) {
         UsageChartMode.TOTAL -> max(summary.blockedTotalBytes, summary.allowedTotalBytes)
@@ -109,32 +115,32 @@ fun BlockedVsAllowedBarChart(
 
     val animBlockedTotal by animateFloatAsState(
         targetValue = blockedTotalTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f),
+        animationSpec = barAnimationSpec,
         label = "blockedTotalBar"
     )
     val animAllowedTotal by animateFloatAsState(
         targetValue = allowedTotalTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f),
+        animationSpec = barAnimationSpec,
         label = "allowedTotalBar"
     )
     val animBlockedWifi by animateFloatAsState(
         targetValue = blockedWifiTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f),
+        animationSpec = barAnimationSpec,
         label = "blockedWifiBar"
     )
     val animBlockedMobile by animateFloatAsState(
         targetValue = blockedMobileTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f),
+        animationSpec = barAnimationSpec,
         label = "blockedMobileBar"
     )
     val animAllowedWifi by animateFloatAsState(
         targetValue = allowedWifiTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f),
+        animationSpec = barAnimationSpec,
         label = "allowedWifiBar"
     )
     val animAllowedMobile by animateFloatAsState(
         targetValue = allowedMobileTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.78f),
+        animationSpec = barAnimationSpec,
         label = "allowedMobileBar"
     )
 

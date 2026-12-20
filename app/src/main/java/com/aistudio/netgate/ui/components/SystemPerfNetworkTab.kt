@@ -33,10 +33,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,15 +83,11 @@ internal fun NetworkStatsTabContent(
     val v = uiState.vpnRuntimeState
     val hs = uiState.hotspotProxyState
 
-    val speedSamples = remember { mutableStateListOf<SpeedSample>() }
-    LaunchedEffect(t.downloadBytesPerSec, t.uploadBytesPerSec) {
-        speedSamples += SpeedSample(
-            downKbPerSec = t.downloadBytesPerSec.coerceAtLeast(0L) / 1024f,
-            upKbPerSec = t.uploadBytesPerSec.coerceAtLeast(0L) / 1024f
+    val speedSamples: List<SpeedSample> = t.historySamples.takeLast(24).map { sample ->
+        SpeedSample(
+            downKbPerSec = sample.rxBytesPerSec.coerceAtLeast(0L) / 1024f,
+            upKbPerSec = sample.txBytesPerSec.coerceAtLeast(0L) / 1024f
         )
-        while (speedSamples.size > 24) {
-            speedSamples.removeAt(0)
-        }
     }
 
     val reducedMotion = LocalReducedMotion.current

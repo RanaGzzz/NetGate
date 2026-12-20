@@ -27,7 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -417,10 +420,9 @@ private fun LiveThroughputSparkline(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val maxScale = remember(samples) {
-        val peak = samples.maxOfOrNull { maxOf(it.rxBytesPerSec, it.txBytesPerSec) } ?: 0L
-        maxOf(peak, 16_384L)
-    }
+    val scaleBytes = (samples.maxOfOrNull { maxOf(it.rxBytesPerSec, it.txBytesPerSec) }?.let { maxOf(it, 16_384L) } ?: 16_384L)
+        .coerceAtLeast(1L)
+    val maxScale = scaleBytes.toFloat()
     val gridColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
 
     Surface(
@@ -440,7 +442,7 @@ private fun LiveThroughputSparkline(
                     LegendDotLabel(color = WarningAmber, text = "↑ Outgoing")
                 }
                 Text(
-                    text = "Scale: ${formatSpeedBytesPerSec(maxScale)}",
+                    text = "Scale: ${formatSpeedBytesPerSec(scaleBytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -471,37 +473,54 @@ private fun LiveThroughputSparkline(
                     )
                 }
 
-                if (samples.size < 2) {
+                val slotCount = 45
+                val availableCount = samples.size.coerceAtMost(slotCount)
+                if (availableCount < 2) {
                     return@Canvas
                 }
 
-                val count = samples.size
-                val stepX = width / (count - 1).coerceAtLeast(1).toFloat()
+                val stepX = width / (slotCount - 1).toFloat()
+                val startIndex = slotCount - availableCount
+                val rxPoints = mutableListOf<Pair<Float, Float>>()
+                val txPoints = mutableListOf<Pair<Float, Float>>()
+
+                samples.takeLast(availableCount).forEachIndexed { localIndex, sample ->
+                    val slotIndex = startIndex + localIndex
+                    val x = slotIndex * stepX
+                    val rxRatio = (sample.rxBytesPerSec.toFloat() / maxScale).coerceIn(0f, 1f)
+                    val txRatio = (sample.txBytesPerSec.toFloat() / maxScale).coerceIn(0f, 1f)
+                    rxPoints += x to (topPad + usableHeight * (1f - rxRatio))
+                    txPoints += x to (topPad + usableHeight * (1f - txRatio))
+                }
 
                 val rxPath = Path()
                 val rxFillPath = Path()
                 val txPath = Path()
 
-                samples.forEachIndexed { index, sample ->
-                    val x = index * stepX
-                    val rxRatio = (sample.rxBytesPerSec.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
-                    val txRatio = (sample.txBytesPerSec.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
-                    val rxY = topPad + usableHeight * (1f - rxRatio)
-                    val txY = topPad + usableHeight * (1f - txRatio)
-
+                rxPoints.forEachIndexed { index, (x, y) ->
                     if (index == 0) {
-                        rxPath.moveTo(x, rxY)
+                        rxPath.moveTo(x, y)
                         rxFillPath.moveTo(x, topPad + usableHeight)
-                        rxFillPath.lineTo(x, rxY)
-                        txPath.moveTo(x, txY)
+                        rxFillPath.lineTo(x, y)
                     } else {
-                        rxPath.lineTo(x, rxY)
-                        rxFillPath.lineTo(x, rxY)
-                        txPath.lineTo(x, txY)
+                        val (prevX, prevY) = rxPoints[index - 1]
+                        val midX = (prevX + x) / 2f
+                        rxPath.cubicTo(midX, prevY, midX, y, x, y)
+                        rxFillPath.lineTo(x, y)
                     }
-                    if (index == count - 1) {
+                    if (index == rxPoints.lastIndex) {
                         rxFillPath.lineTo(x, topPad + usableHeight)
                         rxFillPath.close()
+                    }
+                }
+
+                txPoints.forEachIndexed { index, (x, y) ->
+                    if (index == 0) {
+                        txPath.moveTo(x, y)
+                    } else {
+                        val (prevX, prevY) = txPoints[index - 1]
+                        val midX = (prevX + x) / 2f
+                        txPath.cubicTo(midX, prevY, midX, y, x, y)
                     }
                 }
 
