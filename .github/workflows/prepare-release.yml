@@ -232,8 +232,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          CHANGED="$(git status --porcelain=v1 --untracked-files=all | awk '{print substr($0, 4)}' | sort)"
-          EXPECTED=
+          CHANGED="$(git status --porcelain=v1 --untracked-files=all | awk '{print substr($0, 4)}' | sort | paste -sd, -)"
+          if [[ "${CHANGED}" != "CHANGELOG.md,app/build.gradle.kts" ]]; then
+            echo "::error::Unexpected working tree changes before version commit:"
+            git status --short
+            exit 1
+          fi
 
           git add -- app/build.gradle.kts CHANGELOG.md
           git commit -m "chore(release): prepare NetGate ${RELEASE_VERSION}"
