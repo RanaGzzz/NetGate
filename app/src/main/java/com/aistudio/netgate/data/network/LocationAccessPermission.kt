@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 
 /** Shared state of the optional Location permission used by Wi-Fi diagnostics. */
 enum class LocationAccessStatus {
@@ -75,7 +76,7 @@ object LocationAccessPermission {
 
     /** Persists the request history across process recreation. */
     fun markRequested(context: Context) {
-        prefs(context).edit().putBoolean(REQUESTED_KEY, true).apply()
+        prefs(context).edit { putBoolean(REQUESTED_KEY, true) }
     }
 
     /**

@@ -155,4 +155,50 @@ class UsageStatsPermissionTest {
         )
         assertEquals(listOf("unsafe"), used)
     }
+
+    @Test
+    fun `api 28 uses legacy method even when unsafe provider is requested`() {
+        val ops = appOps()
+        assertNotNull(ops)
+        val used = mutableListOf<String>()
+        UsageStatsPermission.check(
+            context(),
+            appOpsProvider = { ops },
+            modeProvider = { a, c, u, o ->
+                UsageStatsPermission.defaultMode(
+                    appOps = a,
+                    context = c,
+                    useUnsafeProvider = u,
+                    methodObserver = o,
+                    apiSupportsUnsafeProvider = { false }
+                )
+            },
+            useUnsafeProvider = { true },
+            methodObserver = { used.add(it) }
+        )
+        assertEquals(listOf("legacy"), used)
+    }
+
+    @Test
+    fun `api 29 uses unsafe method when supported`() {
+        val ops = appOps()
+        assertNotNull(ops)
+        val used = mutableListOf<String>()
+        UsageStatsPermission.check(
+            context(),
+            appOpsProvider = { ops },
+            modeProvider = { a, c, u, o ->
+                UsageStatsPermission.defaultMode(
+                    appOps = a,
+                    context = c,
+                    useUnsafeProvider = u,
+                    methodObserver = o,
+                    apiSupportsUnsafeProvider = { true }
+                )
+            },
+            useUnsafeProvider = { true },
+            methodObserver = { used.add(it) }
+        )
+        assertEquals(listOf("unsafe"), used)
+    }
 }

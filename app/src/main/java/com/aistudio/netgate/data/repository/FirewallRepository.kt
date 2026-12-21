@@ -1210,10 +1210,24 @@ class FirewallRepository(
         val details = detectConnectionDetails()
         val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val hasLocationPermission = LocationAccessPermission.isGranted(context)
+        val hasFineLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarseLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasWifiStatePermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_WIFI_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        val canReadWifiLocationData =
+            hasLocationPermission && (hasFineLocation || hasCoarseLocation)
 
         val nowMs = System.currentTimeMillis()
 
-        val scanResults = if (hasLocationPermission && wifiManager != null) {
+        val scanResults = if (canReadWifiLocationData && wifiManager != null) {
             runCatching { wifiManager.scanResults }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -1304,7 +1318,7 @@ class FirewallRepository(
         // Real OS configured networks (available on Android < 10; callerConfiguredNetworks on Android 13+)
         val osConfiguredSsids = LinkedHashSet<String>()
         var hasFullOsSavedList = false
-        if (wifiManager != null && hasLocationPermission) {
+        if (wifiManager != null && canReadWifiLocationData) {
             @Suppress("DEPRECATION")
             val legacyConfigured = runCatching { wifiManager.configuredNetworks }.getOrDefault(emptyList())
             if (!legacyConfigured.isNullOrEmpty()) {
@@ -1314,7 +1328,9 @@ class FirewallRepository(
                     sanitizeWifiSsid(cfg.SSID)?.let { osConfiguredSsids.add(it) }
                 }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // callerConfiguredNetworks needs ACCESS_WIFI_STATE (normal), not Location. It still
+            // returns only caller-owned networks and raises SecurityException for other callers.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hasWifiStatePermission) {
                 val callerConfigs = runCatching { wifiManager.callerConfiguredNetworks }.getOrDefault(emptyList())
                 for (cfg in callerConfigs) {
                     @Suppress("DEPRECATION")

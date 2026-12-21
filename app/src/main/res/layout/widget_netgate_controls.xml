@@ -49,7 +49,7 @@
             android:paddingTop="3dp"
             android:paddingEnd="9dp"
             android:paddingBottom="3dp"
-            android:text="Standby"
+            android:text="@string/widget_status_standby"
             android:textColor="@color/widget_inactive_tint"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -58,7 +58,7 @@
             android:id="@+id/widget_refresh_btn"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:contentDescription="Refresh NetGate widget"
+            android:contentDescription="@string/widget_cd_refresh"
             android:padding="14dp"
             android:src="@drawable/ic_widget_refresh"
             app:tint="@color/widget_subtitle_text" />
@@ -91,7 +91,7 @@
                 android:id="@+id/widget_icon_vpn"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Toggle VPN Firewall"
+                android:contentDescription="@string/widget_cd_toggle_vpn"
                 android:src="@drawable/ic_vpn_tunnel_shield"
                 app:tint="@color/widget_inactive_tint" />
 
@@ -108,7 +108,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="VPN"
+                    android:text="@string/widget_label_vpn"
                     android:textColor="@color/widget_title_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -119,7 +119,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Paused"
+                    android:text="@string/widget_state_paused"
                     android:textColor="@color/widget_subtitle_text"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -144,7 +144,7 @@
                 android:id="@+id/widget_icon_dpi"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Toggle DPI Bypass"
+                android:contentDescription="@string/widget_cd_toggle_dpi"
                 android:src="@drawable/ic_widget_dpi"
                 app:tint="@color/widget_inactive_tint" />
 
@@ -161,7 +161,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="DPI"
+                    android:text="@string/widget_label_dpi"
                     android:textColor="@color/widget_title_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -172,7 +172,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Off"
+                    android:text="@string/widget_state_off"
                     android:textColor="@color/widget_subtitle_text"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -206,7 +206,7 @@
                 android:id="@+id/widget_icon_adblock"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Toggle Ad Blocker"
+                android:contentDescription="@string/widget_cd_toggle_adblock"
                 android:src="@drawable/ic_widget_adblock"
                 app:tint="@color/widget_inactive_tint" />
 
@@ -223,7 +223,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Ad Block"
+                    android:text="@string/widget_label_adblock"
                     android:textColor="@color/widget_title_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -234,7 +234,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Off"
+                    android:text="@string/widget_state_off"
                     android:textColor="@color/widget_subtitle_text"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -259,7 +259,7 @@
                 android:id="@+id/widget_icon_hotspot"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="Toggle Hotspot Proxy"
+                android:contentDescription="@string/widget_cd_toggle_hotspot"
                 android:src="@drawable/ic_widget_hotspot"
                 app:tint="@color/widget_inactive_tint" />
 
@@ -276,7 +276,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Hotspot"
+                    android:text="@string/widget_label_hotspot"
                     android:textColor="@color/widget_title_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -287,7 +287,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Off"
+                    android:text="@string/widget_state_off"
                     android:textColor="@color/widget_subtitle_text"
                     android:textSize="11sp" />
             </LinearLayout>

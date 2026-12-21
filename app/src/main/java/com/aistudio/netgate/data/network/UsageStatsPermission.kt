@@ -56,9 +56,14 @@ object UsageStatsPermission {
         appOps: AppOpsManager,
         context: Context,
         useUnsafeProvider: () -> Boolean = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q },
-        methodObserver: (String) -> Unit = {}
+        methodObserver: (String) -> Unit = {},
+        apiSupportsUnsafeProvider: () -> Boolean = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
     ): Int =
-        if (useUnsafeProvider()) {
+        // unsafeCheckOpNoThrow exists only on Android 10 (API 29) and newer.
+        if (useUnsafeProvider() &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            apiSupportsUnsafeProvider()
+        ) {
             methodObserver("unsafe")
             appOps.unsafeCheckOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,

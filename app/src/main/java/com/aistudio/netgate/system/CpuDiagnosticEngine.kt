@@ -1,6 +1,5 @@
 package com.aistudio.netgate.system
 
-import android.content.Context
 import android.os.Process
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +26,6 @@ import java.util.concurrent.atomic.AtomicReference
  * component names, invocation counts and timing aggregates.
  */
 class CpuDiagnosticEngine(
-    private val context: Context? = null,
     private val clock: () -> Long = { runCatching { SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() } },
     private val cpuTimeProvider: () -> Long = { runCatching { Process.getElapsedCpuTime() }.getOrElse { System.nanoTime() / 1_000_000L } },
     private val coreCount: Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)

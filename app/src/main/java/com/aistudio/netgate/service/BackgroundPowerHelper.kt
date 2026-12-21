@@ -4,11 +4,11 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -147,7 +147,7 @@ object BackgroundPowerHelper {
     fun buildDirectBatteryOptimizationIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
@@ -165,7 +165,7 @@ object BackgroundPowerHelper {
     fun buildBatteryAppDetailsIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
@@ -174,10 +174,8 @@ object BackgroundPowerHelper {
      * to NetGate's App Info page. Never throws and never requests an exemption automatically.
      */
     fun openBatteryOptimizationSettings(context: Context): BatterySettingsOpenResult {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (tryStartActivity(context, buildBatteryOptimizationListIntent())) {
-                return BatterySettingsOpenResult.OPENED_BATTERY_SETTINGS
-            }
+        if (tryStartActivity(context, buildBatteryOptimizationListIntent())) {
+            return BatterySettingsOpenResult.OPENED_BATTERY_SETTINGS
         }
         if (tryStartActivity(context, buildBatteryAppDetailsIntent(context))) {
             return BatterySettingsOpenResult.OPENED_APP_DETAILS
@@ -215,7 +213,7 @@ object BackgroundPowerHelper {
         return runCatching {
             val detailsIntent = Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(detailsIntent)
             true

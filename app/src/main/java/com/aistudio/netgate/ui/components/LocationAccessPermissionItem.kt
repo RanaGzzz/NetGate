@@ -45,9 +45,9 @@ import com.aistudio.netgate.ui.theme.WarningAmber
  */
 @Composable
 internal fun LocationAccessPermissionItem(
+    modifier: Modifier = Modifier,
     context: Context = LocalContext.current,
-    onPermissionChanged: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onPermissionChanged: () -> Unit = {}
 ) {
     val activity = remember(context) { LocationAccessPermission.findActivity(context) }
     var status by remember {
