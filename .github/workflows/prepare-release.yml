@@ -1,0 +1,276 @@
+name: Prepare NetGate Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel to prepare and publish"
+        required: true
+        type: choice
+        options:
+          - prerelease
+          - stable
+        default: prerelease
+      stable_bump:
+        description: "Stable version strategy (promote the current beta or bump the version)"
+        required: true
+        type: choice
+        options:
+          - promote
+          - patch
+          - minor
+          - major
+        default: promote
+
+permissions:
+  contents: write
+  actions: write
+
+# Share the same lock as the signed publisher. A second release cannot race
+# the version calculation, main commit, tag creation, or publication.
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-dispatch:
+    name: Bump version, create immutable tag, and start publisher
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: release-apk
+      cancel-in-progress: false
+    steps:
+      - name: Require the official main branch
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Run this workflow from the official main branch only."
+            exit 1
+          fi
+
+      - name: Checkout full history and tags
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
+
+      - name: Calculate next version and generate release notes
+        id: version
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          STABLE_BUMP: ${{ inputs.stable_bump }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git fetch --force --tags origin
+          if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
+            echo "::error::main advanced during checkout. Re-run this workflow to calculate from the latest main."
+            exit 1
+          fi
+
+          # Calculate a never-reused versionName/versionCode from the current
+          # Gradle file and every existing versioned release tag.
+          python3 - <<'PY' > /tmp/netgate-release-meta.env
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          gradle_path = Path("app/build.gradle.kts")
+          gradle = gradle_path.read_bytes().decode("utf-8")
+          name_match = re.search(r'^\s*versionName\s*=\s*"([^"]+)"', gradle, re.M)
+          code_match = re.search(r'^\s*versionCode\s*=\s*(\d+)', gradle, re.M)
+          if not name_match or not code_match:
+              raise SystemExit("::error::Could not read versionName/versionCode from app/build.gradle.kts")
+
+          current_name = name_match.group(1)
+          current_code = int(code_match.group(1))
+          parsed = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?", current_name)
+          if not parsed:
+              raise SystemExit(f"::error::Unsupported current versionName '{current_name}'. Expected MAJOR.MINOR.PATCH[-beta.N].")
+
+          major, minor, patch = map(int, parsed.group(1, 2, 3))
+          is_current_beta = parsed.group(4) is not None
+          channel = os.environ["CHANNEL"]
+          stable_bump = os.environ["STABLE_BUMP"]
+
+          tags = subprocess.check_output(
+              ["git", "tag", "--list", "v*"], text=True
+          ).splitlines()
+          max_code = current_code
+          beta_numbers = []
+          stable_tags = set()
+
+          for tag in tags:
+              match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?", tag)
+              if not match:
+                  continue
+              try:
+                  tagged_gradle = subprocess.check_output(
+                      ["git", "show", f"{tag}:app/build.gradle.kts"],
+                      text=True, stderr=subprocess.DEVNULL
+                  )
+                  tagged_code = re.search(r'^\s*versionCode\s*=\s*(\d+)', tagged_gradle, re.M)
+                  if tagged_code:
+                      max_code = max(max_code, int(tagged_code.group(1)))
+              except subprocess.CalledProcessError:
+                  pass
+              if match.group(1) == f"{major}.{minor}.{patch}":
+                  if match.group(2):
+                      beta_numbers.append(int(match.group(2)))
+                  else:
+                      stable_tags.add(tag)
+
+          if channel == "prerelease":
+              base = f"{major}.{minor}.{patch}"
+              next_beta = max(beta_numbers, default=0) + 1
+              version = f"{base}-beta.{next_beta}"
+              prerelease = "true"
+          elif channel == "stable":
+              if stable_bump == "promote" and is_current_beta:
+                  version = f"{major}.{minor}.{patch}"
+              elif stable_bump == "promote":
+                  version = current_name
+              elif stable_bump == "patch":
+                  version = f"{major}.{minor}.{patch + 1}"
+              elif stable_bump == "minor":
+                  version = f"{major}.{minor + 1}.0"
+              elif stable_bump == "major":
+                  version = f"{major + 1}.0.0"
+              else:
+                  raise SystemExit(f"::error::Unknown stable bump strategy: {stable_bump}")
+              prerelease = "false"
+          else:
+              raise SystemExit(f"::error::Unknown release channel: {channel}")
+
+          tag = f"v{version}"
+          if tag in tags:
+              raise SystemExit(f"::error::Tag {tag} already exists. Refusing to overwrite or move an immutable release tag.")
+          version_code = max_code + 1
+
+          print(f"VERSION={version}")
+          print(f"VERSION_CODE={version_code}")
+          print(f"TAG={tag}")
+          print(f"PRERELEASE={prerelease}")
+          PY
+
+          # Values are generated from strict numeric version patterns above.
+          source /tmp/netgate-release-meta.env
+
+          # Ask GitHub to produce notes from merged changes since the previous
+          # release tag. The signed publisher consumes this exact version heading.
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f "tag_name=${TAG}" \
+            -f "target_commitish=main" \
+            --jq '.body' > /tmp/netgate-generated-notes.md
+
+          python3 - "${VERSION}" "${VERSION_CODE}" "${TAG}" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          version, version_code, tag = sys.argv[1:4]
+          gradle_path = Path("app/build.gradle.kts")
+          gradle = gradle_path.read_text(encoding="utf-8")
+          gradle, name_count = re.subn(
+              r'(^\s*versionName\s*=\s*)"[^"]+"',
+              lambda m: m.group(1) + f'"{version}"',
+              gradle, count=1, flags=re.M
+          )
+          gradle, code_count = re.subn(
+              r'(^\s*versionCode\s*=\s*)\d+',
+              lambda m: m.group(1) + version_code,
+              gradle, count=1, flags=re.M
+          )
+          if name_count != 1 or code_count != 1:
+              raise SystemExit("::error::Could not safely update exactly one versionName and versionCode declaration.")
+          gradle_path.write_bytes(gradle.encode("utf-8"))
+
+          changelog_path = Path("CHANGELOG.md")
+          changelog = changelog_path.read_bytes().decode("utf-8")
+          heading = f"# What's New — NetGate {version}"
+          if heading in changelog:
+              raise SystemExit(f"::error::CHANGELOG.md already contains {heading}; refusing to duplicate it.")
+          notes = Path("/tmp/netgate-generated-notes.md").read_text(encoding="utf-8").strip()
+          if not notes:
+              raise SystemExit("::error::GitHub generated empty release notes; refusing to publish without notes.")
+          line_ending = "\r\n" if "\r\n" in changelog else "\n"
+          notes = notes.replace("\n", line_ending)
+          section = f"{heading}{line_ending}{line_ending}{notes}{line_ending}{line_ending}"
+          changelog_path.write_bytes((section + changelog).encode("utf-8"))
+          PY
+
+          {
+            echo "version=${VERSION}"
+            echo "version_code=${VERSION_CODE}"
+            echo "tag=${TAG}"
+            echo "prerelease=${PRERELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "Prepared NetGate ${VERSION} (versionCode ${VERSION_CODE}) as ${TAG}."
+
+      - name: Commit version and changelog, then create immutable tag
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_CODE: ${{ steps.version.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          CHANGED="$(git status --short)"
+          EXPECTED=$' M CHANGELOG.md\n M app/build.gradle.kts'
+          if [[ "${CHANGED}" != "${EXPECTED}" ]]; then
+            echo "::error::Unexpected working tree changes before version commit:"
+            git status --short
+            exit 1
+          fi
+
+          git add -- app/build.gradle.kts CHANGELOG.md
+          git commit -m "chore(release): prepare NetGate ${RELEASE_VERSION}"
+          git tag -a "${RELEASE_TAG}" -m "NetGate ${RELEASE_VERSION}"
+
+          # Recheck main immediately before publishing. Atomic push ensures the
+          # version commit and its tag either both appear or neither does.
+          git fetch --no-tags origin main
+          if [[ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD^)" ]]; then
+            echo "::error::main advanced while preparing the release. Nothing was pushed; rerun from the latest main."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::Remote tag ${RELEASE_TAG} already exists. Refusing to overwrite it."
+            exit 1
+          fi
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/${RELEASE_TAG}"
+
+      - name: Dispatch signed APK publisher for the new tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg ref "${RELEASE_TAG}" \
+            --arg tag "${RELEASE_TAG}" \
+            --arg prerelease "${RELEASE_PRERELEASE}" \
+            '{ref: $ref, inputs: {tag_name: $tag, prerelease: $prerelease}}' \
+            | gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release-apk.yml/dispatches" --input -
+
+          {
+            echo "### Release prepared"
+            echo "- Version: ${{ steps.version.outputs.version }}"
+            echo "- Version code: ${{ steps.version.outputs.version_code }}"
+            echo "- Immutable tag: ${RELEASE_TAG}"
+            echo "- Channel: ${RELEASE_PRERELEASE}"
+            echo "- The signed publisher was dispatched and will wait for the existing `release` environment approval."
+          } >> "${GITHUB_STEP_SUMMARY}"
