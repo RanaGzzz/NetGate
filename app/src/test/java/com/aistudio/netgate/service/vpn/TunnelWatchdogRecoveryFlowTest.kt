@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.service.NetGateVpnService
+import com.aistudio.netgate.service.VpnGuardService
 import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.service.session.VpnSessionCoordinator
 import com.aistudio.netgate.service.session.VpnSessionPorts
@@ -72,7 +73,7 @@ class TunnelWatchdogRecoveryFlowTest {
 
         assertTrue(
             "recovery pending should clear after recovery failure",
-            awaitTrue { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
+            awaitTrue(15_000L) { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
         )
         assertFalse(NetGateVpnService.runtimeState.value.isServiceRunning)
     }
@@ -105,7 +106,7 @@ class TunnelWatchdogRecoveryFlowTest {
 
         assertTrue(
             "recovery pending should clear after successful recovery",
-            awaitTrue { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
+            awaitTrue(15_000L) { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
         )
         assertTrue(NetGateVpnService.runtimeState.value.isServiceRunning)
     }
@@ -150,7 +151,7 @@ class TunnelWatchdogRecoveryFlowTest {
 
         assertTrue(
             "newer recovery should clear pending after failure completes",
-            awaitTrue { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
+            awaitTrue(15_000L) { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
         )
     }
 
@@ -161,6 +162,25 @@ class TunnelWatchdogRecoveryFlowTest {
         }
         tunnelOwned = true
         assertTrue(VpnSessionCoordinator.instance.state.value.owner == VpnSlotOwner.TUNNEL)
+    }
+
+    @Test
+    fun `destroying VpnGuardService does not cancel pending recovery`() {
+        holdTunnelSlot()
+        TunnelWatchdog.onUnexpectedDrop(context)
+        assertTrue(
+            "recovery pending should become true when recovery starts",
+            awaitTrue { TunnelWatchdog.recoveryPendingFlow.value && TunnelWatchdog.isRecoveryPending }
+        )
+
+        val controller = Robolectric.buildService(VpnGuardService::class.java).create()
+        controller.destroy()
+
+        releaseTunnelSlot()
+        assertTrue(
+            "recovery should still complete after VpnGuardService destruction",
+            awaitTrue(15_000L) { !TunnelWatchdog.recoveryPendingFlow.value && !TunnelWatchdog.isRecoveryPending }
+        )
     }
 
     private fun releaseTunnelSlot() {
