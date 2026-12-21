@@ -108,10 +108,14 @@ class FirewallRepository(
     private val adFilterListDao: AdFilterListDao,
     private val connectionHistoryDao: ConnectionHistoryDao,
     val preferences: FirewallPreferences,
-    vpnGuardProfileDao: VpnGuardProfileDao? = null
+    vpnGuardProfileDao: VpnGuardProfileDao? = null,
+    database: NetGateDatabase? = null
 ) {
     private val guardProfileDao: VpnGuardProfileDao by lazy {
         vpnGuardProfileDao ?: NetGateDatabase.getInstance(context).vpnGuardProfileDao()
+    }
+    private val resolvedDatabase: NetGateDatabase by lazy {
+        database ?: NetGateDatabase.getInstance(context)
     }
     private val migrationMutex = Mutex()
     val rulesFlow: Flow<List<AppNetworkRuleEntity>> = ruleDao.observeAllRules()
@@ -577,9 +581,9 @@ class FirewallRepository(
     }
 
     suspend fun processDueTimers(nowMillis: Long = System.currentTimeMillis()): List<String> {
+        val db = resolvedDatabase
         val expired = AppTimerScheduler.processDueTimersWithDaos(
-            ruleDao = ruleDao,
-            timerDao = appTimerDao,
+            database = db,
             nowMillis = nowMillis
         )
         if (expired.isNotEmpty()) {
