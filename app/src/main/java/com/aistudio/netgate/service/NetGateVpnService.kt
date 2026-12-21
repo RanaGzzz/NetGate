@@ -131,7 +131,9 @@ data class VpnRuntimeState(
     val recentBlockedDomains: List<String> = emptyList(),
     val recentDnsLogs: List<DnsQueryLogEntry> = emptyList(),
     /** Short, user-safe reason when a tunnel failed to establish; null once it is up. */
-    val tunnelError: String? = null
+    val tunnelError: String? = null,
+    /** Planned tunnel/enforcement mode for the current runtime state. */
+    val tunnelMode: FirewallTunnelMode? = null
 )
 
 /**
@@ -194,6 +196,9 @@ class NetGateVpnService : VpnService() {
 
     @Volatile
     private var latestTunnelError: String? = null
+
+    @Volatile
+    private var latestTunnelMode: FirewallTunnelMode? = null
 
     /** Last tunnel error already recorded as a lifecycle event, so one failure is counted once. */
     private var lastRecordedTunnelError: String? = null
@@ -1280,6 +1285,7 @@ class NetGateVpnService : VpnService() {
             resolvePackageUid = ::resolvePackageUid,
             killSwitch = killSwitchLockdown
         )
+        latestTunnelMode = plan.mode
 
         synchronized(policyLock) {
             latestBlockedPackages = plan.blockedPackages.toSet()
@@ -1300,7 +1306,8 @@ class NetGateVpnService : VpnService() {
                 netType = netType,
                 blockedCount = plan.blockedPackages.size,
                 websiteMode = websiteMode,
-                adBlockEnabled = adBlockEnabled
+                adBlockEnabled = adBlockEnabled,
+                tunnelMode = plan.mode
             )
             updateNotification(plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)
             return TunnelRebuildOutcome.TUNNEL_STARTED
@@ -1318,7 +1325,8 @@ class NetGateVpnService : VpnService() {
                 netType = netType,
                 blockedCount = 0,
                 websiteMode = websiteMode,
-                adBlockEnabled = adBlockEnabled
+                adBlockEnabled = adBlockEnabled,
+                tunnelMode = plan.mode
             )
             updateNotification(0, netType, websiteMode, adBlockEnabled)
             return TunnelRebuildOutcome.TUNNEL_NOT_REQUIRED
@@ -2712,7 +2720,8 @@ class NetGateVpnService : VpnService() {
         netType: ActiveNetworkType,
         blockedCount: Int,
         websiteMode: WebsiteFilterMode,
-        adBlockEnabled: Boolean
+        adBlockEnabled: Boolean,
+        tunnelMode: FirewallTunnelMode? = latestTunnelMode
     ) {
         if (stopping) return
         if (isTunnelActive) {
@@ -2766,7 +2775,8 @@ class NetGateVpnService : VpnService() {
             quicStrippedCount = quicStrippedCount.get(),
             recentBlockedDomains = recentSnapshot,
             recentDnsLogs = logSnapshot,
-            tunnelError = latestTunnelError
+            tunnelError = latestTunnelError,
+            tunnelMode = tunnelMode
         )
     }
 

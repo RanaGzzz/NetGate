@@ -1370,6 +1370,9 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                     websiteRulesBadgeText = websiteRulesBadge,
                                                     dnsSummaryLabel = dnsSummary,
                                                     tunnelError = uiState.vpnRuntimeState.tunnelError,
+                                                    isServiceRunning = uiState.vpnRuntimeState.isServiceRunning,
+                                                    isTunnelActive = uiState.vpnRuntimeState.isTunnelActive,
+                                                    tunnelMode = uiState.vpnRuntimeState.tunnelMode,
                                                     onToggleFirewall = { enable ->
                                                         if (enable) onRequestEnableFirewall() else viewModel.disableFirewall()
                                                     },
@@ -1499,6 +1502,9 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                             websiteRulesBadgeText = websiteRulesBadge,
                                                             dnsSummaryLabel = dnsSummary,
                                                             tunnelError = uiState.vpnRuntimeState.tunnelError,
+                                                    isServiceRunning = uiState.vpnRuntimeState.isServiceRunning,
+                                                    isTunnelActive = uiState.vpnRuntimeState.isTunnelActive,
+                                                    tunnelMode = uiState.vpnRuntimeState.tunnelMode,
                                                             onToggleFirewall = { enable ->
                                                                 if (enable) onRequestEnableFirewall() else viewModel.disableFirewall()
                                                             },
