@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.content.Context
+import android.database.sqlite.SQLiteException
+import java.io.IOException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -599,16 +601,24 @@ class FirewallRepository(
     ): Result<String> {
         val normalized = DnsPacketFilter.normalizeDomainInput(rawDomain)
             ?: return Result.failure(IllegalArgumentException("Enter a valid domain like example.com"))
-        websiteRuleDao.upsertRule(
-            WebsiteRuleEntity(
-                domain = normalized,
-                ruleType = if (isWhitelist) WebsiteRuleType.ALLOW else WebsiteRuleType.BLOCK,
-                isEnabled = true,
-                createdAt = System.currentTimeMillis(),
-                expiresAtMillis = expiresAtMillis
+        return try {
+            websiteRuleDao.upsertRule(
+                WebsiteRuleEntity(
+                    domain = normalized,
+                    ruleType = if (isWhitelist) WebsiteRuleType.ALLOW else WebsiteRuleType.BLOCK,
+                    isEnabled = true,
+                    createdAt = System.currentTimeMillis(),
+                    expiresAtMillis = expiresAtMillis
+                )
             )
-        )
-        return Result.success(normalized)
+            Result.success(normalized)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SQLiteException) {
+            Result.failure(e)
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
     }
 
     suspend fun purgeExpiredWebsiteRules(nowMillis: Long = System.currentTimeMillis()): Int =
