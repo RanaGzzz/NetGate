@@ -5,8 +5,10 @@ import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
+import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -587,4 +589,78 @@ class DnsEngineTest {
         val query = buildDnsQuery("example.com")
         assertNull(DnsResponseBuilder.buildTcpResetPacket(query, query.size))
     }
+
+
+    // ---- Group 3 DNS transition and IPv6 coverage -----------------------------------------
+
+    @Test
+    fun `cached upstream response cannot override a blocked policy decision`() {
+        DnsResponseCache.clear()
+        val query = parseQuery("example.com")
+        val queryPayload = query.dnsPayload
+        val cachedAnswer = answerFor(queryPayload, aRecord, ttl = 300)
+        assertTrue(DnsResponseCache.put("example.com", DnsRecordType.A, cachedAnswer, nowMs = 0L))
+
+        val blockPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("example.com")
+        )
+        val outcome = DnsEngine().process(
+            query = query,
+            policy = blockPolicy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = true
+        )
+        assertTrue(outcome is DnsOutcome.Blocked)
+    }
+
+    @Test
+    fun `ipv6 udp dns query is parsed and policy evaluated`() {
+        val query = parseQuery("ipv6.example.com", DnsRecordType.AAAA, isIpv6 = true)
+        assertEquals("ipv6.example.com", query.domain)
+        assertTrue(query.isIpv6)
+
+        val blockPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("ipv6.example.com")
+        )
+        val blocked = NetworkPolicyEngine.evaluate(
+            rawDomain = query.domain,
+            context = PolicyContext.forFirewall(protocol = "DNS"),
+            policy = blockPolicy
+        )
+        assertFalse(blocked.isAllowed)
+
+        val allowPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            whitelistedDomains = setOf("ipv6.example.com")
+        )
+        val allowed = NetworkPolicyEngine.evaluate(
+            rawDomain = query.domain,
+            context = PolicyContext.forFirewall(protocol = "DNS"),
+            policy = allowPolicy
+        )
+        assertTrue(allowed.isAllowed)
+    }
+
+    @Test
+    fun `ipv6 udp dns engine path returns blocked for blocked policy`() {
+        val query = parseQuery("ipv6.example.com", DnsRecordType.AAAA, isIpv6 = true)
+        val blockPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("ipv6.example.com")
+        )
+        val outcome = DnsEngine().process(
+            query = query,
+            policy = blockPolicy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = false
+        )
+        assertTrue(outcome is DnsOutcome.Blocked)
+    }
+
 }
