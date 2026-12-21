@@ -1,4 +1,17 @@
-# What's New — NetGate 3.11.1-beta.1
+# What's New — NetGate 3.11.1-beta.2
+
+### Notification Center
+- **Persistent in-app notifications:** important app events now live in the Notification Center instead of disappearing as transient toast messages.
+- **Unread and severity controls:** browse notifications by category and unread state, with grouped history and clear notification details.
+- **Local-first storage:** notification history is stored on-device, with deduplication, aggregation, bounded retention, and protection for unread critical alerts.
+
+### Speed Test & VPN
+- **Speed Test history:** review previous results and follow trends over time.
+- **Down Sites monitor:** check service reachability and distinguish slow, unavailable, DNS-related, and firewall-blocked results.
+- **VPN Command Center:** a more focused overview of VPN status, protocol, split tunneling, and protection controls.
+
+### Analytics
+- **Ad analytics:** clearer visibility into ad-protection activity and its reported results.
 
 ### Networking & Protection
 - **DPI Bypass improvements:** clearer independent control and more reliable synchronization with VPN and proxy state.
