@@ -501,6 +501,46 @@ class FirewallRepository(
         }
     }
 
+    suspend fun toggleWifiBlock(packageName: String) {
+        resolvedDatabase.withTransaction {
+            val current = ruleDao.getRuleOnce(packageName)
+            val newWifi = !(current?.blockWifi ?: false)
+            val newMobile = current?.blockMobileData ?: false
+            if (!newWifi && !newMobile) {
+                ruleDao.deleteRule(packageName)
+            } else {
+                ruleDao.upsertRule(
+                    AppNetworkRuleEntity(
+                        packageName = packageName,
+                        blockWifi = newWifi,
+                        blockMobileData = newMobile,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun toggleDataBlock(packageName: String) {
+        resolvedDatabase.withTransaction {
+            val current = ruleDao.getRuleOnce(packageName)
+            val newWifi = current?.blockWifi ?: false
+            val newMobile = !(current?.blockMobileData ?: false)
+            if (!newWifi && !newMobile) {
+                ruleDao.deleteRule(packageName)
+            } else {
+                ruleDao.upsertRule(
+                    AppNetworkRuleEntity(
+                        packageName = packageName,
+                        blockWifi = newWifi,
+                        blockMobileData = newMobile,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun applyBatchAction(
         packageNames: Set<String>,
         action: BatchAction

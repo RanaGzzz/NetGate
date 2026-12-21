@@ -14,6 +14,9 @@ interface AppNetworkRuleDao {
     @Query("SELECT * FROM app_network_rules")
     suspend fun getAllRulesOnce(): List<AppNetworkRuleEntity>
 
+    @Query("SELECT * FROM app_network_rules WHERE packageName = :packageName")
+    suspend fun getRuleOnce(packageName: String): AppNetworkRuleEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRule(rule: AppNetworkRuleEntity)
 

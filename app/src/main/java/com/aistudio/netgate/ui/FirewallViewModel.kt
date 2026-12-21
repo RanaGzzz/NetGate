@@ -1678,11 +1678,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun toggleWifiBlock(app: ManagedApp) {
         viewModelScope.launch {
             try {
-                repository.setAppRule(
-                    packageName = app.packageName,
-                    blockWifi = !app.blockWifi,
-                    blockMobileData = app.blockMobileData
-                )
+                repository.toggleWifiBlock(app.packageName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1694,11 +1690,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun toggleDataBlock(app: ManagedApp) {
         viewModelScope.launch {
             try {
-                repository.setAppRule(
-                    packageName = app.packageName,
-                    blockWifi = app.blockWifi,
-                    blockMobileData = !app.blockMobileData
-                )
+                repository.toggleDataBlock(app.packageName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
