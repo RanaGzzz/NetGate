@@ -224,8 +224,50 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          CHANGED="$(git status --short)"
-          EXPECTED=$' M CHANGELOG.md\n M app/build.gradle.kts'
+          CHANGED="$(git status --porcelain=v1 --untracked-files=all | awk '{print substr($0, 4)}' | sort)"
+          EXPECTED=
+
+          git add -- app/build.gradle.kts CHANGELOG.md
+          git commit -m "chore(release): prepare NetGate ${RELEASE_VERSION}"
+          git tag -a "${RELEASE_TAG}" -m "NetGate ${RELEASE_VERSION}"
+
+          # Recheck main immediately before publishing. Atomic push ensures the
+          # version commit and its tag either both appear or neither does.
+          git fetch --no-tags origin main
+          if [[ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD^)" ]]; then
+            echo "::error::main advanced while preparing the release. Nothing was pushed; rerun from the latest main."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::Remote tag ${RELEASE_TAG} already exists. Refusing to overwrite it."
+            exit 1
+          fi
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/${RELEASE_TAG}"
+
+      - name: Dispatch signed APK publisher for the new tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg ref "${RELEASE_TAG}" \
+            --arg tag "${RELEASE_TAG}" \
+            --arg prerelease "${RELEASE_PRERELEASE}" \
+            '{ref: $ref, inputs: {tag_name: $tag, prerelease: $prerelease}}' \
+            | gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release-apk.yml/dispatches" --input -
+
+          {
+            echo "### Release prepared"
+            echo "- Version: ${{ steps.version.outputs.version }}"
+            echo "- Version code: ${{ steps.version.outputs.version_code }}"
+            echo "- Immutable tag: ${RELEASE_TAG}"
+            echo "- Channel: ${RELEASE_PRERELEASE}"
+            echo "- The signed publisher was dispatched and will wait for the existing `release` environment approval."
+          } >> "${GITHUB_STEP_SUMMARY}"
+CHANGELOG.md\napp/build.gradle.kts'
           if [[ "${CHANGED}" != "${EXPECTED}" ]]; then
             echo "::error::Unexpected working tree changes before version commit:"
             git status --short
