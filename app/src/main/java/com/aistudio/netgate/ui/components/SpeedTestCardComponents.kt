@@ -873,9 +873,9 @@ private fun GameLatencyBentoCard(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Custom Game Vector Logo with vibrant gradient
+            // Custom Game Vector Logo matched to each game title
             GameLogoBadge(gameId = item.id, size = 34.dp)
 
             Column(modifier = Modifier.weight(1f)) {

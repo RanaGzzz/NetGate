@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.DataUsageSubTab
 
@@ -23,28 +24,22 @@ private fun BottomNavTabId.contentDescriptionText(): String = when (this) {
 }
 
 @Composable
-fun FloatingFrostedNavBar(
+private fun rememberResolvedNavBarItemsAndSelection(
     currentDestination: AppDestination,
-    isConnectionInfoOpen: Boolean,
+    isSniDpiSelected: Boolean,
+    currentDataUsageSubTab: DataUsageSubTab?,
     onSelectFirewall: () -> Unit,
     onSelectWebsites: () -> Unit,
-    onSelectDataUsage: () -> Unit = {},
+    onSelectDataUsage: () -> Unit,
     onSelectDnsProtection: () -> Unit,
-    onSelectHotspot: () -> Unit = {},
-    onSelectVpnGuard: () -> Unit = {},
-    isSniDpiSelected: Boolean = false,
-    onSelectSniDpi: () -> Unit = {},
-    currentDataUsageSubTab: DataUsageSubTab? = null,
-    onSelectWifi: () -> Unit = {},
-    onSelectSpeedTest: () -> Unit = {},
-    onSelectSystemPerformance: () -> Unit = {},
-    onSelectTools: () -> Unit = {},
-    // Retained for source compatibility. Group 1 draws the bottom navigation icons and
-    // active indicator from the active theme accent, not from status/provider colors.
-    @Suppress("UNUSED_PARAMETER") accentColor: Color? = null,
-    @Suppress("UNUSED_PARAMETER") vpnAccentColor: Color? = null,
-    modifier: Modifier = Modifier
-) {
+    onSelectHotspot: () -> Unit,
+    onSelectVpnGuard: () -> Unit,
+    onSelectSniDpi: () -> Unit,
+    onSelectWifi: () -> Unit,
+    onSelectSpeedTest: () -> Unit,
+    onSelectSystemPerformance: () -> Unit,
+    onSelectTools: () -> Unit
+): Pair<List<GlassTabItem>, Int> {
     val config = LocalBottomNavConfig.current
     val visibleTabs = config.activeOrderedTabs
 
@@ -111,6 +106,48 @@ fun FloatingFrostedNavBar(
     }
 
     val selectedIndex = visibleTabs.indexOf(activeTabId)
+    return items to selectedIndex
+}
+
+@Composable
+fun FloatingFrostedNavBar(
+    currentDestination: AppDestination,
+    isConnectionInfoOpen: Boolean,
+    onSelectFirewall: () -> Unit,
+    onSelectWebsites: () -> Unit,
+    onSelectDataUsage: () -> Unit = {},
+    onSelectDnsProtection: () -> Unit,
+    onSelectHotspot: () -> Unit = {},
+    onSelectVpnGuard: () -> Unit = {},
+    isSniDpiSelected: Boolean = false,
+    onSelectSniDpi: () -> Unit = {},
+    currentDataUsageSubTab: DataUsageSubTab? = null,
+    onSelectWifi: () -> Unit = {},
+    onSelectSpeedTest: () -> Unit = {},
+    onSelectSystemPerformance: () -> Unit = {},
+    onSelectTools: () -> Unit = {},
+    // Retained for source compatibility. Group 1 draws the bottom navigation icons and
+    // active indicator from the active theme accent, not from status/provider colors.
+    @Suppress("UNUSED_PARAMETER") accentColor: Color? = null,
+    @Suppress("UNUSED_PARAMETER") vpnAccentColor: Color? = null,
+    modifier: Modifier = Modifier
+) {
+    val (items, selectedIndex) = rememberResolvedNavBarItemsAndSelection(
+        currentDestination = currentDestination,
+        isSniDpiSelected = isSniDpiSelected,
+        currentDataUsageSubTab = currentDataUsageSubTab,
+        onSelectFirewall = onSelectFirewall,
+        onSelectWebsites = onSelectWebsites,
+        onSelectDataUsage = onSelectDataUsage,
+        onSelectDnsProtection = onSelectDnsProtection,
+        onSelectHotspot = onSelectHotspot,
+        onSelectVpnGuard = onSelectVpnGuard,
+        onSelectSniDpi = onSelectSniDpi,
+        onSelectWifi = onSelectWifi,
+        onSelectSpeedTest = onSelectSpeedTest,
+        onSelectSystemPerformance = onSelectSystemPerformance,
+        onSelectTools = onSelectTools
+    )
 
     GlassTabs(
         items = items,
@@ -119,5 +156,65 @@ fun FloatingFrostedNavBar(
         variant = GlassTabVariant.BOTTOM_NAV,
         isDimmed = isConnectionInfoOpen,
         modifier = modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+fun FloatingVerticalGlassRailBar(
+    currentDestination: AppDestination,
+    isConnectionInfoOpen: Boolean,
+    onSelectFirewall: () -> Unit,
+    onSelectWebsites: () -> Unit,
+    onSelectDataUsage: () -> Unit = {},
+    onSelectDnsProtection: () -> Unit,
+    onSelectHotspot: () -> Unit = {},
+    onSelectVpnGuard: () -> Unit = {},
+    isSniDpiSelected: Boolean = false,
+    onSelectSniDpi: () -> Unit = {},
+    currentDataUsageSubTab: DataUsageSubTab? = null,
+    onSelectWifi: () -> Unit = {},
+    onSelectSpeedTest: () -> Unit = {},
+    onSelectSystemPerformance: () -> Unit = {},
+    onSelectTools: () -> Unit = {},
+    isAutoHideMode: Boolean = false,
+    autoHideVisible: Boolean = true,
+    onRevealAutoHide: () -> Unit = {},
+    onHideAutoHide: () -> Unit = {},
+    onTabInteraction: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val config = LocalBottomNavConfig.current
+    val context = LocalContext.current
+    val (items, selectedIndex) = rememberResolvedNavBarItemsAndSelection(
+        currentDestination = currentDestination,
+        isSniDpiSelected = isSniDpiSelected,
+        currentDataUsageSubTab = currentDataUsageSubTab,
+        onSelectFirewall = onSelectFirewall,
+        onSelectWebsites = onSelectWebsites,
+        onSelectDataUsage = onSelectDataUsage,
+        onSelectDnsProtection = onSelectDnsProtection,
+        onSelectHotspot = onSelectHotspot,
+        onSelectVpnGuard = onSelectVpnGuard,
+        onSelectSniDpi = onSelectSniDpi,
+        onSelectWifi = onSelectWifi,
+        onSelectSpeedTest = onSelectSpeedTest,
+        onSelectSystemPerformance = onSelectSystemPerformance,
+        onSelectTools = onSelectTools
+    )
+
+    FloatingVerticalGlassRail(
+        items = items,
+        selectedIndex = selectedIndex,
+        onSelect = { onTabInteraction() },
+        railSide = config.railSide,
+        showLabels = config.railShowLabels,
+        collapsed = config.railCollapsed,
+        onToggleCollapse = { BottomNavConfigManager.toggleRailCollapsed(context) },
+        isDimmed = isConnectionInfoOpen,
+        isAutoHideMode = isAutoHideMode,
+        autoHideVisible = autoHideVisible,
+        onRevealAutoHide = onRevealAutoHide,
+        onHideAutoHide = onHideAutoHide,
+        modifier = modifier
     )
 }

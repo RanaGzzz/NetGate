@@ -80,6 +80,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,6 +95,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.vectorResource
@@ -141,6 +145,7 @@ import com.aistudio.netgate.ui.components.ExportRulesDialog
 import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.components.FloatingFrostedNavBar
+import com.aistudio.netgate.ui.components.FloatingVerticalGlassRailBar
 import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedBackdrop
 import com.aistudio.netgate.ui.components.FrostedSurface
@@ -153,9 +158,11 @@ import com.aistudio.netgate.ui.components.ImportRulesDialog
 import com.aistudio.netgate.ui.components.VpnDpiLogsSheet
 import com.aistudio.netgate.ui.components.VpnGuardContent
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
+import com.aistudio.netgate.ui.components.BottomNavStyle
 import com.aistudio.netgate.ui.components.BottomNavTabId
 import com.aistudio.netgate.ui.components.DEFAULT_TAB_ORDER
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
+import com.aistudio.netgate.ui.components.VerticalRailSide
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.websiteManagementItems
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
@@ -176,6 +183,7 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquefiable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -511,6 +519,61 @@ fun FirewallScreen(
                     )
                 }
             ) { innerPadding ->
+                val activeNavConfig = LocalBottomNavConfig.current
+                val isPortraitVerticalRail = !isWideLayout &&
+                    activeNavConfig.navStyle == BottomNavStyle.VERTICAL_RAIL &&
+                    !uiState.isSelectionMode
+                val isAutoHideVerticalRail = isPortraitVerticalRail && activeNavConfig.railAutoHide
+                var isAutoHideRailVisible by rememberSaveable { mutableStateOf(true) }
+                var autoHideInteractionNonce by remember { mutableIntStateOf(0) }
+
+                LaunchedEffect(isAutoHideVerticalRail) {
+                    if (isAutoHideVerticalRail) {
+                        isAutoHideRailVisible = true
+                        autoHideInteractionNonce++
+                    }
+                }
+
+                LaunchedEffect(
+                    isAutoHideVerticalRail,
+                    isAutoHideRailVisible,
+                    autoHideInteractionNonce,
+                    uiState.isConnectionInfoOpen
+                ) {
+                    if (isAutoHideVerticalRail && isAutoHideRailVisible && !uiState.isConnectionInfoOpen) {
+                        delay(3500L)
+                        isAutoHideRailVisible = false
+                    }
+                }
+
+                val verticalRailNestedScroll = remember(isAutoHideVerticalRail) {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (!isAutoHideVerticalRail || source != NestedScrollSource.UserInput) return Offset.Zero
+                            if (available.y < -12f) {
+                                isAutoHideRailVisible = false
+                            } else if (available.y > 12f) {
+                                isAutoHideRailVisible = true
+                                autoHideInteractionNonce++
+                            }
+                            return Offset.Zero
+                        }
+
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource
+                        ): Offset {
+                            if (!isAutoHideVerticalRail || source != NestedScrollSource.UserInput) return Offset.Zero
+                            if (consumed.y == 0f && available.y > 8f) {
+                                isAutoHideRailVisible = true
+                                autoHideInteractionNonce++
+                            }
+                            return Offset.Zero
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -738,9 +801,45 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                 modifier = Modifier.testTag("nav_rail_tools")
                             )
                         }
+                    } else if (isPortraitVerticalRail && !isAutoHideVerticalRail && activeNavConfig.railSide == VerticalRailSide.LEFT) {
+                        FloatingVerticalGlassRailBar(
+                            currentDestination = uiState.currentDestination,
+                            isConnectionInfoOpen = uiState.isConnectionInfoOpen,
+                            onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
+                            onSelectWebsites = { selectAppDestination(AppDestination.WEBSITES) },
+                            onSelectDataUsage = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                            },
+                            onSelectDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                            onSelectHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                            onSelectVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) },
+                            isSniDpiSelected = isSniDpiSelected,
+                            onSelectSniDpi = selectSniDpi,
+                            currentDataUsageSubTab = uiState.dataUsageState.selectedSubTab,
+                            onSelectWifi = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                            },
+                            onSelectSpeedTest = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                            },
+                            onSelectSystemPerformance = {
+                                selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                            },
+                            onSelectTools = {
+                                selectAppDestination(AppDestination.TOOLS)
+                            }
+                        )
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .nestedScroll(verticalRailNestedScroll)
+                    ) {
                         val overlayLiquidState = LocalOverlayLiquidState.current
                         val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
                         val nativeContentLayer = LocalNativeContentLayer.current
@@ -1496,7 +1595,9 @@ tint = androidx.compose.material3.LocalContentColor.current,
                         }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = !isWideLayout && !uiState.isSelectionMode,
+                        visible = !isWideLayout &&
+                            !uiState.isSelectionMode &&
+                            activeNavConfig.navStyle != BottomNavStyle.VERTICAL_RAIL,
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -1556,6 +1657,90 @@ tint = androidx.compose.material3.LocalContentColor.current,
                             onApplyBatchAction = viewModel::applyBatchAction
                         )
                     }
+
+                    if (isAutoHideVerticalRail) {
+                        FloatingVerticalGlassRailBar(
+                            currentDestination = uiState.currentDestination,
+                            isConnectionInfoOpen = uiState.isConnectionInfoOpen,
+                            onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
+                            onSelectWebsites = { selectAppDestination(AppDestination.WEBSITES) },
+                            onSelectDataUsage = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                            },
+                            onSelectDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                            onSelectHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                            onSelectVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) },
+                            isSniDpiSelected = isSniDpiSelected,
+                            onSelectSniDpi = selectSniDpi,
+                            currentDataUsageSubTab = uiState.dataUsageState.selectedSubTab,
+                            onSelectWifi = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                            },
+                            onSelectSpeedTest = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                            },
+                            onSelectSystemPerformance = {
+                                selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                            },
+                            onSelectTools = {
+                                selectAppDestination(AppDestination.TOOLS)
+                            },
+                            isAutoHideMode = true,
+                            autoHideVisible = isAutoHideRailVisible,
+                            onRevealAutoHide = {
+                                isAutoHideRailVisible = true
+                                autoHideInteractionNonce++
+                            },
+                            onHideAutoHide = {
+                                isAutoHideRailVisible = false
+                            },
+                            onTabInteraction = {
+                                autoHideInteractionNonce++
+                            },
+                            modifier = Modifier.align(
+                                if (activeNavConfig.railSide == VerticalRailSide.LEFT) {
+                                    Alignment.CenterStart
+                                } else {
+                                    Alignment.CenterEnd
+                                }
+                            )
+                        )
+                    }
+                }
+                if (isPortraitVerticalRail && !isAutoHideVerticalRail && activeNavConfig.railSide == VerticalRailSide.RIGHT) {
+                    FloatingVerticalGlassRailBar(
+                        currentDestination = uiState.currentDestination,
+                        isConnectionInfoOpen = uiState.isConnectionInfoOpen,
+                        onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
+                        onSelectWebsites = { selectAppDestination(AppDestination.WEBSITES) },
+                        onSelectDataUsage = {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                        },
+                        onSelectDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                        onSelectHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                        onSelectVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) },
+                        isSniDpiSelected = isSniDpiSelected,
+                        onSelectSniDpi = selectSniDpi,
+                        currentDataUsageSubTab = uiState.dataUsageState.selectedSubTab,
+                        onSelectWifi = {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                        },
+                        onSelectSpeedTest = {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                        },
+                        onSelectSystemPerformance = {
+                            selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                        },
+                        onSelectTools = {
+                            selectAppDestination(AppDestination.TOOLS)
+                        }
+                    )
                 }
             }
         }
