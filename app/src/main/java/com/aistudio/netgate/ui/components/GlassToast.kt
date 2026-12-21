@@ -48,6 +48,7 @@ object GlassToast {
     fun show(message: String) {
         text = message
         serial++
+        com.aistudio.netgate.service.NotificationCenter.recordMessage(message)
     }
 }
 

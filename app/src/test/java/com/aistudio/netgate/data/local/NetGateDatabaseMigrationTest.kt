@@ -47,9 +47,12 @@ class NetGateDatabaseMigrationTest {
     fun `migration 9 to 10`() = migrate(9, 10, NetGateDatabase.MIGRATION_9_10)
 
     @Test
-    fun `migration 1 to 10`() {
+    fun `migration 10 to 11`() = migrate(10, 11, NetGateDatabase.MIGRATION_10_11)
+
+    @Test
+    fun `migration 1 to 11`() {
         helper.createDatabase(TEST_DB, 1).close()
-        helper.runMigrationsAndValidate(TEST_DB, 10, true, *ALL_MIGRATIONS).close()
+        helper.runMigrationsAndValidate(TEST_DB, 11, true, *ALL_MIGRATIONS).close()
     }
 
     private fun migrate(fromVersion: Int, toVersion: Int, vararg migrations: Migration) {
@@ -69,7 +72,8 @@ class NetGateDatabaseMigrationTest {
             NetGateDatabase.MIGRATION_6_7,
             NetGateDatabase.MIGRATION_7_8,
             NetGateDatabase.MIGRATION_8_9,
-            NetGateDatabase.MIGRATION_9_10
+            NetGateDatabase.MIGRATION_9_10,
+            NetGateDatabase.MIGRATION_10_11
         )
     }
 }

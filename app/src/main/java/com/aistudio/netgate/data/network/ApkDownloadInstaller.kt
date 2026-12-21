@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.aistudio.netgate.BuildConfig
 import com.aistudio.netgate.service.UpdateInstallReceiver
 import kotlinx.coroutines.Dispatchers
@@ -195,8 +196,8 @@ object ApkDownloadInstaller {
         val pm = context.packageManager
         val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, 0) ?: return false
         val installedInfo = pm.getPackageInfo(context.packageName, 0)
-        val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
-        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
+        val archiveVersion = PackageInfoCompat.getLongVersionCode(archiveInfo)
+        val installedVersion = PackageInfoCompat.getLongVersionCode(installedInfo)
         com.aistudio.netgate.security.UpdateCompatibilityChecker.isCompatible(
             installedPackageName = installedInfo.packageName,
             archivePackageName = archiveInfo.packageName,

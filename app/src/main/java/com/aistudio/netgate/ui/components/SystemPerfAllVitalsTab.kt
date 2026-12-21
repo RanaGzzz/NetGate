@@ -445,9 +445,9 @@ private fun DeviceAndVitalsHeroCard(
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         if (cm != null) {
             cm.setPrimaryClip(android.content.ClipData.newPlainText("NetGate", text))
-            android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+            com.aistudio.netgate.service.NotificationCenter.recordMessage("Copied", context)
         } else {
-            android.widget.Toast.makeText(context, "Clipboard unavailable", android.widget.Toast.LENGTH_SHORT).show()
+            com.aistudio.netgate.service.NotificationCenter.recordMessage("Clipboard unavailable", context)
         }
     }
 

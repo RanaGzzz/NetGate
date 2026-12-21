@@ -558,7 +558,7 @@ private fun openBrowserSafe(context: Context, url: String) {
         }
         context.startActivity(intent)
     }.onFailure {
-        Toast.makeText(context, "Unable to open web browser", Toast.LENGTH_SHORT).show()
+        com.aistudio.netgate.service.NotificationCenter.recordMessage("Unable to open web browser", context)
     }
 }
 

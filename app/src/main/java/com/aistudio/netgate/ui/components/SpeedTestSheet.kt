@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,7 +40,8 @@ import java.util.Locale
 
 /**
  * Speed Test & Game Latency coordinator in Cyber Slate frosted-glass card style.
- * Fits OnePlus 10 Pro (~412dp) with clean card geometry and real live probes.
+ * Keeps Country pill, dual DL/UL hero gauge, 3-tab hub (Game Pings / Down Sites / History),
+ * and full Video Playback Test card.
  */
 @Composable
 fun SpeedTestContent(
@@ -67,6 +73,7 @@ fun SpeedTestContent(
     } else {
         activeNetworkLabel
     }
+    var selectedTab by rememberSaveable { mutableStateOf(SpeedTestTab.GAME_PINGS) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -102,6 +109,11 @@ fun SpeedTestContent(
                         onStopTest = onStopTest
                     )
                     SpeedTestMetricsBarCard(state = state)
+                    VideoPlaybackTestCard(
+                        state = state,
+                        onRunVideoTest = onRunVideoTest,
+                        onStopTest = onStopTest
+                    )
                 }
 
                 Column(
@@ -112,15 +124,19 @@ fun SpeedTestContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SpeedTestErrorBanner(errorMessage = state.errorMessage)
-                    GameLatencySectionCard(
-                        state = state,
-                        currentCountry = currentCountry
+                    SpeedTestSegmentedTabBar(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it }
                     )
-                    VideoPlaybackTestCard(
-                        state = state,
-                        onRunVideoTest = onRunVideoTest,
-                        onStopTest = onStopTest
-                    )
+                    when (selectedTab) {
+                        SpeedTestTab.GAME_PINGS -> GameLatencySectionCard(
+                            state = state,
+                            currentCountry = currentCountry,
+                            initiallyExpanded = true
+                        )
+                        SpeedTestTab.DOWN_SITES -> DownSitesSectionCard()
+                        SpeedTestTab.HISTORY -> SpeedTestHistorySectionCard()
+                    }
                 }
             }
         } else {
@@ -136,7 +152,7 @@ fun SpeedTestContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Card 1: Hero Speedometer Gauge + Waveform + Start Test
+                    // Card 1: Hero Speedometer Gauge + Dual Waveform + Start Test
                     SpeedTestHeroCard(
                         state = state,
                         displayedMbps = displayedMbps,
@@ -147,26 +163,42 @@ fun SpeedTestContent(
                         onStopTest = onStopTest
                     )
 
-                    // Card 2: 5-Metric Telemetry Strip
+                    // Card 2: 5-Metric Telemetry Strip (DL, UL, PING, LOADED, LOSS)
                     SpeedTestMetricsBarCard(state = state)
 
                     // Error banner (if any)
                     SpeedTestErrorBanner(errorMessage = state.errorMessage)
 
-                    // Card 3: Game Latency Section with Live Probes and 25 Custom Logos
-                    GameLatencySectionCard(
-                        state = state,
-                        currentCountry = currentCountry,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Card 4: Video Playback Test
+                    // Card 3: Standalone Video Playback Test (kept separate from the 3-tab hub)
                     VideoPlaybackTestCard(
                         state = state,
                         onRunVideoTest = onRunVideoTest,
                         onStopTest = onStopTest,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Card 4: 3-Tab Hub (Game Pings | Down Sites | History)
+                    SpeedTestSegmentedTabBar(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it }
+                    )
+
+                    when (selectedTab) {
+                        SpeedTestTab.GAME_PINGS -> GameLatencySectionCard(
+                            state = state,
+                            currentCountry = currentCountry,
+                            initiallyExpanded = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SpeedTestTab.DOWN_SITES -> DownSitesSectionCard(
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SpeedTestTab.HISTORY -> SpeedTestHistorySectionCard(
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }

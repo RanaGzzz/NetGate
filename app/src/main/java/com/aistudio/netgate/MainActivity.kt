@@ -311,8 +311,6 @@ class MainActivity : FragmentActivity() {
                         )
                     }
 
-                    GlassToastHost()
-
                     if (showStartupAnimation) {
                         key(startupReplayNonce) {
                             StartupSplashOverlay(

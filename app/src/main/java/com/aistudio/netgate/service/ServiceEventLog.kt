@@ -70,6 +70,13 @@ object ServiceEventLog {
     private val _counters = MutableStateFlow(ServiceEventCounters())
     val counters: StateFlow<ServiceEventCounters> = _counters.asStateFlow()
 
+    @Volatile
+    private var eventListener: ((ServiceEvent) -> Unit)? = null
+
+    fun setEventListener(listener: ((ServiceEvent) -> Unit)?) {
+        eventListener = listener
+    }
+
     /**
      * Loads the persisted tail and counters.
      *
@@ -124,6 +131,7 @@ object ServiceEventLog {
             }
             persistLocked()
         }
+        eventListener?.invoke(event)
     }
 
     fun recent(service: LiveServiceId? = null, limit: Int = MAX_EVENTS): List<ServiceEvent> {

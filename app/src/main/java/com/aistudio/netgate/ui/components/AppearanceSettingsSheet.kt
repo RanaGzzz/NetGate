@@ -1221,11 +1221,10 @@ fun AppearanceSettingsAccordionBody(
                                                     haptics.perform(NetGateHapticCue.WARNING_REJECT)
                                                 }
                                                 if (!changed && isVisible) {
-                                                    Toast.makeText(
-                                                        context,
+                                                    com.aistudio.netgate.service.NotificationCenter.recordMessage(
                                                         "At least one navigation tab must stay visible.",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
+                                                        context
+                                                    )
                                                 }
                                             },
                                             compact = true,

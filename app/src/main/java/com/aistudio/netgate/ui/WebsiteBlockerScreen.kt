@@ -264,7 +264,11 @@ fun WebsiteBlockerContent(
                                         )
                                     }
                                     item(key = "ad_analytics_dashboard_card") {
-                                        AdAnalyticsDashboardCard(analytics = state.analytics)
+                                        AdAnalyticsDashboardCard(
+                                            analytics = state.analytics,
+                                            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
+                                            loadIcon = loadIcon
+                                        )
                                     }
                                 }
                             }
@@ -322,7 +326,11 @@ fun WebsiteBlockerContent(
                                         )
                                     }
                                     item(key = "ad_analytics_dashboard_card") {
-                                        AdAnalyticsDashboardCard(analytics = state.analytics)
+                                        AdAnalyticsDashboardCard(
+                                            analytics = state.analytics,
+                                            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
+                                            loadIcon = loadIcon
+                                        )
                                     }
                                 }
                             }

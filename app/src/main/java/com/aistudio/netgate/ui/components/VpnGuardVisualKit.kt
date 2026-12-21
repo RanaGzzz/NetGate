@@ -580,17 +580,31 @@ internal fun VpnTelemetryWaveformWell(
     rxSamples: List<Float>,
     txSamples: List<Float>,
     rxColor: Color,
-    txColor: Color
+    txColor: Color,
+    isLive: Boolean = true,
+    ambientAccent: Color = rxColor
 ) {
     val isDark = LocalIsDarkTheme.current
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val ambientPhase = rememberLifecycleMotionProgress(
+        active = !isLive && !reducedMotion && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 3800,
+        label = "vpn_ambient_wave_phase"
+    ).value
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = if (isDark) 0.50f else 0.70f),
-        border = BorderStroke(0.75.dp, outlineColor.copy(alpha = 0.35f)),
+        border = BorderStroke(
+            width = 0.85.dp,
+            color = if (isLive) rxColor.copy(alpha = 0.42f) else ambientAccent.copy(alpha = 0.28f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(74.dp)
+            .height(if (isLive) 78.dp else 62.dp)
+            .testTag(if (isLive) "vpn_waveform_live" else "vpn_waveform_ambient")
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Canvas(
@@ -609,98 +623,203 @@ internal fun VpnTelemetryWaveformWell(
                     )
                 }
 
-                val maxVal = maxOf(
-                    rxSamples.maxOrNull() ?: 0f,
-                    txSamples.maxOrNull() ?: 0f,
-                    1024f
-                )
+                if (!isLive) {
+                    // Ambient glowing wave matching the active engine's NetGate icon color
+                    val w = size.width
+                    val h = size.height
+                    val centerY = h * 0.58f
+                    val steps = 56
+                    val pRad = ambientPhase * (2.0 * Math.PI)
+                    val breathe = 0.80f + 0.20f * kotlin.math.sin(pRad).toFloat()
 
-                fun drawWave(values: List<Float>, strokeColor: Color) {
-                    val padded = if (values.size >= 2) values else listOf(0f, values.firstOrNull() ?: 0f)
-                    val stepX = size.width / (padded.size - 1).coerceAtLeast(1)
-                    val pts = padded.mapIndexed { idx, v ->
-                        val norm = (v / maxVal).coerceIn(0f, 1f)
-                        Offset(
-                            x = idx * stepX,
-                            y = size.height - norm * (size.height * 0.85f) - size.height * 0.06f
-                        )
-                    }
-
-                    val linePath = Path().apply {
-                        moveTo(pts.first().x, pts.first().y)
-                        for (i in 1 until pts.size) {
-                            val prev = pts[i - 1]
-                            val curr = pts[i]
-                            val midX = (prev.x + curr.x) * 0.5f
-                            cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                    fun buildAmbientPath(freq: Float, shift: Double, ampFrac: Float): Path {
+                        return Path().apply {
+                            for (i in 0..steps) {
+                                val norm = i / steps.toFloat()
+                                val x = w * norm
+                                val env = kotlin.math.sin(norm * Math.PI).toFloat().coerceIn(0f, 1f)
+                                val y = centerY - (h * ampFrac * breathe) * env *
+                                    kotlin.math.sin(norm * freq * Math.PI + pRad + shift).toFloat()
+                                if (i == 0) moveTo(x, y) else lineTo(x, y)
+                            }
                         }
                     }
 
+                    val primaryPath = buildAmbientPath(freq = 3.2f, shift = 0.0, ampFrac = 0.34f)
+                    val secondaryPath = buildAmbientPath(freq = 2.6f, shift = 1.35, ampFrac = 0.22f)
                     val fillPath = Path().apply {
-                        addPath(linePath)
-                        lineTo(pts.last().x, size.height)
-                        lineTo(pts.first().x, size.height)
+                        addPath(primaryPath)
+                        lineTo(w, h)
+                        lineTo(0f, h)
                         close()
                     }
 
                     drawPath(
                         path = fillPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(strokeColor.copy(alpha = 0.28f), Color.Transparent)
+                            colors = listOf(ambientAccent.copy(alpha = 0.24f), Color.Transparent)
                         )
                     )
+                    // Secondary softer wave
                     drawPath(
-                        path = linePath,
-                        color = strokeColor,
-                        style = Stroke(
-                            width = 2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
+                        path = secondaryPath,
+                        color = ambientAccent.copy(alpha = 0.36f),
+                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
-                }
+                    // Soft glow halo around primary wave
+                    drawPath(
+                        path = primaryPath,
+                        color = ambientAccent.copy(alpha = 0.28f),
+                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // Crisp luminous primary wave
+                    drawPath(
+                        path = primaryPath,
+                        color = ambientAccent.copy(alpha = 0.90f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // Subtle travelling glow node
+                    val dotNorm = (0.12f + 0.76f * ambientPhase).coerceIn(0f, 1f)
+                    val dotEnv = kotlin.math.sin(dotNorm * Math.PI).toFloat().coerceIn(0f, 1f)
+                    val dotX = w * dotNorm
+                    val dotY = centerY - (h * 0.34f * breathe) * dotEnv *
+                        kotlin.math.sin(dotNorm * 3.2f * Math.PI + pRad).toFloat()
+                    drawCircle(
+                        color = ambientAccent.copy(alpha = 0.32f),
+                        radius = 7.dp.toPx(),
+                        center = Offset(dotX, dotY)
+                    )
+                    drawCircle(
+                        color = ambientAccent,
+                        radius = 2.6.dp.toPx(),
+                        center = Offset(dotX, dotY)
+                    )
+                } else {
+                    val maxVal = maxOf(
+                        rxSamples.maxOrNull() ?: 0f,
+                        txSamples.maxOrNull() ?: 0f,
+                        1024f
+                    )
 
-                drawWave(rxSamples, rxColor)
-                drawWave(txSamples, txColor)
+                    fun drawWave(values: List<Float>, strokeColor: Color, withHalo: Boolean) {
+                        val padded = if (values.size >= 2) values else listOf(0f, values.firstOrNull() ?: 0f)
+                        val stepX = size.width / (padded.size - 1).coerceAtLeast(1)
+                        val pts = padded.mapIndexed { idx, v ->
+                            val norm = (v / maxVal).coerceIn(0f, 1f)
+                            Offset(
+                                x = idx * stepX,
+                                y = size.height - norm * (size.height * 0.85f) - size.height * 0.06f
+                            )
+                        }
+
+                        val linePath = Path().apply {
+                            moveTo(pts.first().x, pts.first().y)
+                            for (i in 1 until pts.size) {
+                                val prev = pts[i - 1]
+                                val curr = pts[i]
+                                val midX = (prev.x + curr.x) * 0.5f
+                                cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                            }
+                        }
+
+                        val fillPath = Path().apply {
+                            addPath(linePath)
+                            lineTo(pts.last().x, size.height)
+                            lineTo(pts.first().x, size.height)
+                            close()
+                        }
+
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(strokeColor.copy(alpha = 0.30f), Color.Transparent)
+                            )
+                        )
+                        if (withHalo) {
+                            drawPath(
+                                path = linePath,
+                                color = strokeColor.copy(alpha = 0.28f),
+                                style = Stroke(
+                                    width = 6.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+                        drawPath(
+                            path = linePath,
+                            color = strokeColor,
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                        // Highlight latest live point
+                        val tip = pts.last()
+                        drawCircle(color = strokeColor.copy(alpha = 0.32f), radius = 6.dp.toPx(), center = tip)
+                        drawCircle(color = strokeColor, radius = 2.5.dp.toPx(), center = tip)
+                    }
+
+                    drawWave(rxSamples, rxColor, withHalo = true)
+                    drawWave(txSamples, txColor, withHalo = false)
+                }
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (isLive) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(rxColor)
-                    )
-                    Text(
-                        text = "RX ↓",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(rxColor)
+                        )
+                        Text(
+                            text = "RX ↓",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(txColor)
+                        )
+                        Text(
+                            text = "TX ↑",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+            } else {
                 Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(txColor)
-                    )
+                    AuroraGlowingDot(color = ambientAccent, dotSize = 4.5.dp)
                     Text(
-                        text = "TX ↑",
+                        text = "Standby",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = ambientAccent.copy(alpha = 0.90f)
                     )
                 }
             }
