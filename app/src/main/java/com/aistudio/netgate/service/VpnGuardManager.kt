@@ -85,6 +85,14 @@ object VpnGuardManager {
     internal fun isOpenVpnSessionGenerationCurrentForTesting(generation: Long): Boolean =
         openVpnSessionGeneration.get() == generation
 
+    internal fun wireGuardSessionGenerationForTesting(): Long = wireGuardSessionGeneration.get()
+
+    internal fun isWireGuardSessionGenerationCurrentForTesting(generation: Long): Boolean =
+        wireGuardSessionGeneration.get() == generation
+
+    internal fun incrementWireGuardSessionGenerationForTesting(): Long =
+        wireGuardSessionGeneration.incrementAndGet()
+
     /** Set while a user/coordinator-initiated teardown is running, so DOWN is not "unexpected". */
     @Volatile
     private var intentionalDisconnect: Boolean = false
@@ -170,10 +178,28 @@ object VpnGuardManager {
     var lastProfile: VpnGuardProfile? = null
         private set
 
-    private val activeTunnel = object : Tunnel {
+    /**
+     * Generation of the current WireGuard session. A backend callback is accepted only when it
+     * carries this generation, so a late callback from an older session cannot affect the newer one.
+     */
+    private val wireGuardSessionGeneration = java.util.concurrent.atomic.AtomicLong(0)
+
+    /**
+     * Generation of the most recent intentionally disconnected WireGuard session. A late DOWN for
+     * that generation is treated as the expected teardown result, not an unexpected drop.
+     */
+    private val intentionallyDisconnectedGeneration = java.util.concurrent.atomic.AtomicLong(-1)
+
+    @Volatile
+    private var activeTunnel: Tunnel = object : Tunnel {
         override fun getName(): String = "netgate_vpn_guard"
 
-        override fun onStateChange(newState: Tunnel.State) = handleBackendStateChange(newState)
+        override fun onStateChange(newState: Tunnel.State) =
+            handleBackendStateChange(
+                wireGuardSessionGeneration.get(),
+                newState,
+                intentionalDisconnect
+            )
     }
 
     /** Exposes the real backend [Tunnel] so tests can drive its callback delegate itself. */
@@ -196,7 +222,21 @@ object VpnGuardManager {
     internal fun handleBackendStateChange(
         newState: Tunnel.State,
         intentional: Boolean = intentionalDisconnect
+    ): Unit = handleBackendStateChange(
+        wireGuardSessionGeneration.get(),
+        newState,
+        intentional
+    )
+
+    internal fun handleBackendStateChange(
+        sessionGeneration: Long,
+        newState: Tunnel.State,
+        intentional: Boolean = intentionalDisconnect
     ) {
+        // Reject callbacks from any session other than the current one before touching shared state.
+        if (sessionGeneration != wireGuardSessionGeneration.get()) {
+            return
+        }
         // While OpenVPN owns the VPN slot, WireGuard's backend still emits its own DOWN/TOGGLE
         // events (we push it DOWN before every switch). Those used to be applied to the shared
         // runtime state, marking a healthy OpenVPN session as DISCONNECTED and stopping its
@@ -210,9 +250,12 @@ object VpnGuardManager {
             Tunnel.State.TOGGLE -> VpnGuardConnectionState.CONNECTING
         }
         val previous = _runtimeState.value.connectionState
+        val intentionalForThisSession = intentional ||
+            sessionGeneration == intentionallyDisconnectedGeneration.get()
         if (newState == Tunnel.State.UP) {
             tunnelUp = true
             activeProtocol = VpnGuardProtocol.WIREGUARD
+            intentionallyDisconnectedGeneration.set(-1)
         } else if (newState == Tunnel.State.DOWN) {
             if (activeProtocol == VpnGuardProtocol.WIREGUARD) {
                 tunnelUp = false
@@ -223,7 +266,7 @@ object VpnGuardManager {
 
         val wasConnected = previous == VpnGuardConnectionState.CONNECTED ||
             previous == VpnGuardConnectionState.DISCONNECTING
-        if (newState == Tunnel.State.DOWN && wasConnected && !intentional) {
+        if (newState == Tunnel.State.DOWN && wasConnected && !intentionalForThisSession) {
             // Requirement: unexpected disconnects release ownership, stop telemetry and the
             // foreground service, but never silently start another VPN endpoint.
             stopStatsPolling()
@@ -355,6 +398,7 @@ object VpnGuardManager {
             if (tunnelUp || coordinator.state.value.owner == VpnSlotOwner.TUNNEL) {
                 stopStatsPolling()
                 intentionalDisconnect = true
+                intentionallyDisconnectedGeneration.set(wireGuardSessionGeneration.get())
                 try {
                     coordinator.disconnectTunnel(
                         ports = sessionPorts(appContext),
@@ -460,6 +504,15 @@ object VpnGuardManager {
         )
         val wgConfig = WireGuardConfigHelper.buildWireGuardConfig(runtimeProfile).getOrThrow()
 
+        val sessionGeneration = wireGuardSessionGeneration.incrementAndGet()
+                    intentionallyDisconnectedGeneration.set(-1L)
+        val sessionTunnel = object : Tunnel {
+            override fun getName(): String = "netgate_vpn_guard"
+
+            override fun onStateChange(newState: Tunnel.State) =
+                handleBackendStateChange(sessionGeneration, newState, intentionalDisconnect)
+        }
+
         val transition = withTimeoutOrNull(TRANSITION_TIMEOUT_MS) {
             coordinator.connectTunnel(
             ports = sessionPorts(
@@ -470,6 +523,7 @@ object VpnGuardManager {
                     runCatching {
                         goBackend.setState(activeTunnel, Tunnel.State.DOWN, null)
                     }
+                    activeTunnel = sessionTunnel
                     goBackend.setState(activeTunnel, Tunnel.State.UP, wgConfig)
                     activeProtocol = VpnGuardProtocol.WIREGUARD
                     tunnelUp = true
@@ -645,6 +699,7 @@ object VpnGuardManager {
             TunnelWatchdog.onIntentionalDisconnect(appContext)
 
                         intentionalDisconnect = true
+            intentionallyDisconnectedGeneration.set(wireGuardSessionGeneration.get())
             // Restore the firewall (and with it DPI Bypass) automatically when DPI was enabled before
             // the VPN session, or when it was enabled while the VPN was active, even if the caller did
             // not explicitly request restoration. The saved preference is never changed here.
