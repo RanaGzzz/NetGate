@@ -61,6 +61,8 @@ object VpnGuardManager {
         _runtimeState.value = state
     }
 
+    internal fun networkLossReconnectingForTesting(): Boolean = networkLossReconnecting.get()
+
     @Volatile
     private var backend: GoBackend? = null
     private var statsJob: Job? = null
@@ -71,8 +73,7 @@ object VpnGuardManager {
     private var tunnelUp: Boolean = false
 
     /** Set when the underlying network is lost while connected, so the UI can show reconnecting. */
-    @Volatile
-    private var networkLossReconnecting: Boolean = false
+    private val networkLossReconnecting = java.util.concurrent.atomic.AtomicBoolean(false)
 
     @Volatile
     private var activeProtocol: VpnGuardProtocol? = null
@@ -350,7 +351,7 @@ object VpnGuardManager {
         profile: VpnGuardProfile
     ): Result<Unit> = withContext(Dispatchers.IO) {
         stateMutex.withLock {
-            networkLossReconnecting = false
+            networkLossReconnecting.set(false)
             val appContext = context.applicationContext
             lastAppContext = appContext
             lastProfile = profile
@@ -568,7 +569,7 @@ object VpnGuardManager {
         if (intentionalDisconnect) return
         // Ignore stale callbacks from previous OpenVPN sessions.
         if (openVpnSessionGeneration.get() != sessionGeneration) return
-        networkLossReconnecting = false
+        networkLossReconnecting.set(false)
         tunnelUp = false
         if (activeProtocol == VpnGuardProtocol.OPENVPN) {
             activeProtocol = null
@@ -590,26 +591,33 @@ object VpnGuardManager {
 
     /** Called by TunnelWatchdog when the underlying network is lost while a VPN is connected. */
     fun onUnderlyingNetworkLost(context: Context? = null) {
-        if (_runtimeState.value.connectionState == VpnGuardConnectionState.CONNECTED) {
-            networkLossReconnecting = true
-            _runtimeState.value = _runtimeState.value.copy(
+        while (true) {
+            val current = _runtimeState.value
+            if (current.connectionState != VpnGuardConnectionState.CONNECTED) return
+            val next = current.copy(
                 connectionState = VpnGuardConnectionState.CONNECTING,
                 errorMessage = "Network lost - reconnecting"
             )
-            val ctx = context ?: lastAppContext
-            ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
+            if (_runtimeState.compareAndSet(current, next)) break
         }
+        networkLossReconnecting.set(true)
+        val ctx = context ?: lastAppContext
+        ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
     }
 
     /** Called by TunnelWatchdog when the underlying network returns. */
     fun onUnderlyingNetworkRestored(context: Context? = null) {
-        if (!networkLossReconnecting) return
-        networkLossReconnecting = false
+        if (!networkLossReconnecting.compareAndSet(true, false)) return
         if (tunnelUp) {
-            _runtimeState.value = _runtimeState.value.copy(
-                connectionState = VpnGuardConnectionState.CONNECTED,
-                errorMessage = null
-            )
+            while (true) {
+                val current = _runtimeState.value
+                if (current.connectionState != VpnGuardConnectionState.CONNECTING) return
+                val next = current.copy(
+                    connectionState = VpnGuardConnectionState.CONNECTED,
+                    errorMessage = null
+                )
+                if (_runtimeState.compareAndSet(current, next)) break
+            }
             val ctx = context ?: lastAppContext
             ctx?.let { VpnGuardService.updateNotification(it, _runtimeState.value) }
         }
@@ -689,7 +697,7 @@ object VpnGuardManager {
         restoreFirewallIfPaused: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         stateMutex.withLock {
-            networkLossReconnecting = false
+            networkLossReconnecting.set(false)
             val appContext = context.applicationContext
             lastAppContext = appContext
             _runtimeState.value = _runtimeState.value.copy(
