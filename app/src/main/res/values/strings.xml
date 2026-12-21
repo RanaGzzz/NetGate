@@ -267,4 +267,16 @@
     <string name="firewall_screen_empty_hint_all">Long-press an app to multi-select, or tap Wi-Fi / Data toggles.</string>
     <string name="firewall_screen_show_all_apps">Show All Apps</string>
     <string name="cd_deselect_app">Deselect %1$s</string>
+    <string name="widget_status_standby">Standby</string>
+    <string name="widget_cd_refresh">Refresh NetGate widget</string>
+    <string name="widget_cd_toggle_vpn">Toggle VPN Firewall</string>
+    <string name="widget_label_vpn">VPN</string>
+    <string name="widget_state_paused">Paused</string>
+    <string name="widget_cd_toggle_dpi">Toggle DPI Bypass</string>
+    <string name="widget_label_dpi">DPI</string>
+    <string name="widget_state_off">Off</string>
+    <string name="widget_cd_toggle_adblock">Toggle Ad Blocker</string>
+    <string name="widget_label_adblock">Ad Block</string>
+    <string name="widget_cd_toggle_hotspot">Toggle Hotspot Proxy</string>
+    <string name="widget_label_hotspot">Hotspot</string>
 </resources>

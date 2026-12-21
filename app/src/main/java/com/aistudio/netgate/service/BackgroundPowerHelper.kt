@@ -4,11 +4,11 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -147,13 +147,53 @@ object BackgroundPowerHelper {
     fun buildDirectBatteryOptimizationIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     fun buildBatteryOptimizationListIntent(): Intent {
         return Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    enum class BatterySettingsOpenResult {
+        OPENED_BATTERY_SETTINGS,
+        OPENED_APP_DETAILS,
+        FAILED
+    }
+
+    fun buildBatteryAppDetailsIntent(context: Context): Intent {
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            "package:${context.packageName}".toUri()
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /**
+     * Opens Android's battery-optimization settings list. If that screen is unavailable, falls back
+     * to NetGate's App Info page. Never throws and never requests an exemption automatically.
+     */
+    fun openBatteryOptimizationSettings(context: Context): BatterySettingsOpenResult {
+        if (tryStartActivity(context, buildBatteryOptimizationListIntent())) {
+            return BatterySettingsOpenResult.OPENED_BATTERY_SETTINGS
+        }
+        if (tryStartActivity(context, buildBatteryAppDetailsIntent(context))) {
+            return BatterySettingsOpenResult.OPENED_APP_DETAILS
+        }
+        return BatterySettingsOpenResult.FAILED
+    }
+
+    private fun tryStartActivity(context: Context, intent: Intent): Boolean {
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        } catch (e: SecurityException) {
+            false
+        } catch (e: RuntimeException) {
+            false
+        }
     }
 
     fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
@@ -173,7 +213,7 @@ object BackgroundPowerHelper {
         return runCatching {
             val detailsIntent = Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(detailsIntent)
             true

@@ -136,6 +136,7 @@ import com.aistudio.netgate.ui.components.DpiWaveChartData
 import com.aistudio.netgate.ui.components.DpiWaveChartMapper
 import com.aistudio.netgate.widget.NetGateWidgetProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -1418,14 +1419,49 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private val wifiDiagnosticsRefreshMutex = kotlinx.coroutines.sync.Mutex()
+
     fun refreshWifiDiagnostics() {
-        if (wifiDiagnosticsStateFlow.value.isRefreshing) return
         viewModelScope.launch {
-            wifiDiagnosticsStateFlow.value = wifiDiagnosticsStateFlow.value.copy(isRefreshing = true)
-            val observed = runCatching { preferences.observedWifiFlow.first() }.getOrDefault(emptyList())
-            val state = repository.inspectWifiDiagnostics(observed)
-            wifiDiagnosticsStateFlow.value = state
-            connectionDetailsFlow.value = repository.detectConnectionDetails()
+            wifiDiagnosticsRefreshMutex.withLock {
+                wifiDiagnosticsStateFlow.value = wifiDiagnosticsStateFlow.value.copy(isRefreshing = true)
+                try {
+                    val observed = try {
+                        preferences.observedWifiFlow.first()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+
+                    val diagnostics = try {
+                        repository.inspectWifiDiagnostics(observed)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+
+                    val details = try {
+                        repository.detectConnectionDetails()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+
+                    if (diagnostics != null && details != null) {
+                        wifiDiagnosticsStateFlow.value = diagnostics
+                        connectionDetailsFlow.value = details
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Preserve the last valid diagnostics and connection details.
+                } finally {
+                    wifiDiagnosticsStateFlow.value = wifiDiagnosticsStateFlow.value.copy(isRefreshing = false)
+                }
+            }
         }
     }
 
@@ -2958,6 +2994,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             preferences.setStatusBarSpeedEnabled(false)
             _snackbarMessages.trySend("Notification permission is required to show speed in the status bar")
         }
+    }
+
+    fun onFirewallNotificationPermissionDenied() {
+        _snackbarMessages.trySend(
+            "Notification permission denied: firewall notification visibility and foreground-service notice may be limited"
+        )
     }
 
     fun setStatusBarSpeedStyle(style: StatusBarSpeedStyle) {

@@ -57,6 +57,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.selftest.SelfTestChecks
 import com.aistudio.netgate.selftest.SelfTestReport
 import com.aistudio.netgate.selftest.SelfTestViewModel
 import com.aistudio.netgate.selftest.TestResult
@@ -240,6 +241,12 @@ fun SelfTestSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            if (group == SelfTestChecks.GROUP_PERMISSIONS) {
+                                LocationAccessPermissionItem(
+                                    modifier = Modifier.testTag("selftest_location_access_item")
+                                )
+                                SettingsCardDivider()
+                            }
                             groupResults.forEachIndexed { index, result ->
                                 SelfTestResultRow(result, viewModel, speedTestInProgress, isRunning)
                                 if (index != groupResults.lastIndex) SettingsCardDivider()

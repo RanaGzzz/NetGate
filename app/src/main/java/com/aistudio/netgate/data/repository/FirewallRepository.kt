@@ -1,7 +1,6 @@
 package com.aistudio.netgate.data.repository
 
 import android.Manifest
-import android.app.AppOpsManager
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.content.Context
@@ -17,7 +16,6 @@ import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.Process
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.aistudio.netgate.data.local.AdFilterListDao
@@ -73,6 +71,7 @@ import com.aistudio.netgate.data.model.wifiCapabilitiesToSecurityLabel
 import com.aistudio.netgate.data.model.wifiStandardLabelFromCode
 import com.aistudio.netgate.data.network.DnsConnectionChecker
 import com.aistudio.netgate.data.network.DnsLeakTester
+import com.aistudio.netgate.data.network.LocationAccessPermission
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.AppTimerScheduler
 import com.aistudio.netgate.service.ConnectionMonitorHub
@@ -1210,6 +1209,7 @@ class FirewallRepository(
     ): WifiDiagnosticsUiState = withContext(Dispatchers.IO) {
         val details = detectConnectionDetails()
         val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val hasLocationPermission = LocationAccessPermission.isGranted(context)
         val hasFineLocation = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_FINE_LOCATION
@@ -1218,11 +1218,16 @@ class FirewallRepository(
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        val hasLocationPermission = hasFineLocation || hasCoarseLocation
+        val hasWifiStatePermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_WIFI_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        val canReadWifiLocationData =
+            hasLocationPermission && (hasFineLocation || hasCoarseLocation)
 
         val nowMs = System.currentTimeMillis()
 
-        val scanResults = if (hasLocationPermission && wifiManager != null) {
+        val scanResults = if (canReadWifiLocationData && wifiManager != null) {
             runCatching { wifiManager.scanResults }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -1313,7 +1318,7 @@ class FirewallRepository(
         // Real OS configured networks (available on Android < 10; callerConfiguredNetworks on Android 13+)
         val osConfiguredSsids = LinkedHashSet<String>()
         var hasFullOsSavedList = false
-        if (wifiManager != null && hasLocationPermission) {
+        if (wifiManager != null && canReadWifiLocationData) {
             @Suppress("DEPRECATION")
             val legacyConfigured = runCatching { wifiManager.configuredNetworks }.getOrDefault(emptyList())
             if (!legacyConfigured.isNullOrEmpty()) {
@@ -1323,7 +1328,9 @@ class FirewallRepository(
                     sanitizeWifiSsid(cfg.SSID)?.let { osConfiguredSsids.add(it) }
                 }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // callerConfiguredNetworks needs ACCESS_WIFI_STATE (normal), not Location. It still
+            // returns only caller-owned networks and raises SecurityException for other callers.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hasWifiStatePermission) {
                 val callerConfigs = runCatching { wifiManager.callerConfiguredNetworks }.getOrDefault(emptyList())
                 for (cfg in callerConfigs) {
                     @Suppress("DEPRECATION")
@@ -1512,29 +1519,8 @@ class FirewallRepository(
 
     suspend fun isFirewallEnabledOnce(): Boolean = preferencesFlow.first().isFirewallEnabled
 
-    @Suppress("DEPRECATION")
     fun hasUsageStatsPermission(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        } else {
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        }
-        return when (mode) {
-            AppOpsManager.MODE_ALLOWED -> true
-            AppOpsManager.MODE_DEFAULT -> context.checkCallingOrSelfPermission(
-                Manifest.permission.PACKAGE_USAGE_STATS
-            ) == PackageManager.PERMISSION_GRANTED
-            else -> false
-        }
+        return com.aistudio.netgate.data.network.UsageStatsPermission.check(context) == true
     }
 
     suspend fun clearTrafficHistory() {

@@ -1233,7 +1233,10 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                     onRequestEnableFirewall()
                                                 com.aistudio.netgate.health.HealthActionKind.NOTIFICATIONS ->
                                                     runCatching {
-                                                        context.startActivity(
+                                                        val intent = if (
+                                                            android.os.Build.VERSION.SDK_INT >=
+                                                            android.os.Build.VERSION_CODES.O
+                                                        ) {
                                                             android.content.Intent(
                                                                 android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
                                                             ).apply {
@@ -1243,7 +1246,17 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                                 )
                                                                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                                             }
-                                                        )
+                                                        } else {
+                                                            android.content.Intent(
+                                                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                                android.net.Uri.fromParts(
+                                                                    "package",
+                                                                    context.packageName,
+                                                                    null
+                                                                )
+                                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                        context.startActivity(intent)
                                                     }
                                                 com.aistudio.netgate.health.HealthActionKind.BATTERY_OPTIMIZATION ->
                                                     viewModel.requestBatteryOptimizationExemption()

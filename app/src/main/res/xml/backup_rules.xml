@@ -12,4 +12,6 @@
     <exclude domain="database" path="netgate_rules.db-shm" />
     <!-- Live per-app usage snapshot written by SystemNetworkMonitor. -->
     <exclude domain="sharedpref" path="netgate_live_usage_prefs.xml" />
+    <!-- Local crash reports written by CrashLogRecorder; keep them on-device only. -->
+    <exclude domain="file" path="crash-logs/" />
 </full-backup-content>

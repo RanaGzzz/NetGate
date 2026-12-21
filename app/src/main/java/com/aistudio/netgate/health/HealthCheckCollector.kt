@@ -1,12 +1,10 @@
 package com.aistudio.netgate.health
 
-import android.app.AppOpsManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.PowerManager
-import android.os.Process
 import androidx.core.app.NotificationManagerCompat
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
@@ -85,15 +83,9 @@ class HealthCheckCollector(private val context: Context) {
     }
 
     private fun usageAccessGranted(): Boolean? {
-        val appOps = appContext.getSystemService(AppOpsManager::class.java) ?: return null
-        return runCatching {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                appContext.packageName
-            ) == AppOpsManager.MODE_ALLOWED
-        }.getOrNull()
+        // Preserve the nullable contract: an unavailable AppOps service or an unevaluable check
+        // stays "unknown" (null) instead of being reported as granted or denied.
+        return com.aistudio.netgate.data.network.UsageStatsPermission.check(appContext)
     }
 
     /** A configured Private DNS hostname can resolve names outside NetGate's filter. */
