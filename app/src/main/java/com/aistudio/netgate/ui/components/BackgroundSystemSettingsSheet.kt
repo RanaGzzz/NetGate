@@ -407,7 +407,14 @@ fun BackgroundSystemSettingsAccordionBody(
                 )
                 FilledTonalButton(
                     onClick = {
-                        BackgroundPowerHelper.requestIgnoreBatteryOptimizations(context)
+                        val result = BackgroundPowerHelper.openBatteryOptimizationSettings(context)
+                        if (result == BackgroundPowerHelper.BatterySettingsOpenResult.FAILED) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Could not open battery settings. Open Settings > Apps > NetGate > Battery manually.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                     },
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp),

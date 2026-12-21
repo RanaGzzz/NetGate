@@ -2,7 +2,6 @@ package com.aistudio.netgate.ui.components
 import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.res.vectorResource
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -56,6 +55,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
@@ -83,6 +84,8 @@ import com.aistudio.netgate.data.model.WifiSavedAccessStatus
 import com.aistudio.netgate.data.model.WifiSignalQuality
 import com.aistudio.netgate.data.model.isGoodWifiSignal
 import com.aistudio.netgate.data.model.rssiToSignalPercent
+import com.aistudio.netgate.data.network.LocationAccessPermission
+import com.aistudio.netgate.data.network.LocationAccessStatus
 import com.aistudio.netgate.data.network.WifiConnector
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
@@ -103,10 +106,48 @@ fun WifiAnalysisContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { LocationAccessPermission.findActivity(context) }
+    var locationPermissionStatus by remember {
+        mutableStateOf(LocationAccessPermission.status(context, activity))
+    }
+    var awaitingSettingsReturn by remember { mutableStateOf(false) }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        onRefreshWifi()
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        // Record request history only when Android returned at least one requested permission.
+        val hasResult = LocationAccessPermission.containsRequestedPermission(results)
+        if (hasResult) {
+            LocationAccessPermission.markRequested(context)
+        }
+        // Always re-read the state so an empty result cannot leave the card stale.
+        locationPermissionStatus = LocationAccessPermission.status(context, activity)
+        // Keep the Wi-Fi refresh only after a valid permission result.
+        if (hasResult) {
+            onRefreshWifi()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        locationPermissionStatus = LocationAccessPermission.status(context, activity)
+        if (awaitingSettingsReturn) {
+            awaitingSettingsReturn = false
+            onRefreshWifi()
+        }
+    }
+    val hasLocationPermission = locationPermissionStatus == LocationAccessStatus.GRANTED
+    val locationPermissionPermanentlyDenied =
+        locationPermissionStatus == LocationAccessStatus.PERMANENTLY_DENIED
+
+    val requestLocationPermission = {
+        when (locationPermissionStatus) {
+            LocationAccessStatus.GRANTED -> onRefreshWifi()
+            LocationAccessStatus.DENIED_REQUESTABLE -> {
+                locationPermissionLauncher.launch(LocationAccessPermission.requestedPermissions())
+            }
+            LocationAccessStatus.PERMANENTLY_DENIED -> {
+                awaitingSettingsReturn = true
+                LocationAccessPermission.openAppDetailsSettings(context)
+            }
+        }
     }
 
     var pendingConnectNetwork by remember { mutableStateOf<SavedWifiNetworkInfo?>(null) }
@@ -165,9 +206,17 @@ fun WifiAnalysisContent(
         item(key = "wifi_connected_hero") {
             ConnectedWifiHeroCard(
                 state = state,
-                onGrantLocation = {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                }
+                onGrantLocation = requestLocationPermission,
+                hasLocationPermission = hasLocationPermission,
+                isLocationPermissionPermanentlyDenied = locationPermissionPermanentlyDenied
+            )
+        }
+
+        item(key = "wifi_location_diagnostic") {
+            WifiLocationDiagnosticCard(
+                status = locationPermissionStatus,
+                onAction = requestLocationPermission,
+                modifier = Modifier.testTag("wifi_location_diagnostic_card")
             )
         }
 
@@ -186,9 +235,9 @@ fun WifiAnalysisContent(
         item(key = "wifi_saved_header") {
             SavedWifiAccessCard(
                 state = state,
-                onGrantLocation = {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                },
+                hasLocationPermission = hasLocationPermission,
+                onGrantLocation = requestLocationPermission,
+                isLocationPermissionPermanentlyDenied = locationPermissionPermanentlyDenied,
                 onOpenSystemWifiSettings = { openSystemWifiSettings(context) },
                 onClearObserved = onClearObservedHistory
             )
@@ -319,7 +368,9 @@ fun WifiAnalysisContent(
 @Composable
 private fun SavedWifiAccessCard(
     state: WifiDiagnosticsUiState,
+    hasLocationPermission: Boolean,
     onGrantLocation: () -> Unit,
+    isLocationPermissionPermanentlyDenied: Boolean = false,
     onOpenSystemWifiSettings: () -> Unit,
     onClearObserved: () -> Unit
 ) {
@@ -446,8 +497,12 @@ private fun SavedWifiAccessCard(
                             )
                         }
                         val noteText = state.statusNote.ifBlank {
-                            if (!state.hasLocationPermission) {
-                                "Grant Wi-Fi Location access so NetGate can inspect your connected network's SSID, band, standard, and record real device Wi-Fi profiles."
+                            if (!hasLocationPermission) {
+                                if (isLocationPermissionPermanentlyDenied) {
+                                    "Location access is permanently denied. Open app settings to enable Wi-Fi SSID and scan access."
+                                } else {
+                                    "Grant Wi-Fi Location access so NetGate can inspect your connected network's SSID, band, standard, and record real device Wi-Fi profiles."
+                                }
                             } else {
                                 "Connect to a Wi-Fi network to capture its Standard, Frequency Band, Signal Strength, Link Speed, and Quality rating."
                             }
@@ -466,7 +521,7 @@ private fun SavedWifiAccessCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (!state.hasLocationPermission) {
+                if (!hasLocationPermission) {
                     Button(
                         onClick = onGrantLocation,
                         shape = RoundedCornerShape(12.dp),
@@ -480,7 +535,13 @@ private fun SavedWifiAccessCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Grant Wi-Fi Location")
+                        Text(
+                            if (isLocationPermissionPermanentlyDenied) {
+                                "Open Location Settings"
+                            } else {
+                                "Grant Wi-Fi Location"
+                            }
+                        )
                     }
                 }
                 OutlinedButton(
@@ -990,4 +1051,112 @@ private fun WifiPasswordDialog(
 private fun openSystemWifiSettings(context: Context) {
     val intent = Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
+}
+
+@Composable
+private fun WifiLocationDiagnosticCard(
+    status: LocationAccessStatus,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = if (status == LocationAccessStatus.GRANTED) EmeraldPrimary else WarningAmber
+    val statusLabel = when (status) {
+        LocationAccessStatus.GRANTED -> "Granted"
+        LocationAccessStatus.DENIED_REQUESTABLE -> "Denied, requestable"
+        LocationAccessStatus.PERMANENTLY_DENIED -> "Permanently denied"
+    }
+    val explanation = when (status) {
+        LocationAccessStatus.GRANTED ->
+            "Location permission is granted. NetGate can show the connected Wi-Fi name, nearby scans, and full Wi-Fi diagnostic details."
+        LocationAccessStatus.DENIED_REQUESTABLE ->
+            "Location permission is denied. Without it, Android hides the connected Wi-Fi name (SSID), nearby Wi-Fi scans, and BSSID details. Signal, band, and channel readings may also be incomplete."
+        LocationAccessStatus.PERMANENTLY_DENIED ->
+            "Location permission is permanently denied. Without it, Android hides the connected Wi-Fi name (SSID), nearby Wi-Fi scans, and BSSID details. Signal, band, and channel readings may also be incomplete. Open app settings to allow access."
+    }
+
+    FrostedSurface(
+        shape = RoundedCornerShape(20.dp),
+        borderAccent = accent.copy(alpha = 0.40f),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_map),
+                            contentDescription = null,
+                            primaryColor = accent,
+                            secondaryColor = accent.copy(alpha = 0.5f),
+                            iconSize = 18.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Location Diagnostics",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = accent,
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("wifi_location_permission_status")
+                            )
+                        }
+                    }
+                    Text(
+                        text = explanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (status != LocationAccessStatus.GRANTED) {
+                FilledTonalButton(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("wifi_location_permission_action")
+                ) {
+                    Text(
+                        text = if (status == LocationAccessStatus.PERMANENTLY_DENIED) {
+                            "Open App Settings"
+                        } else {
+                            "Grant Location Access"
+                        }
+                    )
+                }
+            }
+        }
+    }
 }

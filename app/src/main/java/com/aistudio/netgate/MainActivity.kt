@@ -141,7 +141,10 @@ class MainActivity : FragmentActivity() {
 
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
-                ) { _ ->
+                ) { granted ->
+                    if (!granted) {
+                        viewModel.onFirewallNotificationPermissionDenied()
+                    }
                     launchVpnConsentOrStart()
                 }
 
@@ -235,6 +238,8 @@ class MainActivity : FragmentActivity() {
                 androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                     // Live throughput is sampled only while this screen can show it.
                     viewModel.setLiveTelemetryVisible(true)
+                    // Refresh permission-derived state after returning from system Settings.
+                    viewModel.refreshWifiDiagnostics()
                     if (appPreferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
                         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                             ContextCompat.checkSelfPermission(

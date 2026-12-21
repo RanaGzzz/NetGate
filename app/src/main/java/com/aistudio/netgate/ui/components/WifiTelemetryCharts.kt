@@ -88,7 +88,9 @@ import kotlin.math.max
 @Composable
 internal fun ConnectedWifiHeroCard(
     state: WifiDiagnosticsUiState,
-    onGrantLocation: () -> Unit
+    onGrantLocation: () -> Unit,
+    hasLocationPermission: Boolean = state.hasLocationPermission,
+    isLocationPermissionPermanentlyDenied: Boolean = false
 ) {
     val isDark = LocalIsDarkTheme.current
     val connected = state.connectedWifi
@@ -504,7 +506,7 @@ internal fun ConnectedWifiHeroCard(
                     )
                 }
 
-                if (!state.hasLocationPermission && connected.ssid.contains("Hidden", ignoreCase = true)) {
+                if (!hasLocationPermission && connected.ssid.contains("Hidden", ignoreCase = true)) {
                     Spacer(modifier = Modifier.height(10.dp))
                     FilledTonalButton(
                         onClick = onGrantLocation,
@@ -513,7 +515,13 @@ internal fun ConnectedWifiHeroCard(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text("Reveal Wi-Fi Name (SSID) & Scan Nearby")
+                        Text(
+                            if (isLocationPermissionPermanentlyDenied) {
+                                "Open Location Settings"
+                            } else {
+                                "Reveal Wi-Fi Name (SSID) & Scan Nearby"
+                            }
+                        )
                     }
                 }
             } else {
