@@ -103,7 +103,7 @@ jobs:
               ["git", "tag", "--list", "v*"], text=True
           ).splitlines()
           max_code = current_code
-          beta_numbers = [int(parsed.group(4))] if is_current_beta else []
+          beta_numbers = []
 
           for tag in tags:
               match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?", tag)
@@ -126,8 +126,16 @@ jobs:
 
           if channel == "prerelease":
               base = f"{major}.{minor}.{patch}"
-              next_beta = max(beta_numbers, default=0) + 1
-              version = f"{base}-beta.{next_beta}"
+              current_beta = int(parsed.group(4)) if is_current_beta else 0
+              current_tag = f"v{current_name}"
+              highest_tagged_beta = max(beta_numbers, default=0)
+              if is_current_beta and current_tag not in tags and current_beta > highest_tagged_beta:
+                  # A version already prepared in Gradle but not yet tagged is
+                  # the next candidate; publish it rather than skipping a number.
+                  version = current_name
+              else:
+                  next_beta = max(highest_tagged_beta, current_beta) + 1
+                  version = f"{base}-beta.{next_beta}"
               prerelease = "true"
           elif channel == "stable":
               if stable_bump == "promote" and is_current_beta:
