@@ -1,3 +1,9 @@
+# What's New — NetGate 3.11.1-beta.1
+
+### Beta Preview
+- **Beta candidate:** versioned prerelease build based on the current official `main` branch, prepared for validation before a stable release.
+- **No feature changes are introduced by this version bump alone.** This build is intended to validate the beta release pipeline and gather pre-release feedback.
+
 # What's New — NetGate 3.11.0
 
 ### Improvements
