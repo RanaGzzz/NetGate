@@ -103,7 +103,7 @@ jobs:
               ["git", "tag", "--list", "v*"], text=True
           ).splitlines()
           max_code = current_code
-          beta_numbers = []
+          beta_numbers = [int(parsed.group(4))] if is_current_beta else []
 
           for tag in tags:
               match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?", tag)
