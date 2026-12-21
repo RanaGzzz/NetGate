@@ -105,6 +105,7 @@ import com.aistudio.netgate.ui.theme.rememberFirewallStatusTransition
 import com.aistudio.netgate.ui.theme.resolveFirewallVisualState
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.WifiAccentDeep
 import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.ui.theme.auroraGlassDispersion
 import com.aistudio.netgate.ui.theme.auroraPillGlow
@@ -659,6 +660,13 @@ fun FirewallHeaderCard(
                 ActiveNetworkType.NONE -> stringResource(R.string.firewall_header_connection_offline)
             }
 
+            val wifiHighlightColor = if (isDark) WifiAccent else WifiAccentDeep
+            val connectionAccent = when (connectionDetails.activeNetworkType) {
+                ActiveNetworkType.WIFI -> wifiHighlightColor
+                ActiveNetworkType.MOBILE_DATA -> if (isAurora) AuroraTealAccent else EmeraldPrimary
+                ActiveNetworkType.OTHER, ActiveNetworkType.NONE -> primaryColor
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -667,8 +675,8 @@ fun FirewallHeaderCard(
                 QuickInfoPill(
                     text = conciseConnectionLabel,
                     showChevron = true,
-                    highlighted = false,
-                    accent = primaryColor,
+                    highlighted = connectionDetails.activeNetworkType != ActiveNetworkType.NONE,
+                    accent = connectionAccent,
                     onClick = onOpenConnectionInfo,
                     modifier = Modifier
                         .weight(1f)
@@ -1130,7 +1138,8 @@ private fun QuickInfoPill(
             .clickable(onClick = { haptics.perform(NetGateHapticCue.CARD_TOUCH); onClick() })
     ) {
         val textColor = when {
-            isAurora && highlighted && showChevron -> if (isDark) AuroraAmberSoft else CloudflareOrange
+            isAurora && highlighted && showChevron ->
+                if (isDark && accent == CloudflareOrange) AuroraAmberSoft else accent
             isAurora -> MaterialTheme.colorScheme.onSurface
             highlighted -> accent
             else -> MaterialTheme.colorScheme.onSurface

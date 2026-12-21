@@ -62,6 +62,8 @@ import com.aistudio.netgate.data.model.SiteTrafficFilter
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.service.DnsPacketFilter
 import com.aistudio.netgate.ui.DataUsageUiState
+import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
+import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
@@ -546,6 +548,7 @@ private fun CountryBreakdownSection(
                     summary.suspiciousCount > 0 -> BlockedRed.copy(alpha = 0.5f)
                     else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                 }
+                val haptics = LocalNetGateHaptics.current
                 FrostedSurface(
                     shape = RoundedCornerShape(16.dp),
                     tintColor = if (isSelected) {
@@ -557,7 +560,10 @@ private fun CountryBreakdownSection(
                     modifier = Modifier
                         .width(176.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onToggleCountry(summary.countryCode) }
+                        .clickable {
+                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                            onToggleCountry(summary.countryCode)
+                        }
                         .testTag("country_summary_${summary.countryCode.lowercase()}")
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
@@ -646,6 +652,8 @@ private fun SiteConnectionCard(
     }
     val canFilterDomain = DnsPacketFilter.normalizeDomainInput(record.domain) != null
 
+    val haptics = LocalNetGateHaptics.current
+
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
         // Accent follows the action badge (DPI bypassed = amber, ad blocked = red, tunneled/allowed = green).
@@ -654,9 +662,6 @@ private fun SiteConnectionCard(
             ConnectionRiskLevel.CRITICAL, ConnectionRiskLevel.SUSPICIOUS -> BlockedRed.copy(alpha = 0.6f)
             else -> actionAccent.copy(alpha = 0.50f)
         },
-        enableBackdropBlur = false,
-        publishDiagnostics = false,
-        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("site_connection_card_${record.domain}")
@@ -902,7 +907,10 @@ private fun SiteConnectionCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { onQuickBlock(record.domain) },
+                        onClick = {
+                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                            onQuickBlock(record.domain)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BlockedRed),
                         border = BorderStroke(1.dp, BlockedRed.copy(alpha = 0.45f)),
@@ -920,7 +928,10 @@ private fun SiteConnectionCard(
                         Text("Block Site", style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
-                        onClick = { onQuickAllow(record.domain) },
+                        onClick = {
+                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                            onQuickAllow(record.domain)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldPrimary),
                         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
@@ -947,24 +958,30 @@ private fun SiteConnectionCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { onQuickBlockApp(record.appPackage) },
+                        onClick = {
+                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                            onQuickBlockApp(record.appPackage)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BlockedRed),
                         border = BorderStroke(1.dp, BlockedRed.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(48.dp)
                     ) {
                         Text("Block ${record.appName.ifBlank { "App" }}", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
-                        onClick = { onQuickAllowApp(record.appPackage) },
+                        onClick = {
+                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                            onQuickAllowApp(record.appPackage)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldPrimary),
                         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(48.dp)
                     ) {
                         Text("Allow App", style = MaterialTheme.typography.labelMedium)
                     }

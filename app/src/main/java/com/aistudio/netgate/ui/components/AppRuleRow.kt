@@ -78,6 +78,8 @@ import com.aistudio.netgate.ui.theme.auroraPillGlow
 import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import com.aistudio.netgate.ui.theme.rememberIconAccent
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.WifiAccentDeep
 
 import androidx.compose.foundation.border
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -378,6 +380,7 @@ fun AppRuleRow(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val wifiActiveColor = if (isDark) WifiAccent else WifiAccentDeep
                     NetworkRuleToggleButton(
                         isBlocked = app.blockWifi,
                         label = "Wi-Fi",
@@ -387,7 +390,9 @@ fun AppRuleRow(
                             "Block Wi-Fi for ${app.appName}"
                         },
                         onClick = onToggleWifi,
-                        testTag = "wifi_toggle_${app.packageName}"
+                        testTag = "wifi_toggle_${app.packageName}",
+                        activeAccent = wifiActiveColor,
+                        auroraActiveAccent = wifiActiveColor
                     )
                     NetworkRuleToggleButton(
                         isBlocked = app.blockMobileData,
@@ -452,16 +457,18 @@ private fun NetworkRuleToggleButton(
     label: String,
     contentDescription: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    activeAccent: Color = EmeraldPrimary,
+    auroraActiveAccent: Color = AuroraTealAccent
 ) {
-    // High-contrast states: label always uses the normal text colour (never green-on-green);
+    // High-contrast states: label always uses the normal text colour (never tint-on-tint);
     // the state is carried by a status dot, a tinted fill/border and a strike-through when blocked.
     val isDark = LocalIsDarkTheme.current
     val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val stateColor = when {
-        isAurora && !isBlocked -> AuroraTealAccent
+        isAurora && !isBlocked -> auroraActiveAccent
         isAurora && isBlocked -> AuroraCoralBlocked
-        !isBlocked -> EmeraldPrimary
+        !isBlocked -> activeAccent
         else -> BlockedRed
     }
     val containerColor = when {
@@ -502,7 +509,7 @@ private fun NetworkRuleToggleButton(
                 .height(if (isAurora) 38.dp else 34.dp)
                 .then(
                     if (isAurora && !isBlocked) {
-                        Modifier.auroraPillGlow(shape = pillShape, enabled = true, accentColor = AuroraTealAccent)
+                        Modifier.auroraPillGlow(shape = pillShape, enabled = true, accentColor = auroraActiveAccent)
                     } else {
                         Modifier
                     }

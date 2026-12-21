@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aistudio.netgate.data.network.BufferbloatGrader
 import com.aistudio.netgate.data.network.GameLatencyCatalog
 import com.aistudio.netgate.data.network.GameLatencyItem
 import com.aistudio.netgate.data.network.GameLatencyProber
@@ -325,10 +327,12 @@ private fun SpeedometerGauge(
     }
     val needleColor = MaterialTheme.colorScheme.onSurface
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val themeTertiary = MaterialTheme.colorScheme.tertiary
     val gaugeGradient = when (state.phase) {
-        SpeedTestPhase.UPLOAD -> listOf(DataAccent, ToolsNeonCyan)
-        SpeedTestPhase.VIDEO_PLAYBACK -> listOf(ToolsNeonEmerald, ToolsNeonCyan)
-        else -> listOf(ToolsNeonCyan, ToolsNeonEmerald)
+        SpeedTestPhase.UPLOAD -> listOf(themeTertiary, themePrimary)
+        SpeedTestPhase.VIDEO_PLAYBACK -> listOf(ToolsNeonEmerald, themePrimary)
+        else -> listOf(themePrimary, ToolsNeonEmerald)
     }
     val unitSubtitle = when (state.phase) {
         SpeedTestPhase.UPLOAD -> "Mbps Upload"
@@ -419,12 +423,47 @@ private fun SpeedometerGauge(
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (state.phase == SpeedTestPhase.ERROR || state.phase == SpeedTestPhase.COMPLETED) {
-                Spacer(modifier = Modifier.height(2.dp))
+        }
+
+        val readiness = remember(state.downloadMbps, state.pingMs, state.loadedPingMs, state.videoPlaybackReport) {
+            BufferbloatGrader.readinessLabel(
+                downloadMbps = state.downloadMbps,
+                idlePingMs = state.pingMs,
+                loadedPingMs = state.loadedPingMs,
+                maxSmoothVideo = state.videoPlaybackReport?.maxSmoothTier
+            )
+        }
+        if (state.phase == SpeedTestPhase.ERROR) {
+            Text(
+                text = state.phase.label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = BlockedRed,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+            )
+        } else if (readiness != null) {
+            Surface(
+                shape = CircleShape,
+                color = themePrimary.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, themePrimary.copy(alpha = 0.48f)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("speed_test_readiness_pill")
+            ) {
                 Text(
-                    text = state.phase.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.phase == SpeedTestPhase.ERROR) BlockedRed else ToolsNeonEmerald
+                    text = readiness,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = themePrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                 )
             }
         }
@@ -455,45 +494,91 @@ private fun LiveThroughputWaveform(
         remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     }
 
-    val waveColor = if (state.phase == SpeedTestPhase.UPLOAD) DataAccent else ToolsNeonCyan
+    val dlColor = MaterialTheme.colorScheme.primary
+    val ulColor = MaterialTheme.colorScheme.tertiary
+    val dlSamples = state.downloadSamples
+    val ulSamples = state.uploadSamples
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val usable = (h - 8.dp.toPx()).coerceAtLeast(1f)
-        val path = Path()
-        val fill = Path()
-        fill.moveTo(0f, h)
-
-        val steps = 48
+        val base = h * 0.68f
         val p = if (reducedMotion) 0f else phase
-        val ampFraction = if (state.isRunning) (displayedMbps / 150.0).coerceIn(0.25, 0.45).toFloat() else 0.22f
-        val amp = usable * ampFraction
-        val base = h * 0.60f
 
-        for (i in 0..steps) {
-            val x = w * i / steps
-            val norm = i / steps.toFloat()
-            val t = norm * 4.5f * Math.PI.toFloat() + p * 2f * Math.PI.toFloat()
-            val envelope = 0.5f + 0.5f * sin(norm * Math.PI).toFloat()
-            val y = base - amp * envelope * sin(t.toDouble()).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            fill.lineTo(x, y)
+        if (dlSamples.size >= 2 || ulSamples.size >= 2) {
+            val peak = maxOf(
+                dlSamples.maxOrNull() ?: 0.0,
+                ulSamples.maxOrNull() ?: 0.0,
+                10.0
+            ) * 1.12
+
+            fun drawSampleCurve(samples: List<Double>, color: Color, fillAlpha: Float, strokeDp: Float) {
+                if (samples.size < 2) return
+                val linePath = Path()
+                val fillPath = Path().apply { moveTo(0f, h) }
+                samples.forEachIndexed { idx, value ->
+                    val x = w * (idx.toFloat() / (samples.size - 1))
+                    val y = (h - 4.dp.toPx()) - usable * (value / peak).toFloat().coerceIn(0f, 1f)
+                    if (idx == 0) {
+                        linePath.moveTo(x, y)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        val prevX = w * ((idx - 1).toFloat() / (samples.size - 1))
+                        val prevY = (h - 4.dp.toPx()) - usable * (samples[idx - 1] / peak).toFloat().coerceIn(0f, 1f)
+                        val midX = (prevX + x) / 2f
+                        linePath.cubicTo(midX, prevY, midX, y, x, y)
+                        fillPath.cubicTo(midX, prevY, midX, y, x, y)
+                    }
+                }
+                fillPath.lineTo(w, h)
+                fillPath.close()
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(listOf(color.copy(alpha = fillAlpha), color.copy(alpha = 0f)))
+                )
+                drawPath(
+                    path = linePath,
+                    color = color,
+                    style = Stroke(width = strokeDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+
+            drawSampleCurve(dlSamples, dlColor, fillAlpha = 0.24f, strokeDp = 2.2f)
+            drawSampleCurve(ulSamples, ulColor, fillAlpha = 0.14f, strokeDp = 1.8f)
+        } else {
+            val steps = 48
+            val ampFraction = if (state.isRunning) (displayedMbps / 150.0).coerceIn(0.24, 0.44).toFloat() else 0.18f
+            val amp = usable * ampFraction
+
+            fun drawIdleWave(color: Color, freq: Float, shift: Float, alpha: Float, strokeDp: Float) {
+                val path = Path()
+                val fill = Path().apply { moveTo(0f, h) }
+                for (i in 0..steps) {
+                    val x = w * i / steps
+                    val norm = i / steps.toFloat()
+                    val t = norm * freq * Math.PI.toFloat() + p * 2f * Math.PI.toFloat() + shift
+                    val envelope = 0.45f + 0.55f * sin(norm * Math.PI).toFloat()
+                    val y = base - amp * envelope * sin(t.toDouble()).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    fill.lineTo(x, y)
+                }
+                fill.lineTo(w, h)
+                fill.close()
+                drawPath(
+                    path = fill,
+                    brush = Brush.verticalGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)))
+                )
+                drawPath(
+                    path = path,
+                    color = color,
+                    style = Stroke(width = strokeDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+
+            drawIdleWave(dlColor, freq = 4.2f, shift = 0f, alpha = 0.20f, strokeDp = 2.0f)
+            drawIdleWave(ulColor.copy(alpha = 0.85f), freq = 3.4f, shift = 1.4f, alpha = 0.10f, strokeDp = 1.5f)
         }
-        fill.lineTo(w, h)
-        fill.close()
-
-        drawPath(
-            path = fill,
-            brush = Brush.verticalGradient(
-                colors = listOf(waveColor.copy(alpha = 0.25f), waveColor.copy(alpha = 0.0f))
-            )
-        )
-        drawPath(
-            path = path,
-            color = waveColor,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
     }
 }
 
@@ -544,20 +629,19 @@ private fun SpeedTestActionPill(
 }
 
 /**
- * Card 2: 5-Metric Strip Card (DL, UL, PING, JITTER, LOSS) enclosed in Cyber Slate frosted glass.
+ * Card 2: 5-Metric Strip Card (DL, UL, PING, LOADED, LOSS) enclosed in Cyber Slate frosted glass.
  */
 @Composable
 fun SpeedTestMetricsBarCard(
     state: SpeedTestState,
     modifier: Modifier = Modifier
 ) {
-    val lossText = state.pingMs?.let {
-        val jitter = state.jitterMs ?: 0
-        val estimatedLoss = if (jitter <= 30) 0.0 else ((jitter - 30) * 0.05).coerceAtMost(5.0)
-        String.format(Locale.US, "%.1f%%", estimatedLoss)
-    } ?: "0.0%"
+    val lossText = state.packetLossPercent?.let {
+        String.format(Locale.US, "%.1f%%", it)
+    } ?: "—"
 
     val themePrimary = MaterialTheme.colorScheme.primary
+    val themeTertiary = MaterialTheme.colorScheme.tertiary
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
         borderAccent = themePrimary.copy(alpha = 0.50f),
@@ -576,13 +660,13 @@ fun SpeedTestMetricsBarCard(
             MetricPillColumn(
                 label = "DL",
                 value = state.downloadMbps?.let { formatMbps(it) } ?: "—",
-                color = ToolsNeonCyan,
+                color = themePrimary,
                 modifier = Modifier.weight(1f)
             )
             MetricPillColumn(
                 label = "UL",
                 value = state.uploadMbps?.let { formatMbps(it) } ?: "—",
-                color = DataAccent,
+                color = themeTertiary,
                 modifier = Modifier.weight(1f)
             )
             MetricPillColumn(
@@ -592,8 +676,8 @@ fun SpeedTestMetricsBarCard(
                 modifier = Modifier.weight(1f)
             )
             MetricPillColumn(
-                label = "JITTER",
-                value = state.jitterMs?.let { "${it}ms" } ?: "—",
+                label = "LOADED",
+                value = state.loadedPingMs?.let { "${it}ms" } ?: "—",
                 color = BlockedRed,
                 modifier = Modifier.weight(1f)
             )
@@ -641,9 +725,10 @@ private fun MetricPillColumn(
 fun GameLatencySectionCard(
     state: SpeedTestState,
     currentCountry: String,
+    initiallyExpanded: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
     val scope = rememberCoroutineScope()
     val isProbing by GameLatencyProber.isProbingFlow.collectAsStateWithLifecycle()
     val liveLatencies by GameLatencyProber.liveGameLatencies.collectAsStateWithLifecycle()
@@ -801,7 +886,10 @@ fun GameLatencySectionCard(
                                 contentColor = ToolsDarkButtonText
                             ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(36.dp)
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(36.dp)
+                                .testTag("ping_games_button")
                         ) {
                             if (isProbing) {
                                 CircularProgressIndicator(
@@ -868,23 +956,61 @@ private fun GameLatencyBentoCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier.testTag("game_latency_card_${item.id}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Custom Game Vector Logo matched to each game title
-            GameLogoBadge(gameId = item.id, size = 34.dp)
+            // Row 1: Game Emblem (top-left) + Latency HUD Pill (top-right)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GameLogoBadge(gameId = item.id, size = 32.dp)
 
-            Column(modifier = Modifier.weight(1f)) {
+                Surface(
+                    shape = CircleShape,
+                    color = latencyColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, latencyColor.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        if (ms != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(latencyColor)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = ms?.let { "${it}ms" } ?: "—",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = latencyColor,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Row 2: Full uncropped Game Title + Region
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = item.name,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
                 Text(
                     text = item.serverLabel,
@@ -893,33 +1019,6 @@ private fun GameLatencyBentoCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            // Latency HUD Pill
-            Surface(
-                shape = CircleShape,
-                color = latencyColor.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, latencyColor.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                ) {
-                    if (ms != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(latencyColor)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = ms?.let { "${it}ms" } ?: "—",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        color = latencyColor
-                    )
-                }
             }
         }
     }

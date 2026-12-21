@@ -43,6 +43,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
@@ -75,6 +76,7 @@ import com.aistudio.netgate.health.HealthAction
 import com.aistudio.netgate.service.LiveServiceId
 import com.aistudio.netgate.health.HealthCheckCollector
 import com.aistudio.netgate.health.HealthReport
+import com.aistudio.netgate.health.HealthSummaryHolder
 import com.aistudio.netgate.service.ServiceEventLog
 import com.aistudio.netgate.system.CpuDiagnosticEngine
 import kotlinx.coroutines.delay
@@ -103,8 +105,6 @@ import kotlin.math.sin
 @Composable
 internal fun ServicesTabContent(
     uiState: FirewallUiState,
-    healthReport: HealthReport? = null,
-    onHealthRecheck: () -> Unit = {},
     onRequestEnableFirewall: () -> Unit,
     onDisableFirewall: () -> Unit,
     onOpenDnsProtection: () -> Unit,
@@ -151,7 +151,48 @@ internal fun ServicesTabContent(
             )
         )
     }
+    var healthRecheckTick by remember { mutableIntStateOf(0) }
+    // Only re-evaluate when an input the policy reads changes: the runtime counters update on every
+    // DNS query, and re-opening the database for each of those would be wasteful.
+    val healthVpn = uiState.vpnRuntimeState
+    val healthGuard = uiState.vpnGuardState.runtimeState
+    val healthHotspot = uiState.hotspotProxyState
+    val healthPrefs = uiState.preferences
+    val dnsObserved = healthVpn.allowedDnsQueriesCount + healthVpn.blockedDnsQueriesCount > 0L
     var detailServiceId by rememberSaveable { mutableStateOf<String?>(null) }
+    val healthReport by produceState<HealthReport?>(
+        initialValue = null,
+        healthRecheckTick,
+        healthVpn.isServiceRunning,
+        healthVpn.isTunnelActive,
+        healthVpn.tunnelError,
+        healthVpn.loadedAdDomainsCount,
+        healthVpn.isHttpsProxyActive,
+        dnsObserved,
+        healthGuard.connectionState,
+        healthGuard.pausedLocalFirewallForVpn,
+        healthGuard.errorMessage,
+        healthHotspot.isProxyRunning,
+        healthHotspot.errorMessage,
+        healthPrefs.isFirewallEnabled,
+        healthPrefs.websiteFilterMode,
+        healthPrefs.isAdBlockerEnabled,
+        healthPrefs.useDohUpstream,
+        healthPrefs.dpiBypassMode,
+        healthPrefs.hotspotProxyEnabled,
+        healthPrefs.globalWifiTimerExpiresAtMillis,
+        healthPrefs.globalWifiBlocked,
+        healthPrefs.wifiProfileLockSsid,
+        healthPrefs.wifiProfiles,
+        healthPrefs.autoBlockWifiOnWifiEnabled,
+        healthPrefs.wifiAutomationLockActive,
+        healthPrefs.isDeepMonitorEnabled,
+        advancedPreferences.killSwitchEnabled,
+        advancedPreferences.killSwitchEngaged
+    ) {
+        value = HealthCheckCollector(context).collect(uiState, advancedPreferences)
+    }
+    androidx.compose.runtime.LaunchedEffect(healthReport) { HealthSummaryHolder.update(healthReport) }
     val healthyCount = runtimeRows.count { it.accent == EmeraldPrimary || it.accent == WifiAccent }
     val matrixAccent = when {
         healthyCount == runtimeRows.size -> EmeraldPrimary
@@ -204,7 +245,7 @@ internal fun ServicesTabContent(
         // Card 1: NetGate Health, Live CPU/RAM Telemetry & Complete Resource Warnings
         HealthCheckCard(
             report = healthReport,
-            onRecheck = onHealthRecheck,
+            onRecheck = { healthRecheckTick++ },
             onAction = onHealthAction,
             resourceSnapshot = resourceSnapshot,
             warnings = resourceWarnings,

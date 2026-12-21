@@ -152,9 +152,10 @@ import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
-import com.aistudio.netgate.ui.components.GlassToast
 import com.aistudio.netgate.ui.components.HotspotAndWifiContent
 import com.aistudio.netgate.ui.components.ImportRulesDialog
+import com.aistudio.netgate.ui.components.NotificationBellButton
+import com.aistudio.netgate.ui.components.NotificationCenterSheet
 import com.aistudio.netgate.ui.components.VpnDpiLogsSheet
 import com.aistudio.netgate.ui.components.VpnGuardContent
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
@@ -169,7 +170,9 @@ import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropContentModifier
 import com.aistudio.netgate.service.AppLogCollector
+import com.aistudio.netgate.service.NotificationCenter
 import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.data.model.AppNotificationActionType
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -229,6 +232,10 @@ fun FirewallScreen(
     val diagnosticsChooserTitle = stringResource(R.string.diagnostics_chooser_title)
     val diagnosticsExportFailed = stringResource(R.string.diagnostics_export_failed)
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
+    val unreadCriticalNotificationCount by viewModel.unreadCriticalNotificationCount.collectAsStateWithLifecycle()
+    val isNotificationsOpen by viewModel.isNotificationsOpen.collectAsStateWithLifecycle()
     val recoveryPending by TunnelWatchdog.recoveryPendingFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     var appLockAreaProtected by remember { mutableStateOf(false) }
@@ -256,6 +263,7 @@ fun FirewallScreen(
         isImportRulesDialogOpen = false
         isExportRulesDialogOpen = false
         isBackupRestoreDialogOpen = false
+        viewModel.closeNotifications()
     }
     LaunchedEffect(context, uiState.isSettingsOpen) {
         val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -333,12 +341,6 @@ fun FirewallScreen(
             )
     }
 
-    LaunchedEffect(viewModel) {
-        viewModel.snackbarMessages.collect { message ->
-            GlassToast.show(message)
-        }
-    }
-
     BackHandler(enabled = uiState.isSelectionMode) {
         viewModel.exitSelectionMode()
     }
@@ -393,6 +395,7 @@ fun FirewallScreen(
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             val hasOpenSheet = uiState.isSettingsOpen ||
+                isNotificationsOpen ||
                 uiState.isConnectionInfoOpen ||
                 showBackgroundSheet ||
                 showSelfTest ||
@@ -409,8 +412,10 @@ fun FirewallScreen(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                 ),
                 topBar = {
+                    val isVpnGuardTopBar = !isSniDpiSelected &&
+                        uiState.currentDestination == AppDestination.VPN_GUARD
                     CenterAlignedTopAppBar(
-                        expandedHeight = 76.dp,
+                        expandedHeight = if (isVpnGuardTopBar) 60.dp else 76.dp,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -491,15 +496,22 @@ fun FirewallScreen(
                                 }
                             }
                         },
-                        // Same width as the actions on the right, so the title is truly centred.
-                        navigationIcon = { Spacer(modifier = Modifier.size(52.dp)) },
+                        // Symmetric 48.dp + 4.dp padding on both sides keeps heading and description centered.
+                        navigationIcon = {
+                            Box(modifier = Modifier.padding(start = 4.dp)) {
+                                NotificationBellButton(
+                                    unreadCount = unreadNotificationCount,
+                                    unreadCriticalCount = unreadCriticalNotificationCount,
+                                    onClick = { viewModel.openNotifications() }
+                                )
+                            }
+                        },
                         actions = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
-                                val isAurora = LocalRawThemeStyle.current.isAuroraBubble
                                 IconButton(
                                     onClick = { viewModel.openSettings() },
                                     modifier = Modifier
@@ -1233,10 +1245,7 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                     onRequestEnableFirewall()
                                                 com.aistudio.netgate.health.HealthActionKind.NOTIFICATIONS ->
                                                     runCatching {
-                                                        val intent = if (
-                                                            android.os.Build.VERSION.SDK_INT >=
-                                                            android.os.Build.VERSION_CODES.O
-                                                        ) {
+                                                        context.startActivity(
                                                             android.content.Intent(
                                                                 android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
                                                             ).apply {
@@ -1246,17 +1255,7 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                                 )
                                                                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                                             }
-                                                        } else {
-                                                            android.content.Intent(
-                                                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                                android.net.Uri.fromParts(
-                                                                    "package",
-                                                                    context.packageName,
-                                                                    null
-                                                                )
-                                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        }
-                                                        context.startActivity(intent)
+                                                        )
                                                     }
                                                 com.aistudio.netgate.health.HealthActionKind.BATTERY_OPTIMIZATION ->
                                                     viewModel.requestBatteryOptimizationExemption()
@@ -1924,10 +1923,10 @@ tint = androidx.compose.material3.LocalContentColor.current,
                             }
                             context.startActivity(chooser)
                         }.onFailure {
-                            android.widget.Toast.makeText(context, diagnosticsExportFailed, android.widget.Toast.LENGTH_SHORT).show()
+                            NotificationCenter.recordMessage(diagnosticsExportFailed, context)
                         }
                     } else {
-                        android.widget.Toast.makeText(context, diagnosticsExportFailed, android.widget.Toast.LENGTH_SHORT).show()
+                        NotificationCenter.recordMessage(diagnosticsExportFailed, context)
                     }
                 }
             },
@@ -1937,6 +1936,72 @@ tint = androidx.compose.material3.LocalContentColor.current,
                 if (!enabled) viewModel.unlockApp()
             },
             onDismiss = viewModel::closeSettings
+        )
+    }
+
+    if (isNotificationsOpen) {
+        NotificationCenterSheet(
+            notifications = notifications,
+            unreadCount = unreadNotificationCount,
+            onMarkRead = viewModel::markNotificationRead,
+            onMarkAllRead = viewModel::markAllNotificationsRead,
+            onClearRead = viewModel::clearReadNotifications,
+            onDeleteNotification = viewModel::deleteNotification,
+            onNavigateAction = { item ->
+                when (item.actionType) {
+                    AppNotificationActionType.OPEN_FIREWALL -> {
+                        selectAppDestination(AppDestination.FIREWALL)
+                        selectedFirewallTab = FirewallContentTab.ALL_APPS
+                    }
+                    AppNotificationActionType.OPEN_VPN -> selectAppDestination(AppDestination.VPN_GUARD)
+                    AppNotificationActionType.OPEN_WEBSITES -> selectAppDestination(AppDestination.WEBSITES)
+                    AppNotificationActionType.OPEN_DPI_BYPASS -> selectSniDpi()
+                    AppNotificationActionType.OPEN_DNS -> selectAppDestination(AppDestination.DNS)
+                    AppNotificationActionType.OPEN_HOTSPOT -> selectAppDestination(AppDestination.HOTSPOT)
+                    AppNotificationActionType.OPEN_DATA_USAGE -> {
+                        selectAppDestination(AppDestination.DATA_USAGE)
+                        viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                    }
+                    AppNotificationActionType.OPEN_WIFI -> {
+                        selectAppDestination(AppDestination.DATA_USAGE)
+                        viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                    }
+                    AppNotificationActionType.OPEN_SPEED_TEST -> {
+                        selectAppDestination(AppDestination.DATA_USAGE)
+                        viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                    }
+                    AppNotificationActionType.OPEN_SYSTEM_PERFORMANCE ->
+                        selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                    AppNotificationActionType.OPEN_TOOLS -> selectAppDestination(AppDestination.TOOLS)
+                    AppNotificationActionType.OPEN_SETTINGS -> viewModel.openSettings()
+                    AppNotificationActionType.OPEN_DIAGNOSTICS -> {
+                        val category = when (item.category) {
+                            com.aistudio.netgate.data.model.AppNotificationCategory.VPN ->
+                                VpnDpiLogCategory.VPN_GUARD
+                            else -> VpnDpiLogCategory.ALL
+                        }
+                        viewModel.openVpnDpiLogs(category)
+                    }
+                    AppNotificationActionType.OPEN_PERMISSION_SETTINGS -> {
+                        val launched = runCatching {
+                            val intent = if (item.actionTarget == "battery") {
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                )
+                            } else {
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", context.packageName, null)
+                                )
+                            }.apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            context.startActivity(intent)
+                        }.isSuccess
+                        if (!launched) viewModel.openSettings()
+                    }
+                    AppNotificationActionType.NONE -> Unit
+                }
+            },
+            onDismiss = viewModel::closeNotifications
         )
     }
 
