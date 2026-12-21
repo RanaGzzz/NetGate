@@ -29,7 +29,7 @@ permissions:
 # Share the same lock as the signed publisher. A second release cannot race
 # the version calculation, main commit, tag creation, or publication.
 concurrency:
-  group: release-apk
+  group: prepare-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -104,7 +104,6 @@ jobs:
           ).splitlines()
           max_code = current_code
           beta_numbers = []
-          stable_tags = set()
 
           for tag in tags:
               match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?", tag)
@@ -124,7 +123,6 @@ jobs:
                   if match.group(2):
                       beta_numbers.append(int(match.group(2)))
                   else:
-                      stable_tags.add(tag)
 
           if channel == "prerelease":
               base = f"{major}.{minor}.{patch}"
