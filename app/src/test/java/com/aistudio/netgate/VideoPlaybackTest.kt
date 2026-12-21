@@ -1,17 +1,24 @@
 package com.aistudio.netgate
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.aistudio.netgate.data.network.GameLatencyCatalog
 import com.aistudio.netgate.data.network.SpeedTestPhase
 import com.aistudio.netgate.data.network.SpeedTestState
 import com.aistudio.netgate.data.network.VideoPlaybackEvaluator
 import com.aistudio.netgate.data.network.VideoPlaybackVerdict
 import com.aistudio.netgate.data.network.VideoResolutionTier
+import com.aistudio.netgate.ui.components.GameLogoBadge
 import com.aistudio.netgate.ui.components.SpeedTestContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.Assert.assertEquals
@@ -189,5 +196,108 @@ class VideoPlaybackTest {
         composeRule.onNodeWithTag("video_test_action_button")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `all 25 catalog games render bespoke badges with specific accessibility labels`() {
+        composeRule.setContent {
+            NetGateTheme {
+                Row {
+                    GameLatencyCatalog.ALL_GAMES.forEach { spec ->
+                        GameLogoBadge(gameId = spec.id)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithContentDescription("Game logo").assertCountEquals(0)
+
+        val expectedDescriptions = mapOf(
+            "valorant" to "Valorant logo",
+            "league" to "League of Legends logo",
+            "cod" to "Call of Duty logo",
+            "codm" to "Call of Duty Mobile logo",
+            "fortnite" to "Fortnite logo",
+            "fortnite_c" to "Fortnite logo",
+            "cs2" to "Counter-Strike 2 logo",
+            "dota2" to "Dota 2 logo",
+            "apex" to "Apex Legends logo",
+            "overwatch" to "Overwatch 2 logo",
+            "rocket" to "Rocket League logo",
+            "minecraft" to "Minecraft logo",
+            "pubgm" to "PUBG Mobile logo",
+            "freefire" to "Free Fire logo",
+            "mlbb" to "Mobile Legends logo",
+            "genshin" to "Genshin Impact logo",
+            "clash" to "Clash Royale logo",
+            "brawl" to "Brawl Stars logo",
+            "wildrift" to "Wild Rift logo",
+            "fc" to "EA Sports FC logo",
+            "gta" to "GTA Online logo",
+            "warzone_c" to "Warzone logo",
+            "r6" to "Rainbow Six Siege logo",
+            "nba2k" to "NBA 2K logo",
+            "destiny" to "Destiny 2 logo"
+        )
+
+        assertEquals(GameLatencyCatalog.ALL_GAMES.size, expectedDescriptions.size)
+        expectedDescriptions.values.groupingBy { it }.eachCount().forEach { (label, expectedCount) ->
+            val nodes = composeRule.onAllNodesWithContentDescription(label)
+            nodes.assertCountEquals(expectedCount)
+            val desc = nodes[0].fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+            assertEquals(label, desc)
+        }
+    }
+
+    @Test
+    fun `game latency section filters across PC Mobile and Console with matching icons`() {
+        val state = SpeedTestState(
+            phase = SpeedTestPhase.IDLE,
+            testedNetworkLabel = "Wi-Fi"
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                SpeedTestContent(
+                    state = state,
+                    activeNetworkLabel = "Wi-Fi",
+                    onStartTest = {},
+                    onStopTest = {},
+                    onRunVideoTest = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("game_latency_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Default "All" shows games across PC, Mobile, and Console
+        composeRule.onNodeWithTag("game_latency_card_valorant").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_pubgm").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_destiny").performScrollTo().assertIsDisplayed()
+
+        // Filter to Mobile
+        composeRule.onNodeWithTag("game_platform_mobile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("game_latency_card_pubgm").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_mlbb").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_valorant").assertDoesNotExist()
+
+        // Filter to Console
+        composeRule.onNodeWithTag("game_platform_console").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("game_latency_card_fc").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_r6").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_nba2k").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_pubgm").assertDoesNotExist()
+
+        // Filter to PC
+        composeRule.onNodeWithTag("game_platform_pc").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("game_latency_card_cs2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_minecraft").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("game_latency_card_fc").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Minecraft logo").assertExists()
     }
 }

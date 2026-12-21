@@ -180,9 +180,15 @@ data class GlassTabItem(
 @Composable
 fun rememberBottomNavClearancePadding(extraPadding: Dp = 0.dp): Dp {
     val navInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val barHeight = LocalBottomNavConfig.current.heightOption.heightDp
-    // Floating nav chrome: top(6) + bottom(8) + inner padding(8) + dots(9) + barHeight + breathing gap(40)
-    return navInsetBottom + barHeight + 72.dp + extraPadding
+    val config = LocalBottomNavConfig.current
+    val barHeight = config.heightOption.heightDp
+    return when (config.navStyle) {
+        BottomNavStyle.VERTICAL_RAIL -> navInsetBottom + 16.dp + extraPadding
+        BottomNavStyle.EDGE_DOCK -> navInsetBottom + barHeight + 24.dp + extraPadding
+        BottomNavStyle.FLOATING_PILL,
+        BottomNavStyle.EXPANDING_GLOW,
+        BottomNavStyle.SPLIT_ACTION -> navInsetBottom + barHeight + 72.dp + extraPadding
+    }
 }
 
 /**
@@ -1128,6 +1134,59 @@ private fun GlassBottomNavTabs(
     showPageIndicatorDots: Boolean,
     modifier: Modifier = Modifier
 ) {
+    when (LocalBottomNavConfig.current.navStyle) {
+        BottomNavStyle.EDGE_DOCK -> GlassEdgeDockNavBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            blur = blur,
+            isDimmed = isDimmed,
+            modifier = modifier
+        )
+        BottomNavStyle.EXPANDING_GLOW -> GlassExpandingGlowNavBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            blur = blur,
+            isDimmed = isDimmed,
+            showPageIndicatorDots = showPageIndicatorDots,
+            modifier = modifier
+        )
+        BottomNavStyle.SPLIT_ACTION -> GlassSplitActionNavBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            blur = blur,
+            isDimmed = isDimmed,
+            showPageIndicatorDots = showPageIndicatorDots,
+            modifier = modifier
+        )
+        BottomNavStyle.FLOATING_PILL,
+        BottomNavStyle.VERTICAL_RAIL -> GlassFloatingPillNavBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            blur = blur,
+            isDimmed = isDimmed,
+            showPageIndicatorDots = showPageIndicatorDots,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+internal fun GlassFloatingPillNavBar(
+    items: List<GlassTabItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    blur: GlassBlurStyle,
+    isDimmed: Boolean,
+    showPageIndicatorDots: Boolean,
+    includeOuterPadding: Boolean = true,
+    effectiveVisibleCountOverride: Int? = null,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
     val hasSelection = selectedIndex in items.indices
     val clampedSelected = if (hasSelection) selectedIndex else 0
     val sharedShape = CircleShape
@@ -1141,7 +1200,7 @@ private fun GlassBottomNavTabs(
 
     // "Icons shown at once" setting: exactly this many tabs are fully visible; the rest are
     // reached by swiping the bar. A sliver of the next tab peeks in to signal there is more.
-    val visibleCount = navConfig.visibleCount.coerceIn(1, items.size)
+    val visibleCount = (effectiveVisibleCountOverride ?: navConfig.visibleCount).coerceIn(1, items.size)
     val needsScroll = items.size > visibleCount
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1213,11 +1272,15 @@ private fun GlassBottomNavTabs(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp)
-            .padding(top = 6.dp, bottom = 8.dp),
+        modifier = if (includeOuterPadding) {
+            modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp)
+                .padding(top = 6.dp, bottom = 8.dp)
+        } else {
+            modifier.fillMaxWidth()
+        },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         GlassContainerSurface(

@@ -96,6 +96,22 @@ enum class BottomNavIconScale(
     LARGE("Large", 22.dp, 10.5.sp, 54.dp)
 }
 
+enum class BottomNavStyle(
+    val title: String,
+    val subtitle: String
+) {
+    FLOATING_PILL("Floating Pill", "Frosted capsule with glow"),
+    EDGE_DOCK("Edge Dock", "Full-width bottom glass dock"),
+    EXPANDING_GLOW("Expanding Glow", "Active tab expands with label"),
+    SPLIT_ACTION("Split Action", "Nav pill + detached VPN orb"),
+    VERTICAL_RAIL("Vertical Rail", "Floating side glass rail (L / R)")
+}
+
+enum class VerticalRailSide(val label: String) {
+    LEFT("Left"),
+    RIGHT("Right")
+}
+
 /** Default number of tabs fully visible at once; remaining tabs are reached by swiping the bar. */
 const val DEFAULT_NAV_VISIBLE_COUNT = 5
 
@@ -109,7 +125,12 @@ data class BottomNavConfig(
     val orderedTabIds: List<BottomNavTabId> = DEFAULT_TAB_ORDER,
     val visibleTabIds: Set<BottomNavTabId> = BottomNavTabId.entries.toSet(),
     val visibleCount: Int = DEFAULT_NAV_VISIBLE_COUNT,
-    val blurStyleOverride: BlurEngineStyle? = null
+    val blurStyleOverride: BlurEngineStyle? = null,
+    val navStyle: BottomNavStyle = BottomNavStyle.FLOATING_PILL,
+    val railSide: VerticalRailSide = VerticalRailSide.LEFT,
+    val railShowLabels: Boolean = true,
+    val railCollapsed: Boolean = false,
+    val railAutoHide: Boolean = true
 ) {
     val activeOrderedTabs: List<BottomNavTabId>
         get() = orderedTabIds.filter { it in visibleTabIds }
@@ -126,6 +147,11 @@ object BottomNavConfigManager {
     private const val KEY_VISIBLE_COUNT = "key_nav_visible_count"
     private const val KEY_NUDGE_COUNT = "key_nav_nudge_count"
     private const val KEY_BLUR_STYLE = "key_nav_blur_style"
+    private const val KEY_NAV_STYLE = "key_nav_style"
+    private const val KEY_RAIL_SIDE = "key_nav_rail_side"
+    private const val KEY_RAIL_SHOW_LABELS = "key_nav_rail_show_labels"
+    private const val KEY_RAIL_COLLAPSED = "key_nav_rail_collapsed"
+    private const val KEY_RAIL_AUTO_HIDE = "key_nav_rail_auto_hide"
 
     private val _configFlow = MutableStateFlow(BottomNavConfig())
     val configFlow: StateFlow<BottomNavConfig> = _configFlow.asStateFlow()
@@ -208,6 +234,18 @@ object BottomNavConfigManager {
             // Retired custom materials fall back to Match App (Liquid Glass); Off remains valid.
             ?.takeIf { it == BlurEngineStyle.LIQUID_GLASS || it == BlurEngineStyle.OFF }
 
+        val navStyle = runCatching {
+            BottomNavStyle.valueOf(prefs.getString(KEY_NAV_STYLE, BottomNavStyle.FLOATING_PILL.name)!!)
+        }.getOrDefault(BottomNavStyle.FLOATING_PILL)
+
+        val railSide = runCatching {
+            VerticalRailSide.valueOf(prefs.getString(KEY_RAIL_SIDE, VerticalRailSide.LEFT.name)!!)
+        }.getOrDefault(VerticalRailSide.LEFT)
+
+        val railShowLabels = prefs.getBoolean(KEY_RAIL_SHOW_LABELS, true)
+        val railCollapsed = prefs.getBoolean(KEY_RAIL_COLLAPSED, false)
+        val railAutoHide = prefs.getBoolean(KEY_RAIL_AUTO_HIDE, true)
+
         val config = BottomNavConfig(
             heightOption = height,
             widthOption = width,
@@ -215,7 +253,12 @@ object BottomNavConfigManager {
             orderedTabIds = orderedList,
             visibleTabIds = visibleSet,
             visibleCount = visibleCount,
-            blurStyleOverride = blurStyleOverride
+            blurStyleOverride = blurStyleOverride,
+            navStyle = navStyle,
+            railSide = railSide,
+            railShowLabels = railShowLabels,
+            railCollapsed = railCollapsed,
+            railAutoHide = railAutoHide
         )
         _configFlow.value = config
 
@@ -329,6 +372,45 @@ object BottomNavConfigManager {
         persist(context, updated)
     }
 
+    fun setNavStyle(context: Context, style: BottomNavStyle) {
+        if (style == _configFlow.value.navStyle) return
+        val updated = _configFlow.value.copy(navStyle = style)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
+    fun setRailSide(context: Context, side: VerticalRailSide) {
+        if (side == _configFlow.value.railSide) return
+        val updated = _configFlow.value.copy(railSide = side)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
+    fun setRailShowLabels(context: Context, showLabels: Boolean) {
+        if (showLabels == _configFlow.value.railShowLabels) return
+        val updated = _configFlow.value.copy(railShowLabels = showLabels)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
+    fun setRailCollapsed(context: Context, collapsed: Boolean) {
+        if (collapsed == _configFlow.value.railCollapsed) return
+        val updated = _configFlow.value.copy(railCollapsed = collapsed)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
+    fun toggleRailCollapsed(context: Context) {
+        setRailCollapsed(context, !_configFlow.value.railCollapsed)
+    }
+
+    fun setRailAutoHide(context: Context, autoHide: Boolean) {
+        if (autoHide == _configFlow.value.railAutoHide) return
+        val updated = _configFlow.value.copy(railAutoHide = autoHide)
+        _configFlow.value = updated
+        persist(context, updated)
+    }
+
     fun toggleTabVisibility(context: Context, tabId: BottomNavTabId): Boolean {
         val currentVisible = _configFlow.value.visibleTabIds
         return if (tabId in currentVisible) {
@@ -401,6 +483,11 @@ object BottomNavConfigManager {
             .putString(KEY_KNOWN_TABS, BottomNavTabId.entries.joinToString(",") { it.name })
             .putInt(KEY_VISIBLE_COUNT, config.visibleCount)
             .putString(KEY_BLUR_STYLE, config.blurStyleOverride?.name ?: "")
+            .putString(KEY_NAV_STYLE, config.navStyle.name)
+            .putString(KEY_RAIL_SIDE, config.railSide.name)
+            .putBoolean(KEY_RAIL_SHOW_LABELS, config.railShowLabels)
+            .putBoolean(KEY_RAIL_COLLAPSED, config.railCollapsed)
+            .putBoolean(KEY_RAIL_AUTO_HIDE, config.railAutoHide)
             .apply()
     }
 }
