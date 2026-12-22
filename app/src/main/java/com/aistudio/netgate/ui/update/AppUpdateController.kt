@@ -26,7 +26,7 @@ class AppUpdateController(
     private val scope: CoroutineScope,
     private val sendSnackbar: (String) -> Unit,
     private val readOtaManifestUrl: suspend () -> String,
-    private val readIncludeBeta: () -> Boolean,
+    private val readIncludeBeta: suspend () -> Boolean,
     private val checkOta: suspend (
         context: Application,
         manifestUrl: String,

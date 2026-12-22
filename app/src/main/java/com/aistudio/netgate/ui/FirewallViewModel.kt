@@ -473,7 +473,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         scope = viewModelScope,
         sendSnackbar = { message -> _snackbarMessages.tryEmit(message) },
         readOtaManifestUrl = suspend { advancedPreferencesStore.snapshot().otaManifestUrl },
-        readIncludeBeta = { uiState.value.preferences.includeBetaUpdates }
+        readIncludeBeta = { preferences.preferencesFlow.first().includeBetaUpdates }
     )
         private val appUpdateStateFlow = updateController.state
     private val hotspotActionsController = com.aistudio.netgate.ui.hotspot.HotspotActionsController(
