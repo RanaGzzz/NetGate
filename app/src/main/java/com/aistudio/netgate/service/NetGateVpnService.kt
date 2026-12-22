@@ -97,6 +97,8 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.UUID
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
+import com.aistudio.netgate.service.recovery.RecoveryGovernor
+import com.aistudio.netgate.service.recovery.RecoveryGovernorStore
 
 data class VpnRuntimeState(
     val isServiceRunning: Boolean = false,
@@ -346,7 +348,9 @@ class NetGateVpnService : VpnService() {
     private val isFlushingLifetimeAds = AtomicBoolean(false)
     private val dnsLogSeq = AtomicLong(1L)
     @Volatile private var stoppingState = false
+    @Volatile private var cleanShutdownRequested = false
     @Volatile private var stoppingGeneration = 0
+    @Volatile private var selfTestRestartInProgress = false
     private val stopping: Boolean
         get() = stoppingState && stoppingGeneration == startGeneration.get()
 
@@ -361,6 +365,15 @@ class NetGateVpnService : VpnService() {
      * `RemoteServiceException$ForegroundServiceDidNotStartInTimeException`.
      */
     private val startGeneration = AtomicInteger(0)
+
+    /** Recovery Governor: deterministic crash-loop protection. */
+    private lateinit var recoveryGovernor: RecoveryGovernor
+    private lateinit var recoveryGovernorStore: RecoveryGovernorStore
+    private val recoveryGovernorLock = java.util.concurrent.locks.ReentrantLock()
+    @Volatile private var currentRecoveryAttemptId: java.util.UUID? = null
+    @Volatile private var currentSessionId: java.util.UUID = java.util.UUID.randomUUID()
+    @Volatile private var previousSessionId: java.util.UUID? = null
+    @Volatile private var previousCleanStopSessionId: java.util.UUID? = null
 
     /**
      * Platform start id of the newest start request, paired with [startGeneration]. Used to make
@@ -504,6 +517,53 @@ class NetGateVpnService : VpnService() {
         super.onCreate()
         AppLogCollector.onServiceStarted("NetGateVpnService")
         preferences = FirewallPreferences(applicationContext)
+        recoveryGovernorStore = RecoveryGovernorStore.createDefault(applicationContext)
+        recoveryGovernor = RecoveryGovernor()
+        val loadedSnap = recoveryGovernorStore.load()
+        // Capture persisted pair BEFORE replacing
+        val persistedPrevSession = loadedSnap?.previousSessionId
+        val persistedCleanStop = loadedSnap?.previousCleanStopSessionId
+        val persistedAttemptInProgress = loadedSnap?.attemptInProgress ?: false
+        val persistedAttemptId = loadedSnap?.currentAttemptId
+        val persistedFinalized = loadedSnap?.finalizedAttemptIds ?: emptySet()
+        loadedSnap?.let { snap ->
+            recoveryGovernor.restore(snap)
+            previousSessionId = snap.previousSessionId
+            previousCleanStopSessionId = snap.previousCleanStopSessionId
+            // Interrupted attempt detection: previous session did not stop cleanly
+            // Compare persisted pair from previous process; do not use new session ID
+            val unexpectedTermination = persistedPrevSession != null &&
+                persistedPrevSession != persistedCleanStop
+            if (unexpectedTermination &&
+                persistedAttemptInProgress && persistedAttemptId != null &&
+                persistedAttemptId !in persistedFinalized) {
+                // Finalize the interrupted attempt exactly once
+                recoveryGovernorLock.lock()
+                try {
+                    recoveryGovernor.recordFailure(persistedAttemptId, "INTERRUPTED_ATTEMPT_DETECTED")
+                    recoveryGovernor.setAttemptInProgress(false)
+                    recoveryGovernor.setCurrentAttemptId(null)
+                    recoveryGovernor.setAttemptStartedMillis(null)
+                    recoveryGovernorStore.save(recoveryGovernor.snapshot())
+                } finally {
+                    recoveryGovernorLock.unlock()
+                }
+            }
+        }
+        // Generate new session ID
+        currentSessionId = java.util.UUID.randomUUID()
+        // Persist new session identity (overwrite previous session/clean-stop pair)
+        recoveryGovernorLock.lock()
+        try {
+            recoveryGovernor.setPreviousSessionId(currentSessionId)
+            recoveryGovernor.setPreviousCleanStopSessionId(null)
+            recoveryGovernor.setAttemptInProgress(false)
+            recoveryGovernor.setCurrentAttemptId(null)
+            recoveryGovernor.setAttemptStartedMillis(null)
+            recoveryGovernorStore.save(recoveryGovernor.snapshot())
+        } finally {
+            recoveryGovernorLock.unlock()
+        }
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         createNotificationChannel()
         registerPhysicalNetworkCallback()
@@ -530,6 +590,7 @@ class NetGateVpnService : VpnService() {
         // The self-test holds SettingsWriteLock and manages the firewall state itself; its
         // commands must not write preferences from a different coroutine and block on that lock.
         val selfTestRestart = intent?.getBooleanExtra(EXTRA_SELF_TEST_RESTART, false) == true
+        selfTestRestartInProgress = selfTestRestart
 
         // Answer the start request first: consent checks, the VPN slot claim, rule observers and
         // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
@@ -539,10 +600,12 @@ class NetGateVpnService : VpnService() {
 
         when (intent?.action) {
             ACTION_STOP -> {
+                cleanShutdownRequested = true
+                val preserveFirewallEnabled = intent?.getBooleanExtra(EXTRA_PRESERVE_FIREWALL_ENABLED, false) == true
                 AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
                 serviceScope.launch {
                     if (startGeneration.get() != generation) return@launch
-                    if (!selfTestRestart) preferences.setFirewallEnabled(false)
+                    if (!selfTestRestart && !preserveFirewallEnabled) preferences.setFirewallEnabled(false)
                     stopFirewall(generation)
                 }
                 return START_NOT_STICKY
@@ -688,7 +751,26 @@ class NetGateVpnService : VpnService() {
             )
             minimalForegroundNotification()
         }
-        startForegroundCompat(notification)
+        try {
+            startForegroundCompat(notification)
+            recoveryGovernorLock.lock()
+            try {
+                recoveryGovernor.setForegroundPromotionBlocked(false)
+                recoveryGovernorStore.save(recoveryGovernor.snapshot())
+            } finally {
+                recoveryGovernorLock.unlock()
+            }
+        } catch (e: Throwable) {
+            AppLogCollector.warn("Service", "Foreground promotion failed", e::class.simpleName ?: "error")
+            recoveryGovernorLock.lock()
+            try {
+                recoveryGovernor.setForegroundPromotionBlocked(true)
+                recoveryGovernorStore.save(recoveryGovernor.snapshot())
+            } finally {
+                recoveryGovernorLock.unlock()
+            }
+            throw e
+        }
     }
 
     private fun minimalForegroundNotification(): Notification =
@@ -747,6 +829,18 @@ class NetGateVpnService : VpnService() {
     override fun onDestroy() {
         stoppingState = true
         stoppingGeneration = startGeneration.get()
+        // Record clean stop only for genuinely clean shutdowns
+        if (cleanShutdownRequested) {
+            runCatching {
+                recoveryGovernorLock.lock()
+                try {
+                    recoveryGovernor.setPreviousCleanStopSessionId(currentSessionId)
+                    recoveryGovernorStore.save(recoveryGovernor.snapshot())
+                } finally {
+                    recoveryGovernorLock.unlock()
+                }
+            }
+        }
         AppLogCollector.onServiceStopped("NetGateVpnService")
         AppLogCollector.info("Service", "NetGateVpnService destroyed", "Released wakelock and closed TUN interface")
         ServiceEventLog.record(
@@ -1207,8 +1301,24 @@ class NetGateVpnService : VpnService() {
             if (startGeneration.get() != expectedGeneration) return@withServiceWakeLock
             tunnelMutex.withLock {
                 if (startGeneration.get() != expectedGeneration) return@withLock
+                // Mark attempt in progress for interrupted-detection
+                if (currentRecoveryAttemptId == null) {
+                    currentRecoveryAttemptId = java.util.UUID.randomUUID()
+                    recoveryGovernorLock.lock()
+                    try {
+                        recoveryGovernor.setAttemptInProgress(true)
+                        recoveryGovernor.setCurrentAttemptId(currentRecoveryAttemptId)
+                        recoveryGovernor.setAttemptStartedMillis(System.currentTimeMillis())
+                        recoveryGovernorStore.save(recoveryGovernor.snapshot())
+                    } finally {
+                        recoveryGovernorLock.unlock()
+                    }
+                }
                 val outcome = rebuildTunnelLocked(forceRebuild, expectedGeneration)
                 tunnelRebuildOutcome = outcome
+                if (outcome == TunnelRebuildOutcome.TUNNEL_STARTED) {
+                    recordGovernorSuccess()
+                }
                 // A deferred request is served only by a rebuild that actually completed the VPN
                 // lifecycle; a mere function return is not enough.
                 if ((outcome == TunnelRebuildOutcome.TUNNEL_STARTED ||
@@ -1343,6 +1453,7 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
+                    recordGovernorFailure((currentRecoveryAttemptId ?: java.util.UUID.randomUUID().also { currentRecoveryAttemptId = it }), "TUNNEL_ESTABLISHMENT_FAILED")
                     return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
@@ -1392,6 +1503,7 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
+                    recordGovernorFailure((currentRecoveryAttemptId ?: java.util.UUID.randomUUID().also { currentRecoveryAttemptId = it }), "TUNNEL_ESTABLISHMENT_FAILED")
                     return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
@@ -1457,6 +1569,7 @@ class NetGateVpnService : VpnService() {
                         adBlockEnabled = adBlockEnabled
                     )
                     updateNotification(0, netType, websiteMode, adBlockEnabled)
+                    recordGovernorFailure((currentRecoveryAttemptId ?: java.util.UUID.randomUUID().also { currentRecoveryAttemptId = it }), "TUNNEL_ESTABLISHMENT_FAILED")
                     return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
@@ -2659,7 +2772,51 @@ class NetGateVpnService : VpnService() {
      * Records a short reason for a failed establish and schedules one bounded retry. Never retries
      * while VPN Guard owns the VPN slot, since establishing would fight that handshake.
      */
+    private suspend fun recordGovernorFailure(attemptId: java.util.UUID, reason: String) {
+        recoveryGovernorLock.lock()
+        try {
+            val counted = recoveryGovernor.recordFailure(attemptId, reason)
+            if (counted) {
+                recoveryGovernor.setAttemptInProgress(false)
+                recoveryGovernor.setCurrentAttemptId(null)
+                recoveryGovernor.setAttemptStartedMillis(null)
+                recoveryGovernorStore.save(recoveryGovernor.snapshot())
+                currentRecoveryAttemptId = null
+            }
+        } finally {
+            recoveryGovernorLock.unlock()
+        }
+    }
+
+    private suspend fun recordGovernorSuccess() {
+        recoveryGovernorLock.lock()
+        try {
+            recoveryGovernor.recordSuccess()
+            recoveryGovernor.setAttemptInProgress(false)
+            recoveryGovernor.setCurrentAttemptId(null)
+            recoveryGovernor.setAttemptStartedMillis(null)
+            recoveryGovernorStore.save(recoveryGovernor.snapshot())
+            currentRecoveryAttemptId = null
+        } finally {
+            recoveryGovernorLock.unlock()
+        }
+    }
+
     private fun scheduleTunnelRetry(reason: String) {
+        // Governor gating: do not schedule retries during cooldown, manual-pending, recovery hold,
+        // foreground blocking, or storage failure.
+        recoveryGovernorLock.lock()
+        val governorState = recoveryGovernor.state()
+        val fgBlocked = recoveryGovernor.isForegroundPromotionBlocked()
+        val recoveryBlocked = RecoveryBlockStore.getInstance(applicationContext).isBlocked()
+        recoveryGovernorLock.unlock()
+        if (governorState == RecoveryGovernor.State.COOLDOWN ||
+            governorState == RecoveryGovernor.State.MANUAL_RETRY_PENDING ||
+            governorState == RecoveryGovernor.State.RECOVERY_HOLD ||
+            fgBlocked || recoveryBlocked) {
+            latestTunnelError = "$reason — recovery not eligible"
+            return
+        }
         if (VpnSessionCoordinator.instance.state.value.owner == VpnSlotOwner.TUNNEL) {
             latestTunnelError = "$reason — VPN Guard holds the VPN slot"
             return
@@ -2679,6 +2836,21 @@ class NetGateVpnService : VpnService() {
             if (stopping) return@launch
             if (startGeneration.get() != retryGeneration) return@launch
             if (VpnSessionCoordinator.instance.state.value.owner == VpnSlotOwner.TUNNEL) return@launch
+            // Re-check Governor eligibility immediately before execution
+            recoveryGovernorLock.lock()
+            val govState = recoveryGovernor.state()
+            val fgBlocked2 = recoveryGovernor.isForegroundPromotionBlocked()
+            val recoveryBlocked2 = RecoveryBlockStore.getInstance(applicationContext).isBlocked()
+            recoveryGovernorLock.unlock()
+            if (govState == RecoveryGovernor.State.COOLDOWN ||
+                govState == RecoveryGovernor.State.MANUAL_RETRY_PENDING ||
+                govState == RecoveryGovernor.State.RECOVERY_HOLD ||
+                fgBlocked2 || recoveryBlocked2) {
+                // Defer: reschedule after a short delay
+                latestTunnelError = "$reason — recovery not eligible, deferring"
+                scheduleTunnelRetry(reason)
+                return@launch
+            }
             // The retry now runs; drop the handle so the rebuild below cannot cancel itself.
             tunnelRetryJob = null
             rebuildTunnel(forceRebuild = true, expectedGeneration = retryGeneration)
@@ -3069,6 +3241,7 @@ class NetGateVpnService : VpnService() {
         const val ACTION_RECOVER_SETTINGS = "com.aistudio.netgate.service.ACTION_RECOVER_SETTINGS"
         const val EXTRA_RECOVERY_REQUEST_ID = "com.aistudio.netgate.service.EXTRA_RECOVERY_REQUEST_ID"
         internal const val EXTRA_SELF_TEST_RESTART = "com.aistudio.netgate.service.EXTRA_SELF_TEST_RESTART"
+        internal const val EXTRA_PRESERVE_FIREWALL_ENABLED = "com.aistudio.netgate.service.EXTRA_PRESERVE_FIREWALL_ENABLED"
 
         private const val VIRTUAL_DNS_SERVER = "10.1.10.2"
 
@@ -3189,8 +3362,29 @@ class NetGateVpnService : VpnService() {
             }
         }
 
-        fun stop(context: Context) {
-            stopInternal(context, selfTestRestart = false)
+        /**
+         * Like [startOrReload], but reports whether the platform accepted the start request. A `true`
+         * result is a request acceptance only, not proof that the service reached the running state;
+         * callers must still observe [runtimeState] for the actual outcome.
+         */
+        fun startOrReloadChecked(context: Context): Boolean {
+            val intent = Intent(context, NetGateVpnService::class.java).apply {
+                action = ACTION_START
+            }
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun stop(context: Context, preserveEnabled: Boolean = false) {
+            stopInternal(context, selfTestRestart = false, preserveEnabled = preserveEnabled)
         }
 
         /** Stops the service for the self-test without writing the firewall-enabled preference. */
@@ -3198,10 +3392,11 @@ class NetGateVpnService : VpnService() {
             stopInternal(context, selfTestRestart = true)
         }
 
-        private fun stopInternal(context: Context, selfTestRestart: Boolean) {
+        private fun stopInternal(context: Context, selfTestRestart: Boolean, preserveEnabled: Boolean = false) {
             val intent = Intent(context, NetGateVpnService::class.java).apply {
                 action = ACTION_STOP
                 if (selfTestRestart) putExtra(EXTRA_SELF_TEST_RESTART, true)
+                if (preserveEnabled) putExtra(EXTRA_PRESERVE_FIREWALL_ENABLED, true)
             }
             val started = runCatching {
                 context.startService(intent)

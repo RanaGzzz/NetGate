@@ -1726,7 +1726,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             if (VpnGuardManager.runtimeState.value.isConnectedOrConnecting) {
                 VpnGuardManager.disconnect(getApplication(), restoreFirewallIfPaused = false)
             }
-            preferences.setFirewallEnabled(true)
+            // The service owns the persisted firewall-enabled state: it writes true only after it
+            // has actually promoted itself to the foreground and registered its generation. Writing
+            // here would record "enabled" even when the start is refused or fails, desyncing the
+            // persisted state from the running service.
             NetGateVpnService.startOrReload(getApplication())
             com.aistudio.netgate.service.AppLogCollector.info(
                 tag = "Firewall",
@@ -1739,7 +1742,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun disableFirewall() {
         viewModelScope.launch {
-            preferences.setFirewallEnabled(false)
+            // The service owns the persisted firewall-enabled state: it writes false only after its
+            // teardown has actually completed. Writing here would record "disabled" even when the stop
+            // is refused or fails, desyncing the persisted state from the running service.
             NetGateVpnService.stop(getApplication())
             com.aistudio.netgate.service.AppLogCollector.info(
                 tag = "Firewall",
@@ -1752,7 +1757,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun onVpnPermissionDenied() {
         viewModelScope.launch {
-            preferences.setFirewallEnabled(false)
+            // Route the correction through the service so the persisted state is updated with the
+            // same generation checks as a normal stop; a direct write could clobber a newer state.
+            NetGateVpnService.stop(getApplication())
             _snackbarMessages.trySend("VPN permission is required to filter apps without root")
         }
     }
@@ -3281,7 +3288,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 _snackbarMessages.trySend("VPN Guard connected (${profile.name} • $scopeMsg)")
             }.onFailure { err ->
                 if (wasFirewallEnabled && android.net.VpnService.prepare(getApplication()) == null) {
-                    preferences.setFirewallEnabled(true)
+                    // The service owns the persisted state; it writes true once it has actually started.
                     NetGateVpnService.startOrReload(getApplication())
                 }
                 _snackbarMessages.trySend(err.message ?: "VPN Guard connection failed")
@@ -3293,7 +3300,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             VpnGuardManager.disconnect(getApplication(), restoreFirewallIfPaused = restoreFirewall)
             if (restoreFirewall) {
-                preferences.setFirewallEnabled(true)
+                // The service owns the persisted firewall-enabled state: it writes true once it has
+                // actually started again, so a failed restoration cannot leave a stale claim.
                 _snackbarMessages.trySend("VPN Guard disconnected — NetGate Firewall restored")
             } else {
                 _snackbarMessages.trySend("VPN Guard disconnected")

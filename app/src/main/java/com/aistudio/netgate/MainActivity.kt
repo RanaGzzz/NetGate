@@ -212,7 +212,13 @@ class MainActivity : FragmentActivity() {
                         !NetGateVpnService.runtimeState.value.isServiceRunning &&
                         VpnService.prepare(this@MainActivity) == null
                     ) {
-                        NetGateVpnService.startOrReload(this@MainActivity)
+                        // A request being accepted is not a successful start; the service writes the
+                        // persisted state only after it has actually started. On an explicit platform
+                        // refusal, clear the stale request through the service's own stop path.
+                        val accepted = NetGateVpnService.startOrReloadChecked(this@MainActivity)
+                        if (!accepted) {
+                            NetGateVpnService.stop(this@MainActivity)
+                        }
                     }
                 }
 
