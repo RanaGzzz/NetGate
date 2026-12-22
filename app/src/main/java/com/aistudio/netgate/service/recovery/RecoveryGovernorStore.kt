@@ -3,6 +3,7 @@ package com.aistudio.netgate.service.recovery
 import com.aistudio.netgate.service.backup.RecoveryFileDurability
 import org.json.JSONArray
 import org.json.JSONObject
+import android.os.Build
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -361,11 +362,21 @@ class RecoveryGovernorStore internal constructor(
      */
     private fun atomicReplace(source: File, destination: File): Boolean {
         return try {
-            Files.move(source.toPath(), destination.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Files.move(source.toPath(), destination.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } else {
+                if (destination.exists()) destination.delete()
+                source.renameTo(destination)
+            }
             true
         } catch (_: Throwable) {
-            false
+            try {
+                if (destination.exists()) destination.delete()
+                source.renameTo(destination)
+            } catch (_: Throwable) {
+                false
+            }
         }
     }
 }
