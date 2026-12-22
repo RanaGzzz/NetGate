@@ -146,6 +146,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -469,7 +470,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val updateController = com.aistudio.netgate.ui.update.AppUpdateController(
         appContext = appContext,
         scope = viewModelScope,
-        sendSnackbar = { message -> _snackbarMessages.trySend(message) },
+        sendSnackbar = { message -> _snackbarMessages.tryEmit(message) },
         readOtaManifestUrl = suspend { advancedPreferencesStore.snapshot().otaManifestUrl },
         readIncludeBeta = { uiState.value.preferences.includeBetaUpdates }
     )
@@ -479,7 +480,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         scope = viewModelScope,
         advancedPreferencesStore = advancedPreferencesStore,
         readPreferences = { preferences },
-        sendSnackbar = { message -> _snackbarMessages.trySend(message) }
+        sendSnackbar = { message -> _snackbarMessages.tryEmit(message) }
     )
 
     val advancedPreferences: StateFlow<AdvancedPreferencesState> =
@@ -496,8 +497,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val vpnDpiLogsInitialCategoryFlow = MutableStateFlow(VpnDpiLogCategory.ALL)
     private val vpnDpiLogMonitor = VpnDpiLogMonitor()
 
-    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
-    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
+    private val _snackbarMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 64)
+    val snackbarMessages: Flow<String> = _snackbarMessages.asSharedFlow()
 
 
     private val iconCache = LruCache<String, ImageBitmap>(120)
@@ -596,7 +597,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 delay(waitMs)
                 val removed = repository.purgeExpiredWebsiteRules(System.currentTimeMillis())
                 if (removed > 0) {
-                    _snackbarMessages.trySend("Temporary domain allow expired ($removed rule${if (removed == 1) "" else "s"})")
+                    _snackbarMessages.tryEmit("Temporary domain allow expired ($removed rule${if (removed == 1) "" else "s"})")
                 }
             }
         }
@@ -717,14 +718,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val expired = repository.processDueTimers(now)
         if (expired.isNotEmpty()) {
             val count = expired.size
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 "Timer ended — auto-disabled network for $count app${if (count == 1) "" else "s"}"
             )
         }
         if (wifiExpiresAtMillis in 1..now) {
             val triggered = WifiAutomationManager.processDueWifiTimer(getApplication(), now)
             if (triggered) {
-                _snackbarMessages.trySend("Wi-Fi Timer expired — Wi-Fi traffic locked")
+                _snackbarMessages.tryEmit("Wi-Fi Timer expired — Wi-Fi traffic locked")
             }
         }
     }
@@ -1469,7 +1470,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.clearObservedWifi()
             refreshWifiDiagnostics()
-            _snackbarMessages.trySend("Cleared observed device Wi-Fi history")
+            _snackbarMessages.tryEmit("Cleared observed device Wi-Fi history")
         }
     }
 
@@ -1496,7 +1497,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun clearConnectionHistory() {
         viewModelScope.launch {
             repository.clearConnectionHistory()
-            _snackbarMessages.trySend("Cleared site & region connection history")
+            _snackbarMessages.tryEmit("Cleared site & region connection history")
         }
     }
 
@@ -1530,7 +1531,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     preferences.setWebsiteFilterMode(WebsiteFilterMode.BLOCKLIST)
                 }
                 val firewallOn = uiState.value.preferences.isFirewallEnabled
-                _snackbarMessages.trySend(
+                _snackbarMessages.tryEmit(
                     if (firewallOn) {
                         "Blocked $normalized in Website Blocklist"
                     } else {
@@ -1538,7 +1539,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to block $domain")
+                _snackbarMessages.tryEmit(err.message ?: "Unable to block $domain")
             }
         }
     }
@@ -1547,9 +1548,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val result = repository.addWebsiteRule(domain, isWhitelist = true)
             result.onSuccess { normalized ->
-                _snackbarMessages.trySend("Added $normalized to Website Whitelist")
+                _snackbarMessages.tryEmit("Added $normalized to Website Whitelist")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to whitelist $domain")
+                _snackbarMessages.tryEmit(err.message ?: "Unable to whitelist $domain")
             }
         }
     }
@@ -1557,7 +1558,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setDeepMonitorEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setDeepMonitorEnabled(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Deep Site & Region Monitor enabled" else "Deep Site & Region Monitor paused"
             )
         }
@@ -1570,7 +1571,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setFirewallPriority(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setFirewallPriority(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) {
                     "Blocked apps are enforced by the VPN route"
                 } else {
@@ -1623,7 +1624,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun clearTrafficHistory() {
         viewModelScope.launch {
             repository.clearTrafficHistory()
-            _snackbarMessages.trySend("Cleared Room historical traffic records")
+            _snackbarMessages.tryEmit("Cleared Room historical traffic records")
         }
     }
 
@@ -1682,7 +1683,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to update app rule")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update app rule")
             }
         }
     }
@@ -1694,7 +1695,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to update app rule")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update app rule")
             }
         }
     }
@@ -1707,11 +1708,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     blockWifi = true,
                     blockMobileData = true
                 )
-                _snackbarMessages.trySend("Blocked app on Wi-Fi and mobile data")
+                _snackbarMessages.tryEmit("Blocked app on Wi-Fi and mobile data")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to block app")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to block app")
             }
         }
     }
@@ -1724,11 +1725,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     blockWifi = false,
                     blockMobileData = false
                 )
-                _snackbarMessages.trySend("App unblocked — rule removed")
+                _snackbarMessages.tryEmit("App unblocked — rule removed")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to unblock app")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to unblock app")
             }
         }
     }
@@ -1749,7 +1750,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to update app rule")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update app rule")
             }
         }
     }
@@ -1769,7 +1770,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 blockMobileDataOnExpire = target.blockMobileData,
                 nowMillis = now
             )
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 "Timer set (${durationMinutes}m) — ${target.label} will disable automatically"
             )
         }
@@ -1779,11 +1780,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.cancelAppTimer(packageName)
-                _snackbarMessages.trySend("Countdown timer cancelled")
+                _snackbarMessages.tryEmit("Countdown timer cancelled")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to cancel countdown timer")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to cancel countdown timer")
             }
         }
     }
@@ -1833,7 +1834,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 BatchAction.BLOCK_BOTH -> "Blocked Wi-Fi & Data for $count app${if (count == 1) "" else "s"}"
                 BatchAction.ALLOW_ALL -> "Restored full access for $count app${if (count == 1) "" else "s"}"
             }
-            _snackbarMessages.trySend(actionLabel)
+            _snackbarMessages.tryEmit(actionLabel)
             com.aistudio.netgate.service.AppLogCollector.info(
                 tag = "Firewall",
                 title = "Batch rule change",
@@ -1855,7 +1856,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 title = "Firewall enabled",
                 message = "User initiated local NetGate VPN service"
             )
-            _snackbarMessages.trySend("NetGate Firewall active")
+            _snackbarMessages.tryEmit("NetGate Firewall active")
         }
     }
 
@@ -1868,14 +1869,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 title = "Firewall paused",
                 message = "User paused local NetGate VPN service"
             )
-            _snackbarMessages.trySend("NetGate Firewall paused")
+            _snackbarMessages.tryEmit("NetGate Firewall paused")
         }
     }
 
     fun onVpnPermissionDenied() {
         viewModelScope.launch {
             preferences.setFirewallEnabled(false)
-            _snackbarMessages.trySend("VPN permission is required to filter apps without root")
+            _snackbarMessages.tryEmit("VPN permission is required to filter apps without root")
         }
     }
 
@@ -1951,7 +1952,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }.getOrDefault(emptySet())
             val (mode, packages) = SplitTunnelPresets.resolve(preset, installed)
             repository.updateVpnGuardRouting(profileId, mode, packages)
-            _snackbarMessages.trySend("${preset.title}: ${packages.size} app(s) in scope")
+            _snackbarMessages.tryEmit("${preset.title}: ${packages.size} app(s) in scope")
         }
     }
 
@@ -2009,7 +2010,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun requestBatteryOptimizationExemption() {
         BackgroundPowerHelper.requestIgnoreBatteryOptimizations(appContext)
-        _snackbarMessages.trySend("Allow NetGate to run without battery restrictions")
+        _snackbarMessages.tryEmit("Allow NetGate to run without battery restrictions")
     }
 
     fun openChangelog() {
@@ -2032,7 +2033,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun clearVpnDpiLogs() {
         vpnDpiLogMonitor.clear()
         com.aistudio.netgate.service.AppLogCollector.clear(appContext)
-        _snackbarMessages.trySend("Cleared diagnostics logs")
+        _snackbarMessages.tryEmit("Cleared diagnostics logs")
     }
 
     fun openConnectionInfo() {
@@ -2167,7 +2168,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun selectUpstreamDns(server: UpstreamDnsServer) {
         viewModelScope.launch {
             preferences.setSelectedUpstreamDns(server)
-            _snackbarMessages.trySend("VPN upstream DNS set to ${server.title}")
+            _snackbarMessages.tryEmit("VPN upstream DNS set to ${server.title}")
         }
     }
 
@@ -2175,7 +2176,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.setCustomDnsEndpoints(dohUrl, udpIp)
             preferences.setSelectedUpstreamDns(UpstreamDnsServer.CUSTOM_DNS)
-            _snackbarMessages.trySend("Saved custom upstream DNS settings")
+            _snackbarMessages.tryEmit("Saved custom upstream DNS settings")
         }
     }
 
@@ -2245,7 +2246,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun notifyCopiedDnsHostname(hostname: String) {
-        _snackbarMessages.trySend("Copied $hostname to clipboard")
+        _snackbarMessages.tryEmit("Copied $hostname to clipboard")
     }
 
     fun openSpeedTest() {
@@ -2344,7 +2345,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setThemeStyle(style: NetGateThemeStyle) {
         viewModelScope.launch {
             preferences.setThemeStyle(style)
-            _snackbarMessages.trySend("Theme style: ${style.title}")
+            _snackbarMessages.tryEmit("Theme style: ${style.title}")
         }
     }
 
@@ -2356,7 +2357,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             ThemeMode.DARK -> ThemeMode.SYSTEM
         }
         setThemeMode(next)
-        _snackbarMessages.trySend("Theme: ${next.label}")
+        _snackbarMessages.tryEmit("Theme: ${next.label}")
     }
 
     fun setUseDynamicColor(enabled: Boolean) {
@@ -2369,7 +2370,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setBlurEngineStyle(style: BlurEngineStyle) {
         viewModelScope.launch {
             preferences.setBlurEngineStyle(style)
-            _snackbarMessages.trySend("Blur Engine effect: ${style.title}")
+            _snackbarMessages.tryEmit("Blur Engine effect: ${style.title}")
         }
     }
 
@@ -2388,14 +2389,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setVisualPerformancePriority(priority: VisualPerformancePriority) {
         viewModelScope.launch {
             preferences.setVisualPerformancePriority(priority)
-            _snackbarMessages.trySend("Performance priority: ${priority.title}")
+            _snackbarMessages.tryEmit("Performance priority: ${priority.title}")
         }
     }
 
     fun setBackgroundAnimation(style: BackgroundAnimationStyle) {
         viewModelScope.launch {
             preferences.setBackgroundAnimation(style)
-            _snackbarMessages.trySend("Background animation: ${style.title}")
+            _snackbarMessages.tryEmit("Background animation: ${style.title}")
         }
     }
 
@@ -2417,7 +2418,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.setAppIconStyle(style)
             AppIconManager.apply(getApplication(), style)
-            _snackbarMessages.trySend("App icon: ${style.title}")
+            _snackbarMessages.tryEmit("App icon: ${style.title}")
         }
     }
 
@@ -2428,7 +2429,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setHapticFeedbackStrength(strength: com.aistudio.netgate.data.model.HapticFeedbackStrength) {
         viewModelScope.launch {
             preferences.setHapticFeedbackStrength(strength)
-            _snackbarMessages.trySend("Haptic strength: ${strength.title}")
+            _snackbarMessages.tryEmit("Haptic strength: ${strength.title}")
         }
     }
 
@@ -2451,7 +2452,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun clearAllRules() {
         viewModelScope.launch {
             repository.clearAllRules()
-            _snackbarMessages.trySend("Cleared all per-app network rules")
+            _snackbarMessages.tryEmit("Cleared all per-app network rules")
         }
     }
 
@@ -2464,7 +2465,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "Website filter set to ${mode.title}"
                 else -> "Website ${mode.title} selected — enable NetGate Firewall to apply"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
             com.aistudio.netgate.service.AppLogCollector.info(
                 tag = "DNS",
                 title = "Website Filter Mode: ${mode.title}",
@@ -2478,9 +2479,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             val result = repository.addWebsiteRule(rawDomain, isWhitelist)
             result.onSuccess { domain ->
                 val listName = if (isWhitelist) "Whitelist" else "Blocklist"
-                _snackbarMessages.trySend("Added $domain to $listName")
+                _snackbarMessages.tryEmit("Added $domain to $listName")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Enter a valid domain like example.com")
+                _snackbarMessages.tryEmit(err.message ?: "Enter a valid domain like example.com")
             }
         }
     }
@@ -2492,7 +2493,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to update website rule")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update website rule")
             }
         }
     }
@@ -2501,11 +2502,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteWebsiteRule(domain)
-                _snackbarMessages.trySend("Removed $domain")
+                _snackbarMessages.tryEmit("Removed $domain")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _snackbarMessages.trySend(e.message ?: "Unable to remove website rule")
+                _snackbarMessages.tryEmit(e.message ?: "Unable to remove website rule")
             }
         }
     }
@@ -2514,7 +2515,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.clearWebsiteRules(isWhitelist)
             val listName = if (isWhitelist) "Whitelist" else "Blocklist"
-            _snackbarMessages.trySend("Cleared all $listName domains")
+            _snackbarMessages.tryEmit("Cleared all $listName domains")
         }
     }
 
@@ -2527,7 +2528,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun clearWebsiteBypassApps() {
         viewModelScope.launch {
             preferences.clearWebsiteBypassPackages()
-            _snackbarMessages.trySend("Cleared selected allowed apps")
+            _snackbarMessages.tryEmit("Cleared selected allowed apps")
         }
     }
 
@@ -2540,7 +2541,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "System-wide Ad & Tracker Blocker active"
                 else -> "Ad Blocker enabled — activate Firewall to filter ads"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
             com.aistudio.netgate.service.AppLogCollector.info(
                 tag = "DNS",
                 title = "Ad & Tracker Blocker ${if (enabled) "enabled" else "disabled"}",
@@ -2562,9 +2563,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             val result = repository.syncEnabledAdFilterLists()
             isSyncingAdListsFlow.value = false
             result.onSuccess { totalDomains ->
-                _snackbarMessages.trySend("Synced ad filter lists (${formatCompactCount(totalDomains)} domains active)")
+                _snackbarMessages.tryEmit("Synced ad filter lists (${formatCompactCount(totalDomains)} domains active)")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to download ad filter lists")
+                _snackbarMessages.tryEmit(err.message ?: "Unable to download ad filter lists")
             }
         }
     }
@@ -2572,7 +2573,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setEssentialPassthroughEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setEssentialPassthroughEnabled(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Essential OS & push passthrough enabled" else "Essential passthrough disabled"
             )
         }
@@ -2582,7 +2583,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.setUseDohUpstream(enabled)
             val dnsName = uiState.value.preferences.selectedUpstreamDns.title
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Upstream DNS set to $dnsName DoH" else "Upstream DNS set to UDP/53"
             )
         }
@@ -2598,7 +2599,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "HTTPS Filtering Proxy active on 127.0.0.1:$port"
                 else -> "HTTPS Proxy enabled — activate NetGate Firewall to start listening"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
         }
     }
 
@@ -2606,14 +2607,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val valid = port.coerceIn(1024, 65535)
         viewModelScope.launch {
             preferences.setHttpsProxyPort(valid)
-            _snackbarMessages.trySend("HTTPS proxy port updated to $valid")
+            _snackbarMessages.tryEmit("HTTPS proxy port updated to $valid")
         }
     }
 
     fun setProxyStripTrackingParams(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setProxyStripTrackingParams(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "URL tracking parameter stripping enabled" else "URL tracking parameter stripping disabled"
             )
         }
@@ -2628,7 +2629,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "SafeSearch active for Google, Bing, DuckDuckGo & Brave"
                 else -> "SafeSearch enabled — activate NetGate Firewall to enforce"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
         }
     }
 
@@ -2641,7 +2642,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "YouTube Kids Safety set to ${mode.title}"
                 else -> "YouTube ${mode.title} selected — activate NetGate Firewall to apply"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
         }
     }
 
@@ -2654,27 +2655,27 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "YouTube Ad Blocker active"
                 else -> "YouTube Ad Blocker ready — activate NetGate Firewall to filter"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
         }
     }
 
     fun selectSniProxyPreset(preset: SniProxyPreset) {
         viewModelScope.launch {
             preferences.applySniProxyPreset(preset)
-            _snackbarMessages.trySend("SNI Proxy preset: ${preset.title}")
+            _snackbarMessages.tryEmit("SNI Proxy preset: ${preset.title}")
         }
     }
 
     fun saveCustomSniProxy(host: String, port: Int) {
         val cleanedHost = host.trim()
         if (cleanedHost.isEmpty()) {
-            _snackbarMessages.trySend("Enter a valid upstream proxy host or IP")
+            _snackbarMessages.tryEmit("Enter a valid upstream proxy host or IP")
             return
         }
         val validPort = port.coerceIn(1, 65535)
         viewModelScope.launch {
             preferences.setCustomSniProxy(cleanedHost, validPort)
-            _snackbarMessages.trySend("Saved custom upstream SNI proxy $cleanedHost:$validPort")
+            _snackbarMessages.tryEmit("Saved custom upstream SNI proxy $cleanedHost:$validPort")
         }
     }
 
@@ -2691,7 +2692,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 firewallOn -> "DPI Bypass Shield active (${mode.title})"
                 else -> "DPI ${mode.title} enabled — activate Firewall to apply"
             }
-            _snackbarMessages.trySend(msg)
+            _snackbarMessages.tryEmit(msg)
         }
     }
 
@@ -2699,7 +2700,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val valid = size.coerceIn(1, 32)
         viewModelScope.launch {
             preferences.setDpiFragmentChunkSize(valid)
-            _snackbarMessages.trySend("TLS fragment chunk size set to ${valid}B")
+            _snackbarMessages.tryEmit("TLS fragment chunk size set to ${valid}B")
         }
     }
 
@@ -2759,7 +2760,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setDpiIdleKeepAliveEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setDpiIdleKeepAliveEnabled(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Messaging idle keep-alive enabled (SO_KEEPALIVE)"
                 else "Messaging idle keep-alive disabled"
             )
@@ -2769,7 +2770,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setBlockQuicForDpiBypass(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setBlockQuicForDpiBypass(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "QUIC HTTP/3 downgrade active — forcing TCP TLS for DPI bypass"
                 else "QUIC HTTP/3 downgrade disabled"
             )
@@ -2779,7 +2780,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setAntiDnsPoisonEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setAntiDnsPoisonEnabled(enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Anti-DNS Poisoning Guard active"
                 else "Anti-DNS Poisoning Guard disabled"
             )
@@ -2789,20 +2790,20 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setDnsTransportMode(mode: DnsTransportMode) {
         viewModelScope.launch {
             preferences.setDnsTransportMode(mode)
-            _snackbarMessages.trySend("DNS transport set to ${mode.title}")
+            _snackbarMessages.tryEmit("DNS transport set to ${mode.title}")
         }
     }
 
     fun flushDnsAndAutopilotCache() {
         NetGateVpnService.flushDnsAndAutopilotCache(getApplication())
-        _snackbarMessages.trySend("Flushed DNS responses & reset Autopilot strategy cache")
+        _snackbarMessages.tryEmit("Flushed DNS responses & reset Autopilot strategy cache")
     }
 
     fun setDnsResponseCacheEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setDnsResponseCacheEnabled(enabled)
             DnsResponseCache.clear()
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "DNS response cache enabled (30s–10min TTL)"
                 else "DNS response cache disabled"
             )
@@ -2822,7 +2823,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     stream.write(payload.toByteArray(Charsets.UTF_8))
                 } ?: error("The selected file could not be opened for writing")
             }
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 result.fold(
                     onSuccess = { "Settings exported to the selected file" },
                     onFailure = { error -> error.message ?: "Settings export failed" }
@@ -2839,27 +2840,27 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 }
             }.getOrNull()
             if (raw.isNullOrBlank()) {
-                _snackbarMessages.trySend("The selected file could not be read")
+                _snackbarMessages.tryEmit("The selected file could not be read")
                 return@launch
             }
                         // Validate before anything is written: nothing changes until the user confirms.
             val policyCheck = SettingsImportValidator.validate(raw)
             if (policyCheck.isFailure) {
                 SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", "invalid payload")
-                _snackbarMessages.trySend(policyCheck.exceptionOrNull()?.message ?: "Settings import failed")
+                _snackbarMessages.tryEmit(policyCheck.exceptionOrNull()?.message ?: "Settings import failed")
                 return@launch
             }
             val decoded = SettingsTransferCodec.decode(raw)
             if (decoded.isFailure) {
                 SecurityEventLog.record("SETTINGS_IMPORT_REJECTED", "decode failed")
-                _snackbarMessages.trySend(
+                _snackbarMessages.tryEmit(
                     decoded.exceptionOrNull()?.message ?: "Settings import failed"
                 )
                 return@launch
             }
             pendingSettingsJson = raw
             _settingsImportPending.value = true
-            _snackbarMessages.trySend("Settings file validated — confirm to apply")
+            _snackbarMessages.tryEmit("Settings file validated — confirm to apply")
         }
     }
 
@@ -2876,12 +2877,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     pendingSettingsJson = null
                     _settingsImportPending.value = false
                     NetGateVpnService.flushDnsAndAutopilotCache(getApplication())
-                    _snackbarMessages.trySend(
+                    _snackbarMessages.tryEmit(
                         "Imported ${summary.appRules} app rules, ${summary.websiteRules} website rules and ${summary.adFilterLists} filter lists — filtering reloaded"
                     )
                 }
                 .onFailure { error ->
-                    _snackbarMessages.trySend(error.message ?: "Settings import failed")
+                    _snackbarMessages.tryEmit(error.message ?: "Settings import failed")
                 }
         }
     }
@@ -2895,9 +2896,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val res = repository.addCustomAdFilterList(title, sourceUrl, category)
             res.onSuccess { item ->
-                _snackbarMessages.trySend("Added filter list \"${item.title}\" — tap Sync to download")
+                _snackbarMessages.tryEmit("Added filter list \"${item.title}\" — tap Sync to download")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to add custom filter list")
+                _snackbarMessages.tryEmit(err.message ?: "Unable to add custom filter list")
             }
         }
     }
@@ -2905,20 +2906,20 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun deleteCustomAdFilterList(id: String) {
         viewModelScope.launch {
             repository.deleteCustomAdFilterList(id)
-            _snackbarMessages.trySend("Removed custom filter list")
+            _snackbarMessages.tryEmit("Removed custom filter list")
         }
     }
 
     fun clearDnsLogs() {
         NetGateVpnService.clearRecentDnsLogs()
         AdBlockAnalyticsHub.clear()
-        _snackbarMessages.trySend("Cleared Filter Log & analytics")
+        _snackbarMessages.tryEmit("Cleared Filter Log & analytics")
     }
 
     fun applySmartProtectionProfile(profile: SmartProtectionProfile) {
         viewModelScope.launch {
             repository.applySmartProtectionProfile(profile)
-            _snackbarMessages.trySend("Smart Protection profile: ${profile.title}")
+            _snackbarMessages.tryEmit("Smart Protection profile: ${profile.title}")
         }
     }
 
@@ -2931,9 +2932,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 expiresAtMillis = expiresAt
             )
             result.onSuccess { domain ->
-                _snackbarMessages.trySend("Temporarily allowed $domain (${duration.label})")
+                _snackbarMessages.tryEmit("Temporarily allowed $domain (${duration.label})")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Enter a valid domain like example.com")
+                _snackbarMessages.tryEmit(err.message ?: "Enter a valid domain like example.com")
             }
         }
     }
@@ -2946,9 +2947,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 expiresAtMillis = 0L
             )
             result.onSuccess { domain ->
-                _snackbarMessages.trySend("Permanently allowed $domain")
+                _snackbarMessages.tryEmit("Permanently allowed $domain")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Enter a valid domain like example.com")
+                _snackbarMessages.tryEmit(err.message ?: "Enter a valid domain like example.com")
             }
         }
     }
@@ -2964,9 +2965,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 if (uiState.value.preferences.websiteFilterMode == WebsiteFilterMode.OFF) {
                     preferences.setWebsiteFilterMode(WebsiteFilterMode.BLOCKLIST)
                 }
-                _snackbarMessages.trySend("Permanently blocked $domain")
+                _snackbarMessages.tryEmit("Permanently blocked $domain")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Enter a valid domain like example.com")
+                _snackbarMessages.tryEmit(err.message ?: "Enter a valid domain like example.com")
             }
         }
     }
@@ -2979,9 +2980,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 expiresAtMillis = 0L
             )
             res.onSuccess { normalized ->
-                _snackbarMessages.trySend("Reported false positive & allowed $normalized")
+                _snackbarMessages.tryEmit("Reported false positive & allowed $normalized")
             }.onFailure {
-                _snackbarMessages.trySend("Recorded false positive feedback for $domain")
+                _snackbarMessages.tryEmit("Recorded false positive feedback for $domain")
             }
         }
     }
@@ -2990,9 +2991,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val result = repository.importWebsiteRules(rawText, defaultIsWhitelist)
             result.onSuccess { count ->
-                _snackbarMessages.trySend("Imported $count domain rule${if (count == 1) "" else "s"}")
+                _snackbarMessages.tryEmit("Imported $count domain rule${if (count == 1) "" else "s"}")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Failed to import rules")
+                _snackbarMessages.tryEmit(err.message ?: "Failed to import rules")
             }
         }
     }
@@ -3005,15 +3006,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val result = repository.restoreAdBlockBackupJson(rawJson)
             result.onSuccess { count ->
-                _snackbarMessages.trySend("Restored backup ($count rules + filter profile)")
+                _snackbarMessages.tryEmit("Restored backup ($count rules + filter profile)")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Invalid AdBlock backup file")
+                _snackbarMessages.tryEmit(err.message ?: "Invalid AdBlock backup file")
             }
         }
     }
 
     fun notifyFilterLogAction(message: String) {
-        _snackbarMessages.trySend(message)
+        _snackbarMessages.tryEmit(message)
     }
 
     fun setStatusBarSpeedEnabled(enabled: Boolean) {
@@ -3021,10 +3022,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             preferences.setStatusBarSpeedEnabled(enabled)
             if (enabled) {
                 NetworkMonitorService.start(getApplication())
-                _snackbarMessages.trySend("Status bar live speed icon enabled")
+                _snackbarMessages.tryEmit("Status bar live speed icon enabled")
             } else {
                 NetworkMonitorService.stop(getApplication())
-                _snackbarMessages.trySend("Status bar live speed icon turned off")
+                _snackbarMessages.tryEmit("Status bar live speed icon turned off")
             }
         }
     }
@@ -3032,12 +3033,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun onStatusBarSpeedPermissionDenied() {
         viewModelScope.launch {
             preferences.setStatusBarSpeedEnabled(false)
-            _snackbarMessages.trySend("Notification permission is required to show speed in the status bar")
+            _snackbarMessages.tryEmit("Notification permission is required to show speed in the status bar")
         }
     }
 
     fun onFirewallNotificationPermissionDenied() {
-        _snackbarMessages.trySend(
+        _snackbarMessages.tryEmit(
             "Notification permission denied: firewall notification visibility and foreground-service notice may be limited"
         )
     }
@@ -3045,7 +3046,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setStatusBarSpeedStyle(style: StatusBarSpeedStyle) {
         viewModelScope.launch {
             preferences.setStatusBarSpeedStyle(style)
-            _snackbarMessages.trySend("Status bar style: ${style.title}")
+            _snackbarMessages.tryEmit("Status bar style: ${style.title}")
         }
     }
 
@@ -3069,14 +3070,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun resetLiveSessionStats() {
         SystemNetworkMonitor.resetSession(getApplication())
-        _snackbarMessages.trySend("Reset live session speed & byte counters")
+        _snackbarMessages.tryEmit("Reset live session speed & byte counters")
     }
 
     fun setExcludeFromRecents(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setExcludeFromRecents(enabled)
             BackgroundPowerHelper.applyExcludeFromRecents(getApplication(), enabled)
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "NetGate hidden from Recent Apps"
                 else "NetGate visible in Recent Apps"
             )
@@ -3090,13 +3091,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 HotspotProxyService.start(getApplication())
                 val prefs = uiState.value.preferences.copy(hotspotProxyEnabled = true)
                 HotspotProxyManager.startOrUpdate(getApplication(), prefs)
-                _snackbarMessages.trySend(
+                _snackbarMessages.tryEmit(
                     "Hotspot Proxy started on port ${prefs.hotspotProxyPort}"
                 )
             } else {
                 HotspotProxyService.stop(getApplication())
                 HotspotProxyManager.stop(getApplication())
-                _snackbarMessages.trySend("Hotspot Proxy stopped")
+                _snackbarMessages.tryEmit("Hotspot Proxy stopped")
             }
         }
     }
@@ -3104,12 +3105,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun setHotspotProxyPort(port: Int) {
         val valid = port.coerceIn(1024, 65535)
         if (valid == uiState.value.preferences.httpsProxyPort && uiState.value.preferences.isHttpsProxyEnabled) {
-            _snackbarMessages.trySend("Port $valid is used by local SNI proxy — pick another (e.g. 8890)")
+            _snackbarMessages.tryEmit("Port $valid is used by local SNI proxy — pick another (e.g. 8890)")
             return
         }
         viewModelScope.launch {
             preferences.setHotspotProxyPort(valid)
-            _snackbarMessages.trySend("Hotspot proxy port set to $valid")
+            _snackbarMessages.tryEmit("Hotspot proxy port set to $valid")
         }
     }
 
@@ -3154,7 +3155,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 triggerReasonTitle = if (blocked) "Global Wi-Fi Lock Active" else null,
                 triggerReasonBody = if (blocked) "All app Wi-Fi traffic is paused by NetGate." else null
             )
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (blocked) "Wi-Fi traffic locked across all apps"
                 else "Wi-Fi traffic restored"
             )
@@ -3165,14 +3166,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val validMin = minutes.coerceIn(1, 720)
             WifiAutomationManager.scheduleWifiTimer(getApplication(), validMin)
-            _snackbarMessages.trySend("Wi-Fi traffic will auto-lock in $validMin min")
+            _snackbarMessages.tryEmit("Wi-Fi traffic will auto-lock in $validMin min")
         }
     }
 
     fun cancelGlobalWifiTimer() {
         viewModelScope.launch {
             WifiAutomationManager.cancelWifiTimer(getApplication())
-            _snackbarMessages.trySend("Cancelled Wi-Fi countdown timer")
+            _snackbarMessages.tryEmit("Cancelled Wi-Fi countdown timer")
         }
     }
 
@@ -3182,7 +3183,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             if (!enabled) {
                 WifiAutomationManager.resetIdleProgress()
             }
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Auto-lock Wi-Fi when idle enabled"
                 else "Auto-lock Wi-Fi when idle turned off"
             )
@@ -3198,7 +3199,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 app,
                 WifiAutomationManager.currentNetworkType(app)
             )
-            _snackbarMessages.trySend(
+            _snackbarMessages.tryEmit(
                 if (enabled) "Wi-Fi automation enabled — app Wi-Fi traffic pauses on Wi-Fi networks"
                 else "Wi-Fi automation turned off"
             )
@@ -3267,11 +3268,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             res.onSuccess { profile ->
                 repository.saveVpnGuardProfile(profile)
                 selectedVpnGuardProfileIdFlow.value = profile.id
-                _snackbarMessages.trySend(
+                _snackbarMessages.tryEmit(
                     "Imported ${profile.protocol.label} profile ${profile.name} (${profile.routingMode.title})"
                 )
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Invalid WireGuard .conf or OpenVPN .ovpn file")
+                _snackbarMessages.tryEmit(err.message ?: "Invalid WireGuard .conf or OpenVPN .ovpn file")
             }
         }
     }
@@ -3310,7 +3311,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }
             repository.saveVpnGuardProfile(profile)
             selectedVpnGuardProfileIdFlow.value = profile.id
-            _snackbarMessages.trySend("Saved ${profile.name} to WireGuard & OpenVPN profiles")
+            _snackbarMessages.tryEmit("Saved ${profile.name} to WireGuard & OpenVPN profiles")
         }
     }
 
@@ -3346,12 +3347,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 if (autoConnect) {
                     connectVpnGuardProfile(profile)
                 } else {
-                    _snackbarMessages.trySend("Generated Cloudflare WARP WireGuard .conf — ready to Connect or Download")
+                    _snackbarMessages.tryEmit("Generated Cloudflare WARP WireGuard .conf — ready to Connect or Download")
                 }
             }.onFailure { err ->
                 val message = err.message ?: "Unable to generate WARP config right now"
                 warpErrorFlow.value = message
-                _snackbarMessages.trySend(message)
+                _snackbarMessages.tryEmit(message)
             }
         }
     }
@@ -3369,7 +3370,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }.onFailure { err ->
                 val message = err.message ?: "Unable to auto-fetch RiseupVPN profiles right now"
                 riseupFetchErrorFlow.value = message
-                _snackbarMessages.trySend(message)
+                _snackbarMessages.tryEmit(message)
             }
         }
     }
@@ -3390,7 +3391,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }.onFailure { err ->
                 val message = err.message ?: "Unable to auto-fetch Proton Free .ovpn configs right now"
                 protonFetchErrorFlow.value = message
-                _snackbarMessages.trySend(message)
+                _snackbarMessages.tryEmit(message)
             }
         }
     }
@@ -3408,7 +3409,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }.onFailure { err ->
                 val message = err.message ?: "Unable to auto-fetch public .ovpn configs right now"
                 communityOvpnFetchErrorFlow.value = message
-                _snackbarMessages.trySend(message)
+                _snackbarMessages.tryEmit(message)
             }
         }
     }
@@ -3435,7 +3436,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (selectedVpnGuardProfileIdFlow.value == null) {
             selectedVpnGuardProfileIdFlow.value = fetched.first().id
         }
-        _snackbarMessages.trySend(
+        _snackbarMessages.tryEmit(
             "Fetched ${fetched.size} $providerLabel profile${if (fetched.size == 1) "" else "s"} — check Quick Connect"
         )
     }
@@ -3451,9 +3452,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             parsed.onSuccess { profile ->
                 repository.saveVpnGuardProfile(profile)
                 selectedVpnGuardProfileIdFlow.value = profile.id
-                _snackbarMessages.trySend("Created new keypair profile (PubKey: ${pubKey.take(10)}…)")
+                _snackbarMessages.tryEmit("Created new keypair profile (PubKey: ${pubKey.take(10)}…)")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Failed to create WireGuard template")
+                _snackbarMessages.tryEmit(err.message ?: "Failed to create WireGuard template")
             }
         }
     }
@@ -3465,7 +3466,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             if (routingMode != VpnGuardRoutingMode.WHOLE_SYSTEM && targetPackages.isEmpty()) {
-                _snackbarMessages.trySend("Pick at least one app for ${routingMode.title}")
+                _snackbarMessages.tryEmit("Pick at least one app for ${routingMode.title}")
                 return@launch
             }
             repository.updateVpnGuardRouting(profileId, routingMode, targetPackages)
@@ -3474,9 +3475,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             val runtime = VpnGuardManager.runtimeState.value
             if (updated != null && runtime.activeProfileId == profileId && runtime.isConnectedOrConnecting) {
                 VpnGuardManager.connect(getApplication(), updated)
-                _snackbarMessages.trySend("Reconnected VPN Guard with ${routingMode.title}")
+                _snackbarMessages.tryEmit("Reconnected VPN Guard with ${routingMode.title}")
             } else {
-                _snackbarMessages.trySend("Routing updated to ${routingMode.title}")
+                _snackbarMessages.tryEmit("Routing updated to ${routingMode.title}")
             }
         }
     }
@@ -3489,9 +3490,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val ok = repository.updateVpnGuardProfileCredentials(profileId, username, password)
             if (ok) {
-                _snackbarMessages.trySend("Credentials updated")
+                _snackbarMessages.tryEmit("Credentials updated")
             } else {
-                _snackbarMessages.trySend("Profile not found")
+                _snackbarMessages.tryEmit("Profile not found")
             }
         }
     }
@@ -3500,9 +3501,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val ok = repository.updateVpnGuardProfileRawConfig(profileId, rawConfig)
             if (ok) {
-                _snackbarMessages.trySend("Profile configuration updated")
+                _snackbarMessages.tryEmit("Profile configuration updated")
             } else {
-                _snackbarMessages.trySend("Profile not found")
+                _snackbarMessages.tryEmit("Profile not found")
             }
         }
     }
@@ -3528,14 +3529,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 VpnGuardManager.disconnect(getApplication(), restoreFirewallIfPaused = false)
             }
             repository.deleteVpnGuardProfile(profileId)
-            _snackbarMessages.trySend("Removed VPN Guard profile")
+            _snackbarMessages.tryEmit("Removed VPN Guard profile")
         }
     }
 
     fun connectVpnGuardProfile(profile: VpnGuardProfile) {
         viewModelScope.launch {
             if (profile.routingMode != VpnGuardRoutingMode.WHOLE_SYSTEM && profile.targetPackages.isEmpty()) {
-                _snackbarMessages.trySend("Select at least 1 app before connecting in ${profile.routingMode.title} mode")
+                _snackbarMessages.tryEmit("Select at least 1 app before connecting in ${profile.routingMode.title} mode")
                 return@launch
             }
             val wasFirewallEnabled = uiState.value.preferences.isFirewallEnabled
@@ -3547,13 +3548,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     VpnGuardRoutingMode.SELECTED_APPS -> "${profile.targetPackages.size} selected app(s)"
                     VpnGuardRoutingMode.EXCLUDE_APPS -> "All except ${profile.targetPackages.size} app(s)"
                 }
-                _snackbarMessages.trySend("VPN Guard connected (${profile.name} • $scopeMsg)")
+                _snackbarMessages.tryEmit("VPN Guard connected (${profile.name} • $scopeMsg)")
             }.onFailure { err ->
                 if (wasFirewallEnabled && android.net.VpnService.prepare(getApplication()) == null) {
                     preferences.setFirewallEnabled(true)
                     NetGateVpnService.startOrReload(getApplication())
                 }
-                _snackbarMessages.trySend(err.message ?: "VPN Guard connection failed")
+                _snackbarMessages.tryEmit(err.message ?: "VPN Guard connection failed")
             }
         }
     }
@@ -3565,10 +3566,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             VpnGuardManager.disconnect(getApplication(), restoreFirewallIfPaused = shouldRestore)
             if (shouldRestore) {
                 preferences.setFirewallEnabled(true)
-                _snackbarMessages.trySend("VPN Guard disconnected — NetGate Firewall restored")
+                _snackbarMessages.tryEmit("VPN Guard disconnected — NetGate Firewall restored")
             } else {
                 preferences.setFirewallEnabled(false)
-                _snackbarMessages.trySend("VPN Guard disconnected")
+                _snackbarMessages.tryEmit("VPN Guard disconnected")
             }
         }
     }
@@ -3597,7 +3598,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                         selectedVpnGuardProfilePrefs.edit().putString("selected_profile_id", migrated).apply()
                     }
                 }
-                _snackbarMessages.trySend("Loaded ${servers.size} live VPNGate servers")
+                _snackbarMessages.tryEmit("Loaded ${servers.size} live VPNGate servers")
             }.onFailure { err ->
                 vpnGateErrorFlow.value = err.message ?: "Failed to fetch live VPNGate servers"
             }
@@ -3627,7 +3628,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             res.onSuccess { servers ->
                 riseupServersFlow.value = servers
                 riseupLastFetchedAtFlow.value = System.currentTimeMillis()
-                _snackbarMessages.trySend("Loaded ${servers.size} live RiseupVPN gateways")
+                _snackbarMessages.tryEmit("Loaded ${servers.size} live RiseupVPN gateways")
             }.onFailure { err ->
                 riseupErrorFlow.value = err.message ?: "Failed to fetch live RiseupVPN gateways"
             }
@@ -3665,7 +3666,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             res.onSuccess { servers ->
                 publicOpenVpnServersFlow.value = servers
                 publicOpenVpnLastFetchedAtFlow.value = System.currentTimeMillis()
-                _snackbarMessages.trySend("Loaded ${servers.size} live Public OpenVPN servers")
+                _snackbarMessages.tryEmit("Loaded ${servers.size} live Public OpenVPN servers")
             }.onFailure { err ->
                 publicOpenVpnErrorFlow.value = err.message ?: "Failed to fetch live Public OpenVPN servers"
             }
@@ -3701,7 +3702,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 selectedVpnGuardProfileIdFlow.value = profile.id
                 connectVpnGuardProfile(profile)
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to parse ${server.title}")
+                _snackbarMessages.tryEmit(err.message ?: "Unable to parse ${server.title}")
             }
         }
     }
@@ -3717,9 +3718,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             converter(server, routingMode, targetPackages).onSuccess { profile ->
                 repository.saveVpnGuardProfile(profile)
                 selectedVpnGuardProfileIdFlow.value = profile.id
-                _snackbarMessages.trySend("Saved ${profile.name} to WireGuard & OpenVPN profiles")
+                _snackbarMessages.tryEmit("Saved ${profile.name} to WireGuard & OpenVPN profiles")
             }.onFailure { err ->
-                _snackbarMessages.trySend(err.message ?: "Unable to save ${server.title}")
+                _snackbarMessages.tryEmit(err.message ?: "Unable to save ${server.title}")
             }
         }
     }
@@ -3736,7 +3737,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun notifyVpnGuardMessage(message: String) {
-        _snackbarMessages.trySend(message)
+        _snackbarMessages.tryEmit(message)
     }
 
     private fun formatCompactCount(count: Int): String {
