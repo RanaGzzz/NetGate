@@ -21,8 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,9 +43,6 @@ import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.NetworkStatsTabContent
-import com.aistudio.netgate.health.HealthCheckCollector
-import com.aistudio.netgate.health.HealthReport
-import com.aistudio.netgate.health.HealthSummaryHolder
 import com.aistudio.netgate.ui.components.ServicesTabContent
 import com.aistudio.netgate.ui.components.ThermalsTabContent
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
@@ -91,48 +86,6 @@ fun SystemPerformanceContent(
     val serviceEvents by ServiceEventLog.events.collectAsStateWithLifecycle()
     val portraitBottomPadding = rememberBottomNavClearancePadding(extraPadding = 16.dp)
     var selectedTab by rememberSaveable { mutableStateOf(SystemPerfTab.ALL_VITALS) }
-    var healthRecheckTick by remember { mutableIntStateOf(0) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        healthRecheckTick++
-    }
-    val healthVpn = uiState.vpnRuntimeState
-    val healthGuard = uiState.vpnGuardState.runtimeState
-    val healthHotspot = uiState.hotspotProxyState
-    val healthPrefs = uiState.preferences
-    val dnsObserved = healthVpn.allowedDnsQueriesCount + healthVpn.blockedDnsQueriesCount > 0L
-    val healthReport by produceState<HealthReport?>(
-        initialValue = null,
-        healthRecheckTick,
-        healthVpn.isServiceRunning,
-        healthVpn.isTunnelActive,
-        healthVpn.tunnelError,
-        healthVpn.loadedAdDomainsCount,
-        healthVpn.isHttpsProxyActive,
-        dnsObserved,
-        healthGuard.connectionState,
-        healthGuard.pausedLocalFirewallForVpn,
-        healthGuard.errorMessage,
-        healthHotspot.isProxyRunning,
-        healthHotspot.errorMessage,
-        healthPrefs.isFirewallEnabled,
-        healthPrefs.websiteFilterMode,
-        healthPrefs.isAdBlockerEnabled,
-        healthPrefs.useDohUpstream,
-        healthPrefs.dpiBypassMode,
-        healthPrefs.hotspotProxyEnabled,
-        healthPrefs.globalWifiTimerExpiresAtMillis,
-        healthPrefs.globalWifiBlocked,
-        healthPrefs.wifiProfileLockSsid,
-        healthPrefs.wifiProfiles,
-        healthPrefs.autoBlockWifiOnWifiEnabled,
-        healthPrefs.wifiAutomationLockActive,
-        healthPrefs.isDeepMonitorEnabled,
-        advancedPreferences.killSwitchEnabled,
-        advancedPreferences.killSwitchEngaged
-    ) {
-        value = HealthCheckCollector(context).collect(uiState, advancedPreferences)
-    }
-    androidx.compose.runtime.LaunchedEffect(healthReport) { HealthSummaryHolder.update(healthReport) }
 
     DisposableEffect(monitor) {
         monitor.start()
@@ -241,8 +194,6 @@ fun SystemPerformanceContent(
 
                                 SystemPerfTab.SERVICES -> ServicesTabContent(
                                     uiState = uiState,
-                                    healthReport = healthReport,
-                                    onHealthRecheck = { healthRecheckTick++ },
                                     onRequestEnableFirewall = onRequestEnableFirewall,
                                     onDisableFirewall = onDisableFirewall,
                                     onOpenDnsProtection = onOpenDnsProtection,

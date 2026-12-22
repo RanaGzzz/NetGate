@@ -485,7 +485,7 @@ internal fun PacUrlCopyRow(
 internal fun copyPacUrl(context: Context, pacUrl: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("NetGate Hotspot PAC URL", pacUrl))
-    Toast.makeText(context, "Copied PAC URL", Toast.LENGTH_SHORT).show()
+    com.aistudio.netgate.service.NotificationCenter.recordMessage("Copied PAC URL", context)
 }
 
 private fun generateQrBitmap(content: String): Bitmap? = runCatching {

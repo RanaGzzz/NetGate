@@ -84,6 +84,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -381,7 +383,9 @@ class NetGateVpnService : VpnService() {
     @Volatile private var stoppingState = false
     @Volatile private var stoppingGeneration = 0
     private val stopping: Boolean
-        get() = stoppingState && stoppingGeneration == startGeneration.get()
+        get() = synchronized(lifecycleLock) {
+            stoppingState && stoppingGeneration == startGeneration.get()
+        }
 
     /**
      * Monotonic id of the newest start request delivered to this instance.
@@ -401,6 +405,62 @@ class NetGateVpnService : VpnService() {
      * instance that has since received a newer start.
      */
     private val currentStartId = AtomicInteger(0)
+
+    /**
+     * Guards generation reads, pending registration counts and stopping-state ownership transitions.
+     * It is never held across suspension points or tunnel work.
+     *
+     * Lock order: tunnelMutex -> lifecycleLock (teardown checks), firewallEnabledMutex ->
+     * lifecycleLock (registration and persistence checks), lifecycleLock -> policyLock
+     * (successful finalization). No path acquires these in reverse, and no JVM monitor is held
+     * across suspension. firewallEnabledMutex is a coroutine Mutex; its holder can suspend on a
+     * DataStore write, but the main thread never waits for it.
+     */
+    private val lifecycleLock = Any()
+
+    /**
+     * Serializes persisted firewall-enabled writes and generation registration. A generation is
+     * registered only while this mutex is held, so a newer start cannot be registered until any
+     * older in-flight DataStore write has finished. Persisted writes run off the main thread.
+     */
+    private val firewallEnabledMutex = Mutex()
+
+    /**
+     * Explicit FIFO queue for command generation registration. The single consumer below registers
+     * commands in send order. It is never held across branch work: each command's tunnel, teardown,
+     * or persistence work runs on [serviceScope] after registration.
+     */
+    private val generationRegistrationQueue = Channel<GenerationRegistrationRequest>(Channel.UNLIMITED)
+    private var generationRegistrationWorker: Job? = null
+
+    /**
+     * Number of commands whose generation has been reserved by [beginGenerationRegistration] but not
+     * yet registered. While this is above zero, an older teardown or finalization must not run.
+     */
+    private val pendingGenerationRegistrations = AtomicInteger(0)
+
+    /** Test-only gates; null in production. */
+    internal var stopTeardownGate: (suspend () -> Unit)? = null
+    internal var stopFinalizeGate: (() -> Unit)? = null
+    internal var stopBeforeTunnelMutexObserver: ((generation: Int) -> Unit)? = null
+    internal var stopTeardownObserver: ((generation: Int) -> Unit)? = null
+    internal var firewallPersistenceAttemptGate: (suspend (generation: Int, enabled: Boolean) -> Unit)? = null
+    internal var firewallPersistenceCommitGate: (suspend (generation: Int, enabled: Boolean) -> Unit)? = null
+    internal var firewallPersistenceObserver: ((generation: Int, enabled: Boolean, committed: Boolean) -> Unit)? = null
+    internal var generationRegistrationAttemptObserver: (() -> Unit)? = null
+    internal var generationRegistrationObserver: ((generation: Int) -> Unit)? = null
+
+    /** Test-only snapshots for waiting on the serialized generation registration. */
+    internal val currentStartGeneration: Int
+        get() = startGeneration.get()
+    internal val pendingStartGenerationRegistrations: Int
+        get() = pendingGenerationRegistrations.get()
+    internal val isStopping: Boolean
+        get() = stopping
+    internal val stoppingOwnerGeneration: Int
+        get() = synchronized(lifecycleLock) {
+            if (stoppingState) stoppingGeneration else 0
+        }
 
     /**
      * In-memory acknowledgement that durable recovery blocking has been observed by this service
@@ -552,6 +612,7 @@ class NetGateVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         AppLogCollector.onServiceStarted("NetGateVpnService")
+        startGenerationRegistrationWorker()
         preferences = FirewallPreferences(applicationContext)
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         createNotificationChannel()
@@ -572,154 +633,288 @@ class NetGateVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Every delivery is a new start request. Bump the generation before anything else so a
-        // teardown already running for an earlier stop request can see that it was superseded.
-        val generation = startGeneration.incrementAndGet()
-        currentStartId.set(startId)
-        // The self-test holds SettingsWriteLock and manages the firewall state itself; its
-        // commands must not write preferences from a different coroutine and block on that lock.
-        val selfTestRestart = intent?.getBooleanExtra(EXTRA_SELF_TEST_RESTART, false) == true
+        // Reserve a registration slot before promoting so a newer command invalidates any old
+        // teardown immediately. The generation itself is registered under firewallEnabledMutex in
+        // delivery order on serviceScope, so onStartCommand never waits for a DataStore write.
+        beginGenerationRegistration(startId)
+        var registrationQueued = false
+        var result = START_NOT_STICKY
+        try {
+            // The self-test holds SettingsWriteLock and manages the firewall state itself; its
+            // commands must not write preferences from a different coroutine and block on that lock.
+            val selfTestRestart = intent?.getBooleanExtra(EXTRA_SELF_TEST_RESTART, false) == true
 
-        // Answer the start request first: consent checks, the VPN slot claim, rule observers and
-        // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
-        // which can be delivered while a foreground-service start is pending and must never return
-        // without a startForeground() call.
-        promoteToForeground()
+            // Answer the start request first: consent checks, the VPN slot claim, rule observers and
+            // tunnel setup all run after this. Promoting here also covers the stop and reload commands,
+            // which can be delivered while a foreground-service start is pending and must never return
+            // without a startForeground() call.
+            promoteToForeground()
 
-        when (intent?.action) {
-            ACTION_STOP -> {
-                val preserveFirewallEnabled = intent?.getBooleanExtra(EXTRA_PRESERVE_FIREWALL_ENABLED, false) == true
-                AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
-                serviceScope.launch {
-                    if (startGeneration.get() != generation) return@launch
-                    if (!selfTestRestart && !preserveFirewallEnabled) preferences.setFirewallEnabled(false)
-                    stopFirewall(generation)
-                }
-                return START_NOT_STICKY
-            }
-            ACTION_RELOAD_RULES -> {
-                if (prepare(this) != null) {
-                    AppLogCollector.warn("Service", "Firewall reload aborted", "Missing VpnService consent")
-                    serviceScope.launch {
-                        if (startGeneration.get() != generation) return@launch
-                        preferences.setFirewallEnabled(false)
+            result = when (intent?.action) {
+                ACTION_STOP -> {
+                    val preserveFirewallEnabled = intent?.getBooleanExtra(EXTRA_PRESERVE_FIREWALL_ENABLED, false) == true
+                    AppLogCollector.info("Service", "Firewall VPN service stopping", "Received ACTION_STOP command")
+                    registrationQueued = launchAfterGenerationRegistration { generation ->
+                        if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                        if (!selfTestRestart && !preserveFirewallEnabled &&
+                            !setFirewallEnabledForGeneration(generation, false)
+                        ) return@launchAfterGenerationRegistration
                         stopFirewall(generation)
                     }
-                    return START_NOT_STICKY
+                    START_NOT_STICKY
                 }
-                // Android allows a single VpnService per profile: if the VPN Guard tunnel owns the
-                // slot (or a transition is in flight) this service must not establish a second one.
-                if (!VpnSessionCoordinator.instance.claimLocalFirewall()) {
-                    AppLogCollector.warn("Service", "Firewall reload skipped", "VPN Guard currently holds the system VPN slot")
-                    serviceScope.launch {
-                        if (startGeneration.get() != generation) return@launch
-                        preferences.setFirewallEnabled(false)
-                        stopFirewall(generation)
-                    }
-                    return START_NOT_STICKY
-                }
-                AppLogCollector.info("Service", "Reloading firewall rules", "Rebuilding NetGate VPN tunnel")
-                serviceScope.launch(Dispatchers.IO) {
-                    if (startGeneration.get() != generation) return@launch
-                    val store = RecoveryBlockStore.getInstance(applicationContext)
-                    if (store.isBlocked() || recoveryBlockAcknowledged) {
-                        deferTunnelRequest("Reload requested while a recovery block is active")
-                        return@launch
-                    }
-                    refreshKillSwitchLockdown()
-                    rebuildTunnel(forceRebuild = true, expectedGeneration = generation)
-                }
-                return START_STICKY
-            }
-            ACTION_RECOVER_SETTINGS -> {
-                promoteToForeground()
-                val requestIdString = intent?.getStringExtra(EXTRA_RECOVERY_REQUEST_ID)
-                val requestId = runCatching { java.util.UUID.fromString(requestIdString) }.getOrNull()
-                AppLogCollector.info("Service", "Recovery rebuild requested", "Authorized recovery command received")
-                serviceScope.launch(Dispatchers.IO) {
-                    val lookup = RecoveryServiceBridge.lookup(requestId)
-                    if (lookup == null) {
-                        RecoveryServiceBridge.complete(
-                            requestId ?: java.util.UUID.randomUUID(),
-                            Result.failure(IllegalStateException("Unknown recovery request"))
-                        )
-                        return@launch
-                    }
-                    val (authorization, deferred) = lookup
-                    var result: Result<Unit>? = null
-                    try {
-                        registerRecoveryAuthorization(authorization)
-                        result = runAuthorizedRecoveryRebuild(authorization)
-                    } catch (throwable: Throwable) {
-                        result = Result.failure(throwable)
-                    } finally {
-                        withContext(NonCancellable) {
-                            clearPendingRecoveryAuthorization(authorization)
+                ACTION_RELOAD_RULES -> {
+                    if (prepare(this) != null) {
+                        AppLogCollector.warn("Service", "Firewall reload aborted", "Missing VpnService consent")
+                        registrationQueued = launchAfterGenerationRegistration { generation ->
+                            if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                            if (!setFirewallEnabledForGeneration(generation, false)) return@launchAfterGenerationRegistration
+                            stopFirewall(generation)
                         }
-                        RecoveryServiceBridge.complete(
-                            authorization.requestId,
-                            result ?: Result.failure(IllegalStateException("Recovery did not complete"))
-                        )
+                        START_NOT_STICKY
+                    } else if (!VpnSessionCoordinator.instance.claimLocalFirewall()) {
+                        // Android allows a single VpnService per profile: if the VPN Guard tunnel owns the
+                        // slot (or a transition is in flight) this service must not establish a second one.
+                        AppLogCollector.warn("Service", "Firewall reload skipped", "VPN Guard currently holds the system VPN slot")
+                        registrationQueued = launchAfterGenerationRegistration { generation ->
+                            if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                            if (!setFirewallEnabledForGeneration(generation, false)) return@launchAfterGenerationRegistration
+                            stopFirewall(generation)
+                        }
+                        START_NOT_STICKY
+                    } else {
+                        AppLogCollector.info("Service", "Reloading firewall rules", "Rebuilding NetGate VPN tunnel")
+                        registrationQueued = launchAfterGenerationRegistration(Dispatchers.IO) { generation ->
+                            if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                            val store = RecoveryBlockStore.getInstance(applicationContext)
+                            if (store.isBlocked() || recoveryBlockAcknowledged) {
+                                deferTunnelRequest("Reload requested while a recovery block is active")
+                                return@launchAfterGenerationRegistration
+                            }
+                            refreshKillSwitchLockdown()
+                            rebuildTunnel(forceRebuild = true, expectedGeneration = generation)
+                        }
+                        START_STICKY
                     }
                 }
-                return START_STICKY
+                ACTION_RECOVER_SETTINGS -> {
+                    promoteToForeground()
+                    val requestIdString = intent?.getStringExtra(EXTRA_RECOVERY_REQUEST_ID)
+                    val requestId = runCatching { java.util.UUID.fromString(requestIdString) }.getOrNull()
+                    AppLogCollector.info("Service", "Recovery rebuild requested", "Authorized recovery command received")
+                    registrationQueued = launchAfterGenerationRegistration(Dispatchers.IO) { generation ->
+                        val lookup = RecoveryServiceBridge.lookup(requestId)
+                        if (lookup == null) {
+                            RecoveryServiceBridge.complete(
+                                requestId ?: java.util.UUID.randomUUID(),
+                                Result.failure(IllegalStateException("Unknown recovery request"))
+                            )
+                            return@launchAfterGenerationRegistration
+                        }
+                        val (authorization, deferred) = lookup
+                        var result: Result<Unit>? = null
+                        try {
+                            registerRecoveryAuthorization(authorization)
+                            result = runAuthorizedRecoveryRebuild(authorization)
+                        } catch (throwable: Throwable) {
+                            result = Result.failure(throwable)
+                        } finally {
+                            withContext(NonCancellable) {
+                                clearPendingRecoveryAuthorization(authorization)
+                            }
+                            RecoveryServiceBridge.complete(
+                                authorization.requestId,
+                                result ?: Result.failure(IllegalStateException("Recovery did not complete"))
+                            )
+                        }
+                    }
+                    START_STICKY
+                }
+                else -> {
+                    // A fresh start clears stale DPI telemetry and then enables recording for the last
+                    // known mode. Sharing policyLock with the preference observer keeps a stale OFF
+                    // read from disabling telemetry after a newer ON transition. The observer updates
+                    // the mode again as soon as fresh preferences arrive.
+                    synchronized(policyLock) {
+                        DpiTelemetry.onServiceStarted(latestDpiBypassMode)
+                    }
+                    if (prepare(this) != null) {
+                        AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
+                        registrationQueued = launchAfterGenerationRegistration { generation ->
+                            if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                            if (!selfTestRestart && !setFirewallEnabledForGeneration(generation, false)) {
+                                return@launchAfterGenerationRegistration
+                            }
+                            stopFirewall(generation)
+                        }
+                        START_NOT_STICKY
+                    } else if (!VpnSessionCoordinator.instance.claimLocalFirewall()) {
+                        AppLogCollector.warn("Service", "Firewall start deferred", "VPN Guard holds the VPN slot")
+                        registrationQueued = launchAfterGenerationRegistration { generation ->
+                            if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                            if (!selfTestRestart && !setFirewallEnabledForGeneration(generation, false)) {
+                                return@launchAfterGenerationRegistration
+                            }
+                            stopFirewall(generation)
+                        }
+                        START_NOT_STICKY
+                    } else {
+                        AppLogCollector.info("Service", "Firewall VPN service started", "Initializing tunnel and rule engine")
+                        ServiceEventLog.record(
+                            LiveServiceId.VPN_SERVICE,
+                            ServiceEventKind.STARTED,
+                            "Firewall service started"
+                        )
+                        registrationQueued = launchAfterGenerationRegistration(Dispatchers.IO) { generation ->
+                            if (!isGenerationActive(generation)) return@launchAfterGenerationRegistration
+                            val store = RecoveryBlockStore.getInstance(applicationContext)
+                            if (store.isBlocked() || recoveryBlockAcknowledged) {
+                                // Keep the request. The startup recovery rebuild, or the next reload after
+                                // the marker clears, serves it; the durable firewall-enabled preference
+                                // also keeps the user's intent across this process life.
+                                deferTunnelRequest("Start requested while a recovery block is active")
+                                if (!_runtimeState.value.isServiceRunning) {
+                                    stopSelfResult(startId)
+                                }
+                                return@launchAfterGenerationRegistration
+                            }
+                            if (!selfTestRestart && !setFirewallEnabledForGeneration(generation, true)) {
+                                return@launchAfterGenerationRegistration
+                            }
+                            // The kill switch has to be known before the TUN is planned: a per-app or hybrid
+                            // plan would leave most apps outside the tunnel and leak while it is engaged.
+                            refreshKillSwitchLockdown()
+                            recomputeNetworkAndRebuild(generation)
+                        }
+                        START_STICKY
+                    }
+                }
             }
-            else -> {
-                // A fresh firewall start supersedes any in-flight stop of a reused service instance.
+        } catch (throwable: Throwable) {
+            // No queue entry was created, so release the reservation instead of leaving it pending.
+            if (!registrationQueued) {
+                cancelPendingGenerationRegistrationReservation()
+            }
+            throw throwable
+        }
+        return result
+    }
+
+    /**
+     * Reserves the delivery order of a command synchronously. This runs on the main thread and
+     * never waits for persistence; it only updates the start id and the pending count under the
+     * short [lifecycleLock].
+     */
+    private fun beginGenerationRegistration(startId: Int) {
+        synchronized(lifecycleLock) {
+            currentStartId.set(startId)
+            pendingGenerationRegistrations.incrementAndGet()
+            // Every newly delivered command supersedes any stopping state owned by an older stop.
+            stoppingState = false
+            stoppingGeneration = 0
+        }
+    }
+
+    private fun cancelPendingGenerationRegistrationReservation() {
+        synchronized(lifecycleLock) {
+            pendingGenerationRegistrations.decrementAndGet()
+        }
+    }
+
+    private fun isGenerationActiveLocked(generation: Int): Boolean =
+        pendingGenerationRegistrations.get() == 0 && startGeneration.get() == generation
+
+    private fun beginStopping(generation: Int): Boolean =
+        synchronized(lifecycleLock) {
+            if (!isGenerationActiveLocked(generation)) return false
+            stoppingState = true
+            stoppingGeneration = generation
+            true
+        }
+
+    private fun clearStoppingIfOwned(generation: Int) {
+        synchronized(lifecycleLock) {
+            if (stoppingState && stoppingGeneration == generation) {
                 stoppingState = false
-                // A fresh start clears stale DPI telemetry and then enables recording for the last
-                // known mode. Sharing policyLock with the preference observer keeps a stale OFF
-                // read from disabling telemetry after a newer ON transition. The observer updates
-                // the mode again as soon as fresh preferences arrive.
-                synchronized(policyLock) {
-                    DpiTelemetry.onServiceStarted(latestDpiBypassMode)
-                }
-                if (prepare(this) != null) {
-                    AppLogCollector.warn("Service", "Firewall start aborted", "Missing VpnService consent")
-                    serviceScope.launch {
-                        if (startGeneration.get() != generation) return@launch
-                        if (!selfTestRestart) preferences.setFirewallEnabled(false)
-                        stopFirewall(generation)
-                    }
-                    return START_NOT_STICKY
-                }
-                if (!VpnSessionCoordinator.instance.claimLocalFirewall()) {
-                    AppLogCollector.warn("Service", "Firewall start deferred", "VPN Guard holds the VPN slot")
-                    serviceScope.launch {
-                        if (startGeneration.get() != generation) return@launch
-                        if (!selfTestRestart) preferences.setFirewallEnabled(false)
-                        stopFirewall(generation)
-                    }
-                    return START_NOT_STICKY
-                }
-                AppLogCollector.info("Service", "Firewall VPN service started", "Initializing tunnel and rule engine")
-                ServiceEventLog.record(
-                    LiveServiceId.VPN_SERVICE,
-                    ServiceEventKind.STARTED,
-                    "Firewall service started"
-                )
-                serviceScope.launch(Dispatchers.IO) {
-                    if (startGeneration.get() != generation) return@launch
-                    val store = RecoveryBlockStore.getInstance(applicationContext)
-                    if (store.isBlocked() || recoveryBlockAcknowledged) {
-                        // Keep the request. The startup recovery rebuild, or the next reload after
-                        // the marker clears, serves it; the durable firewall-enabled preference
-                        // also keeps the user's intent across this process life.
-                        deferTunnelRequest("Start requested while a recovery block is active")
-                        if (!_runtimeState.value.isServiceRunning) {
-                            stopSelfResult(startId)
-                        }
-                        return@launch
-                    }
-                    if (!selfTestRestart) preferences.setFirewallEnabled(true)
-                    // The kill switch has to be known before the TUN is planned: a per-app or hybrid
-                    // plan would leave most apps outside the tunnel and leak while it is engaged.
-                    refreshKillSwitchLockdown()
-                    recomputeNetworkAndRebuild(generation)
-                }
-                return START_STICKY
+                stoppingGeneration = 0
             }
         }
+    }
+
+    /**
+     * Registers a new generation in command delivery order, then runs [block] with that generation
+     * on [serviceScope]. The generation increment is serialized with persisted writes by
+     * [firewallEnabledMutex]. [block] runs outside the registration lock so tunnel work, teardown
+     * and DataStore writes cannot block the next command registration.
+     */
+    private data class GenerationRegistrationRequest(
+        val context: CoroutineContext,
+        val block: suspend (generation: Int) -> Unit
+    )
+
+    /** Single consumer that registers queued commands in FIFO delivery order. */
+    private fun startGenerationRegistrationWorker() {
+        generationRegistrationWorker?.cancel()
+        generationRegistrationWorker = serviceScope.launch {
+            try {
+                for (request in generationRegistrationQueue) {
+                    var reservationReleased = false
+                    try {
+                        generationRegistrationAttemptObserver?.invoke()
+                        val generation = firewallEnabledMutex.withLock {
+                            synchronized(lifecycleLock) {
+                                startGeneration.incrementAndGet()
+                            }
+                        }
+                        synchronized(lifecycleLock) {
+                            pendingGenerationRegistrations.decrementAndGet()
+                        }
+                        reservationReleased = true
+                        generationRegistrationObserver?.invoke(generation)
+                        serviceScope.launch(request.context) {
+                            request.block(generation)
+                        }
+                    } catch (throwable: Throwable) {
+                        if (!reservationReleased) {
+                            synchronized(lifecycleLock) {
+                                pendingGenerationRegistrations.decrementAndGet()
+                            }
+                        }
+                        throw throwable
+                    }
+                }
+            } finally {
+                // Closing the queue makes later trySend calls fail so their reservations are
+                // released by the sender. Drain already-queued requests so cancellation or a
+                // worker failure cannot strand them with pendingGenerationRegistrations > 0.
+                generationRegistrationQueue.close()
+                while (true) {
+                    generationRegistrationQueue.tryReceive().getOrNull() ?: break
+                    synchronized(lifecycleLock) {
+                        pendingGenerationRegistrations.decrementAndGet()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Enqueues a command registration in delivery order, then runs its branch work on
+     * [serviceScope]. The channel send never blocks the main thread, and the queue consumer is the
+     * only place that increments [startGeneration].
+     */
+    private fun launchAfterGenerationRegistration(
+        context: CoroutineContext = EmptyCoroutineContext,
+        block: suspend (generation: Int) -> Unit
+    ): Boolean {
+        val result = generationRegistrationQueue.trySend(
+            GenerationRegistrationRequest(context, block)
+        )
+        if (result.isFailure) {
+            cancelPendingGenerationRegistrationReservation()
+            return false
+        }
+        return true
     }
 
     /**
@@ -764,28 +959,71 @@ class NetGateVpnService : VpnService() {
      * superseded this stop; [stopping] is cleared because that newer start wants the service running.
      */
     internal fun finalizeStopIfCurrent(generation: Int): Boolean {
-        if (startGeneration.get() != generation) {
-            stoppingState = false
+        if (!isGenerationActive(generation)) {
+            clearStoppingIfOwned(generation)
             return false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+        stopFinalizeGate?.invoke()
+        return synchronized(lifecycleLock) {
+            if (!isGenerationActiveLocked(generation)) {
+                if (stoppingState && stoppingGeneration == generation) {
+                    stoppingState = false
+                    stoppingGeneration = 0
+                }
+                return@synchronized false
+            }
+            stoppingState = true
+            stoppingGeneration = generation
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            synchronized(policyLock) {
+                DpiTelemetry.onServiceStopped()
+            }
+            AdBlockAnalyticsHub.flushSnapshot()
+            _runtimeState.value = VpnRuntimeState()
+            val stopStartId = currentStartId.get()
+            if (stopStartId > 0) {
+                stopSelf(stopStartId)
+            } else {
+                stopSelf()
+            }
+            true
         }
-        synchronized(policyLock) {
-            DpiTelemetry.onServiceStopped()
+    }
+
+    /**
+     * True when [generation] is still the newest registered generation and no newer command is
+     * waiting to register. Teardown and finalization must stop when a newer command is pending,
+     * even before that command has acquired [firewallEnabledMutex].
+     */
+    private fun isGenerationActive(generation: Int): Boolean =
+        synchronized(lifecycleLock) {
+            isGenerationActiveLocked(generation)
         }
-        AdBlockAnalyticsHub.flushSnapshot()
-        _runtimeState.value = VpnRuntimeState()
-        val stopStartId = currentStartId.get()
-        if (stopStartId > 0) {
-            stopSelf(stopStartId)
-        } else {
-            stopSelf()
+
+    private suspend fun setFirewallEnabledForGeneration(generation: Int, enabled: Boolean): Boolean {
+        // Quick stale check before the gate and mutex. The authoritative check is repeated inside
+        // firewallEnabledMutex, which is the same mutex used to register a newer generation. The
+        // check also rejects a newer command that is waiting to register, not only one already
+        // registered.
+        if (!isGenerationActive(generation)) return false
+        firewallPersistenceAttemptGate?.invoke(generation, enabled)
+        return firewallEnabledMutex.withLock {
+            if (!isGenerationActive(generation)) {
+                firewallPersistenceObserver?.invoke(generation, enabled, false)
+                return@withLock false
+            }
+            // Once this generation has passed the authoritative check while holding the mutex,
+            // newer registration must wait for this write to finish before it can register.
+            firewallPersistenceCommitGate?.invoke(generation, enabled)
+            preferences.setFirewallEnabled(enabled)
+            firewallPersistenceObserver?.invoke(generation, enabled, true)
+            true
         }
-        return true
     }
 
     override fun onRevoke() {
@@ -796,18 +1034,21 @@ class NetGateVpnService : VpnService() {
             "VPN permission revoked by the system",
             counter = ServiceEventCounter.PERMISSION_REVOKED
         )
-        val generation = startGeneration.get()
-        serviceScope.launch {
-            preferences.setFirewallEnabled(false)
-            stopFirewall(generation)
+        beginGenerationRegistration(currentStartId.get())
+        launchAfterGenerationRegistration { generation ->
+            if (setFirewallEnabledForGeneration(generation, false)) {
+                stopFirewall(generation)
+            }
         }
         VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        stoppingState = true
-        stoppingGeneration = startGeneration.get()
+        synchronized(lifecycleLock) {
+            stoppingState = true
+            stoppingGeneration = startGeneration.get()
+        }
         AppLogCollector.onServiceStopped("NetGateVpnService")
         AppLogCollector.info("Service", "NetGateVpnService destroyed", "Released wakelock and closed TUN interface")
         ServiceEventLog.record(
@@ -3163,29 +3404,44 @@ class NetGateVpnService : VpnService() {
     }
 
     private suspend fun stopFirewall(expectedGeneration: Int) {
-        // A newer start already owns this instance: there is nothing left to tear down.
-        if (startGeneration.get() != expectedGeneration) return
-        stoppingState = true
-        stoppingGeneration = expectedGeneration
-        AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
-        tunnelMutex.withLock {
-            drainJob?.cancel()
-            drainJob = null
-            stopProxyServerLocked()
-            closeVpnInterface()
-            activeTunnelSignature = null
+        // Only the newest active generation may own stopping state. A newer command already
+        // pending or registered rejects this stop without touching the newer state.
+        if (!beginStopping(expectedGeneration)) return
+        var finalized = false
+        try {
+            stopBeforeTunnelMutexObserver?.invoke(expectedGeneration)
+            AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
+            var teardownStarted = false
+            tunnelMutex.withLock {
+                if (!isGenerationActive(expectedGeneration)) return@withLock
+                stopTeardownGate?.invoke()
+                if (!isGenerationActive(expectedGeneration)) return@withLock
+                drainJob?.cancel()
+                drainJob = null
+                stopProxyServerLocked()
+                closeVpnInterface()
+                activeTunnelSignature = null
+                teardownStarted = true
+            }
+            if (!teardownStarted) return
+            if (!isGenerationActive(expectedGeneration)) return
+            tunnelRetryJob?.cancel()
+            tunnelRetryJob = null
+            tunnelEstablishAttempts = 0
+            latestTunnelError = null
+            killSwitchLockdown = false
+            TunnelWatchdog.releaseKillSwitch(applicationContext)
+            if (!isGenerationActive(expectedGeneration)) return
+            VpnSessionCoordinator.instance.releaseLocalFirewall()
+            // Publish "stopped" and demote only once the teardown has actually finished. Callers restart
+            // the service as soon as runtimeState reports it stopped, and a restart that landed inside
+            // this teardown used to lose its foreground notification and get stopped again.
+            finalized = finalizeStopIfCurrent(expectedGeneration)
+        } finally {
+            // A stale exit releases only its own stopping ownership; a newer stop keeps its state.
+            if (!finalized) clearStoppingIfOwned(expectedGeneration)
+            stopTeardownObserver?.invoke(expectedGeneration)
         }
-        tunnelRetryJob?.cancel()
-        tunnelRetryJob = null
-        tunnelEstablishAttempts = 0
-        latestTunnelError = null
-        killSwitchLockdown = false
-        TunnelWatchdog.releaseKillSwitch(applicationContext)
-        VpnSessionCoordinator.instance.releaseLocalFirewall()
-        // Publish "stopped" and demote only once the teardown has actually finished. Callers restart
-        // the service as soon as runtimeState reports it stopped, and a restart that landed inside
-        // this teardown used to lose its foreground notification and get stopped again.
-        finalizeStopIfCurrent(expectedGeneration)
     }
 
     private fun startForegroundCompat(notification: Notification) {

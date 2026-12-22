@@ -12,13 +12,21 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.aistudio.netgate.data.network.BufferbloatGrader
+import com.aistudio.netgate.data.network.DownSitesCatalog
+import com.aistudio.netgate.data.network.DownSitesProber
 import com.aistudio.netgate.data.network.GameLatencyCatalog
+import com.aistudio.netgate.data.network.ServiceStatusKind
+import com.aistudio.netgate.data.network.ServiceStatusResult
+import com.aistudio.netgate.data.network.SpeedTestHistoryEntry
+import com.aistudio.netgate.data.network.SpeedTestHistoryStore
 import com.aistudio.netgate.data.network.SpeedTestPhase
 import com.aistudio.netgate.data.network.SpeedTestState
 import com.aistudio.netgate.data.network.VideoPlaybackEvaluator
 import com.aistudio.netgate.data.network.VideoPlaybackVerdict
 import com.aistudio.netgate.data.network.VideoResolutionTier
 import com.aistudio.netgate.ui.components.GameLogoBadge
+import com.aistudio.netgate.ui.components.ServiceLogoBadge
 import com.aistudio.netgate.ui.components.SpeedTestContent
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.Assert.assertEquals
@@ -136,9 +144,14 @@ class VideoPlaybackTest {
             progress = 1f,
             liveSpeedMbps = 15.0,
             pingMs = 24,
+            loadedPingMs = 31,
             jitterMs = 8,
+            packetLossPercent = 0.0,
+            bufferbloatGrade = "A",
             downloadMbps = 15.0,
             uploadMbps = 9.2,
+            downloadSamples = listOf(8.0, 12.0, 15.0, 14.5),
+            uploadSamples = listOf(4.0, 7.5, 9.2),
             videoPlaybackReport = report,
             testedNetworkLabel = "Wi-Fi"
         )
@@ -156,29 +169,35 @@ class VideoPlaybackTest {
         }
 
         composeRule.onNodeWithTag("speed_test_country_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("speed_test_readiness_pill").assertTextContains("Grade A", substring = true)
         composeRule.onNodeWithTag("speed_test_action_button").assertIsDisplayed()
         composeRule.onNodeWithTag("speed_test_metrics_bar").assertIsDisplayed()
         composeRule.onNodeWithText("DL").assertIsDisplayed()
         composeRule.onNodeWithText("UL").assertIsDisplayed()
         composeRule.onNodeWithText("PING").assertIsDisplayed()
-        composeRule.onNodeWithText("JITTER").assertIsDisplayed()
+        composeRule.onNodeWithText("LOADED").assertIsDisplayed()
         composeRule.onNodeWithText("LOSS").assertIsDisplayed()
 
+        // Game Pings tab is active and expanded by default
+        composeRule.onNodeWithTag("speed_test_tab_game_pings").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("speed_test_tab_down_sites").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("speed_test_tab_history").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("GAME LATENCY").assertIsDisplayed()
-        composeRule.onNodeWithTag("game_latency_card_valorant").assertDoesNotExist()
-        composeRule.onNodeWithTag("game_latency_header").performScrollTo().performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag("game_latency_card_valorant").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_card_league").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_card_cod").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_card_fortnite").performScrollTo().assertIsDisplayed()
+        // Collapse & re-expand check
         composeRule.onNodeWithTag("game_latency_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("game_latency_card_valorant").assertDoesNotExist()
+        composeRule.onNodeWithTag("game_latency_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("game_latency_card_valorant").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("video_playback_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Video Playback Test").assertIsDisplayed()
+        composeRule.onNodeWithText("Video Playback Test").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("video_max_resolution_badge").assertTextContains("Up to 1080p")
 
         VideoResolutionTier.entries.forEach { tier ->
@@ -269,10 +288,8 @@ class VideoPlaybackTest {
             }
         }
 
-        composeRule.onNodeWithTag("game_latency_header").performScrollTo().performClick()
+        // Default "All" shows games expanded immediately inside Game Pings tab
         composeRule.waitForIdle()
-
-        // Default "All" shows games across PC, Mobile, and Console
         composeRule.onNodeWithTag("game_latency_card_valorant").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_card_pubgm").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_card_destiny").performScrollTo().assertIsDisplayed()
@@ -299,5 +316,111 @@ class VideoPlaybackTest {
         composeRule.onNodeWithTag("game_latency_card_minecraft").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("game_latency_card_fc").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Minecraft logo").assertExists()
+    }
+
+    @Test
+    fun `bufferbloat grader and history summary compute accurate ratings`() {
+        assertEquals("A+", BufferbloatGrader.grade(idlePingMs = 14, loadedPingMs = 18))
+        assertEquals("A", BufferbloatGrader.grade(idlePingMs = 14, loadedPingMs = 26))
+        assertEquals("B", BufferbloatGrader.grade(idlePingMs = 14, loadedPingMs = 42))
+        assertEquals("F", BufferbloatGrader.grade(idlePingMs = 14, loadedPingMs = 150))
+
+        val label = BufferbloatGrader.readinessLabel(
+            downloadMbps = 120.0,
+            idlePingMs = 16,
+            loadedPingMs = 22,
+            maxSmoothVideo = VideoResolutionTier.ULTRA_HD_4K
+        )
+        assertEquals("Grade A • 4K & Gaming", label)
+
+        val entries = listOf(
+            SpeedTestHistoryEntry("r2", 2000L, "Wi-Fi", "United States", 120.0, 40.0, 15, 21, 3, 0.0, "A"),
+            SpeedTestHistoryEntry("r1", 1000L, "Wi-Fi", "United States", 100.0, 20.0, 20, 35, 5, 0.0, "B")
+        )
+        val summary = SpeedTestHistoryStore.summarize(entries)
+        assertEquals(110.0, summary.avgDownloadMbps, 0.01)
+        assertEquals(30.0, summary.avgUploadMbps, 0.01)
+        assertEquals(15, summary.bestPingMs)
+        assertEquals(20, summary.deltaPercentVsPrevious)
+    }
+
+    @Test
+    fun `down sites catalog has 12 unique services and bespoke accessible logos`() {
+        val ids = DownSitesCatalog.ALL_SERVICES.map { it.id }
+        assertEquals(12, ids.size)
+        assertEquals(12, ids.toSet().size)
+
+        composeRule.setContent {
+            NetGateTheme {
+                Row {
+                    DownSitesCatalog.ALL_SERVICES.forEach { spec ->
+                        ServiceLogoBadge(serviceId = spec.id)
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithContentDescription("Service logo").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("YouTube logo").assertExists()
+        composeRule.onNodeWithContentDescription("Cloudflare logo").assertExists()
+        composeRule.onNodeWithContentDescription("WhatsApp logo").assertExists()
+        composeRule.onNodeWithContentDescription("GitHub logo").assertExists()
+        composeRule.onNodeWithContentDescription("X logo").assertExists()
+    }
+
+    @Test
+    fun `speed test switches cleanly between Down Sites and History tabs`() {
+        val sampleServices = listOf(
+            ServiceStatusResult(DownSitesCatalog.ALL_SERVICES[0], ServiceStatusKind.UP, 24, "Video • Operational"),
+            ServiceStatusResult(DownSitesCatalog.ALL_SERVICES[1], ServiceStatusKind.BLOCKED, null, "Blocked by DNS / Firewall"),
+            ServiceStatusResult(DownSitesCatalog.ALL_SERVICES[5], ServiceStatusKind.DOWN, null, "Unreachable • Timeout")
+        )
+        DownSitesProber.setResultsForTest(sampleServices)
+
+        SpeedTestHistoryStore.replaceAllForTest(
+            listOf(
+                SpeedTestHistoryEntry("h2", 1_700_000_000_000L, "Wi-Fi", "Germany", 240.0, 88.0, 12, 18, 2, 0.0, "A+"),
+                SpeedTestHistoryEntry("h1", 1_699_990_000_000L, "Mobile Data", "Germany", 120.0, 34.0, 28, 49, 6, 0.5, "B")
+            )
+        )
+
+        composeRule.setContent {
+            NetGateTheme {
+                SpeedTestContent(
+                    state = SpeedTestState(phase = SpeedTestPhase.IDLE, testedNetworkLabel = "Wi-Fi"),
+                    activeNetworkLabel = "Wi-Fi",
+                    onStartTest = {},
+                    onStopTest = {},
+                    onRunVideoTest = {}
+                )
+            }
+        }
+
+        // Video Playback sits above the tab bar, independent of Game Pings
+        val videoTop = composeRule.onNodeWithTag("video_playback_card").fetchSemanticsNode().positionInRoot.y
+        val tabBarTop = composeRule.onNodeWithTag("speed_test_tab_bar").fetchSemanticsNode().positionInRoot.y
+        assertTrue("Video playback card ($videoTop) should sit above the 3-tab bar ($tabBarTop)", videoTop < tabBarTop)
+
+        // Switch to Down Sites tab
+        composeRule.onNodeWithTag("speed_test_tab_down_sites").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_playback_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("down_sites_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("down_sites_summary_pill").assertTextContains("1 Up • 0 Slow • 1 Down • 1 Blocked")
+        composeRule.onNodeWithTag("down_site_card_youtube").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("down_site_card_cloudflare").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("down_site_card_playstation").performScrollTo().assertIsDisplayed()
+
+        // Switch to History tab
+        composeRule.onNodeWithTag("speed_test_tab_history").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_playback_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("speed_test_history_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("history_delta_pill").assertTextContains("+100% vs last run")
+        composeRule.onNodeWithTag("history_run_row_h2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("history_filter_wifi").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("history_run_row_h2").assertIsDisplayed()
+        composeRule.onNodeWithTag("history_run_row_h1").assertDoesNotExist()
     }
 }

@@ -344,11 +344,25 @@ fun VpnGuardContent(
         else -> VpnHubMainTab.QUICK_CONNECT
     }
 
+    val activeRoutingMode = if (isConnected) {
+        runtime.routingMode
+    } else {
+        selectedProfile?.routingMode ?: VpnGuardRoutingMode.WHOLE_SYSTEM
+    }
+    val activeRoutedCount = if (isConnected) {
+        runtime.routedPackagesCount
+    } else {
+        selectedProfile?.targetPackages?.size ?: 0
+    }
+    val splitTunnelActive = activeRoutingMode != VpnGuardRoutingMode.WHOLE_SYSTEM
+
+    val hasActiveOrSelectedProfile = isConnected || selectedProfile != null
+
     LazyColumn(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 8.dp,
+            top = 0.dp,
             bottom = portraitBottomPadding
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -357,6 +371,16 @@ fun VpnGuardContent(
             .widthIn(max = 860.dp)
             .testTag("vpn_guard_screen")
     ) {
+        item(key = "vpn_guard_split_tunnel_status") {
+            SplitTunnelingStatusPill(
+                darkTheme = isDark,
+                isSplitTunnelingActive = splitTunnelActive,
+                routingMode = activeRoutingMode,
+                routedPackagesCount = activeRoutedCount,
+                hasActiveOrSelectedProfile = hasActiveOrSelectedProfile
+            )
+        }
+
         item(key = "vpn_guard_subtabs") {
             val mainTabs = VpnHubMainTab.entries
             val quickIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash)
@@ -409,7 +433,6 @@ fun VpnGuardContent(
             VpnHubMainTab.QUICK_CONNECT -> {
                 item(key = "vpn_guard_hero") {
                     val themeStyle = LocalRawThemeStyle.current
-                    val isDark = LocalIsDarkTheme.current
                     SegmentedVpnHeroCard(
                         style = themeStyle,
                         darkTheme = isDark,
@@ -461,6 +484,11 @@ fun VpnGuardContent(
                         dpiBypassMode = dpiBypassMode,
                         isLocalFirewallActive = isLocalFirewallActive,
                         isFirewallEnabled = isFirewallEnabled,
+                        isSplitTunnelingActive = splitTunnelActive,
+                        routingMode = activeRoutingMode,
+                        routedPackagesCount = activeRoutedCount,
+                        hasActiveOrSelectedProfile = hasActiveOrSelectedProfile,
+                        showSplitTunnelingPill = false,
                         runtime = runtime,
                         nowMillis = nowMillis,
                         modifier = Modifier.testTag("vpn_guard_hero_card")
@@ -764,178 +792,21 @@ fun VpnGuardContent(
 
             VpnHubMainTab.ADD_CONFIG -> {
                 item(key = "wg_quick_actions") {
-                    val addConfigPolicy = LocalAnimationPolicy.current
-                    val addConfigProgress = rememberLifecycleMotionProgress(
-                        active = addConfigPolicy.infiniteAnimationsEnabled,
-                        durationMillis = if (state.isGeneratingWarp) 1200 else 3200,
-                        label = "vpn_add_config_cloud_icon"
-                    ).value
-                    val addConfigNeutral = MaterialTheme.colorScheme.onSurfaceVariant
-                    FrostedSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        borderAccent = WifiAccent.copy(alpha = 0.50f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = WifiAccent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.40f)),
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        IconsaxTwoToneIcon(
-                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cloud),
-                                            contentDescription = null,
-                iconSize = 22.dp,
-                                            primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .drawWithContent {
-                                                    if (state.isGeneratingWarp) {
-                                                        // Live WARP registration: config packets rise into the cloud.
-                                                        for (i in 0 until 2) {
-                                                            val p = (addConfigProgress + i * 0.5f) % 1f
-                                                            drawCircle(
-                                                                color = WifiAccent.copy(alpha = (1f - p * 0.55f).coerceIn(0.2f, 0.95f)),
-                                                                radius = 1.5.dp.toPx(),
-                                                                center = Offset(
-                                                                    size.width * (0.5f + (i - 0.5f) * 0.28f),
-                                                                    size.height * (0.90f - 0.55f * p)
-                                                                )
-                                                            )
-                                                        }
-                                                    } else {
-                                                        // Idle: a single neutral marker drifts around the cloud.
-                                                        val angle = (addConfigProgress * 2f * Math.PI).toFloat()
-                                                        val r = size.minDimension * 0.66f
-                                                        drawCircle(
-                                                            color = addConfigNeutral.copy(alpha = 0.45f),
-                                                            radius = 1.3.dp.toPx(),
-                                                            center = Offset(
-                                                                size.width / 2f + r * kotlin.math.cos(angle),
-                                                                size.height / 2f + r * kotlin.math.sin(angle)
-                                                            )
-                                                        )
-                                                    }
-                                                    drawContent()
-                                                }
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                    Text(
-                                        text = "Load or Generate Profiles",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = WifiAccent
-                                    )
-                                    Text(
-                                        text = "Create a live Cloudflare WARP config, or import your own WireGuard (.conf) and OpenVPN (.ovpn) files to connect securely.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    onGenerateWarpProfile(
-                                        "Cloudflare WARP",
-                                        VpnGuardRoutingMode.WHOLE_SYSTEM,
-                                        emptySet(),
-                                        false
-                                    )
-                                },
-                                enabled = !state.isGeneratingWarp,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_generate_warp_button")
-                            ) {
-                                if (state.isGeneratingWarp) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (state.isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf")
-                            }
-
-                            if (!state.warpError.isNullOrBlank()) {
-                                Text(
-                                    text = state.warpError,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.testTag("vpn_guard_warp_error")
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = { importFileLauncher.launch(arrayOf("*/*")) },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_import_conf_button")
-                            ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_folder_open),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Load .conf / .ovpn File")
-                            }
-
-                            OutlinedButton(
-                                onClick = { showPasteDialog = true },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_paste_conf_button")
-                            ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clipboard),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Paste Config Text")
-                            }
-
-                            OutlinedButton(
-                                onClick = { onGenerateKeypairTemplate("Custom WireGuard") },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_keypair_button")
-                            ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("New Keypair .conf")
-                            }
-                        }
-                    }
+                    AddVpnConfigCard(
+                        isGeneratingWarp = state.isGeneratingWarp,
+                        warpError = state.warpError,
+                        onGenerateWarpClick = {
+                            onGenerateWarpProfile(
+                                "Cloudflare WARP",
+                                VpnGuardRoutingMode.WHOLE_SYSTEM,
+                                emptySet(),
+                                false
+                            )
+                        },
+                        onImportFileClick = { importFileLauncher.launch(arrayOf("*/*")) },
+                        onPasteConfigClick = { showPasteDialog = true },
+                        onGenerateKeypairClick = { onGenerateKeypairTemplate("Custom WireGuard") }
+                    )
                 }
             }
 

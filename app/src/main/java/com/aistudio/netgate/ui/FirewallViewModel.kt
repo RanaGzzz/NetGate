@@ -130,16 +130,17 @@ import com.aistudio.netgate.data.model.AppUpdateUiState
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.data.model.VpnDpiLogEntry
 import com.aistudio.netgate.service.BackgroundPowerHelper
+import com.aistudio.netgate.service.NotificationCenter
 import com.aistudio.netgate.service.WireGuardConfigHelper
 import com.aistudio.netgate.ui.AppIconManager
 import com.aistudio.netgate.ui.components.DpiWaveChartData
 import com.aistudio.netgate.ui.components.DpiWaveChartMapper
 import com.aistudio.netgate.widget.NetGateWidgetProvider
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
@@ -149,6 +150,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import android.net.Uri
 import com.aistudio.netgate.service.backup.SettingsTransferCodec
@@ -500,6 +502,31 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val _snackbarMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 64)
     val snackbarMessages: Flow<String> = _snackbarMessages.asSharedFlow()
 
+    private val notificationsRepoReady: Boolean = run {
+        NotificationCenter.install(appContext)
+        true
+    }
+    val notifications: StateFlow<List<com.aistudio.netgate.data.model.AppNotification>> =
+        NotificationCenter.notificationsFlow().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+    val unreadNotificationCount: StateFlow<Int> =
+        NotificationCenter.unreadCountFlow().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0
+        )
+    val unreadCriticalNotificationCount: StateFlow<Int> =
+        NotificationCenter.unreadCriticalCountFlow().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0
+        )
+    private val isNotificationsOpenFlow = MutableStateFlow(false)
+    val isNotificationsOpen: StateFlow<Boolean> = isNotificationsOpenFlow.asStateFlow()
+
 
     private val iconCache = LruCache<String, ImageBitmap>(120)
 
@@ -526,6 +553,18 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val connectionRefreshPending = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
+        NotificationCenter.install(appContext)
+        viewModelScope.launch {
+            try {
+                snackbarMessages.collect { message ->
+                    runCatching { NotificationCenter.recordMessage(message, appContext) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Do not let notification bookkeeping destabilize snackbar delivery or tests.
+            }
+        }
         viewModelScope.launch {
             repository.ensureDefaultAdFilterListsSeeded()
             repository.purgeExpiredWebsiteRules()
@@ -683,7 +722,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
      */
     private fun observeActiveTimerTicker() {
         viewModelScope.launch {
-            repository.processDueTimers()
+            runCatching { repository.processDueTimers() }
             combine(
                 repository.appTimersFlow,
                 repository.preferencesFlow
@@ -698,7 +737,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 while (isActive) {
                     val now = System.currentTimeMillis()
                     if (deadline <= now) {
-                        handleCountdownDeadline(now, wifiExpiresAtMillis)
+                        runCatching { handleCountdownDeadline(now, wifiExpiresAtMillis) }
                         // Normally the expiry removes the timer row / clears the preference, which
                         // re-emits and cancels this block. One bounded retry covers a missed emission
                         // instead of falling back to the old 1 Hz poll.
@@ -715,7 +754,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun handleCountdownDeadline(now: Long, wifiExpiresAtMillis: Long) {
         nowMillisFlow.value = now
-        val expired = repository.processDueTimers(now)
+        val expired = runCatching { repository.processDueTimers(now) }.getOrDefault(emptyList())
         if (expired.isNotEmpty()) {
             val count = expired.size
             _snackbarMessages.tryEmit(
@@ -2021,6 +2060,42 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         isChangelogOpenFlow.value = false
     }
 
+    fun openNotifications() {
+        isNotificationsOpenFlow.value = true
+    }
+
+    fun closeNotifications() {
+        isNotificationsOpenFlow.value = false
+    }
+
+    fun markNotificationRead(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationCenter.install(getApplication())
+            NotificationCenter.markRead(id)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationCenter.install(getApplication())
+            NotificationCenter.markAllRead()
+        }
+    }
+
+    fun clearReadNotifications() {
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationCenter.install(getApplication())
+            NotificationCenter.clearRead()
+        }
+    }
+
+    fun deleteNotification(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationCenter.install(getApplication())
+            NotificationCenter.delete(id)
+        }
+    }
+
     fun openVpnDpiLogs(category: VpnDpiLogCategory = VpnDpiLogCategory.ALL) {
         vpnDpiLogsInitialCategoryFlow.value = category
         isVpnDpiLogsOpenFlow.value = true
@@ -2282,11 +2357,53 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
 
         speedTestJob?.cancel()
+        com.aistudio.netgate.data.network.SpeedTestHistoryStore.init(getApplication())
+        val countryLabel = resolveDeviceCountryLabel(getApplication())
         speedTestJob = viewModelScope.launch {
             speedTestRunner.runTest(netLabel).collect { state ->
                 speedTestStateFlow.value = state
+                if (state.phase == SpeedTestPhase.COMPLETED &&
+                    state.downloadMbps != null &&
+                    state.uploadMbps != null
+                ) {
+                    val now = System.currentTimeMillis()
+                    com.aistudio.netgate.data.network.SpeedTestHistoryStore.record(
+                        com.aistudio.netgate.data.network.SpeedTestHistoryEntry(
+                            id = "run_$now",
+                            timestampMs = now,
+                            networkLabel = netLabel,
+                            countryLabel = countryLabel,
+                            downloadMbps = state.downloadMbps,
+                            uploadMbps = state.uploadMbps,
+                            pingMs = state.pingMs,
+                            loadedPingMs = state.loadedPingMs,
+                            jitterMs = state.jitterMs,
+                            packetLossPercent = state.packetLossPercent,
+                            bufferbloatGrade = state.bufferbloatGrade
+                        )
+                    )
+                }
             }
         }
+    }
+
+    private fun resolveDeviceCountryLabel(app: Application): String {
+        val telephony = runCatching {
+            app.getSystemService(android.content.Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+        }.getOrNull()
+        val isoCode = listOfNotNull(
+            telephony?.networkCountryIso?.trim(),
+            telephony?.simCountryIso?.trim(),
+            java.util.Locale.getDefault().country.trim()
+        ).firstOrNull { it.length == 2 && it.all { ch -> ch.isLetter() } }
+        if (!isoCode.isNullOrBlank()) {
+            val display = java.util.Locale.Builder()
+                .setRegion(isoCode.uppercase(java.util.Locale.US))
+                .build()
+                .getDisplayCountry(java.util.Locale.getDefault())
+            if (display.isNotBlank()) return display
+        }
+        return java.util.Locale.getDefault().displayCountry.ifBlank { "Current Region" }
     }
 
     fun startVideoPlaybackTest() {
