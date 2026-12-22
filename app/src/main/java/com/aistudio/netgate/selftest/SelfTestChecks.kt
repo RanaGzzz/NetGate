@@ -1043,11 +1043,16 @@ object SelfTestChecks {
                 false
             }
             if (!wasRunning) return@withLock
-            runBestEffortPersistence {
-                appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) }
+            // If the firewall is already running, the pending restoration has been satisfied by
+            // another path; clear the marker without starting a duplicate service.
+            if (NetGateVpnService.runtimeState.value.isServiceRunning) {
+                runBestEffortPersistence {
+                    appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) }
+                }
+                return@withLock
             }
-            if (NetGateVpnService.runtimeState.value.isServiceRunning) return@withLock
             // Do not overwrite preferences while settings recovery is still pending; retry later.
+            // Keep the marker so restoration can be retried once the block clears.
             val backupRecoveryPending = try {
                 RecoveryBlockStore.getInstance(appContext).isBlocked()
             } catch (_: Throwable) {
@@ -1055,9 +1060,19 @@ object SelfTestChecks {
             }
             if (backupRecoveryPending) return@withLock
             currentCoroutineContext().ensureActive()
-            runBestEffortPersistence { FirewallPreferences(appContext).setFirewallEnabled(true) }
-            currentCoroutineContext().ensureActive()
-            runBestEffortPersistence { startFirewallService(appContext) }
+            // Let the service own the persisted state through its generation-aware start path.
+            // Only clear the pending marker after the platform has accepted the start; a refused
+            // or deferred start leaves the marker in place for a later retry.
+            val accepted = try {
+                NetGateVpnService.startOrReloadChecked(appContext)
+            } catch (_: Throwable) {
+                false
+            }
+            if (accepted) {
+                runBestEffortPersistence {
+                    appContext.selftestDataStore.edit { it.remove(SELFTEST_FIREWALL_WAS_RUNNING) }
+                }
+            }
         }
     }
 

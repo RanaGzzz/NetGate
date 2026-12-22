@@ -250,9 +250,8 @@ object WifiAutomationManager {
 
         val currentPrefs = prefs.preferencesFlow.first()
         if (currentPrefs.isFirewallEnabled || VpnService.prepare(appContext) == null) {
-            if (locked && !currentPrefs.isFirewallEnabled) {
-                prefs.setFirewallEnabled(true)
-            }
+            // The service owns the persisted firewall-enabled state; startOrReload writes true only
+            // after it has actually started, so a failed start cannot leave a stale enabled claim.
             if (locked || currentPrefs.isFirewallEnabled) {
                 NetGateVpnService.startOrReload(appContext)
             }
