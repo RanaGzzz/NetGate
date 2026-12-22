@@ -72,6 +72,7 @@ import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.formatSpeedBytesPerSec
 import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.service.FirewallTunnelMode
 import com.aistudio.netgate.BuildConfig
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
@@ -140,6 +141,20 @@ fun FirewallHeaderCard(
     dnsSummaryLabel: String = "1.1.1.1",
     /** Short self-healing reason when the tunnel failed to establish; null while healthy. */
     tunnelError: String? = null,
+    isServiceRunning: Boolean = isFirewallActive || isKillSwitchActive,
+    serviceRunning: Boolean = isServiceRunning,
+    tunnelMode: FirewallTunnelMode? = null,
+    tunnelPlanMode: FirewallTunnelMode? = tunnelMode,
+    enforcementMode: FirewallTunnelMode? = tunnelMode,
+    firewallTunnelMode: FirewallTunnelMode? = tunnelMode,
+    mode: FirewallTunnelMode? = tunnelMode,
+    isTunnelActive: Boolean = isFirewallActive,
+    tunnelActive: Boolean = isTunnelActive,
+    isTunnelEstablished: Boolean = isTunnelActive,
+    tunnelEstablished: Boolean = isTunnelActive,
+    isTunnelRequired: Boolean? = null,
+    tunnelRequired: Boolean? = isTunnelRequired,
+    requiresTunnel: Boolean? = isTunnelRequired,
     onToggleFirewall: (Boolean) -> Unit,
     onOpenConnectionInfo: () -> Unit,
     onOpenDnsProtection: () -> Unit,
@@ -166,12 +181,19 @@ fun FirewallHeaderCard(
     val collectedVpnGuardRuntimeState by VpnGuardManager.runtimeState.collectAsStateWithLifecycle()
     val effectiveIsVpnGuardActive = isVpnGuardActive ||
         collectedVpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTED
+    val resolvedServiceRunning = isServiceRunning || serviceRunning
+    val resolvedTunnelActive = isTunnelActive || tunnelActive || isTunnelEstablished || tunnelEstablished
+    val resolvedTunnelMode = tunnelMode ?: tunnelPlanMode ?: enforcementMode ?: firewallTunnelMode ?: mode
     val firewallVisualState = resolveFirewallVisualState(
         isFirewallEnabled = isFirewallEnabled,
-        isServiceRunning = isFirewallActive || isKillSwitchActive,
+        isServiceRunning = resolvedServiceRunning,
         isFirewallActive = isFirewallActive,
         isVpnActive = effectiveIsVpnGuardActive,
         isKillSwitchActive = isKillSwitchActive,
+        tunnelMode = resolvedTunnelMode,
+        isTunnelActive = resolvedTunnelActive,
+        isTunnelRequired = isTunnelRequired ?: tunnelRequired ?: requiresTunnel,
+        tunnelError = tunnelError
     )
     LaunchedEffect(firewallVisualState, isFirewallEnabled, collectedVpnGuardRuntimeState.connectionState) {
         AppLogCollector.info(
@@ -218,7 +240,8 @@ fun FirewallHeaderCard(
     // The card follows the same theme rule as every other card: Cyber Slate / Liquid Glass show a hue
     // wash of the status colour, Material You / Expressive show a plain tonal fill with a status
     // border. Status colour: green while the firewall is on, amber while it is paused.
-    val isKillSwitchStatus = isKillSwitchActive && !isFirewallActive
+    val isProtectionActive = firewallVisualState == ProtectionVisualState.ON
+    val isKillSwitchStatus = isKillSwitchActive && !isProtectionActive
     val firewallStatusColor = protectionTransition.color
 
     val panelBorderBrush = Brush.linearGradient(
@@ -240,7 +263,7 @@ fun FirewallHeaderCard(
                         variant = AuroraRimVariant.HERO,
                         strokeWidth = 1.6.dp,
                         primaryOverride = when {
-                            isFirewallActive -> null
+                            isProtectionActive -> null
                             isKillSwitchStatus -> WarningAmber
                             else -> WarningAmber
                         }
@@ -339,9 +362,9 @@ fun FirewallHeaderCard(
                     if (isAurora) {
                         AuroraBubbleOrb(
                             diameter = 54.dp,
-                            isActive = isFirewallActive,
+                            isActive = isProtectionActive,
                             ringColor = when {
-                                isFirewallActive -> AuroraOrbRingIce
+                                isProtectionActive -> AuroraOrbRingIce
                                 isKillSwitchStatus -> WarningAmber
                                 else -> WarningAmber
                             },
@@ -502,7 +525,7 @@ fun FirewallHeaderCard(
                         Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = when {
-                                isFirewallActive -> if (activeBlockedNowCount == 1) {
+                                isProtectionActive -> if (activeBlockedNowCount == 1) {
                                     stringResource(
                                         R.string.firewall_header_blocked_one,
                                         activeBlockedNowCount
@@ -878,7 +901,7 @@ fun FirewallHeaderCard(
                 )
             }
 
-            if (!isFirewallActive && !(isKillSwitchStatus && isFirewallEnabled) &&
+            if (!isProtectionActive && !(isKillSwitchStatus && isFirewallEnabled) &&
                 (wifiBlockedCount > 0 || dataBlockedCount > 0)
             ) {
                 Spacer(modifier = Modifier.height(6.dp))

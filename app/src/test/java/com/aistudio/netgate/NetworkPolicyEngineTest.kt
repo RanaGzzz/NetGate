@@ -605,4 +605,53 @@ class NetworkPolicyEngineTest {
         assertEquals("Standard Direct", policy.sniProxyPresetTitle)
         assertEquals(5000L, policy.hotspotClientCaps["192.168.43.20"])
     }
+
+
+    // ---- Group 3 transition coverage ------------------------------------------------------
+
+    @Test
+    fun `allow decision becomes block after rule update`() {
+        val allowPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            whitelistedDomains = setOf("example.com")
+        )
+        val blockPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("example.com")
+        )
+        val context = PolicyContext.forFirewall(protocol = "HTTPS")
+        assertTrue(NetworkPolicyEngine.evaluate("example.com", context, allowPolicy).isAllowed)
+        assertFalse(NetworkPolicyEngine.evaluate("example.com", context, blockPolicy).isAllowed)
+    }
+
+    @Test
+    fun `block decision becomes allow after rule update`() {
+        val blockPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("example.com")
+        )
+        val allowPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            whitelistedDomains = setOf("example.com")
+        )
+        val context = PolicyContext.forFirewall(protocol = "HTTPS")
+        assertFalse(NetworkPolicyEngine.evaluate("example.com", context, blockPolicy).isAllowed)
+        assertTrue(NetworkPolicyEngine.evaluate("example.com", context, allowPolicy).isAllowed)
+    }
+
+    @Test
+    fun `previously blocked domain resolves again after policy permits it`() {
+        val blockPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("example.com")
+        )
+        val allowPolicy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            whitelistedDomains = setOf("example.com")
+        )
+        val context = PolicyContext.forFirewall(protocol = "DNS")
+        assertFalse(NetworkPolicyEngine.evaluate("example.com", context, blockPolicy).isAllowed)
+        assertTrue(NetworkPolicyEngine.evaluate("example.com", context, allowPolicy).isAllowed)
+    }
+
 }

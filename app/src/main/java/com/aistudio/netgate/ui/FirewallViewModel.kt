@@ -147,6 +147,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -1716,58 +1717,80 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleWifiBlock(app: ManagedApp) {
         viewModelScope.launch {
-            repository.setAppRule(
-                packageName = app.packageName,
-                blockWifi = !app.blockWifi,
-                blockMobileData = app.blockMobileData
-            )
+            try {
+                repository.toggleWifiBlock(app.packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update app rule")
+            }
         }
     }
 
     fun toggleDataBlock(app: ManagedApp) {
         viewModelScope.launch {
-            repository.setAppRule(
-                packageName = app.packageName,
-                blockWifi = app.blockWifi,
-                blockMobileData = !app.blockMobileData
-            )
+            try {
+                repository.toggleDataBlock(app.packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update app rule")
+            }
         }
     }
 
     fun quickBlockAppFromMonitor(packageName: String) {
         viewModelScope.launch {
-            repository.setAppRule(
-                packageName = packageName,
-                blockWifi = true,
-                blockMobileData = true
-            )
-            _snackbarMessages.tryEmit("Blocked app on Wi-Fi and mobile data")
+            try {
+                repository.setAppRule(
+                    packageName = packageName,
+                    blockWifi = true,
+                    blockMobileData = true
+                )
+                _snackbarMessages.tryEmit("Blocked app on Wi-Fi and mobile data")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to block app")
+            }
         }
     }
 
     fun quickAllowAppFromMonitor(packageName: String) {
         viewModelScope.launch {
-            repository.setAppRule(
-                packageName = packageName,
-                blockWifi = false,
-                blockMobileData = false
-            )
-            _snackbarMessages.tryEmit("App unblocked — rule removed")
+            try {
+                repository.setAppRule(
+                    packageName = packageName,
+                    blockWifi = false,
+                    blockMobileData = false
+                )
+                _snackbarMessages.tryEmit("App unblocked — rule removed")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to unblock app")
+            }
         }
     }
 
     fun setAppRules(packageName: String, blockWifi: Boolean, blockMobileData: Boolean) {
         viewModelScope.launch {
-            repository.setAppRule(
-                packageName = packageName,
-                blockWifi = blockWifi,
-                blockMobileData = blockMobileData
-            )
-            com.aistudio.netgate.service.AppLogCollector.info(
-                tag = "Firewall",
-                title = "App rule updated: $packageName",
-                message = "Wi-Fi=${if (blockWifi) "BLOCK" else "ALLOW"}, MobileData=${if (blockMobileData) "BLOCK" else "ALLOW"}"
-            )
+            try {
+                repository.setAppRule(
+                    packageName = packageName,
+                    blockWifi = blockWifi,
+                    blockMobileData = blockMobileData
+                )
+                com.aistudio.netgate.service.AppLogCollector.info(
+                    tag = "Firewall",
+                    title = "App rule updated: $packageName",
+                    message = "Wi-Fi=${if (blockWifi) "BLOCK" else "ALLOW"}, MobileData=${if (blockMobileData) "BLOCK" else "ALLOW"}"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update app rule")
+            }
         }
     }
 
@@ -1794,8 +1817,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun cancelAppTimer(packageName: String) {
         viewModelScope.launch {
-            repository.cancelAppTimer(packageName)
-            _snackbarMessages.tryEmit("Countdown timer cancelled")
+            try {
+                repository.cancelAppTimer(packageName)
+                _snackbarMessages.tryEmit("Countdown timer cancelled")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to cancel countdown timer")
+            }
         }
     }
 
@@ -2583,14 +2612,26 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleWebsiteRuleEnabled(domain: String, enabled: Boolean) {
         viewModelScope.launch {
-            repository.setWebsiteRuleEnabled(domain, enabled)
+            try {
+                repository.setWebsiteRuleEnabled(domain, enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to update website rule")
+            }
         }
     }
 
     fun deleteWebsiteRule(domain: String) {
         viewModelScope.launch {
-            repository.deleteWebsiteRule(domain)
-            _snackbarMessages.tryEmit("Removed $domain")
+            try {
+                repository.deleteWebsiteRule(domain)
+                _snackbarMessages.tryEmit("Removed $domain")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.tryEmit(e.message ?: "Unable to remove website rule")
+            }
         }
     }
 

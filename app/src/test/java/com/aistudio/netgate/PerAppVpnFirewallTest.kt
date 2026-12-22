@@ -482,4 +482,28 @@ class PerAppVpnFirewallTest {
             this[33] = flags.toByte()
         }
     }
+
+    @Test
+    fun `bypass app sharing uid with a blocked app is not exempted`() {
+        val prefs = FirewallPreferencesState(
+            isAdBlockerEnabled = true,
+            firewallPriority = false,
+            websiteBypassPackages = setOf("com.trusted.bank")
+        )
+        val uids = mapOf("com.blocked.app" to 10201, "com.trusted.bank" to 10201)
+
+        val plan = PerAppFirewallEngine.buildTunnelPlan(
+            networkType = ActiveNetworkType.WIFI,
+            rules = listOf(AppNetworkRuleEntity("com.blocked.app", blockWifi = true, blockMobileData = false)),
+            preferences = prefs,
+            selfPackageName = "com.aistudio.netgate",
+            isPackageInstalled = { it in setOf("com.blocked.app", "com.trusted.bank") },
+            resolvePackageUid = { uids[it] }
+        )
+
+        assertEquals(FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER, plan.mode)
+        assertFalse("shared-uid bypass must be dropped", plan.bypassPackages.contains("com.trusted.bank"))
+        assertTrue(plan.bypassPackages.isEmpty())
+    }
+
 }

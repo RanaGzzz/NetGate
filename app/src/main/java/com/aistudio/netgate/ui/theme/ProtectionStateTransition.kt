@@ -11,6 +11,7 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
 import com.aistudio.netgate.data.model.VpnGuardRuntimeState
+import com.aistudio.netgate.service.FirewallTunnelMode
 
 enum class ProtectionVisualState {
     OFF,
@@ -110,7 +111,21 @@ fun resolveFirewallVisualState(
     vpnGuardConnectionState: VpnGuardConnectionState? = vpnConnectionState,
     vpnState: VpnGuardRuntimeState? = null,
     vpnGuardRuntimeState: VpnGuardRuntimeState? = vpnState,
-    isVpnConnected: Boolean? = null
+    isVpnConnected: Boolean? = null,
+    // Tunnel / enforcement inputs (mode-aware; null mode means "unknown/legacy").
+    tunnelMode: FirewallTunnelMode? = null,
+    tunnelPlanMode: FirewallTunnelMode? = tunnelMode,
+    enforcementMode: FirewallTunnelMode? = tunnelMode,
+    firewallTunnelMode: FirewallTunnelMode? = tunnelMode,
+    mode: FirewallTunnelMode? = tunnelMode,
+    isTunnelActive: Boolean = isFirewallActive,
+    tunnelActive: Boolean = isTunnelActive,
+    isTunnelEstablished: Boolean = isTunnelActive,
+    tunnelEstablished: Boolean = isTunnelActive,
+    isTunnelRequired: Boolean? = null,
+    tunnelRequired: Boolean? = isTunnelRequired,
+    requiresTunnel: Boolean? = isTunnelRequired,
+    tunnelError: String? = null
 ): ProtectionVisualState {
     val enabled = isFirewallEnabled
     val vpnConnected = when {
@@ -121,7 +136,22 @@ fun resolveFirewallVisualState(
         vpnState != null -> vpnState.connectionState == VpnGuardConnectionState.CONNECTED
         else -> isVpnActive || isVpnGuardActive || vpnActive
     }
-    val active = isFirewallActive || (enabled && isServiceRunning && !isKillSwitchActive)
+    val resolvedMode = tunnelMode ?: tunnelPlanMode ?: enforcementMode ?: firewallTunnelMode ?: mode
+    val resolvedTunnelActive = isTunnelActive || tunnelActive || isTunnelEstablished || tunnelEstablished
+    // DISABLED mode never requires or runs a tunnel, so it cannot be "active" enforcement.
+    val resolvedTunnelRequired = when {
+        isTunnelRequired != null -> isTunnelRequired
+        tunnelRequired != null -> tunnelRequired
+        requiresTunnel != null -> requiresTunnel
+        resolvedMode != null -> resolvedMode != FirewallTunnelMode.DISABLED
+        else -> true
+    } && (resolvedMode == null || resolvedMode != FirewallTunnelMode.DISABLED)
+    // For DISABLED mode, a tunnel is never required and never active.
+    val tunnelRequiredFinal = if (resolvedMode == FirewallTunnelMode.DISABLED) false else resolvedTunnelRequired
+    val tunnelActiveFinal = if (resolvedMode == FirewallTunnelMode.DISABLED) false else resolvedTunnelActive
+    val tunnelOk = if (tunnelRequiredFinal) tunnelActiveFinal else false
+    val active = enabled && !isKillSwitchActive && !vpnConnected && tunnelOk &&
+        (isFirewallActive || isServiceRunning)
     return when {
         isKillSwitchActive -> ProtectionVisualState.PAUSED
         !enabled -> ProtectionVisualState.OFF
@@ -144,7 +174,20 @@ fun resolveFirewallStatusState(
     vpnGuardConnectionState: VpnGuardConnectionState? = vpnConnectionState,
     vpnState: VpnGuardRuntimeState? = null,
     vpnGuardRuntimeState: VpnGuardRuntimeState? = vpnState,
-    isVpnConnected: Boolean? = null
+    isVpnConnected: Boolean? = null,
+    tunnelMode: FirewallTunnelMode? = null,
+    tunnelPlanMode: FirewallTunnelMode? = tunnelMode,
+    enforcementMode: FirewallTunnelMode? = tunnelMode,
+    firewallTunnelMode: FirewallTunnelMode? = tunnelMode,
+    mode: FirewallTunnelMode? = tunnelMode,
+    isTunnelActive: Boolean = isFirewallActive,
+    tunnelActive: Boolean = isTunnelActive,
+    isTunnelEstablished: Boolean = isTunnelActive,
+    tunnelEstablished: Boolean = isTunnelActive,
+    isTunnelRequired: Boolean? = null,
+    tunnelRequired: Boolean? = isTunnelRequired,
+    requiresTunnel: Boolean? = isTunnelRequired,
+    tunnelError: String? = null
 ): ProtectionVisualState = resolveFirewallVisualState(
     isFirewallEnabled = isFirewallEnabled,
     isServiceRunning = isServiceRunning,
@@ -157,7 +200,20 @@ fun resolveFirewallStatusState(
     vpnGuardConnectionState = vpnGuardConnectionState,
     vpnState = vpnState,
     vpnGuardRuntimeState = vpnGuardRuntimeState,
-    isVpnConnected = isVpnConnected
+    isVpnConnected = isVpnConnected,
+    tunnelMode = tunnelMode,
+    tunnelPlanMode = tunnelPlanMode,
+    enforcementMode = enforcementMode,
+    firewallTunnelMode = firewallTunnelMode,
+    mode = mode,
+    isTunnelActive = isTunnelActive,
+    tunnelActive = tunnelActive,
+    isTunnelEstablished = isTunnelEstablished,
+    tunnelEstablished = tunnelEstablished,
+    isTunnelRequired = isTunnelRequired,
+    tunnelRequired = tunnelRequired,
+    requiresTunnel = requiresTunnel,
+    tunnelError = tunnelError
 )
 
 fun firewallVisualState(
@@ -172,7 +228,20 @@ fun firewallVisualState(
     vpnGuardConnectionState: VpnGuardConnectionState? = vpnConnectionState,
     vpnState: VpnGuardRuntimeState? = null,
     vpnGuardRuntimeState: VpnGuardRuntimeState? = vpnState,
-    isVpnConnected: Boolean? = null
+    isVpnConnected: Boolean? = null,
+    tunnelMode: FirewallTunnelMode? = null,
+    tunnelPlanMode: FirewallTunnelMode? = tunnelMode,
+    enforcementMode: FirewallTunnelMode? = tunnelMode,
+    firewallTunnelMode: FirewallTunnelMode? = tunnelMode,
+    mode: FirewallTunnelMode? = tunnelMode,
+    isTunnelActive: Boolean = isFirewallActive,
+    tunnelActive: Boolean = isTunnelActive,
+    isTunnelEstablished: Boolean = isTunnelActive,
+    tunnelEstablished: Boolean = isTunnelActive,
+    isTunnelRequired: Boolean? = null,
+    tunnelRequired: Boolean? = isTunnelRequired,
+    requiresTunnel: Boolean? = isTunnelRequired,
+    tunnelError: String? = null
 ): ProtectionVisualState = resolveFirewallVisualState(
     isFirewallEnabled = isFirewallEnabled,
     isServiceRunning = isServiceRunning,
@@ -185,7 +254,20 @@ fun firewallVisualState(
     vpnGuardConnectionState = vpnGuardConnectionState,
     vpnState = vpnState,
     vpnGuardRuntimeState = vpnGuardRuntimeState,
-    isVpnConnected = isVpnConnected
+    isVpnConnected = isVpnConnected,
+    tunnelMode = tunnelMode,
+    tunnelPlanMode = tunnelPlanMode,
+    enforcementMode = enforcementMode,
+    firewallTunnelMode = firewallTunnelMode,
+    mode = mode,
+    isTunnelActive = isTunnelActive,
+    tunnelActive = tunnelActive,
+    isTunnelEstablished = isTunnelEstablished,
+    tunnelEstablished = tunnelEstablished,
+    isTunnelRequired = isTunnelRequired,
+    tunnelRequired = tunnelRequired,
+    requiresTunnel = requiresTunnel,
+    tunnelError = tunnelError
 )
 
 fun firewallStatusState(
@@ -200,7 +282,20 @@ fun firewallStatusState(
     vpnGuardConnectionState: VpnGuardConnectionState? = vpnConnectionState,
     vpnState: VpnGuardRuntimeState? = null,
     vpnGuardRuntimeState: VpnGuardRuntimeState? = vpnState,
-    isVpnConnected: Boolean? = null
+    isVpnConnected: Boolean? = null,
+    tunnelMode: FirewallTunnelMode? = null,
+    tunnelPlanMode: FirewallTunnelMode? = tunnelMode,
+    enforcementMode: FirewallTunnelMode? = tunnelMode,
+    firewallTunnelMode: FirewallTunnelMode? = tunnelMode,
+    mode: FirewallTunnelMode? = tunnelMode,
+    isTunnelActive: Boolean = isFirewallActive,
+    tunnelActive: Boolean = isTunnelActive,
+    isTunnelEstablished: Boolean = isTunnelActive,
+    tunnelEstablished: Boolean = isTunnelActive,
+    isTunnelRequired: Boolean? = null,
+    tunnelRequired: Boolean? = isTunnelRequired,
+    requiresTunnel: Boolean? = isTunnelRequired,
+    tunnelError: String? = null
 ): ProtectionVisualState = resolveFirewallVisualState(
     isFirewallEnabled = isFirewallEnabled,
     isServiceRunning = isServiceRunning,
@@ -213,7 +308,20 @@ fun firewallStatusState(
     vpnGuardConnectionState = vpnGuardConnectionState,
     vpnState = vpnState,
     vpnGuardRuntimeState = vpnGuardRuntimeState,
-    isVpnConnected = isVpnConnected
+    isVpnConnected = isVpnConnected,
+    tunnelMode = tunnelMode,
+    tunnelPlanMode = tunnelPlanMode,
+    enforcementMode = enforcementMode,
+    firewallTunnelMode = firewallTunnelMode,
+    mode = mode,
+    isTunnelActive = isTunnelActive,
+    tunnelActive = tunnelActive,
+    isTunnelEstablished = isTunnelEstablished,
+    tunnelEstablished = tunnelEstablished,
+    isTunnelRequired = isTunnelRequired,
+    tunnelRequired = tunnelRequired,
+    requiresTunnel = requiresTunnel,
+    tunnelError = tunnelError
 )
 
 @Composable

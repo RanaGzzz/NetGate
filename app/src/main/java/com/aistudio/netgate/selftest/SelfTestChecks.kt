@@ -602,7 +602,7 @@ object SelfTestChecks {
                             createdAtMillis = System.currentTimeMillis() - 2000L
                         )
                     ))
-                    val expired = AppTimerScheduler.processDueTimersWithDaos(ruleDao, timerDao)
+                    val expired = AppTimerScheduler.processDueTimersWithDaos(database)
                     if (pkg !in expired) return@withContext TestOutcome.fail("timer not processed")
                     val rules = ruleDao.getAllRulesOnce()
                     if (rules.none { it.packageName == pkg && it.blockWifi }) {

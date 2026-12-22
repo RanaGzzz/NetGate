@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.content.Context
+import android.database.sqlite.SQLiteException
+import java.io.IOException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -108,10 +110,14 @@ class FirewallRepository(
     private val adFilterListDao: AdFilterListDao,
     private val connectionHistoryDao: ConnectionHistoryDao,
     val preferences: FirewallPreferences,
-    vpnGuardProfileDao: VpnGuardProfileDao? = null
+    vpnGuardProfileDao: VpnGuardProfileDao? = null,
+    database: NetGateDatabase? = null
 ) {
     private val guardProfileDao: VpnGuardProfileDao by lazy {
         vpnGuardProfileDao ?: NetGateDatabase.getInstance(context).vpnGuardProfileDao()
+    }
+    private val resolvedDatabase: NetGateDatabase by lazy {
+        database ?: NetGateDatabase.getInstance(context)
     }
     private val migrationMutex = Mutex()
     val rulesFlow: Flow<List<AppNetworkRuleEntity>> = ruleDao.observeAllRules()
@@ -495,6 +501,46 @@ class FirewallRepository(
         }
     }
 
+    suspend fun toggleWifiBlock(packageName: String) {
+        resolvedDatabase.withTransaction {
+            val current = ruleDao.getRuleOnce(packageName)
+            val newWifi = !(current?.blockWifi ?: false)
+            val newMobile = current?.blockMobileData ?: false
+            if (!newWifi && !newMobile) {
+                ruleDao.deleteRule(packageName)
+            } else {
+                ruleDao.upsertRule(
+                    AppNetworkRuleEntity(
+                        packageName = packageName,
+                        blockWifi = newWifi,
+                        blockMobileData = newMobile,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun toggleDataBlock(packageName: String) {
+        resolvedDatabase.withTransaction {
+            val current = ruleDao.getRuleOnce(packageName)
+            val newWifi = current?.blockWifi ?: false
+            val newMobile = !(current?.blockMobileData ?: false)
+            if (!newWifi && !newMobile) {
+                ruleDao.deleteRule(packageName)
+            } else {
+                ruleDao.upsertRule(
+                    AppNetworkRuleEntity(
+                        packageName = packageName,
+                        blockWifi = newWifi,
+                        blockMobileData = newMobile,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun applyBatchAction(
         packageNames: Set<String>,
         action: BatchAction
@@ -577,9 +623,9 @@ class FirewallRepository(
     }
 
     suspend fun processDueTimers(nowMillis: Long = System.currentTimeMillis()): List<String> {
+        val db = resolvedDatabase
         val expired = AppTimerScheduler.processDueTimersWithDaos(
-            ruleDao = ruleDao,
-            timerDao = appTimerDao,
+            database = db,
             nowMillis = nowMillis
         )
         if (expired.isNotEmpty()) {
@@ -595,16 +641,24 @@ class FirewallRepository(
     ): Result<String> {
         val normalized = DnsPacketFilter.normalizeDomainInput(rawDomain)
             ?: return Result.failure(IllegalArgumentException("Enter a valid domain like example.com"))
-        websiteRuleDao.upsertRule(
-            WebsiteRuleEntity(
-                domain = normalized,
-                ruleType = if (isWhitelist) WebsiteRuleType.ALLOW else WebsiteRuleType.BLOCK,
-                isEnabled = true,
-                createdAt = System.currentTimeMillis(),
-                expiresAtMillis = expiresAtMillis
+        return try {
+            websiteRuleDao.upsertRule(
+                WebsiteRuleEntity(
+                    domain = normalized,
+                    ruleType = if (isWhitelist) WebsiteRuleType.ALLOW else WebsiteRuleType.BLOCK,
+                    isEnabled = true,
+                    createdAt = System.currentTimeMillis(),
+                    expiresAtMillis = expiresAtMillis
+                )
             )
-        )
-        return Result.success(normalized)
+            Result.success(normalized)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SQLiteException) {
+            Result.failure(e)
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
     }
 
     suspend fun purgeExpiredWebsiteRules(nowMillis: Long = System.currentTimeMillis()): Int =

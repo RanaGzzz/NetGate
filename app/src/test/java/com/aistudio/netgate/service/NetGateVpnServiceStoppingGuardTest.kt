@@ -3,6 +3,7 @@ package com.aistudio.netgate.service
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.service.VpnRuntimeState
+import com.aistudio.netgate.service.FirewallTunnelMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,10 +48,11 @@ class NetGateVpnServiceStoppingGuardTest {
             ActiveNetworkType::class.java,
             Int::class.javaPrimitiveType,
             WebsiteFilterMode::class.java,
-            Boolean::class.javaPrimitiveType
+            Boolean::class.javaPrimitiveType,
+            FirewallTunnelMode::class.java
         )
         publish.isAccessible = true
-        publish.invoke(service, true, ActiveNetworkType.WIFI, 0, WebsiteFilterMode.OFF, false)
+        publish.invoke(service, true, ActiveNetworkType.WIFI, 0, WebsiteFilterMode.OFF, false, null)
 
         assertEquals(initialRuntimeState, NetGateVpnService.runtimeState.value)
     }

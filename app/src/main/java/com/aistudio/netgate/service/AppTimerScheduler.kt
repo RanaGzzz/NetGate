@@ -8,33 +8,37 @@ import com.aistudio.netgate.data.local.AppNetworkRuleDao
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.AppTimerDao
 import com.aistudio.netgate.data.local.NetGateDatabase
+import androidx.room.withTransaction
 
 object AppTimerScheduler {
     const val ACTION_CHECK_TIMERS = "com.aistudio.netgate.service.ACTION_CHECK_APP_TIMERS"
     private const val ALARM_REQUEST_CODE = 7042
 
     suspend fun processDueTimersWithDaos(
-        ruleDao: AppNetworkRuleDao,
-        timerDao: AppTimerDao,
+        database: NetGateDatabase,
         nowMillis: Long = System.currentTimeMillis()
     ): List<String> {
-        val dueTimers = timerDao.getDueTimersOnce(nowMillis)
-        if (dueTimers.isEmpty()) return emptyList()
+        val ruleDao = database.appNetworkRuleDao()
+        val timerDao = database.appTimerDao()
+        return database.withTransaction {
+            val dueTimers = timerDao.getDueTimersOnce(nowMillis)
+            if (dueTimers.isEmpty()) return@withTransaction emptyList()
 
-        val existingMap = ruleDao.getAllRulesOnce().associateBy { it.packageName }
-        val ruleUpdates = dueTimers.map { timer ->
-            val current = existingMap[timer.packageName]
-            AppNetworkRuleEntity(
-                packageName = timer.packageName,
-                blockWifi = (current?.blockWifi == true) || timer.blockWifiOnExpire,
-                blockMobileData = (current?.blockMobileData == true) || timer.blockMobileDataOnExpire,
-                updatedAt = nowMillis
-            )
+            val existingMap = ruleDao.getAllRulesOnce().associateBy { it.packageName }
+            val ruleUpdates = dueTimers.map { timer ->
+                val current = existingMap[timer.packageName]
+                AppNetworkRuleEntity(
+                    packageName = timer.packageName,
+                    blockWifi = (current?.blockWifi == true) || timer.blockWifiOnExpire,
+                    blockMobileData = (current?.blockMobileData == true) || timer.blockMobileDataOnExpire,
+                    updatedAt = nowMillis
+                )
+            }
+            ruleDao.upsertRules(ruleUpdates)
+            val expiredPackages = dueTimers.map { it.packageName }
+            timerDao.deleteTimers(expiredPackages)
+            expiredPackages
         }
-        ruleDao.upsertRules(ruleUpdates)
-        val expiredPackages = dueTimers.map { it.packageName }
-        timerDao.deleteTimers(expiredPackages)
-        return expiredPackages
     }
 
     suspend fun processDueTimers(
@@ -43,8 +47,7 @@ object AppTimerScheduler {
     ): List<String> {
         val db = NetGateDatabase.getInstance(context)
         val expired = processDueTimersWithDaos(
-            ruleDao = db.appNetworkRuleDao(),
-            timerDao = db.appTimerDao(),
+            database = db,
             nowMillis = nowMillis
         )
         scheduleNextAlarm(context)
