@@ -92,7 +92,8 @@ class NetGateWidgetProvider : AppWidgetProvider() {
                     val isCurrentlyActive = currentPrefs.isFirewallEnabled ||
                         NetGateVpnService.runtimeState.value.isServiceRunning
                     if (isCurrentlyActive) {
-                        preferences.setFirewallEnabled(false)
+                        // The service owns the persisted firewall-enabled state; stop writes false after
+                        // teardown, so a failed stop cannot leave a stale disabled claim.
                         NetGateVpnService.stop(context)
                     } else {
                         val prepareIntent = runCatching { VpnService.prepare(context) }.getOrNull()
@@ -107,7 +108,8 @@ class NetGateWidgetProvider : AppWidgetProvider() {
                             if (VpnGuardManager.runtimeState.value.isConnectedOrConnecting) {
                                 VpnGuardManager.disconnect(context, restoreFirewallIfPaused = false)
                             }
-                            preferences.setFirewallEnabled(true)
+                            // The service owns the persisted firewall-enabled state; startOrReload writes
+                            // true only after it has actually started.
                             NetGateVpnService.startOrReload(context)
                         }
                     }
