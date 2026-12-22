@@ -580,7 +580,32 @@ class NetGateVpnService : VpnService() {
         preferences = FirewallPreferences(applicationContext)
         recoveryGovernorStore = RecoveryGovernorStore.createDefault(applicationContext)
         recoveryGovernor = RecoveryGovernor()
-        val loadedSnap = recoveryGovernorStore.load()
+        val loadResult = recoveryGovernorStore.loadWithResult()
+        val govFile = java.io.File(applicationContext.noBackupFilesDir, "recovery_governor.json")
+        val backupFile = java.io.File(applicationContext.noBackupFilesDir, "recovery_governor.v1.bak")
+        val dir = applicationContext.noBackupFilesDir
+        val govReadable = dir.exists() && dir.isDirectory && dir.canRead() && (!govFile.exists() || govFile.canRead())
+        val govReadSucceeded = when (loadResult.outcome) {
+            com.aistudio.netgate.service.recovery.StoreLoadOutcome.CORRUPT -> false
+            com.aistudio.netgate.service.recovery.StoreLoadOutcome.MISSING -> true
+            else -> true
+        }
+        val backupReadable = dir.exists() && dir.isDirectory && dir.canRead() && (!backupFile.exists() || backupFile.canRead())
+        val installationState = com.aistudio.netgate.service.recovery.InstallationStateDetector.detect(
+            listOf(
+                com.aistudio.netgate.service.recovery.StateSignal("recovery_governor", govFile.exists(), govReadable, govReadSucceeded),
+                com.aistudio.netgate.service.recovery.StateSignal("recovery_governor_backup", backupFile.exists(), backupReadable, backupReadable)
+            )
+        )
+        val startupDecision = com.aistudio.netgate.service.recovery.RecoveryStartupCoordinator.decide(
+            loadResult.outcome,
+            installationState
+        )
+        if (startupDecision.activateRecoveryBlock) {
+            RecoveryBlockStore.getInstance(applicationContext).activate()
+            recoveryBlockAcknowledged = true
+        }
+        val loadedSnap = if (startupDecision.allowSnapshotRestore) loadResult.snapshot else null
         // Capture persisted pair BEFORE replacing
         val persistedPrevSession = loadedSnap?.previousSessionId
         val persistedCleanStop = loadedSnap?.previousCleanStopSessionId
@@ -613,17 +638,19 @@ class NetGateVpnService : VpnService() {
         }
         // Generate new session ID
         currentSessionId = java.util.UUID.randomUUID()
-        // Persist new session identity (overwrite previous session/clean-stop pair)
-        recoveryGovernorLock.lock()
-        try {
-            recoveryGovernor.setPreviousSessionId(currentSessionId)
-            recoveryGovernor.setPreviousCleanStopSessionId(null)
-            recoveryGovernor.setAttemptInProgress(false)
-            recoveryGovernor.setCurrentAttemptId(null)
-            recoveryGovernor.setAttemptStartedMillis(null)
-            recoveryGovernorStore.save(recoveryGovernor.snapshot())
-        } finally {
-            recoveryGovernorLock.unlock()
+        // Persist new session identity only when the coordinator allows it.
+        if (startupDecision.allowSessionPersistence) {
+            recoveryGovernorLock.lock()
+            try {
+                recoveryGovernor.setPreviousSessionId(currentSessionId)
+                recoveryGovernor.setPreviousCleanStopSessionId(null)
+                recoveryGovernor.setAttemptInProgress(false)
+                recoveryGovernor.setCurrentAttemptId(null)
+                recoveryGovernor.setAttemptStartedMillis(null)
+                recoveryGovernorStore.save(recoveryGovernor.snapshot())
+            } finally {
+                recoveryGovernorLock.unlock()
+            }
         }
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         createNotificationChannel()
