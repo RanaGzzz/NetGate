@@ -31,3 +31,9 @@ The service is the single owner of the persisted `is_firewall_enabled` flag. It 
 ## Regression tests
 
 `NetGateVpnServiceForegroundTest` covers foreground promotion, superseded teardowns, stale persistence writes, generation registration serialization, and stop ownership. Run it as the focused regression suite for this area.
+
+## Integration and synchronization status
+
+Group 5D is integrated into `main` and synchronized with `origin/main` via merge commit `fbdd983a4334435639f39c6d5dd970372bfc284f`. See `docs/PROJECT_CONTROL.md` for the full commit list, validation results, and publication status.
+
+Validation summary: `:app:compileDebugKotlin` and `:app:assembleDebug` passed; focused tests passed in a temporary copy excluding the protected test; full unit-test compilation in the actual worktree is blocked by the protected `TmpRebuildInvestigationTest.kt` missing `kotlinx.coroutines.flow.first`. Physical-device verification is outstanding. Firewall is not claimed to be 100% verified.

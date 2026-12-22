@@ -17,4 +17,6 @@ Group 5D (Firewall Reliability) deliverables:
 
 ## Status
 
-Group 5D implementation is in progress on branch `feature/group-5d-firewall-reliability`. All changes remain local until Group 5 is complete and explicitly approved.
+Group 5D implementation is integrated into `main` locally (see `docs/PROJECT_CONTROL.md`). Synchronization with `origin/main` is complete via merge commit `fbdd983a4334435639f39c6d5dd970372bfc284f`. Physical-device verification is still outstanding. Firewall is not claimed to be 100% verified.
+
+All changes remain local until Group 5 is complete and explicitly approved. Nothing has been pushed.
