@@ -175,10 +175,17 @@ object PerAppFirewallEngine {
         }
 
         // Security invariant: a package marked blocked never receives website/DNS bypass.
+        // Shared-UID guard: an app that shares its Linux UID with a blocked app cannot be exempted
+        // from the VPN, because VpnService.Builder.addDisallowedApplication() keys off the UID and
+        // would also pull the blocked app out of the tunnel. Keep it blocked instead of leaking.
         val effectiveBypass = if (mode == FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
             preferences.websiteBypassPackages.asSequence()
                 .filter { it.isNotBlank() && it != selfPackageName && it !in blockedSet }
                 .filter(isPackageInstalled)
+                .filter { pkg ->
+                    val uid = resolvePackageUid(pkg)
+                    uid == null || uid !in blockedUids
+                }
                 .toSortedSet()
         } else {
             emptySet()

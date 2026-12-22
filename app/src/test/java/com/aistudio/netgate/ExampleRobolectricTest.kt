@@ -51,7 +51,8 @@ class ExampleRobolectricTest {
             appTimerDao = database.appTimerDao(),
             adFilterListDao = database.adFilterListDao(),
             connectionHistoryDao = database.connectionHistoryDao(),
-            preferences = FirewallPreferences(context)
+            preferences = FirewallPreferences(context),
+            database = database
         )
     }
 

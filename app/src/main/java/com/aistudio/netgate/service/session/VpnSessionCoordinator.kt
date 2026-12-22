@@ -141,7 +141,8 @@ class VpnSessionCoordinator(
     ): VpnTransitionResult {
         var restorePending = false
         var activationFailure: Throwable? = null
-        val earlyResult = transitionMutex.withLock {
+        return try {
+            val earlyResult = transitionMutex.withLock {
             val current = _state.value
 
             if (_state.value.restoreOperationId != 0L) {
@@ -280,7 +281,20 @@ class VpnSessionCoordinator(
         return earlyResult ?: transitionMutex.withLock {
             stateAndReturn(_state.value)
         }
+    } catch (ce: kotlin.coroutines.cancellation.CancellationException) {
+        transitionMutex.withLock {
+            update { current ->
+                current.copy(
+                    owner = if (ports.tunnelRunning()) VpnSlotOwner.TUNNEL else if (ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                    phase = VpnTransitionPhase.ERROR,
+                    transitionInFlight = false,
+                    firewallRestorePending = current.firewallRestorePending || restorePending
+                )
+            }
+        }
+        throw ce
     }
+}
 
     /**
      * Tears the tunnel down and optionally restores the local firewall.
@@ -294,7 +308,8 @@ class VpnSessionCoordinator(
         ports: VpnSessionPorts,
         restoreFirewallRequested: Boolean = false
     ): VpnTransitionResult {
-        val current = transitionMutex.withLock { _state.value }
+        return try {
+            val current = transitionMutex.withLock { _state.value }
         val tunnelRunning = ports.tunnelRunning()
 
         if (current.owner != VpnSlotOwner.TUNNEL && !tunnelRunning) {
@@ -406,7 +421,20 @@ class VpnSessionCoordinator(
                 )
             )
         }
+    } catch (ce: kotlin.coroutines.cancellation.CancellationException) {
+        transitionMutex.withLock {
+            update { current ->
+                current.copy(
+                    owner = if (ports.tunnelRunning()) VpnSlotOwner.TUNNEL else if (ports.firewallRunning()) VpnSlotOwner.LOCAL_FIREWALL else VpnSlotOwner.NONE,
+                    phase = VpnTransitionPhase.ERROR,
+                    transitionInFlight = false,
+                    firewallRestorePending = current.firewallRestorePending
+                )
+            }
+        }
+        throw ce
     }
+}
     /**
      * Called when WireGuard reports the tunnel down without a coordinator request.
      *

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Watches the VPN Guard tunnel and keeps the connection honest:
@@ -118,7 +119,7 @@ object TunnelWatchdog {
                 AdvancedPreferences(ctx).setKillSwitchEngaged(true)
             }
             try {
-                recoverFirewallWhenOwnershipAvailable(
+                val restored = recoverFirewallWhenOwnershipAvailable(
                     ownerProvider = { VpnSessionCoordinator.instance.state.value.owner },
                     awaitRelease = {
                         VpnSessionCoordinator.instance.state.first { it.owner != VpnSlotOwner.TUNNEL }
@@ -128,6 +129,13 @@ object TunnelWatchdog {
                             AdvancedPreferences(ctx).setKillSwitchEngaged(true)
                         }
                         runCatching { NetGateVpnService.startOrReload(ctx) }
+                        var attempts = 0
+                        while (attempts < 50 &&
+                            !NetGateVpnService.runtimeState.value.isServiceRunning
+                        ) {
+                            delay(50)
+                            attempts++
+                        }
                         NetGateVpnService.runtimeState.value.isServiceRunning
                     },
                     onKillSwitchEngaged = {
@@ -137,7 +145,9 @@ object TunnelWatchdog {
                     },
                     maxStartupAttempts = 2
                 )
-                if (prefs.autoReconnectEnabled) {
+                val firewallRunning = restored ||
+                    NetGateVpnService.runtimeState.value.isServiceRunning
+                if (firewallRunning && prefs.autoReconnectEnabled) {
                     scheduleReconnect(ctx, reason = "unexpected drop")
                 }
             } finally {
@@ -181,13 +191,27 @@ object TunnelWatchdog {
         awaitRelease: suspend () -> Unit,
         startFirewall: suspend () -> Boolean,
         onKillSwitchEngaged: suspend () -> Unit,
-        maxStartupAttempts: Int = 1
+        maxStartupAttempts: Int = 1,
+        ownershipTimeoutMs: Long = 5_000L
     ): Boolean {
         onKillSwitchEngaged()
+        val deadline = System.currentTimeMillis() + ownershipTimeoutMs
         var attempts = 0
-        while (attempts < maxStartupAttempts) {
-            while (ownerProvider() == VpnSlotOwner.TUNNEL) {
-                awaitRelease()
+        while (attempts < maxStartupAttempts && System.currentTimeMillis() < deadline) {
+            if (ownerProvider() == VpnSlotOwner.TUNNEL) {
+                val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(0L)
+                if (remaining == 0L) {
+                    return false
+                }
+                val released = withTimeoutOrNull(remaining) {
+                    while (ownerProvider() == VpnSlotOwner.TUNNEL) {
+                        awaitRelease()
+                    }
+                    true
+                } ?: false
+                if (!released) {
+                    return false
+                }
             }
             // Re-check immediately before starting; never start over an active VPN.
             if (ownerProvider() == VpnSlotOwner.TUNNEL) {
