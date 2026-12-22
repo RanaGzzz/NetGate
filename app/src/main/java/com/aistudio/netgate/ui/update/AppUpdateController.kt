@@ -5,6 +5,7 @@ import com.aistudio.netgate.BuildConfig
 import com.aistudio.netgate.data.model.AppUpdateStatus
 import com.aistudio.netgate.data.model.AppUpdateUiState
 import com.aistudio.netgate.data.model.GitHubReleaseInfo
+import com.aistudio.netgate.data.model.OtaBuildInfo
 import com.aistudio.netgate.data.model.OtaCheckResult
 import com.aistudio.netgate.data.network.GitHubUpdateCheckResult
 import com.aistudio.netgate.data.network.ApkDownloadInstaller
@@ -59,74 +60,175 @@ class AppUpdateController(
                 errorMessage = null
             )
             val now = System.currentTimeMillis()
-            val manifestUrl = runCatching { readOtaManifestUrl() }
-                .getOrDefault(OtaUpdateClient.DEFAULT_MANIFEST_URL)
-            val otaResult = checkOta(
-                appContext,
-                manifestUrl,
-                BuildConfig.VERSION_NAME,
-                BuildConfig.VERSION_CODE
-            )
-            val github = if (otaResult.isFailure) {
-                checkGitHub(readIncludeBeta())
+            val includeBeta = readIncludeBeta()
+            if (includeBeta) {
+                checkBetaChannel(now, userInitiated)
             } else {
-                null
+                checkStableChannel(now, userInitiated)
             }
+        }
+    }
 
-            otaResult.onSuccess { ota ->
-                val release = github?.latestRelease ?: GitHubReleaseInfo(
-                    tagName = "v${ota.build.versionName}",
-                    versionName = ota.build.versionName,
-                    title = "NetGate ${ota.build.versionName}",
-                    body = ota.build.notes,
-                    publishedAt = ota.build.publishedLabel,
-                    htmlUrl = ota.build.htmlUrl,
-                    apkDownloadUrl = ota.build.apkUrl.takeIf { it.isNotBlank() },
-                    apkName = ota.build.apkUrl.substringAfterLast('/').takeIf { it.isNotBlank() }
-                )
-                _state.value = _state.value.copy(
-                    status = if (ota.isUpdateAvailable) {
-                        AppUpdateStatus.UPDATE_AVAILABLE
-                    } else {
-                        AppUpdateStatus.UP_TO_DATE
-                    },
-                    latestRelease = release,
-                    recentReleases = github?.recentReleases ?: emptyList(),
-                    lastCheckedAtMs = now,
-                    errorMessage = null,
-                    otaBuild = ota.build,
-                    otaReason = ota.reason,
-                    canInstallDirectly = ota.isUpdateAvailable && ota.build.apkUrl.isNotBlank()
-                )
-                if (ota.isUpdateAvailable) {
-                    val alreadyNotified = lastNotifiedUpdateVersion == ota.build.versionName
-                    if (userInitiated || !alreadyNotified) {
-                        sendSnackbar(ota.reason)
-                        lastNotifiedUpdateVersion = ota.build.versionName
-                    }
-                } else if (userInitiated) {
+    private suspend fun checkBetaChannel(now: Long, userInitiated: Boolean) {
+        val githubResult = runCatching { checkGitHub(true) }
+        val github = githubResult.getOrNull()
+        if (githubResult.isFailure) {
+            val msg = githubResult.exceptionOrNull()?.message ?: "Unable to check for updates"
+            _state.value = _state.value.copy(
+                status = AppUpdateStatus.ERROR,
+                lastCheckedAtMs = now,
+                errorMessage = msg
+            )
+            AppLogCollector.warn(
+                tag = "Updater",
+                title = "Update check failed",
+                message = "Update check failed"
+            )
+            if (userInitiated) {
+                sendSnackbar(msg)
+            }
+            return
+        }
+        val release = github?.latestRelease
+        if (release == null || !release.isPrerelease) {
+            _state.value = _state.value.copy(
+                status = AppUpdateStatus.UP_TO_DATE,
+                latestRelease = null,
+                recentReleases = github?.recentReleases?.filter { it.isPrerelease } ?: emptyList(),
+                lastCheckedAtMs = now,
+                errorMessage = null,
+                otaBuild = null,
+                otaReason = "No beta release is available",
+                canInstallDirectly = false
+            )
+            if (userInitiated) {
+                sendSnackbar("No beta release is available")
+            }
+            AppLogCollector.info(
+                tag = "Updater",
+                title = "Update check complete",
+                message = "No beta release is available"
+            )
+            return
+        }
+
+        val available = github.isUpdateAvailable
+        val apkUrl = release.apkDownloadUrl.orEmpty()
+        val build = OtaBuildInfo(
+            versionName = release.versionName,
+            versionCode = BuildConfig.VERSION_CODE,
+            buildId = release.tagName,
+            publishedAtMs = OtaUpdateClient.parseIsoMillis(release.publishedAtIso),
+            publishedLabel = release.publishedAt,
+            apkUrl = apkUrl,
+            sha256 = "",
+            notes = release.body,
+            htmlUrl = release.htmlUrl,
+            source = "GitHub Releases"
+        )
+        val reason = if (available) {
+            "Newer version ${release.versionName} is available"
+        } else {
+            "You are on the latest build"
+        }
+        _state.value = _state.value.copy(
+            status = if (available) {
+                AppUpdateStatus.UPDATE_AVAILABLE
+            } else {
+                AppUpdateStatus.UP_TO_DATE
+            },
+            latestRelease = release,
+            recentReleases = github.recentReleases,
+            lastCheckedAtMs = now,
+            errorMessage = null,
+            otaBuild = build,
+            otaReason = reason,
+            canInstallDirectly = available && apkUrl.isNotBlank()
+        )
+        if (available) {
+            val alreadyNotified = lastNotifiedUpdateVersion == release.versionName
+            if (userInitiated || !alreadyNotified) {
+                sendSnackbar(reason)
+                lastNotifiedUpdateVersion = release.versionName
+            }
+        } else if (userInitiated) {
+            sendSnackbar(reason)
+        }
+        AppLogCollector.info(
+            tag = "Updater",
+            title = "Update check complete",
+            message = reason
+        )
+    }
+
+    private suspend fun checkStableChannel(now: Long, userInitiated: Boolean) {
+        val manifestUrl = runCatching { readOtaManifestUrl() }
+            .getOrDefault(OtaUpdateClient.DEFAULT_MANIFEST_URL)
+        val otaResult = checkOta(
+            appContext,
+            manifestUrl,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE
+        )
+        val github = if (otaResult.isFailure) {
+            checkGitHub(false)
+        } else {
+            null
+        }
+
+        otaResult.onSuccess { ota ->
+            val release = github?.latestRelease ?: GitHubReleaseInfo(
+                tagName = "v${ota.build.versionName}",
+                versionName = ota.build.versionName,
+                title = "NetGate ${ota.build.versionName}",
+                body = ota.build.notes,
+                publishedAt = ota.build.publishedLabel,
+                htmlUrl = ota.build.htmlUrl,
+                apkDownloadUrl = ota.build.apkUrl.takeIf { it.isNotBlank() },
+                apkName = ota.build.apkUrl.substringAfterLast('/').takeIf { it.isNotBlank() }
+            )
+            _state.value = _state.value.copy(
+                status = if (ota.isUpdateAvailable) {
+                    AppUpdateStatus.UPDATE_AVAILABLE
+                } else {
+                    AppUpdateStatus.UP_TO_DATE
+                },
+                latestRelease = release,
+                recentReleases = github?.recentReleases ?: emptyList(),
+                lastCheckedAtMs = now,
+                errorMessage = null,
+                otaBuild = ota.build,
+                otaReason = ota.reason,
+                canInstallDirectly = ota.isUpdateAvailable && ota.build.apkUrl.isNotBlank()
+            )
+            if (ota.isUpdateAvailable) {
+                val alreadyNotified = lastNotifiedUpdateVersion == ota.build.versionName
+                if (userInitiated || !alreadyNotified) {
                     sendSnackbar(ota.reason)
+                    lastNotifiedUpdateVersion = ota.build.versionName
                 }
-                AppLogCollector.info(
-                    tag = "Updater",
-                    title = "Update check complete",
-                    message = ota.reason
-                )
-            }.onFailure { err ->
-                val msg = err.message ?: "Unable to check for updates"
-                _state.value = _state.value.copy(
-                    status = AppUpdateStatus.ERROR,
-                    lastCheckedAtMs = now,
-                    errorMessage = msg
-                )
-                AppLogCollector.warn(
-                    tag = "Updater",
-                    title = "Update check failed",
-                    message = "Update check failed"
-                )
-                if (userInitiated) {
-                    sendSnackbar(msg)
-                }
+            } else if (userInitiated) {
+                sendSnackbar(ota.reason)
+            }
+            AppLogCollector.info(
+                tag = "Updater",
+                title = "Update check complete",
+                message = ota.reason
+            )
+        }.onFailure { err ->
+            val msg = err.message ?: "Unable to check for updates"
+            _state.value = _state.value.copy(
+                status = AppUpdateStatus.ERROR,
+                lastCheckedAtMs = now,
+                errorMessage = msg
+            )
+            AppLogCollector.warn(
+                tag = "Updater",
+                title = "Update check failed",
+                message = "Update check failed"
+            )
+            if (userInitiated) {
+                sendSnackbar(msg)
             }
         }
     }
