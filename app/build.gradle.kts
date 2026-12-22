@@ -20,8 +20,8 @@ android {
     applicationId = "com.aistudio.netgate.xkqmpt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 26
-    versionName = "3.11.0"
+    versionCode = 28
+    versionName = "3.11.1-beta.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -234,6 +234,8 @@ dependencies {
   implementation(libs.fletchmckee.liquid)
   // Renders the hotspot setup QR card locally (no network calls).
   implementation(libs.zxing.core)
+  // Authentic Iconsax Two Tone vector assets (MIT wrapper).
+  implementation(libs.iconsax.android)
   coreLibraryDesugaring(libs.desugar.jdk.libs)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)

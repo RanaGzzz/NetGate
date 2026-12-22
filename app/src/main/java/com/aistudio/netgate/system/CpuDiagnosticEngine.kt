@@ -470,7 +470,9 @@ class CpuDiagnosticEngine(
             val curr = snapshot[i]
             val wallDelta = (curr.wallTimeMs - prev.wallTimeMs).coerceAtLeast(0L)
             val cpuDelta = curr.cpuTimeMs - prev.cpuTimeMs
-            val percent = if (cpuDelta >= 0L) calculateCpuPercent(cpuDelta, wallDelta, 1) else null
+            // Use total CPU capacity (same basis as latestTotalCpuPercent and the 35% threshold),
+            // not the one-core equivalent, so measurement and threshold agree.
+            val percent = if (cpuDelta >= 0L) calculateCpuPercent(cpuDelta, wallDelta, coreCount) else null
             if (percent != null && percent >= thresholdPercent) {
                 run += wallDelta
             } else {

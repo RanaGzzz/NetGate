@@ -20,7 +20,8 @@ class AccentAndThemeRulesTest {
     fun `futuristic themes behave like Cyber Slate and the originals are unchanged`() {
         listOf(
             NetGateThemeStyle.MIDNIGHT_GLASS,
-            NetGateThemeStyle.COSMIC_NEBULA
+            NetGateThemeStyle.COSMIC_NEBULA,
+            NetGateThemeStyle.AURORA_BUBBLE
         ).forEach { style ->
             assertEquals(NetGateThemeStyle.CYBER_SLATE, style.behavior)
             assertTrue(style.isFuturisticPalette)

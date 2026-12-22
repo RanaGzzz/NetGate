@@ -24,26 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NewReleases
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -63,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -98,9 +82,11 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.security.BiometricAreaSettings
 import com.aistudio.netgate.security.BiometricLockController
+import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.text.SimpleDateFormat
@@ -300,7 +286,7 @@ fun FirewallSettingsSheet(
                 // ─────────────────────────────────────────────────────────────
                 SettingsSectionHeader(
                     title = stringResource(R.string.firewall_settings_section_personalization),
-                    icon = Icons.Rounded.Palette
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_color_swatch)
                 )
 
                 SettingsAccordionCard(
@@ -311,7 +297,7 @@ fun FirewallSettingsSheet(
                         preferences.themeStyle.title,
                         preferences.blurEngineStyle.title
                     ),
-                    icon = Icons.Rounded.Palette,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_color_swatch),
                     statusLabel = preferences.themeStyle.badgeLabel,
                     expanded = appearanceExpanded,
                     onToggleExpand = { appearanceExpanded = !appearanceExpanded },
@@ -346,7 +332,7 @@ fun FirewallSettingsSheet(
                     } else {
                         stringResource(R.string.firewall_settings_haptic_summary_muted)
                     },
-                    icon = Icons.Rounded.Vibration,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_volume_high),
                     iconAccent = if (hapticsActive) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -388,7 +374,7 @@ fun FirewallSettingsSheet(
                 SettingsAccordionCard(
                     title = stringResource(R.string.firewall_settings_background_system_title),
                     summary = stringResource(R.string.firewall_settings_background_system_summary),
-                    icon = Icons.Rounded.Tune,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
                     iconAccent = if (isIgnoringBatteryOptimizations) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -425,7 +411,7 @@ fun FirewallSettingsSheet(
                             // ─────────────────────────────────────────────────────────────
                             SettingsSectionHeader(
                                 title = stringResource(R.string.firewall_settings_section_firewall_monitoring),
-                                icon = Icons.Rounded.Shield
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
                             )
 
                             val enabledMonitorCount = listOf(
@@ -454,7 +440,7 @@ fun FirewallSettingsSheet(
                                         monitorSummaryParts.joinToString(" • ")
                                     )
                                 },
-                                icon = Icons.Rounded.Shield,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                 statusLabel = stringResource(
                                     R.string.firewall_settings_monitor_active_count,
                                     enabledMonitorCount
@@ -474,7 +460,7 @@ fun FirewallSettingsSheet(
                                         title = stringResource(R.string.firewall_settings_show_system_apps_title),
                                         summary = stringResource(R.string.firewall_settings_show_system_apps_summary),
                                         checked = preferences.showSystemApps,
-                                        icon = Icons.Rounded.Android,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_android),
                                         onCheckedChange = onToggleShowSystemApps,
                                         testTag = "settings_show_system_apps_switch"
                                     )
@@ -483,7 +469,7 @@ fun FirewallSettingsSheet(
                                         title = stringResource(R.string.firewall_settings_show_offline_apps_title),
                                         summary = stringResource(R.string.firewall_settings_show_offline_apps_summary),
                                         checked = preferences.showOfflineApps,
-                                        icon = Icons.Rounded.WifiOff,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                         onCheckedChange = onToggleShowOfflineApps,
                                         testTag = "settings_show_offline_apps_switch"
                                     )
@@ -493,7 +479,7 @@ fun FirewallSettingsSheet(
                                         summary = stringResource(R.string.firewall_settings_deep_monitor_summary),
                                         expandedDescription = stringResource(R.string.firewall_settings_deep_monitor_description),
                                         checked = preferences.isDeepMonitorEnabled,
-                                        icon = Icons.Rounded.Public,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                                         onCheckedChange = onToggleDeepMonitor,
                                         testTag = "settings_deep_monitor_switch"
                                     )
@@ -509,7 +495,7 @@ fun FirewallSettingsSheet(
                                 } else {
                                     stringResource(R.string.firewall_settings_blocking_priority_summary_off)
                                 },
-                                icon = Icons.Rounded.Block,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_text_block),
                                 statusLabel = if (preferences.firewallPriority) {
                                     stringResource(R.string.firewall_settings_blocks_first)
                                 } else {
@@ -530,7 +516,7 @@ fun FirewallSettingsSheet(
                                         summary = stringResource(R.string.firewall_settings_block_before_filter_summary),
                                         expandedDescription = stringResource(R.string.firewall_settings_block_before_filter_description),
                                         checked = preferences.firewallPriority,
-                                        icon = Icons.Rounded.Block,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_text_block),
                                         onCheckedChange = onToggleFirewallPriority,
                                         testTag = "settings_firewall_priority_switch"
                                     )
@@ -542,7 +528,7 @@ fun FirewallSettingsSheet(
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_always_on_title),
                                 summary = stringResource(R.string.firewall_settings_always_on_summary),
-                                icon = Icons.Rounded.Shield,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                 expanded = alwaysOnExpanded,
                                 onToggleExpand = { alwaysOnExpanded = !alwaysOnExpanded },
                                 modifier = Modifier.testTag("settings_always_on_card"),
@@ -552,7 +538,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.firewall_settings_always_on_body),
@@ -577,14 +563,14 @@ fun FirewallSettingsSheet(
                                             }
                                         },
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("settings_always_on_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -604,7 +590,7 @@ fun FirewallSettingsSheet(
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_banking_title),
                                 summary = stringResource(R.string.firewall_settings_banking_summary),
-                                icon = Icons.Rounded.VerifiedUser,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify),
                                 iconAccent = EmeraldPrimary,
                                 tintColor = EmeraldPrimary.copy(alpha = 0.10f),
                                 borderAccent = EmeraldPrimary.copy(alpha = 0.65f),
@@ -619,7 +605,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.firewall_settings_banking_zero_accessibility),
@@ -641,13 +627,13 @@ fun FirewallSettingsSheet(
                             // ─────────────────────────────────────────────────────────────
                             SettingsSectionHeader(
                                 title = stringResource(R.string.firewall_settings_section_protection_logs),
-                                icon = Icons.Rounded.Terminal
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
                             )
 
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_diagnostics_title),
                                 summary = stringResource(R.string.firewall_settings_diagnostics_summary),
-                                icon = Icons.Rounded.Terminal,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
                                 statusLabel = if (vpnDpiLogsCount > 0) {
                                     stringResource(R.string.firewall_settings_logs_count, vpnDpiLogsCount)
                                 } else {
@@ -662,7 +648,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.firewall_settings_diagnostics_body),
@@ -675,14 +661,14 @@ fun FirewallSettingsSheet(
                                             onOpenVpnDpiLogs()
                                         },
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("settings_open_vpn_dpi_logs_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Terminal,
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -701,17 +687,48 @@ fun FirewallSettingsSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    val securityAuditEvents by SecurityEventLog.eventsFlow.collectAsState(initial = SecurityEventLog.snapshot())
+                                    val securityAuditCount = securityAuditEvents.size
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenSecurityAudit()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("settings_security_audit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (securityAuditCount > 0) {
+                                                "Security Audit Log ($securityAuditCount)"
+                                            } else {
+                                                "Security Audit Log"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     FilledTonalButton(
                                         onClick = onOpenSelfTest,
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("settings_open_self_test_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Shield,
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -726,14 +743,14 @@ fun FirewallSettingsSheet(
                                     FilledTonalButton(
                                         onClick = onShareDiagnostics,
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("settings_share_diagnostics_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Share,
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_share),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -761,9 +778,10 @@ fun FirewallSettingsSheet(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Switch(
+                                        NetGateSwitch(
                                             checked = selfTestScheduleEnabled,
                                             onCheckedChange = onSelfTestScheduleToggle,
+                                            compact = true,
                                             modifier = Modifier.testTag("settings_selftest_schedule_toggle")
                                         )
                                     }
@@ -775,7 +793,7 @@ fun FirewallSettingsSheet(
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_app_lock_title),
                                 summary = stringResource(R.string.firewall_settings_app_lock_summary),
-                                icon = Icons.Rounded.Lock,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
                                 iconAccent = MaterialTheme.colorScheme.primary,
                                 statusLabel = if (biometricAppLock) {
                                     stringResource(R.string.firewall_settings_enabled)
@@ -793,7 +811,7 @@ fun FirewallSettingsSheet(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        verticalArrangement = Arrangement.spacedBy(0.dp)
                                     ) {
                                         Text(
                                             text = stringResource(
@@ -826,7 +844,7 @@ fun FirewallSettingsSheet(
                                         title = "App lock",
                                         summary = "Require biometric or device credential to use NetGate after launch or resume",
                                         checked = biometricAppLock,
-                                        icon = Icons.Rounded.Lock,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
                                         onCheckedChange = { value ->
                                             if (value && !appLockBiometricAvailable) return@CompactSwitchRow
                                             biometricAppLock = value
@@ -840,6 +858,7 @@ fun FirewallSettingsSheet(
                                         title = "Settings import",
                                         summary = "Require biometric/device credential before applying imported settings",
                                         checked = biometricSettingsImport,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_import),
                                         onCheckedChange = { value ->
                                             biometricSettingsImport = value
                                             BiometricAreaSettings.setProtected(context, "settings_import", value)
@@ -851,6 +870,7 @@ fun FirewallSettingsSheet(
                                         title = "Backup export",
                                         summary = "Require biometric/device credential before exporting encrypted backups",
                                         checked = biometricBackupExport,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                                         onCheckedChange = { value ->
                                             biometricBackupExport = value
                                             BiometricAreaSettings.setProtected(context, "backup_export", value)
@@ -862,31 +882,13 @@ fun FirewallSettingsSheet(
                                         title = "Backup import",
                                         summary = "Require biometric/device credential before importing encrypted backups",
                                         checked = biometricBackupImport,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_import),
                                         onCheckedChange = { value ->
                                             biometricBackupImport = value
                                             BiometricAreaSettings.setProtected(context, "backup_import", value)
                                         },
                                         testTag = "biometric_area_backup_import"
                                     )
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                onDismiss()
-                                                onOpenSecurityAudit()
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .testTag("settings_security_audit_button")
-                                        ) {
-                                            Text("Security Audit Log", maxLines = 1)
-                                        }
-                                    }
                                 }
                             }
 
@@ -895,7 +897,7 @@ fun FirewallSettingsSheet(
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_advanced_title),
                                 summary = stringResource(R.string.firewall_settings_advanced_summary),
-                                icon = Icons.Rounded.Security,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                                 iconAccent = MaterialTheme.colorScheme.secondary,
                                 statusLabel = stringResource(R.string.firewall_settings_suite),
                                 statusAccent = MaterialTheme.colorScheme.secondary,
@@ -908,7 +910,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.firewall_settings_advanced_body),
@@ -922,32 +924,53 @@ fun FirewallSettingsSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Auto-Reconnect",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            SettingsIconBadge(
+                                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
+                                                accent = if (advancedPreferences.autoReconnectEnabled) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
                                             )
-                                            Text(
-                                                text = "Retry the last profile after a drop or a Wi-Fi ↔ mobile switch",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Auto-Reconnect",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Retry the last profile after a drop or a Wi-Fi ↔ mobile switch",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
-                                        Switch(
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        NetGateSwitch(
                                             checked = advancedPreferences.autoReconnectEnabled,
                                             onCheckedChange = onToggleAutoReconnect,
+                                            compact = true,
                                             modifier = Modifier.testTag("advanced_auto_reconnect")
                                         )
                                     }
 
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Wifi,
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Start
+                                    ) {
+                                        IconsaxTwoToneIcon(
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
+                iconSize = 24.dp,
+                                            primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
@@ -971,21 +994,37 @@ fun FirewallSettingsSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Connect on unknown Wi-Fi",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            SettingsIconBadge(
+                                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
+                                                accent = if (advancedPreferences.autoVpnOnUnknownWifi) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
                                             )
-                                            Text(
-                                                text = "Automatically start the last VPN Hub profile on untrusted SSIDs",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Connect on unknown Wi-Fi",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Automatically start the last VPN Hub profile on untrusted SSIDs",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
-                                        Switch(
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        NetGateSwitch(
                                             checked = advancedPreferences.autoVpnOnUnknownWifi,
                                             onCheckedChange = onToggleAutoVpnUnknownWifi,
+                                            compact = true,
                                             modifier = Modifier.testTag("advanced_auto_vpn_unknown")
                                         )
                                     }
@@ -996,7 +1035,9 @@ fun FirewallSettingsSheet(
                                         OutlinedButton(
                                             onClick = { onSetWifiTrusted(currentWifiSsid, !isTrusted) },
                                             shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.testTag("advanced_trust_current_wifi")
+                                            modifier = Modifier
+                                                .align(Alignment.CenterHorizontally)
+                                                .testTag("advanced_trust_current_wifi")
                                         ) {
                                             Text(
                                                 if (isTrusted) {
@@ -1022,7 +1063,7 @@ fun FirewallSettingsSheet(
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_backup_title),
                                 summary = stringResource(R.string.firewall_settings_backup_summary),
-                                icon = Icons.Rounded.Backup,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_archive),
                                 iconAccent = MaterialTheme.colorScheme.primary,
                                 statusLabel = stringResource(R.string.firewall_settings_backup_badge),
                                 statusAccent = MaterialTheme.colorScheme.primary,
@@ -1035,7 +1076,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     // 1. App Backup (JSON)
                                     Text(
@@ -1046,14 +1087,14 @@ fun FirewallSettingsSheet(
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         OutlinedButton(
                                             onClick = {
                                                 exportSettingsLauncher.launch("netgate-settings-${BuildConfig.VERSION_NAME}.json")
                                             },
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
@@ -1069,7 +1110,7 @@ fun FirewallSettingsSheet(
                                         OutlinedButton(
                                             onClick = { importSettingsLauncher.launch(arrayOf("application/json")) },
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
@@ -1112,7 +1153,7 @@ fun FirewallSettingsSheet(
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
@@ -1122,14 +1163,14 @@ fun FirewallSettingsSheet(
                                             },
                                             enabled = backupPassword.length >= 8 && !backupState.isWorking,
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
                                                 .testTag("advanced_backup_export_button")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Backup,
+                                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_archive),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1146,14 +1187,14 @@ fun FirewallSettingsSheet(
                                             onClick = { openBackupLauncher.launch(arrayOf("*/*")) },
                                             enabled = !backupState.isWorking,
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
                                                 .testTag("advanced_backup_choose_file_button")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Restore,
+                                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1190,7 +1231,7 @@ fun FirewallSettingsSheet(
                                                 .fillMaxWidth()
                                                 .heightIn(min = 48.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 18.dp, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text("Decrypt & Restore", maxLines = 1, softWrap = false)
                                         }
@@ -1243,7 +1284,7 @@ fun FirewallSettingsSheet(
                                     BuildConfig.VERSION_NAME,
                                     BuildConfig.VERSION_CODE
                                 ),
-                                icon = Icons.Rounded.SystemUpdate,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                 iconAccent = updateAccent,
                                 borderAccent = if (appUpdateState.status == AppUpdateStatus.UPDATE_AVAILABLE) {
                                     EmeraldPrimary.copy(alpha = 0.6f)
@@ -1263,7 +1304,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     appUpdateState.latestRelease?.let { release ->
                                         Surface(
@@ -1274,12 +1315,13 @@ fun FirewallSettingsSheet(
                                                 .fillMaxWidth()
                                                 .testTag("settings_latest_release_summary")
                                         ) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
+                                            Column(modifier = Modifier.padding(6.dp)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.NewReleases,
+                                                    IconsaxTwoToneIcon(
+                                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star),
                                                         contentDescription = null,
-                                                        tint = updateAccent,
+                iconSize = 16.dp,
+                                                        primaryColor = updateAccent, secondaryColor = updateAccent.copy(alpha = 0.5f),
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1343,13 +1385,13 @@ fun FirewallSettingsSheet(
 
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         FilledTonalButton(
                                             onClick = onCheckForUpdates,
                                             enabled = appUpdateState.status != AppUpdateStatus.CHECKING,
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -1362,7 +1404,7 @@ fun FirewallSettingsSheet(
                                                 )
                                             } else {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.SystemUpdate,
+                                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                                     contentDescription = null,
                                                     modifier = Modifier.size(17.dp)
                                                 )
@@ -1386,14 +1428,14 @@ fun FirewallSettingsSheet(
                                                 onOpenChangelog()
                                             },
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("settings_open_changelog_button")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.History,
+                                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(17.dp)
                                             )
@@ -1412,14 +1454,14 @@ fun FirewallSettingsSheet(
                                             Button(
                                                 onClick = { openUrlInBrowser(context, release.preferredOpenUrl) },
                                                 shape = RoundedCornerShape(12.dp),
-                                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(48.dp)
                                                     .testTag("settings_download_update_button")
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Refresh,
+                                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                                     contentDescription = null,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -1454,7 +1496,7 @@ fun FirewallSettingsSheet(
                                                 .testTag("settings_download_update")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.SystemUpdate,
+                                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1486,14 +1528,14 @@ fun FirewallSettingsSheet(
                                     OutlinedButton(
                                         onClick = { openRepository(context) },
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("settings_github_link")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                                             contentDescription = null,
                                             modifier = Modifier.size(17.dp)
                                         )
@@ -1513,7 +1555,7 @@ fun FirewallSettingsSheet(
                             SettingsAccordionCard(
                                 title = stringResource(R.string.firewall_settings_reset_title),
                                 summary = stringResource(R.string.firewall_settings_reset_summary),
-                                icon = Icons.Rounded.DeleteSweep,
+                                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_broom),
                                 iconAccent = MaterialTheme.colorScheme.error,
                                 borderAccent = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
                                 statusLabel = stringResource(R.string.firewall_settings_reset_status),
@@ -1527,7 +1569,7 @@ fun FirewallSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.firewall_settings_reset_body),
@@ -1550,7 +1592,7 @@ fun FirewallSettingsSheet(
                                             .testTag("clear_all_rules_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.DeleteSweep,
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_broom),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )

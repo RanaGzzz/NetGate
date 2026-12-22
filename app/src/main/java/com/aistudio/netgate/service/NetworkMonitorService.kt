@@ -208,7 +208,7 @@ class NetworkMonitorService : Service() {
             )
             val periodLabel = if (limit.period == DataUsageLimitPeriod.DAILY) "daily" else "monthly"
             val notification = NotificationCompat.Builder(this, USAGE_ALERT_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_gate_img)
+                .setSmallIcon(R.drawable.ic_shield_notification)
                 .setContentTitle(getString(R.string.data_usage_limit_title))
                 .setContentText(
                     getString(
@@ -264,7 +264,7 @@ class NetworkMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, USAGE_ALERT_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_gate_img)
+            .setSmallIcon(R.drawable.ic_shield_notification)
             .setContentTitle(getString(R.string.data_spike_title))
             .setContentText(
                 getString(

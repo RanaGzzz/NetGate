@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -10,20 +13,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CellTower
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,7 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,7 +95,7 @@ fun SystemNetworkMonitorCard(
             .fillMaxWidth()
             .testTag("system_network_monitor_card")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -113,10 +112,45 @@ fun SystemNetworkMonitorCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MonitorHeart,
+                            val isDarkLocal = isDark
+                            val animationPolicy = com.aistudio.netgate.ui.theme.LocalAnimationPolicy.current
+                            val progress = com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = 1600,
+                                label = "net_monitor_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val hasDown = telemetry.downloadBytesPerSec > 0
+                                val hasUp = telemetry.uploadBytesPerSec > 0
+                                // incoming (down) indicator moves downward
+                                val downPhase = progress
+                                val downY = center.y + (size.height * 0.28f) * kotlin.math.sin(downPhase * 2f * kotlin.math.PI).toFloat()
+                                if (hasDown || !isOnline.not()) {
+                                    val downAlpha = if (hasDown) 0.75f else 0.25f
+                                    drawCircle(
+                                        color = EmeraldPrimary.copy(alpha = downAlpha),
+                                        radius = 2.4.dp.toPx(),
+                                        center = Offset(center.x - 6.dp.toPx(), downY)
+                                    )
+                                }
+                                // outgoing (up) indicator moves upward
+                                val upPhase = (progress + 0.5f) % 1f
+                                val upY = center.y - (size.height * 0.28f) * kotlin.math.sin(upPhase * 2f * kotlin.math.PI).toFloat()
+                                if (hasUp || !isOnline.not()) {
+                                    val upAlpha = if (hasUp) 0.75f else 0.25f
+                                    drawCircle(
+                                        color = WarningAmber.copy(alpha = upAlpha),
+                                        radius = 2.4.dp.toPx(),
+                                        center = Offset(center.x + 6.dp.toPx(), upY)
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_activity),
                                 contentDescription = "Live system network monitor",
-                                tint = if (isOnline) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 20.dp,
+                                primaryColor = if (isOnline) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (isOnline) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -183,10 +217,11 @@ fun SystemNetworkMonitorCard(
                         .minimumInteractiveComponentSize()
                         .testTag("reset_live_session_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = "Reset live session counters",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -196,7 +231,7 @@ fun SystemNetworkMonitorCard(
             // Incoming (Download) & Outgoing (Upload) Speed Tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 LiveDirectionTile(
                     label = "Incoming (DL)",
@@ -204,7 +239,7 @@ fun SystemNetworkMonitorCard(
                     peakBytesPerSec = telemetry.peakDownloadBytesPerSec,
                     sessionBytes = telemetry.sessionRxBytes,
                     accent = EmeraldPrimary,
-                    icon = Icons.Rounded.ArrowDownward,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("live_incoming_tile")
@@ -215,7 +250,7 @@ fun SystemNetworkMonitorCard(
                     peakBytesPerSec = telemetry.peakUploadBytesPerSec,
                     sessionBytes = telemetry.sessionTxBytes,
                     accent = WarningAmber,
-                    icon = Icons.Rounded.ArrowUpward,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("live_outgoing_tile")
@@ -237,14 +272,14 @@ fun SystemNetworkMonitorCard(
             // Today's System-Wide Wi-Fi & Mobile Usage (TrafficStats, works without Usage Access)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TodayTransportPill(
                     title = "Today Wi-Fi",
                     rxBytes = telemetry.todayWifiRxBytes,
                     txBytes = telemetry.todayWifiTxBytes,
                     accent = WifiAccent,
-                    icon = Icons.Rounded.Wifi,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                     modifier = Modifier.weight(1f)
                 )
                 TodayTransportPill(
@@ -252,7 +287,7 @@ fun SystemNetworkMonitorCard(
                     rxBytes = telemetry.todayMobileRxBytes,
                     txBytes = telemetry.todayMobileTxBytes,
                     accent = DataAccent,
-                    icon = Icons.Rounded.CellTower,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -268,7 +303,7 @@ fun SystemNetworkMonitorCard(
                         .testTag("open_sites_and_regions_quick_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Public,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -298,12 +333,13 @@ private fun LiveDirectionTile(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 16.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -352,10 +388,11 @@ private fun TodayTransportPill(
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 14.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -383,10 +420,9 @@ private fun LiveThroughputSparkline(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val maxScale = remember(samples) {
-        val peak = samples.maxOfOrNull { maxOf(it.rxBytesPerSec, it.txBytesPerSec) } ?: 0L
-        maxOf(peak, 16_384L)
-    }
+    val scaleBytes = (samples.maxOfOrNull { maxOf(it.rxBytesPerSec, it.txBytesPerSec) }?.let { maxOf(it, 16_384L) } ?: 16_384L)
+        .coerceAtLeast(1L)
+    val maxScale = scaleBytes.toFloat()
     val gridColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
 
     Surface(
@@ -401,12 +437,12 @@ private fun LiveThroughputSparkline(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LegendDotLabel(color = EmeraldPrimary, text = "↓ Incoming")
                     LegendDotLabel(color = WarningAmber, text = "↑ Outgoing")
                 }
                 Text(
-                    text = "Scale: ${formatSpeedBytesPerSec(maxScale)}",
+                    text = "Scale: ${formatSpeedBytesPerSec(scaleBytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -437,37 +473,54 @@ private fun LiveThroughputSparkline(
                     )
                 }
 
-                if (samples.size < 2) {
+                val slotCount = 45
+                val availableCount = samples.size.coerceAtMost(slotCount)
+                if (availableCount < 2) {
                     return@Canvas
                 }
 
-                val count = samples.size
-                val stepX = width / (count - 1).coerceAtLeast(1).toFloat()
+                val stepX = width / (slotCount - 1).toFloat()
+                val startIndex = slotCount - availableCount
+                val rxPoints = mutableListOf<Pair<Float, Float>>()
+                val txPoints = mutableListOf<Pair<Float, Float>>()
+
+                samples.takeLast(availableCount).forEachIndexed { localIndex, sample ->
+                    val slotIndex = startIndex + localIndex
+                    val x = slotIndex * stepX
+                    val rxRatio = (sample.rxBytesPerSec.toFloat() / maxScale).coerceIn(0f, 1f)
+                    val txRatio = (sample.txBytesPerSec.toFloat() / maxScale).coerceIn(0f, 1f)
+                    rxPoints += x to (topPad + usableHeight * (1f - rxRatio))
+                    txPoints += x to (topPad + usableHeight * (1f - txRatio))
+                }
 
                 val rxPath = Path()
                 val rxFillPath = Path()
                 val txPath = Path()
 
-                samples.forEachIndexed { index, sample ->
-                    val x = index * stepX
-                    val rxRatio = (sample.rxBytesPerSec.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
-                    val txRatio = (sample.txBytesPerSec.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
-                    val rxY = topPad + usableHeight * (1f - rxRatio)
-                    val txY = topPad + usableHeight * (1f - txRatio)
-
+                rxPoints.forEachIndexed { index, (x, y) ->
                     if (index == 0) {
-                        rxPath.moveTo(x, rxY)
+                        rxPath.moveTo(x, y)
                         rxFillPath.moveTo(x, topPad + usableHeight)
-                        rxFillPath.lineTo(x, rxY)
-                        txPath.moveTo(x, txY)
+                        rxFillPath.lineTo(x, y)
                     } else {
-                        rxPath.lineTo(x, rxY)
-                        rxFillPath.lineTo(x, rxY)
-                        txPath.lineTo(x, txY)
+                        val (prevX, prevY) = rxPoints[index - 1]
+                        val midX = (prevX + x) / 2f
+                        rxPath.cubicTo(midX, prevY, midX, y, x, y)
+                        rxFillPath.lineTo(x, y)
                     }
-                    if (index == count - 1) {
+                    if (index == rxPoints.lastIndex) {
                         rxFillPath.lineTo(x, topPad + usableHeight)
                         rxFillPath.close()
+                    }
+                }
+
+                txPoints.forEachIndexed { index, (x, y) ->
+                    if (index == 0) {
+                        txPath.moveTo(x, y)
+                    } else {
+                        val (prevX, prevY) = txPoints[index - 1]
+                        val midX = (prevX + x) / 2f
+                        txPath.cubicTo(midX, prevY, midX, y, x, y)
                     }
                 }
 

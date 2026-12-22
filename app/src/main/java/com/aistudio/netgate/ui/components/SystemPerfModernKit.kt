@@ -3,6 +3,7 @@ package com.aistudio.netgate.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -58,6 +59,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
@@ -122,11 +125,16 @@ internal fun PerfRingGauge(
     modifier: Modifier = Modifier,
     caption: String? = null,
     size: Dp = 104.dp,
-    strokeWidth: Dp = 10.dp
+    strokeWidth: Dp = 10.dp,
+    centerTextAutoSize: androidx.compose.foundation.text.TextAutoSize? = null,
+    captionAutoSize: androidx.compose.foundation.text.TextAutoSize? = null
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val canAnimate = !reducedMotion && animationPolicy.canAnimate
     val animated by animateFloatAsState(
         targetValue = (fraction ?: 0f).coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        animationSpec = if (canAnimate) spring(stiffness = Spring.StiffnessLow) else snap(),
         label = "perfRingSweep"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -177,7 +185,9 @@ internal fun PerfRingGauge(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                autoSize = centerTextAutoSize
             )
             if (caption != null) {
                 Text(
@@ -186,7 +196,9 @@ internal fun PerfRingGauge(
                     color = accent,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = captionAutoSize
                 )
             }
         }
@@ -215,10 +227,17 @@ internal fun PerfAreaChart(
     showLegend: Boolean = true
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-    val reveal = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(durationMillis = 800)) }
+    val reducedMotion = LocalReducedMotion.current
+    val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.animateTo(1f, tween(durationMillis = 800))
+        }
+    }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -302,7 +321,7 @@ internal fun PerfAreaChart(
             }
         }
         if (showLegend) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 series.filter { it.label.isNotBlank() }.forEach { ChartLegendItem(label = it.label, color = it.color) }
             }
         }
@@ -318,11 +337,14 @@ internal fun PerfStackedBar(
     modifier: Modifier = Modifier,
     barHeight: Dp = 16.dp
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val canAnimate = !reducedMotion && animationPolicy.canAnimate
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { started = true }
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 700),
+        animationSpec = if (canAnimate) tween(durationMillis = 700) else snap(),
         label = "perfStackedBar"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -370,13 +392,16 @@ internal fun PerfMeterBar(
     barHeight: Dp = 8.dp,
     valueFontSize: TextUnit = 13.sp
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val canAnimate = !reducedMotion && animationPolicy.canAnimate
     val animated by animateFloatAsState(
         targetValue = (fraction ?: 0f).coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        animationSpec = if (canAnimate) spring(stiffness = Spring.StiffnessLow) else snap(),
         label = "perfMeter"
     )
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -455,10 +480,11 @@ internal fun PerfMetricTile(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = accent,
+                iconSize = 15.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))

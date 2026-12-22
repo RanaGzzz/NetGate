@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -6,23 +9,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +35,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -49,7 +51,9 @@ import com.aistudio.netgate.data.network.WolDevice
 import com.aistudio.netgate.ui.WakeOnLanViewModel
 import com.aistudio.netgate.ui.WolDraft
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.MotionTokens
 
 /** Saved Wake-on-LAN targets with a validated compact pill form matching the mockup. */
@@ -59,8 +63,9 @@ fun WakeOnLanCard(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val error = state.fieldError != null || state.result?.success == false
-    val accent = if (error) BlockedRed else ToolsNeonEmerald
+    val accent = if (error) BlockedRed else defaultAccent
     val reducedMotion = LocalReducedMotion.current
     var showAdvancedOptions by rememberSaveable { mutableStateOf(false) }
 
@@ -71,7 +76,12 @@ fun WakeOnLanCard(
         isActive = state.sendingDeviceId != null,
         hasError = error,
         cardTestTag = "wake_on_lan_card",
-        icon = Icons.Rounded.PowerSettingsNew,
+        iconSlot = {
+            WakeOnLanAnimatedIconBadge(
+                accent = accent,
+                isSending = state.sendingDeviceId != null
+            )
+        },
         headerTrailing = if (state.editingId != null || state.draft != WolDraft()) {
             {
                 Surface(
@@ -100,7 +110,7 @@ fun WakeOnLanCard(
         modifier = modifier
     ) {
         if (state.devices.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 state.devices.forEach { device ->
                     WolDeviceCompactRow(
                         device = device,
@@ -118,7 +128,7 @@ fun WakeOnLanCard(
 
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ToolsCompactInputPill(
                 value = state.draft.name,
@@ -141,7 +151,7 @@ fun WakeOnLanCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -157,10 +167,11 @@ fun WakeOnLanCard(
                         .clickable { showAdvancedOptions = !showAdvancedOptions }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_add),
                             contentDescription = "Toggle broadcast and port",
-                            tint = if (showAdvancedOptions) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 20.dp,
+                            primaryColor = if (showAdvancedOptions) accent else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (showAdvancedOptions) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -168,7 +179,7 @@ fun WakeOnLanCard(
                 ToolsVibrantActionPill(
                     label = if (state.editingId != null) "Save" else "Add",
                     onClick = { viewModel.saveDraft() },
-                    accent = ToolsNeonEmerald,
+                    accent = defaultAccent,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("wol_save")
@@ -185,7 +196,7 @@ fun WakeOnLanCard(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 ToolsCompactInputPill(
                     value = state.draft.broadcast,
@@ -231,7 +242,7 @@ fun WakeOnLanCard(
                         .fillMaxWidth()
                         .testTag("wol_status"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = result.message,
@@ -248,7 +259,7 @@ fun WakeOnLanCard(
                             .testTag("wol_result_dismiss")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                             contentDescription = "Dismiss result",
                             modifier = Modifier.size(14.dp)
                         )
@@ -270,7 +281,7 @@ private fun WolDeviceCompactRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -295,10 +306,11 @@ private fun WolDeviceCompactRow(
                 .size(30.dp)
                 .testTag("wol_edit_${device.id}")
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Edit,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_edit),
                 contentDescription = "Edit ${device.name}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 15.dp,
+                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(15.dp)
             )
         }
@@ -308,25 +320,88 @@ private fun WolDeviceCompactRow(
                 .size(30.dp)
                 .testTag("wol_delete_${device.id}")
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                 contentDescription = "Delete ${device.name}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 15.dp,
+                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(15.dp)
             )
         }
+        val themeAccent = MaterialTheme.colorScheme.primary
         if (isSending) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp,
-                color = ToolsNeonEmerald
+                color = themeAccent
             )
         } else {
             ToolsVibrantActionPill(
                 label = "Send",
                 onClick = onSend,
-                accent = ToolsNeonEmerald,
+                accent = themeAccent,
                 modifier = Modifier.testTag("wol_send_${device.id}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun WakeOnLanAnimatedIconBadge(
+    accent: Color,
+    isSending: Boolean
+) {
+    val isDark = com.aistudio.netgate.ui.theme.LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val duration = if (isSending) 900 else 3200
+    val progress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = duration,
+        label = "wol_icon"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+        modifier = Modifier.size(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension / 2f * 0.62f
+                // transmission pulse ring
+                val pulsePhase = progress
+                val pulseRadius = radius * (0.3f + 0.7f * pulsePhase)
+                val pulseAlpha = (1f - pulsePhase).coerceIn(0f, 1f) * 0.5f
+                if (pulseAlpha > 0f) {
+                    drawCircle(
+                        color = (if (isSending) accent else neutral).copy(alpha = pulseAlpha),
+                        radius = pulseRadius,
+                        center = center,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                    )
+                }
+                // outgoing packet travelling toward edge
+                val packetPhase = progress
+                val packetAngle = -kotlin.math.PI.toFloat() / 2f
+                val packetDist = radius * (0.2f + 0.75f * packetPhase)
+                val px = center.x + packetDist * kotlin.math.cos(packetAngle)
+                val py = center.y + packetDist * kotlin.math.sin(packetAngle)
+                val packetAlpha = if (isSending) 0.9f else 0.5f
+                drawCircle(
+                    color = (if (isSending) accent else neutral).copy(alpha = packetAlpha),
+                    radius = 2.8.dp.toPx(),
+                    center = Offset(px, py)
+                )
+            }
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_logout),
+                contentDescription = null,
+                iconSize = 20.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }

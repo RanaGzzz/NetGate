@@ -1,7 +1,10 @@
 package com.aistudio.netgate.data.network
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -9,13 +12,14 @@ import kotlinx.coroutines.isActive
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class SpeedTestPhase(val label: String) {
     IDLE("Ready to test"),
-    PING("Measuring Ping & Jitter…"),
+    PING("Measuring Ping & Loss…"),
     DOWNLOAD("Testing Download…"),
     UPLOAD("Testing Upload…"),
     VIDEO_PLAYBACK("Testing Video Playback (4K–420p)…"),
@@ -85,6 +89,42 @@ data class VideoPlaybackReport(
     val tiers: List<VideoTierResult>
 )
 
+object BufferbloatGrader {
+    fun grade(idlePingMs: Int?, loadedPingMs: Int?): String? {
+        if (idlePingMs == null || loadedPingMs == null) return null
+        val delta = (loadedPingMs - idlePingMs).coerceAtLeast(0)
+        return when {
+            delta <= 5 -> "A+"
+            delta <= 15 -> "A"
+            delta <= 35 -> "B"
+            delta <= 60 -> "C"
+            delta <= 100 -> "D"
+            else -> "F"
+        }
+    }
+
+    fun readinessLabel(
+        downloadMbps: Double?,
+        idlePingMs: Int?,
+        loadedPingMs: Int?,
+        maxSmoothVideo: VideoResolutionTier?
+    ): String? {
+        if (downloadMbps == null) return null
+        val grade = grade(idlePingMs, loadedPingMs)
+        val tierTag = when (maxSmoothVideo) {
+            VideoResolutionTier.ULTRA_HD_4K -> "4K"
+            VideoResolutionTier.QHD_2K -> "2K"
+            VideoResolutionTier.FHD_1080P -> "1080p"
+            VideoResolutionTier.HD_720P -> "720p"
+            VideoResolutionTier.SD_420P -> "420p"
+            null -> "Light Web"
+        }
+        val gamingOk = (loadedPingMs ?: idlePingMs ?: 999) <= 65
+        val suffix = if (gamingOk) "$tierTag & Gaming" else "$tierTag Ready"
+        return if (grade != null) "Grade $grade • $suffix" else suffix
+    }
+}
+
 object VideoPlaybackEvaluator {
     fun evaluate(
         downloadMbps: Double,
@@ -127,7 +167,6 @@ object VideoPlaybackEvaluator {
                     VideoPlaybackVerdict.BUFFERING
             }
 
-            // Approximate startup time for a 2-second pre-buffer segment
             val segmentFillMs = if (effectiveMbps > 0.05) {
                 ((tier.requiredMbps * 2.0 / effectiveMbps) * 1000.0).roundToInt().coerceIn(80, 12_000)
             } else {
@@ -137,16 +176,16 @@ object VideoPlaybackEvaluator {
 
             val note = when (verdict) {
                 VideoPlaybackVerdict.SMOOTH ->
-                    String.format(java.util.Locale.US, "%.1fx headroom • Instant playback", ratio)
+                    String.format(Locale.US, "%.1fx headroom • Instant playback", ratio)
                 VideoPlaybackVerdict.BORDERLINE -> if (effectiveMbps >= smoothThreshold) {
                     "Speed ok, high jitter (${effectiveJitter} ms) may stall"
                 } else {
                     val gap = (smoothThreshold - effectiveMbps).coerceAtLeast(0.2)
-                    String.format(java.util.Locale.US, "Tight margin • +%.1f Mbps ideal", gap)
+                    String.format(Locale.US, "Tight margin • +%.1f Mbps ideal", gap)
                 }
                 VideoPlaybackVerdict.BUFFERING -> {
                     val deficit = (tier.requiredMbps - effectiveMbps).coerceAtLeast(0.2)
-                    String.format(java.util.Locale.US, "Needs %.1f Mbps (+%.1f Mbps more)", tier.requiredMbps, deficit)
+                    String.format(Locale.US, "Needs %.1f Mbps (+%.1f Mbps more)", tier.requiredMbps, deficit)
                 }
             }
 
@@ -192,9 +231,14 @@ data class SpeedTestState(
     val progress: Float = 0f,
     val liveSpeedMbps: Double = 0.0,
     val pingMs: Int? = null,
+    val loadedPingMs: Int? = null,
     val jitterMs: Int? = null,
+    val packetLossPercent: Double? = null,
+    val bufferbloatGrade: String? = null,
     val downloadMbps: Double? = null,
     val uploadMbps: Double? = null,
+    val downloadSamples: List<Double> = emptyList(),
+    val uploadSamples: List<Double> = emptyList(),
     val videoPlaybackReport: VideoPlaybackReport? = null,
     val testedNetworkLabel: String = "",
     val errorMessage: String? = null
@@ -217,8 +261,8 @@ class SpeedTestRunner {
             )
         )
 
-        // 1. Ping & Jitter via TCP RTT probes
-        val pingResult = measurePingAndJitter()
+        // 1. Idle Ping, Jitter & Real Packet Loss via 8 TCP RTT probes
+        val pingResult = measurePingJitterAndLoss(attempts = 8)
         if (pingResult == null) {
             emit(
                 SpeedTestState(
@@ -230,34 +274,52 @@ class SpeedTestRunner {
             return@flow
         }
 
-        val (pingMs, jitterMs) = pingResult
+        val (pingMs, jitterMs, packetLossPercent) = pingResult
+        val dlSamples = mutableListOf<Double>()
+        val ulSamples = mutableListOf<Double>()
+        val loadedSamples = mutableListOf<Double>()
+
         emit(
             SpeedTestState(
                 phase = SpeedTestPhase.DOWNLOAD,
                 progress = 0.20f,
                 pingMs = pingMs,
                 jitterMs = jitterMs,
+                packetLossPercent = packetLossPercent,
                 testedNetworkLabel = networkLabel
             )
         )
 
-        // 2. Download Speed Test with multi-mirror fallback & interval sampling
+        // 2. Download Speed Test with concurrent loaded-latency sampling
         var downloadState = SpeedTestState(
             phase = SpeedTestPhase.DOWNLOAD,
             progress = 0.20f,
             pingMs = pingMs,
             jitterMs = jitterMs,
+            packetLossPercent = packetLossPercent,
             testedNetworkLabel = networkLabel
         )
 
-        val downloadOutcome = measureDownloadSpeed(targetBytes = 10_000_000L, maxDurationNs = 5_000_000_000L) { liveMbps, fraction ->
-            downloadState = downloadState.copy(
-                phase = SpeedTestPhase.DOWNLOAD,
-                progress = 0.20f + (fraction * 0.34f),
-                liveSpeedMbps = liveMbps,
-                downloadMbps = liveMbps
-            )
-            emit(downloadState)
+        val downloadOutcome = coroutineScope {
+            val loadedJob = async {
+                sampleLoadedLatencyLoop(loadedSamples, maxProbes = 5, intervalMs = 750L)
+            }
+            val outcome = measureDownloadSpeed(targetBytes = 10_000_000L, maxDurationNs = 5_000_000_000L) { liveMbps, fraction ->
+                dlSamples.add(liveMbps)
+                val curLoaded = if (loadedSamples.isNotEmpty()) loadedSamples.average().roundToInt() else null
+                downloadState = downloadState.copy(
+                    phase = SpeedTestPhase.DOWNLOAD,
+                    progress = 0.20f + (fraction * 0.34f),
+                    liveSpeedMbps = liveMbps,
+                    downloadMbps = liveMbps,
+                    loadedPingMs = curLoaded,
+                    bufferbloatGrade = BufferbloatGrader.grade(pingMs, curLoaded),
+                    downloadSamples = dlSamples.takeLast(28)
+                )
+                emit(downloadState)
+            }
+            loadedJob.cancel()
+            outcome
         }
 
         val finalDownloadMbps = downloadOutcome.mbps
@@ -271,31 +333,50 @@ class SpeedTestRunner {
             return@flow
         }
 
+        val midLoadedPing = if (loadedSamples.isNotEmpty()) loadedSamples.average().roundToInt() else null
         emit(
             downloadState.copy(
                 phase = SpeedTestPhase.UPLOAD,
                 progress = 0.56f,
                 liveSpeedMbps = 0.0,
-                downloadMbps = finalDownloadMbps
+                downloadMbps = finalDownloadMbps,
+                loadedPingMs = midLoadedPing,
+                bufferbloatGrade = BufferbloatGrader.grade(pingMs, midLoadedPing),
+                downloadSamples = dlSamples.takeLast(28)
             )
         )
 
-        // 3. Upload Speed Test with fixed-length streaming & fallback
+        // 3. Upload Speed Test with concurrent loaded-latency sampling
         var uploadState = downloadState.copy(
             phase = SpeedTestPhase.UPLOAD,
             progress = 0.56f,
             liveSpeedMbps = 0.0,
-            downloadMbps = finalDownloadMbps
+            downloadMbps = finalDownloadMbps,
+            loadedPingMs = midLoadedPing,
+            bufferbloatGrade = BufferbloatGrader.grade(pingMs, midLoadedPing),
+            downloadSamples = dlSamples.takeLast(28)
         )
 
-        val uploadOutcome = measureUploadSpeed { liveMbps, fraction ->
-            uploadState = uploadState.copy(
-                phase = SpeedTestPhase.UPLOAD,
-                progress = 0.56f + (fraction * 0.28f),
-                liveSpeedMbps = liveMbps,
-                uploadMbps = liveMbps
-            )
-            emit(uploadState)
+        val uploadOutcome = coroutineScope {
+            val loadedJob = async {
+                sampleLoadedLatencyLoop(loadedSamples, maxProbes = 4, intervalMs = 750L)
+            }
+            val outcome = measureUploadSpeed { liveMbps, fraction ->
+                ulSamples.add(liveMbps)
+                val curLoaded = if (loadedSamples.isNotEmpty()) loadedSamples.average().roundToInt() else midLoadedPing
+                uploadState = uploadState.copy(
+                    phase = SpeedTestPhase.UPLOAD,
+                    progress = 0.56f + (fraction * 0.28f),
+                    liveSpeedMbps = liveMbps,
+                    uploadMbps = liveMbps,
+                    loadedPingMs = curLoaded,
+                    bufferbloatGrade = BufferbloatGrader.grade(pingMs, curLoaded),
+                    uploadSamples = ulSamples.takeLast(28)
+                )
+                emit(uploadState)
+            }
+            loadedJob.cancel()
+            outcome
         }
 
         val finalUploadMbps = uploadOutcome.mbps
@@ -310,13 +391,24 @@ class SpeedTestRunner {
             return@flow
         }
 
+        val finalLoadedPing = if (loadedSamples.isNotEmpty()) {
+            loadedSamples.average().roundToInt().coerceAtLeast(pingMs)
+        } else {
+            pingMs
+        }
+        val finalGrade = BufferbloatGrader.grade(pingMs, finalLoadedPing)
+
         // 4. Adaptive Video Playback Streaming Probe (4K / 2K / 1080p / 720p / 420p)
         emit(
             uploadState.copy(
                 phase = SpeedTestPhase.VIDEO_PLAYBACK,
                 progress = 0.86f,
                 liveSpeedMbps = finalDownloadMbps,
-                uploadMbps = finalUploadMbps
+                uploadMbps = finalUploadMbps,
+                loadedPingMs = finalLoadedPing,
+                bufferbloatGrade = finalGrade,
+                downloadSamples = dlSamples.takeLast(28),
+                uploadSamples = ulSamples.takeLast(28)
             )
         )
 
@@ -330,7 +422,11 @@ class SpeedTestRunner {
                     progress = 0.86f + (fraction * 0.12f),
                     liveSpeedMbps = liveMbps,
                     downloadMbps = finalDownloadMbps,
-                    uploadMbps = finalUploadMbps
+                    uploadMbps = finalUploadMbps,
+                    loadedPingMs = finalLoadedPing,
+                    bufferbloatGrade = finalGrade,
+                    downloadSamples = dlSamples.takeLast(28),
+                    uploadSamples = ulSamples.takeLast(28)
                 )
             )
         }
@@ -357,9 +453,14 @@ class SpeedTestRunner {
                 progress = 1f,
                 liveSpeedMbps = finalDownloadMbps,
                 pingMs = pingMs,
+                loadedPingMs = finalLoadedPing,
                 jitterMs = jitterMs,
+                packetLossPercent = packetLossPercent,
+                bufferbloatGrade = finalGrade,
                 downloadMbps = finalDownloadMbps,
                 uploadMbps = finalUploadMbps,
+                downloadSamples = dlSamples.takeLast(28),
+                uploadSamples = ulSamples.takeLast(28),
                 videoPlaybackReport = videoReport,
                 testedNetworkLabel = networkLabel
             )
@@ -381,18 +482,20 @@ class SpeedTestRunner {
         )
 
         val pingResult = if (previousState.pingMs == null || previousState.jitterMs == null) {
-            measurePingAndJitter()
+            measurePingJitterAndLoss(attempts = 5)
         } else {
-            previousState.pingMs to previousState.jitterMs
+            Triple(previousState.pingMs, previousState.jitterMs, previousState.packetLossPercent ?: 0.0)
         }
         val pingMs = pingResult?.first
         val jitterMs = pingResult?.second
+        val lossPct = pingResult?.third ?: previousState.packetLossPercent
 
         var latestState = previousState.copy(
             phase = SpeedTestPhase.VIDEO_PLAYBACK,
             progress = 0.25f,
             pingMs = pingMs,
             jitterMs = jitterMs,
+            packetLossPercent = lossPct,
             testedNetworkLabel = networkLabel,
             errorMessage = null
         )
@@ -439,6 +542,7 @@ class SpeedTestRunner {
                 downloadMbps = measuredMbps,
                 pingMs = pingMs,
                 jitterMs = jitterMs,
+                packetLossPercent = lossPct,
                 videoPlaybackReport = report,
                 testedNetworkLabel = networkLabel,
                 errorMessage = null
@@ -446,23 +550,52 @@ class SpeedTestRunner {
         )
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun measurePingAndJitter(): Pair<Int, Int>? {
+    private suspend fun sampleLoadedLatencyLoop(
+        target: MutableList<Double>,
+        maxProbes: Int,
+        intervalMs: Long
+    ) {
+        val endpoints = listOf(
+            InetSocketAddress("1.1.1.1", 443),
+            InetSocketAddress("8.8.8.8", 443)
+        )
+        for (i in 0 until maxProbes) {
+            if (!currentCoroutineContext().isActive) break
+            val addr = endpoints[i % endpoints.size]
+            val socket = Socket()
+            try {
+                val startNs = System.nanoTime()
+                socket.connect(addr, 2500)
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+                synchronized(target) {
+                    target.add(elapsedMs)
+                }
+            } catch (_: Exception) {
+                // Skip failed loaded sample without failing the throughput test
+            } finally {
+                runCatching { socket.close() }
+            }
+            if (i < maxProbes - 1) delay(intervalMs)
+        }
+    }
+
+    private suspend fun measurePingJitterAndLoss(attempts: Int): Triple<Int, Int, Double>? {
         val samples = mutableListOf<Double>()
+        var failures = 0
         val endpoints = listOf(
             InetSocketAddress("1.1.1.1", 443),
             InetSocketAddress("8.8.8.8", 443)
         )
 
-        for (attempt in 0 until 5) {
+        for (attempt in 0 until attempts) {
             if (!currentCoroutineContext().isActive) return null
             var measuredMs: Double? = null
             for (addr in endpoints) {
                 val socket = Socket()
                 try {
                     val startNs = System.nanoTime()
-                    socket.connect(addr, 3000)
-                    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
-                    measuredMs = elapsedMs
+                    socket.connect(addr, 2500)
+                    measuredMs = (System.nanoTime() - startNs) / 1_000_000.0
                     break
                 } catch (_: Exception) {
                     // Try fallback endpoint
@@ -472,6 +605,8 @@ class SpeedTestRunner {
             }
             if (measuredMs != null) {
                 samples.add(measuredMs)
+            } else {
+                failures += 1
             }
         }
 
@@ -482,7 +617,8 @@ class SpeedTestRunner {
         } else {
             0
         }
-        return avgPing to jitter
+        val lossPercent = (failures.toDouble() / attempts.coerceAtLeast(1).toDouble()) * 100.0
+        return Triple(avgPing, jitter, lossPercent)
     }
 
     private suspend fun measureDownloadSpeed(

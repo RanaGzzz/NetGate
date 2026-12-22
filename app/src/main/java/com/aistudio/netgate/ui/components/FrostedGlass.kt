@@ -63,9 +63,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.data.model.isFuturisticGlass
 import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.ui.theme.AuroraMagentaGlow
+import com.aistudio.netgate.ui.theme.AuroraTealAccent
+import com.aistudio.netgate.ui.theme.AuroraVioletGlow
 import com.aistudio.netgate.ui.theme.GlassBackdrop
+import com.aistudio.netgate.ui.theme.auroraGlassDispersion
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
 import com.aistudio.netgate.ui.theme.BlurEngine.expressiveLiquidTouch
 import com.aistudio.netgate.ui.theme.liquidGlassActive
@@ -259,7 +264,8 @@ fun FrostedBackdrop(
         }
         NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> when (blurConfig.style) {
+        NetGateThemeStyle.COSMIC_NEBULA,
+        NetGateThemeStyle.AURORA_BUBBLE -> when (blurConfig.style) {
             BlurEngineStyle.OFF -> 0.12f
             BlurEngineStyle.SOFT_GLASS -> 0.22f
             BlurEngineStyle.ACRYLIC_PRO -> 0.30f
@@ -429,7 +435,8 @@ fun FrostedBackdrop(
                     GlassBackdrop(
                         style = rawThemeStyle,
                         darkTheme = isDark,
-                        animate = shouldAnimateDrift
+                        animate = shouldAnimateDrift ||
+                            (rawThemeStyle.isAuroraBubble && blurConfig.animateMotion && !reducedMotion)
                     )
                 } else if (themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE) {
                     LiteTonalBackdropCanvas(
@@ -1025,7 +1032,8 @@ fun FrostedSurface(
         }
         NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> if (isDark) {
+        NetGateThemeStyle.COSMIC_NEBULA,
+        NetGateThemeStyle.AURORA_BUBBLE -> if (isDark) {
             blurConfig.style.tintAlphaDark
         } else {
             blurConfig.style.tintAlphaLight
@@ -1088,7 +1096,8 @@ fun FrostedSurface(
         NetGateThemeStyle.NETGATE_DEFAULT,
         NetGateThemeStyle.CYBER_SLATE,
         NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> blurConfig.style.highlightStrength
+        NetGateThemeStyle.COSMIC_NEBULA,
+        NetGateThemeStyle.AURORA_BUBBLE -> blurConfig.style.highlightStrength
     } * priorityHighlightScale
 
     val isLiquidObsidianDark = isDark && themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN &&
@@ -1173,6 +1182,11 @@ fun FrostedSurface(
                         resolvedAccent.copy(alpha = 0.85f),
                         LiquidGlassPrismStops[2].copy(alpha = 0.48f)
                     )
+                )
+            }
+            rawThemeStyle.isAuroraBubble -> {
+                Brush.verticalGradient(
+                    colors = listOf(glassTokens.borderTop, glassTokens.borderBottom)
                 )
             }
             isFuturisticGlass && resolvedAccent == null -> {
@@ -1379,6 +1393,9 @@ fun FrostedSurface(
                     val fletchTint = when {
                         explicitTint != null -> explicitTint.copy(alpha = (explicitTint.alpha * 0.45f).coerceIn(0.08f, 0.28f))
                         isLiquidObsidianDark -> liquidObsidianHazeTint.copy(alpha = 0.08f)
+                        rawThemeStyle.isAuroraBubble ->
+                            (if (isDark) Color(0xFF191B2B) else Color.White)
+                                .copy(alpha = if (isDark) 0.16f else 0.20f)
                         isFuturisticGlass -> glassTokens.ctaGradient.first().copy(alpha = if (isDark) 0.08f else 0.06f)
                         themeStyle == NetGateThemeStyle.NETGATE_DEFAULT ->
                             (if (isDark) MaterialTheme.colorScheme.surfaceContainer else Color.White)
@@ -1446,8 +1463,15 @@ fun FrostedSurface(
                         }
                     )
                     .then(
-                        // Fletch (and obsidian) draw their own optical edge; no extra white haze band.
-                        if (isLiquidObsidianDark || useFletchLiquid) {
+                        if (rawThemeStyle.isAuroraBubble && !isLiquidObsidianDark) {
+                            Modifier.auroraGlassDispersion(shape = shape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(
+                        // Fletch (and obsidian / Aurora Bubble) draw their own optical edge; no extra white haze band.
+                        if (isLiquidObsidianDark || useFletchLiquid || rawThemeStyle.isAuroraBubble) {
                             Modifier
                         } else {
                             Modifier.frostedChromaticEdge(
@@ -1457,12 +1481,12 @@ fun FrostedSurface(
                         }
                     )
                     .then(
-                        // Keep the sheen on non-Fletch paths; Fletch provides its own glossy highlight.
-                        if (useFletchLiquid) Modifier else Modifier.background(sheenBrush)
+                        // Keep the sheen on non-Fletch paths; Fletch & Aurora dispersion provide their own glossy highlight.
+                        if (useFletchLiquid || rawThemeStyle.isAuroraBubble) Modifier else Modifier.background(sheenBrush)
                     )
                     .then(
-                        // OFF and active Fletch Liquid skip extra material signature washes.
-                        if (blurConfig.style == BlurEngineStyle.OFF || isLiquidObsidianDark || useFletchLiquid) {
+                        // OFF, active Fletch Liquid, and Aurora Bubble skip extra material signature washes.
+                        if (blurConfig.style == BlurEngineStyle.OFF || isLiquidObsidianDark || useFletchLiquid || rawThemeStyle.isAuroraBubble) {
                             Modifier
                         } else {
                             Modifier.glassMaterialSignature(
@@ -1479,7 +1503,7 @@ fun FrostedSurface(
                     )
                     .then(glintModifier)
             ) {
-                if (enableOpticalFrostLayer && !useFletchLiquid) {
+                if (enableOpticalFrostLayer && !useFletchLiquid && !rawThemeStyle.isAuroraBubble) {
                     // highlightStrength is the single authoritative surface-lighting parameter.
                     val glowStrength = (materialProfile.edgeLighting *
                         (if (isDark) 0.16f else 0.11f) * intensityScale).coerceAtMost(0.45f)
@@ -1639,22 +1663,26 @@ fun FrostedSheetContainer(
                     intensityScale.coerceAtMost(1.20f) * (if (isBatteryEfficiency) 0.65f else 1f))
                     .coerceAtMost(0.22f)
             }
+            val isAuroraSheet = LocalRawThemeStyle.current.isAuroraBubble
             val sheetLiquidStyle = themeStyle == NetGateThemeStyle.LIQUID_OBSIDIAN &&
                 blurConfig.style == BlurEngineStyle.LIQUID_GLASS
             val isLiquidObsidianSheet = isDark && sheetLiquidStyle
             val c1 = when {
+                isAuroraSheet -> AuroraMagentaGlow
                 isLiquidObsidianSheet -> LiquidGlassActiveGlowPrimary
                 isMorph -> primaryColor
                 sheetLiquidStyle -> LiquidGlassCyan
                 else -> primaryColor
             }
             val c2 = when {
+                isAuroraSheet -> AuroraVioletGlow
                 isLiquidObsidianSheet -> LiquidGlassCyan
                 isMorph -> secondaryColor
                 sheetLiquidStyle -> LiquidGlassAqua
                 else -> secondaryColor
             }
             val c3 = when {
+                isAuroraSheet -> AuroraTealAccent
                 isLiquidObsidianSheet -> LiquidGlassTopLeftSheen
                 sheetLiquidStyle -> com.aistudio.netgate.ui.theme.LiquidGlassPrismViolet
                 else -> tertiaryColor
@@ -1790,8 +1818,8 @@ fun FrostedAlertDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (icon != null) {
                         Box(

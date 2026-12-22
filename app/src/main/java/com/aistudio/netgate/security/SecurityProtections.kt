@@ -54,6 +54,8 @@ object SecurityEventLog {
     private const val PREFS = "netgate_security_audit"
     private const val KEY_EVENTS = "events"
     private val events = ArrayDeque<SecurityEvent>()
+    private val _eventsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<SecurityEvent>>(emptyList())
+    val eventsFlow: kotlinx.coroutines.flow.StateFlow<List<SecurityEvent>> = _eventsFlow
     @Volatile
     private var appContext: android.content.Context? = null
 
@@ -61,6 +63,7 @@ object SecurityEventLog {
     fun init(context: android.content.Context) {
         appContext = context.applicationContext
         load()
+        _eventsFlow.value = events.toList()
     }
 
     @Synchronized
@@ -68,6 +71,7 @@ object SecurityEventLog {
         if (events.size >= CAP) events.removeFirst()
         events.addLast(SecurityEvent(timestampMs, type, DnsPrivacyPolicy.redactForExport(detail)))
         save()
+        _eventsFlow.value = events.toList()
     }
 
     @Synchronized
@@ -77,6 +81,7 @@ object SecurityEventLog {
     fun clear() {
         events.clear()
         save()
+        _eventsFlow.value = emptyList()
     }
 
     @Synchronized
@@ -86,6 +91,7 @@ object SecurityEventLog {
     fun trimTo(max: Int) {
         while (events.size > max.coerceAtLeast(0)) events.removeFirst()
         save()
+        _eventsFlow.value = events.toList()
     }
 
     @Synchronized
@@ -107,6 +113,7 @@ object SecurityEventLog {
                 )
             }
             while (events.size > CAP) events.removeFirst()
+            _eventsFlow.value = events.toList()
         }
     }
 

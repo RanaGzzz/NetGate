@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import android.content.Context
 import android.os.SystemClock
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,19 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.DeveloperBoard
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.MiscellaneousServices
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -97,12 +87,21 @@ import com.aistudio.netgate.ui.FirewallUiState
 import com.aistudio.netgate.ui.SystemPerfTab
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
+import com.aistudio.netgate.ui.theme.auroraPillGlow
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -150,7 +149,7 @@ fun AllVitalsScreen(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = contentBottomPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AllVitalsTabContent(
                     perfState = perfState,
@@ -204,7 +203,7 @@ internal fun AllVitalsTabContent(
         modifier = modifier
             .fillMaxWidth()
             .testTag("sysperf_all_vitals_content"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         DeviceAndVitalsHeroCard(
             perfState = perfState,
@@ -223,7 +222,7 @@ internal fun AllVitalsTabContent(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
                 .defaultMinSize(minHeight = 220.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             BatteryMonitorCard(
                 battery = b,
@@ -242,29 +241,12 @@ internal fun AllVitalsTabContent(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .defaultMinSize(minHeight = 202.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ThermalMonitorCard(
-                thermal = t,
-                onClick = { onSelectTab(SystemPerfTab.THERMALS) },
-                modifier = Modifier
-                    .weight(0.38f)
-                    .fillMaxHeight()
-            )
-            CpuRuntimeCard(
-                deviceInfo = d,
-                cpuDeltas = cpuDeltas,
-                onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
-                modifier = Modifier
-                    .weight(0.62f)
-                    .fillMaxHeight()
-            )
-        }
+        CpuRuntimeCard(
+            deviceInfo = d,
+            cpuDeltas = cpuDeltas,
+            onClick = { onSelectTab(SystemPerfTab.APP_AND_RAM) },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         AllVitalsActionButtons(
             context = context,
@@ -282,7 +264,7 @@ internal fun AllVitalsTabContent(
             },
             title = { Text("Battery monitor notes") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available.")
                     Text("Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature.")
                 }
@@ -331,18 +313,30 @@ private fun AllVitalsTopHeader(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        val isAurora = LocalRawThemeStyle.current.isAuroraBubble
         IconButton(
             onClick = onOpenSettings,
             modifier = Modifier
                 .size(44.dp)
                 .testTag("open_settings_button")
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Tune,
-                contentDescription = "Settings",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
+            if (isAurora) {
+                AuroraAnimatedIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    animate = true,
+                    size = 22.dp
+                )
+            } else {
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
+                    contentDescription = "Settings",
+                iconSize = 22.dp,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
@@ -354,26 +348,37 @@ private fun AllVitalsPillTabs(
 ) {
     val scrollState = rememberScrollState()
     val primary = MaterialTheme.colorScheme.primary
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag("sysperf_pill_tabs"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SystemPerfTab.entries.forEach { tab ->
             val isSelected = tab == activeTab
+            val pillShape = RoundedCornerShape(20.dp)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = pillShape,
                 color = if (isSelected) primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                 border = BorderStroke(
                     1.dp,
                     if (isSelected) primary.copy(alpha = 0.70f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .then(
+                        when {
+                            isAurora && isSelected -> Modifier
+                                .auroraPillGlow(shape = pillShape, enabled = true, accentColor = primary)
+                                .auroraConicRim(shape = pillShape, variant = AuroraRimVariant.ACTIVE_PILL)
+                            isAurora -> Modifier.auroraSheenBorder(shape = pillShape)
+                            else -> Modifier
+                        }
+                    )
+                    .clip(pillShape)
                     .clickable { onSelectTab(tab) }
                     .testTag(tab.testTag)
             ) {
@@ -440,9 +445,9 @@ private fun DeviceAndVitalsHeroCard(
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         if (cm != null) {
             cm.setPrimaryClip(android.content.ClipData.newPlainText("NetGate", text))
-            android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+            com.aistudio.netgate.service.NotificationCenter.recordMessage("Copied", context)
         } else {
-            android.widget.Toast.makeText(context, "Clipboard unavailable", android.widget.Toast.LENGTH_SHORT).show()
+            com.aistudio.netgate.service.NotificationCenter.recordMessage("Clipboard unavailable", context)
         }
     }
 
@@ -490,31 +495,92 @@ private fun DeviceAndVitalsHeroCard(
         perfState.history.takeLast(18).mapNotNull { it.batteryTempC }
     }
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     PerfSectionCard(
         accent = brandAccent,
         testTag = "sysperf_device_overview_card",
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.then(
+            if (isAurora) {
+                Modifier.auroraConicRim(
+                    shape = RoundedCornerShape(22.dp),
+                    variant = AuroraRimVariant.HERO,
+                    primaryOverride = brandAccent
+                )
+            } else {
+                Modifier
+            }
+        )
     ) {
         // 1. Top Header Row: Phone Icon Badge + Device Name & Subtitle + Online Pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = brandAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
-                border = BorderStroke(1.2.dp, brandAccent.copy(alpha = 0.45f)),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhoneAndroid,
+            if (isAurora) {
+                AuroraBubbleOrb(
+                    diameter = 50.dp,
+                    isActive = perfState.monitoringActive,
+                    accentGlow = brandAccent
+                ) {
+                    AuroraAnimatedIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                         contentDescription = null,
                         tint = brandAccent,
-                        modifier = Modifier.size(22.dp)
+                        animate = perfState.monitoringActive,
+                        pulseHalo = perfState.monitoringActive,
+                        size = 22.dp
                     )
+                }
+            } else {
+                Surface(
+                    shape = CircleShape,
+                    color = brandAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                    border = BorderStroke(1.2.dp, brandAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
+                            contentDescription = null,
+                iconSize = 22.dp,
+                            primaryColor = brandAccent, secondaryColor = brandAccent.copy(alpha = 0.5f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        val devicePolicy = LocalAnimationPolicy.current
+                        val deviceProgress = rememberLifecycleMotionProgress(
+                            active = devicePolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (perfState.monitoringActive) 1900 else 3600,
+                            label = "device_vitals_scan"
+                        ).value
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = 1.6.dp.toPx()
+                            val inset = strokeWidth / 2f + 1.5.dp.toPx()
+                            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                            val startAngle = deviceProgress * 360f
+                            val sweep = if (perfState.monitoringActive) 95f else 45f
+                            val alpha = if (perfState.monitoringActive) 0.95f else 0.40f
+                            drawArc(
+                                color = brandAccent.copy(alpha = alpha),
+                                startAngle = startAngle,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = brandAccent.copy(alpha = alpha * 0.45f),
+                                startAngle = startAngle + 180f,
+                                sweepAngle = sweep * 0.5f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -542,7 +608,7 @@ private fun DeviceAndVitalsHeroCard(
 
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 SysPerfStatusPill(
                     label = if (perfState.monitoringActive) "Online" else "Standby",
@@ -562,10 +628,10 @@ private fun DeviceAndVitalsHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             DeviceBuildStatTile(
-                icon = Icons.Rounded.Android,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_android),
                 label = "Android",
                 value = androidText,
                 accent = brandAccent,
@@ -574,7 +640,7 @@ private fun DeviceAndVitalsHeroCard(
                     .fillMaxHeight()
             )
             DeviceBuildStatTile(
-                icon = Icons.Rounded.Apps,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1),
                 label = "App",
                 value = appVersion,
                 accent = brandAccent,
@@ -583,7 +649,7 @@ private fun DeviceAndVitalsHeroCard(
                     .fillMaxHeight()
             )
             DeviceBuildStatTile(
-                icon = Icons.Rounded.Schedule,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
                 label = "Uptime",
                 value = uptimeShort,
                 accent = WifiAccent,
@@ -600,7 +666,7 @@ private fun DeviceAndVitalsHeroCard(
                     .testTag("sysperf_device_uptime_tile")
             )
             DeviceBuildStatTile(
-                icon = Icons.Rounded.Terminal,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code),
                 label = "Kernel",
                 value = shortKernel,
                 accent = DataAccent,
@@ -648,9 +714,9 @@ private fun DeviceAndVitalsHeroCard(
         }
 
         // 4. Three Live Vitals Capsule Rows (CPU, GPU, TEMP) with Waveforms & %
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LiveVitalSparkRow(
-                icon = Icons.Rounded.DeveloperBoard,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cpu),
                 label = "CPU",
                 tempCelsius = thermal.cpuTemperatureCelsius,
                 historySamples = cpuSamples,
@@ -658,7 +724,7 @@ private fun DeviceAndVitalsHeroCard(
                 phaseOffset = 0.0f
             )
             LiveVitalSparkRow(
-                icon = Icons.Rounded.Memory,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram),
                 label = "GPU",
                 tempCelsius = thermal.gpuTemperatureCelsius,
                 historySamples = gpuSamples,
@@ -666,7 +732,7 @@ private fun DeviceAndVitalsHeroCard(
                 phaseOffset = 1.6f
             )
             LiveVitalSparkRow(
-                icon = Icons.Rounded.Thermostat,
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sun),
                 label = "TEMP",
                 tempCelsius = battery.temperatureCelsius,
                 historySamples = tempSamples,
@@ -685,7 +751,7 @@ private fun DeviceAndVitalsHeroCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Surface(
@@ -695,10 +761,11 @@ private fun DeviceAndVitalsHeroCard(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                             contentDescription = null,
-                            tint = brandAccent,
+                iconSize = 16.dp,
+                            primaryColor = brandAccent, secondaryColor = brandAccent.copy(alpha = 0.5f),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -728,7 +795,7 @@ private fun DeviceAndVitalsHeroCard(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -737,10 +804,11 @@ private fun DeviceAndVitalsHeroCard(
                     modifier = Modifier.size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhoneAndroid,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                iconSize = 15.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -793,9 +861,9 @@ private fun DeviceAndVitalsHeroCard(
             title = { Text("Kernel details") },
             text = {
                 SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         rows.forEach { (label, value) ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                 Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(text = value, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
                             }
@@ -849,21 +917,21 @@ private fun DeviceAndVitalsHeroCard(
             title = { Text("Uptime details") },
             text = {
                 SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(text = "Device uptime", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(text = formatUptimeFull(uptimeNow), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
                             Text(text = totalHoursText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(text = "Last boot", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(text = bootText, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(text = "Awake time", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(text = "${formatUptimeFull(awake)} (${String.format(Locale.US, "%.1f", awakePct)}%)", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(text = "Deep sleep", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(text = "${formatUptimeFull(deepSleep)} (${String.format(Locale.US, "%.1f", deepPct)}%)", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
                         }
@@ -906,13 +974,14 @@ private fun DeviceBuildStatTile(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (showInfoIcon) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                     contentDescription = infoContentDescription,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                iconSize = 12.dp,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f).copy(alpha = 0.5f),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
+                        .padding(1.dp)
                         .size(12.dp)
                 )
             }
@@ -923,10 +992,11 @@ private fun DeviceBuildStatTile(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
             ) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 18.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -981,12 +1051,13 @@ private fun LiveVitalSparkRow(
                 .fillMaxSize()
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = accent,
+                iconSize = 21.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                 modifier = Modifier.size(21.dp)
             )
             Text(
@@ -1039,7 +1110,7 @@ private fun LiveVitalSparkRow(
 }
 
 @Composable
-private fun VitalInlineSparklineCanvas(
+internal fun VitalInlineSparklineCanvas(
     samples: List<Float>,
     fraction: Float?,
     accent: Color,
@@ -1052,15 +1123,15 @@ private fun VitalInlineSparklineCanvas(
         if (w <= 0f || h <= 0f) return@Canvas
         val padY = 3.dp.toPx()
         val usableH = (h - padY * 2f).coerceAtLeast(1f)
+        val hasLine = samples.size >= 2
         val path = Path()
         val fill = Path()
-        fill.moveTo(0f, h)
-
-        if (samples.size >= 2) {
+        if (hasLine) {
             val minV = (samples.min() - 4f).coerceAtLeast(0f)
             val maxV = (samples.max() + 4f).coerceAtLeast(minV + 6f)
             val range = (maxV - minV).coerceAtLeast(1f)
             val stepX = w / (samples.size - 1).coerceAtLeast(1)
+            fill.moveTo(0f, h)
             samples.forEachIndexed { idx, v ->
                 val x = idx * stepX
                 val ratio = ((v - minV) / range).coerceIn(0.08f, 0.95f)
@@ -1069,34 +1140,35 @@ private fun VitalInlineSparklineCanvas(
                 fill.lineTo(x, y)
             }
             fill.lineTo(w, h)
-        } else {
-            val steps = 32
-            val level = (fraction ?: 0.25f).coerceIn(0.15f, 0.85f)
-            val base = padY + usableH * (1f - level * 0.65f)
-            val amp = usableH * if (fraction != null) 0.26f else 0.10f
-            for (i in 0..steps) {
-                val x = w * i / steps
-                val t = (i / steps.toFloat()) * 4.2f * Math.PI.toFloat() + phaseOffset
-                val env = 0.45f + 0.55f * sin((i / steps.toFloat()) * Math.PI).toFloat()
-                val y = (base - amp * env * sin(t.toDouble()).toFloat()).coerceIn(padY, h - padY)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                fill.lineTo(x, y)
-            }
-            fill.lineTo(w, h)
-        }
-        fill.close()
+            fill.close()
 
-        drawPath(
-            path = fill,
-            brush = Brush.verticalGradient(
-                colors = listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.0f))
+            drawPath(
+                path = fill,
+                brush = Brush.verticalGradient(
+                    colors = listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.0f))
+                )
             )
-        )
-        drawPath(
-            path = path,
-            color = accent,
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
+            drawPath(
+                path = path,
+                color = accent,
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        } else if (samples.size == 1) {
+            val v = samples[0]
+            val minV = (v - 4f).coerceAtLeast(0f)
+            val maxV = (v + 4f).coerceAtLeast(minV + 6f)
+            val range = (maxV - minV).coerceAtLeast(1f)
+            val ratio = ((v - minV) / range).coerceIn(0.08f, 0.95f)
+            val y = padY + usableH * (1f - ratio)
+            // Show the single real sample as a point; no extra points are invented.
+            drawCircle(
+                color = accent,
+                radius = 2.2.dp.toPx(),
+                center = Offset(w / 2f, y)
+            )
+        } else {
+            // Truthful empty state: no fabricated telemetry or synthetic points.
+        }
     }
 }
 
@@ -1139,6 +1211,66 @@ private fun formatUptimeHours(ms: Long): String {
 // -----------------------------------------------------------------------------
 
 @Composable
+private fun RuntimeStatusIconBadge(
+    accent: Color,
+    healthy: Int,
+    total: Int
+) {
+    val isDark = LocalIsDarkTheme.current
+    val policy = LocalAnimationPolicy.current
+    val hasRuntimeData = total > 0
+    val progress = rememberLifecycleMotionProgress(
+        active = policy.infiniteAnimationsEnabled,
+        durationMillis = when {
+            !hasRuntimeData -> 3600
+            healthy == total -> 2400
+            healthy >= total - 2 -> 1700
+            else -> 1100
+        },
+        label = "runtime_status_activity"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val activeIndex = if (hasRuntimeData) (progress * 3f).toInt().coerceIn(0, 2) else -1
+                val startX = size.width - 8.dp.toPx()
+                val endX = size.width - 2.8.dp.toPx()
+                for (i in 0..2) {
+                    val y = size.height * (0.28f + i * 0.22f)
+                    val isCurrent = i == activeIndex
+                    drawLine(
+                        color = accent.copy(
+                            alpha = when {
+                                isCurrent -> 0.98f
+                                hasRuntimeData -> 0.30f
+                                else -> 0.20f
+                            }
+                        ),
+                        start = Offset(startX, y),
+                        end = Offset(if (isCurrent) endX else startX + (endX - startX) * 0.45f, y),
+                        strokeWidth = (if (isCurrent) 2.2.dp else 1.5.dp).toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RuntimeStatusCard(
     uiState: FirewallUiState,
     onOpenServices: () -> Unit,
@@ -1161,13 +1293,19 @@ private fun RuntimeStatusCard(
         SysPerfCardHeader(
             title = "NetGate Runtime Status",
             subtitle = "$healthy of ${entries.size} services healthy",
-            icon = Icons.Rounded.MiscellaneousServices,
+            iconSlot = {
+                RuntimeStatusIconBadge(
+                    accent = headline,
+                    healthy = healthy,
+                    total = entries.size
+                )
+            },
             accent = headline,
             trailing = { SysPerfStatusPill(label = "$healthy/${entries.size}", accent = headline) }
         )
 
         entries.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { e ->
                     PerfStatusChip(
                         title = e.label,
@@ -1206,7 +1344,11 @@ private fun BatteryMonitorCard(
     var widthPx by remember { mutableStateOf(0) }
     Box(modifier = modifier.onSizeChanged { widthPx = it.width }) {
         val innerWidthDp = with(density) { (widthPx - 32.dp.roundToPx()).coerceAtLeast(0).toDp() }
-        val stacked = fontScale >= 1.3f || (widthPx > 0 && innerWidthDp < 150.dp)
+        // Switch to the stacked layout earlier when the user scales fonts, so no label or unit is clipped.
+        val stacked = fontScale >= 1.25f || (widthPx > 0 && innerWidthDp < 170.dp * fontScale.coerceAtLeast(1f))
+        val gaugeCenterAutoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 1.sp)
+        val gaugeCaptionAutoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 10.sp, stepSize = 1.sp)
+        val gaugeSize = (84.dp * fontScale.coerceIn(1f, 1.25f))
         PerfSectionCard(
             accent = accent,
             testTag = "sysperf_bento_battery_card",
@@ -1218,46 +1360,65 @@ private fun BatteryMonitorCard(
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
-                        SysPerfCardHeader(
-                            title = "Battery Monitor",
-                            subtitle = "Power & sensors",
-                            icon = null,
-                            accent = accent,
-                            titleFontSize = 14.sp,
-                            titleMaxLines = 1,
-                            titleSoftWrap = false,
-                            titleOverflow = TextOverflow.Clip,
-                            titleAutoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 14.sp, stepSize = 1.sp),
-                            subtitleSoftWrap = false,
-                            subtitleOverflow = TextOverflow.Clip
-                        )
+                        Box(modifier = Modifier.fillMaxWidth().padding(end = 24.dp)) {
+                            SysPerfCardHeader(
+                                title = "Battery Monitor",
+                                subtitle = "Power & sensors",
+                                icon = null,
+                                iconSlot = {
+                                    BatteryAnimatedIconBadge(
+                                        accent = accent,
+                                        chargingStatus = battery.chargingStatus,
+                                        levelPercent = battery.levelPercent
+                                    )
+                                },
+                                accent = accent,
+                                titleFontSize = 14.sp,
+                                titleMaxLines = 2,
+                                titleSoftWrap = true,
+                                titleOverflow = TextOverflow.Ellipsis,
+                                titleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 1.sp),
+                                subtitleSoftWrap = true,
+                                subtitleOverflow = TextOverflow.Ellipsis,
+                                subtitleMaxLines = 2,
+                                subtitleAutoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 1.sp)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 PerfRingGauge(
                                     fraction = battery.levelPercent?.let { it / 100f },
                                     accent = accent,
                                     centerText = battery.levelPercent?.let { "$it%" } ?: "—",
                                     caption = fmtTemp(battery.temperatureCelsius),
-                                    size = 84.dp,
-                                    strokeWidth = 8.dp
+                                    size = gaugeSize,
+                                    strokeWidth = 8.dp,
+                                    centerTextAutoSize = gaugeCenterAutoSize,
+                                    captionAutoSize = gaugeCaptionAutoSize
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = statusText,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     color = accent,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Clip
+                                    maxLines = 2,
+                                    softWrap = true,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 1.sp),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             BatteryStackedInfoRow(
                                 label = "Voltage",
                                 value = if (battery.voltageMv != null) "${battery.voltageMv} mV" else "—",
@@ -1280,47 +1441,64 @@ private fun BatteryMonitorCard(
                         title = "Battery Monitor",
                         subtitle = "Power & sensors",
                         icon = null,
+                        iconSlot = {
+                            BatteryAnimatedIconBadge(
+                                accent = accent,
+                                chargingStatus = battery.chargingStatus,
+                                levelPercent = battery.levelPercent
+                            )
+                        },
                         accent = accent,
                         titleFontSize = 14.sp,
+                        titleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 1.sp),
+                        subtitleMaxLines = 2,
+                        subtitleSoftWrap = true,
+                        subtitleAutoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 1.sp),
                         trailing = {
                             IconButton(onClick = onInfoClick, modifier = Modifier.size(20.dp).testTag("sysperf_all_vitals_battery_info_button")) {
-                                Icon(imageVector = Icons.Rounded.Info, contentDescription = "Info", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle), contentDescription = "Info", primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                             }
                         }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier
-                                .width(84.dp)
+                                .width(gaugeSize)
                                 .wrapContentHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             PerfRingGauge(
                                 fraction = battery.levelPercent?.let { it / 100f },
                                 accent = accent,
                                 centerText = battery.levelPercent?.let { "$it%" } ?: "—",
                                 caption = fmtTemp(battery.temperatureCelsius),
-                                size = 84.dp,
-                                strokeWidth = 8.dp
+                                size = gaugeSize,
+                                strokeWidth = 8.dp,
+                                centerTextAutoSize = gaugeCenterAutoSize,
+                                captionAutoSize = gaugeCaptionAutoSize
                             )
                             Text(
                                 text = statusText,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2,
+                                softWrap = true,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 1.sp),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .wrapContentHeight(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             BatteryInfoTile(
                                 label = "Voltage",
@@ -1349,14 +1527,15 @@ private fun BatteryMonitorCard(
                 onClick = onInfoClick,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
+                    .padding(2.dp)
                     .size(24.dp)
                     .testTag("sysperf_all_vitals_battery_info_button")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                     contentDescription = "Info",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -1376,12 +1555,13 @@ private fun BatteryStackedInfoRow(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .heightIn(min = 28.dp)
+            .testTag("sysperf_battery_info_row_${label.lowercase()}")
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1389,18 +1569,23 @@ private fun BatteryStackedInfoRow(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip
+                maxLines = 2,
+                softWrap = true,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 1.sp),
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip
+                maxLines = 2,
+                softWrap = true,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 1.sp),
+                modifier = Modifier.weight(1.1f)
             )
         }
     }
@@ -1421,21 +1606,31 @@ private fun BatteryInfoTile(
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 2,
+                softWrap = true,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 10.sp, stepSize = 1.sp)
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 1.sp),
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (unit != null) {
                     Spacer(modifier = Modifier.width(2.dp))
@@ -1443,7 +1638,9 @@ private fun BatteryInfoTile(
                         text = unit,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 9.sp, stepSize = 1.sp)
                     )
                 }
             }
@@ -1481,7 +1678,14 @@ private fun AppMemoryCard(
             SysPerfCardHeader(
                 title = "App Memory",
                 subtitle = null,
-                icon = Icons.Rounded.Memory,
+                icon = null,
+                iconSlot = {
+                    RamAnimatedIconBadge(
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_ram),
+                        accent = accent,
+                        ramFraction = ramFraction
+                    )
+                },
                 accent = accent,
                 titleFontSize = 14.sp
             )
@@ -1503,8 +1707,8 @@ private fun AppMemoryCard(
                     fontWeight = FontWeight.Bold,
                     color = accent
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ChartLegendItem("Java", javaColor, dotSize = 8.dp, gap = 4.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
                         ChartLegendItem("Native", nativeColor, dotSize = 8.dp, gap = 4.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
                         ChartLegendItem("Other", otherColor, dotSize = 8.dp, gap = 4.dp, fontSize = 10.sp, softWrap = false, overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 10.sp, stepSize = 1.sp))
@@ -1518,7 +1722,7 @@ private fun AppMemoryCard(
                         barHeight = 8.dp
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     PerfMeterBar(
                         label = "System RAM",
                         valueText = ramFraction?.let { "${(it * 100).toInt()}%" } ?: "—",
@@ -1526,7 +1730,7 @@ private fun AppMemoryCard(
                         accent = ramColor
                     )
                     if (deviceInfo.memoryInfoAvailable) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             Text(
                                 text = "Total ${formatBytes(deviceInfo.totalRamBytes)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
@@ -1562,103 +1766,7 @@ private fun AppMemoryCard(
     }
 }
 
-@Composable
-private fun ThermalMonitorCard(
-    thermal: ThermalMetrics,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = thermalAccentColor(thermal)
-    val statusLabel = thermal.statusLabel.ifBlank { "Unavailable" }
-    val statusText = if (statusLabel == "None") "Not available" else statusLabel
-    val hasData = thermal.cpuTemperatureCelsius != null || thermal.gpuTemperatureCelsius != null || thermal.skinTemperatureCelsius != null
 
-    PerfSectionCard(
-        accent = accent,
-        testTag = "sysperf_bento_thermals_card",
-        onClick = onClick,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Device Thermal",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                    maxLines = 2,
-                    softWrap = true,
-                    overflow = TextOverflow.Clip,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 1.sp)
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    PerfMeterBar(
-                        label = "CPU",
-                        valueText = if (hasData) thermal.cpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
-                        fraction = if (hasData) thermal.cpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
-                        accent = BlockedRed,
-                        barHeight = 6.dp,
-                        valueFontSize = 11.sp
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    PerfMeterBar(
-                        label = "GPU",
-                        valueText = if (hasData) thermal.gpuTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
-                        fraction = if (hasData) thermal.gpuTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
-                        accent = WarningAmber,
-                        barHeight = 6.dp,
-                        valueFontSize = 11.sp
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    PerfMeterBar(
-                        label = "Surface",
-                        valueText = if (hasData) thermal.skinTemperatureCelsius?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—" else "—",
-                        fraction = if (hasData) thermal.skinTemperatureCelsius?.let { (it / 95f).coerceIn(0.03f, 1f) } else null,
-                        accent = WifiAccent,
-                        barHeight = 6.dp,
-                        valueFontSize = 11.sp
-                    )
-                }
-            }
-        }
-    }
-}
 
 // -----------------------------------------------------------------------------
 // 6. CPU & APP RUNTIME
@@ -1679,32 +1787,32 @@ private fun CpuRuntimeCard(
         onClick = onClick,
         modifier = modifier
     ) {
-        SysPerfCardHeader(
-            title = "CPU & App Runtime",
-            subtitle = "CPU step per 2 s",
-            icon = Icons.Rounded.DeveloperBoard,
-            accent = accent,
-            titleFontSize = 13.sp,
-            titleMaxLines = 1,
-            titleSoftWrap = false,
-            titleOverflow = TextOverflow.Clip,
-            titleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
-            subtitleSoftWrap = false,
-            subtitleOverflow = TextOverflow.Clip,
-            subtitleAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
-        )
+                    SysPerfCardHeader(
+                title = "CPU & App Runtime",
+                subtitle = "CPU step per 2 s",
+                icon = null,
+                iconSlot = {
+                    CpuAnimatedIconBadge(
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cpu),
+                        accent = accent,
+                        hasData = cpuDeltas.size >= 2
+                    )
+                },
+                accent = accent,
+                titleFontSize = 14.sp
+            )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .wrapContentHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (cpuDeltas.size >= 2) {
                     PerfAreaChart(
@@ -1716,50 +1824,49 @@ private fun CpuRuntimeCard(
                                 filled = true
                             )
                         ),
-                        height = 76.dp,
+                        height = 80.dp,
                         showLegend = false,
-                        modifier = Modifier.defaultMinSize(minHeight = 76.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 80.dp)
                     )
                     val avgMs = cpuDeltas.average()
                     val minMs = cpuDeltas.min()
                     val maxMs = cpuDeltas.max()
                     fun fmtSec(ms: Double): String = String.format(Locale.US, "%.1f s", ms / 1000.0)
-                    Text(
-                        text = "Avg ${fmtSec(avgMs)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", minMs / 1000.0)}–${String.format(Locale.US, "%.1f", maxMs / 1000.0)} s",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Avg ${fmtSec(avgMs)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Range ${String.format(Locale.US, "%.1f", minMs / 1000.0)}–${String.format(Locale.US, "%.1f", maxMs / 1000.0)} s",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
                 } else {
                     SysPerfNoteText("Collecting CPU samples (updates every 2s)…")
                 }
             }
             Column(
                 modifier = Modifier
-                    .width(72.dp)
+                    .width(130.dp)
                     .wrapContentHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 PerfMetricTile(
                     label = "Uptime",
                     value = deviceInfo?.let { formatDuration(it.appUptimeMs) } ?: "—",
                     accent = EmeraldPrimary,
-                    horizontalPadding = 8.dp,
-                    labelSoftWrap = false,
-                    labelOverflow = TextOverflow.Clip,
-                    labelAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp),
-                    valueSoftWrap = false,
-                    valueOverflow = TextOverflow.Clip,
-                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                    horizontalPadding = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)
@@ -1768,13 +1875,7 @@ private fun CpuRuntimeCard(
                     label = "Open FDs",
                     value = deviceInfo?.openFileDescriptorCount?.toString() ?: "—",
                     accent = WarningAmber,
-                    horizontalPadding = 8.dp,
-                    labelSoftWrap = false,
-                    labelOverflow = TextOverflow.Clip,
-                    labelAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 11.sp, stepSize = 1.sp),
-                    valueSoftWrap = false,
-                    valueOverflow = TextOverflow.Clip,
-                    valueAutoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 1.sp),
+                    horizontalPadding = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)
@@ -1795,7 +1896,7 @@ private fun AllVitalsActionButtons(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Button(
             onClick = onOpenSelfTest,
@@ -1804,14 +1905,14 @@ private fun AllVitalsActionButtons(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
             modifier = Modifier
                 .weight(1.05f)
                 .defaultMinSize(minHeight = 48.dp)
                 .testTag("sysperf_all_vitals_self_test_button")
         ) {
             Icon(
-                imageVector = Icons.Rounded.Shield,
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                 contentDescription = null,
                 modifier = Modifier.size(17.dp)
             )
@@ -1828,7 +1929,7 @@ private fun AllVitalsActionButtons(
             onClick = { openBatteryUsageSettings(context) },
             shape = CircleShape,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             modifier = Modifier
                 .weight(0.95f)
                 .defaultMinSize(minHeight = 48.dp)
@@ -1852,6 +1953,261 @@ private fun AllVitalsActionButtons(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CpuAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    hasData: Boolean
+) {
+    val isDark = LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val progress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (hasData) 1500 else 3200,
+        label = "cpu_icon_cores"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val coreCount = 4
+                val activeIndex = if (hasData) (progress * coreCount).toInt().coerceIn(0, coreCount - 1) else -1
+                val cellSize = size.minDimension / 4f
+                val gap = 2.dp.toPx()
+                val totalGrid = cellSize * 2f + gap
+                val startX = (size.width - totalGrid) / 2f
+                val startY = (size.height - totalGrid) / 2f
+                for (i in 0 until coreCount) {
+                    val row = i / 2
+                    val col = i % 2
+                    val x = startX + col * (cellSize + gap)
+                    val y = startY + row * (cellSize + gap)
+                    val isActive = hasData && i <= activeIndex
+                    val isCurrent = hasData && i == activeIndex
+                    val coreColor = if (isActive) accent else neutral
+                    val alpha = if (isActive) {
+                        if (isCurrent) 0.9f else 0.6f
+                    } else {
+                        0.35f
+                    }
+                    drawRect(
+                        color = coreColor.copy(alpha = alpha),
+                        topLeft = Offset(x, y),
+                        size = Size(cellSize, cellSize)
+                    )
+                }
+                // Restrained central processing pulse
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val pulsePhase = progress * 2f * kotlin.math.PI
+                val pulseRadius = 3.dp.toPx() * (1f + 0.35f * kotlin.math.sin(pulsePhase).toFloat())
+                val pulseColor = if (hasData) accent else neutral
+                drawCircle(
+                    color = pulseColor.copy(alpha = 0.45f),
+                    radius = pulseRadius,
+                    center = center
+                )
+            }
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RamAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    ramFraction: Float?
+) {
+    val isDark = LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val hasData = ramFraction != null
+    val progress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (hasData) 2000 else 3400,
+        label = "ram_icon_blocks"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val blockCount = 4
+                val blockWidth = size.width / (blockCount + 1.5f)
+                val maxHeight = size.height * 0.7f
+                val baseY = size.height * 0.85f
+                val gap = 2.dp.toPx()
+                val totalW = blockCount * blockWidth + (blockCount - 1) * gap
+                val startX = (size.width - totalW) / 2f
+                val baseLevel = if (hasData) (ramFraction ?: 0.5f) else 0.4f
+                for (i in 0 until blockCount) {
+                    val x = startX + i * (blockWidth + gap)
+                    val phase = ((progress + i * 0.25f) % 1f)
+                    val fill = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
+                    val level = (baseLevel * 0.6f + 0.4f * fill).coerceIn(0.1f, 0.95f)
+                    val h = maxHeight * level
+                    val blockColor = if (hasData) accent else neutral
+                    val alpha = if (hasData) 0.7f else 0.45f
+                    drawRect(
+                        color = blockColor.copy(alpha = alpha),
+                        topLeft = Offset(x, baseY - h),
+                        size = Size(blockWidth, h)
+                    )
+                    drawRect(
+                        color = blockColor.copy(alpha = 0.3f),
+                        topLeft = Offset(x, baseY - maxHeight),
+                        size = Size(blockWidth, maxHeight),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+            }
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryAnimatedIconBadge(
+    accent: Color,
+    chargingStatus: String,
+    levelPercent: Int?
+) {
+    val isDark = LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val isCharging = chargingStatus.contains("Charging", ignoreCase = true)
+    val isFull = (levelPercent ?: 0) >= 100 && !isCharging
+    val unavailable = chargingStatus.isBlank() || chargingStatus.equals("Unavailable", ignoreCase = true)
+    val duration = when {
+        isCharging -> 1200
+        isFull -> 2500
+        unavailable -> 3400
+        else -> 3000
+    }
+    val progress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = duration,
+        label = "battery_icon_energy"
+    ).value
+    val icon = if (isCharging) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_charging) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_battery_full)
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                // Battery outline
+                val bodyW = size.width * 0.55f
+                val bodyH = size.height * 0.62f
+                val bodyLeft = (size.width - bodyW) / 2f
+                val bodyTop = (size.height - bodyH) / 2f + 2.dp.toPx()
+                val corner = 2.dp.toPx()
+                // terminal nub
+                val nubW = bodyW * 0.35f
+                val nubH = 2.dp.toPx()
+                drawRect(
+                    color = (if (isCharging) accent else neutral).copy(alpha = 0.5f),
+                    topLeft = Offset(bodyLeft + (bodyW - nubW) / 2f, bodyTop - nubH),
+                    size = Size(nubW, nubH)
+                )
+                // body outline
+                drawRect(
+                    color = (if (isCharging) accent else neutral).copy(alpha = 0.4f),
+                    topLeft = Offset(bodyLeft, bodyTop),
+                    size = Size(bodyW, bodyH),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                // segments inside (4 horizontal bars)
+                val segCount = 4
+                val segGap = 1.dp.toPx()
+                val innerLeft = bodyLeft + 2.dp.toPx()
+                val innerRight = bodyLeft + bodyW - 2.dp.toPx()
+                val innerW = innerRight - innerLeft
+                val innerTop = bodyTop + 2.dp.toPx()
+                val innerH = bodyH - 4.dp.toPx()
+                val segH = (innerH - (segCount - 1) * segGap) / segCount
+                val level = (levelPercent ?: 50).coerceIn(0, 100) / 100f
+                for (i in 0 until segCount) {
+                    val segBottom = innerTop + innerH - i * (segH + segGap) - segGap
+                    val segTop = segBottom - segH
+                    // fill state
+                    val segThreshold = (i + 1).toFloat() / segCount
+                    val filled = when {
+                        isFull -> true
+                        isCharging -> {
+                            val phase = (progress * segCount).toInt().coerceIn(0, segCount)
+                            i < phase
+                        }
+                        else -> level >= segThreshold
+                    }
+                    val segColor = if (filled) {
+                        if (isCharging) accent else accent.copy(alpha = 0.7f)
+                    } else {
+                        neutral.copy(alpha = 0.25f)
+                    }
+                    if (filled) {
+                        drawRect(
+                            color = segColor,
+                            topLeft = Offset(innerLeft, segTop),
+                            size = Size(innerW, segH)
+                        )
+                    }
+                }
+                // Energy flow: moving bright bar
+                if (isCharging && !isFull) {
+                    val flowPhase = progress
+                    val flowY = bodyTop + bodyH - (bodyH * flowPhase)
+                    drawRect(
+                        color = accent.copy(alpha = 0.9f),
+                        topLeft = Offset(innerLeft, flowY.coerceIn(innerTop, innerTop + innerH - 2.dp.toPx())),
+                        size = Size(innerW, 2.dp.toPx())
+                    )
+                } else if (!isCharging && !isFull && !unavailable) {
+                    // discharging: gentle downward fade, top segment pulses
+                    val fade = 0.5f + 0.5f * kotlin.math.sin(progress * 2f * kotlin.math.PI).toFloat()
+                    drawRect(
+                        color = neutral.copy(alpha = 0.15f * fade),
+                        topLeft = Offset(innerLeft, innerTop),
+                        size = Size(innerW, segH)
+                    )
+                }
+            }
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 18.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

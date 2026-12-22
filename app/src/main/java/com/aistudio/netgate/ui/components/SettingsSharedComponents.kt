@@ -25,10 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -54,11 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntSize
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import java.util.Locale
 
 private val SettingsCardCorner = 18.dp
@@ -75,10 +77,12 @@ internal fun SettingsSectionHeader(
             .padding(horizontal = 4.dp)
             .padding(bottom = 8.dp)
     ) {
-        Icon(
+        IconsaxTwoToneIcon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            primaryColor = MaterialTheme.colorScheme.primary,
+            secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+            iconSize = 16.dp,
             modifier = Modifier.size(16.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -98,17 +102,31 @@ internal fun SettingsIconBadge(
     icon: ImageVector,
     accent: Color
 ) {
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(accent.copy(alpha = 0.14f))
+            .background(accent.copy(alpha = if (isAurora) 0.18f else 0.14f))
+            .then(
+                if (isAurora) {
+                    Modifier.auroraSheenBorder(
+                        shape = RoundedCornerShape(9.dp),
+                        strokeWidth = 0.85.dp,
+                        accentTint = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
-        Icon(
+        IconsaxTwoToneIcon(
             imageVector = icon,
             contentDescription = null,
-            tint = accent,
+            primaryColor = accent,
+            secondaryColor = accent.copy(alpha = 0.5f),
+            iconSize = 17.dp,
             modifier = Modifier.size(17.dp)
         )
     }
@@ -219,10 +237,12 @@ internal fun SettingsNavigationCard(
                     SettingsStatusPill(label = statusLabel, accent = statusAccent)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
                     contentDescription = "Open $title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    iconSize = 20.dp,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -328,10 +348,11 @@ internal fun SettingsAccordionCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = expandContentDescription,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 20.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier
                             .size(20.dp)
                             .rotate(chevronRotation)
@@ -419,14 +440,20 @@ internal fun CompactSwitchRow(
                     onClick = { infoExpanded = !infoExpanded },
                     modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                         contentDescription = if (infoExpanded) "Hide $title info" else "Show $title info",
-                        tint = if (infoExpanded) {
+                iconSize = 17.dp,
+                        primaryColor = if (infoExpanded) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                         },
+                        secondaryColor = (if (infoExpanded) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        }).copy(alpha = 0.5f),
                         modifier = Modifier.size(17.dp)
                     )
                 }
@@ -434,12 +461,13 @@ internal fun CompactSwitchRow(
                 Spacer(modifier = Modifier.width(10.dp))
             }
             val switchHaptics = LocalNetGateHaptics.current
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = { next ->
                     switchHaptics.performToggle(next)
                     onCheckedChange(next)
                 },
+                compact = true,
                 modifier = Modifier.testTag(testTag)
             )
         }

@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -17,10 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -41,7 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WifiAccent
 
 /**
@@ -68,7 +69,7 @@ fun LiveLogsStreamHeroCard(
             .fillMaxWidth()
             .testTag("live_logs_stream_hero_card")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -86,12 +87,44 @@ fun LiveLogsStreamHeroCard(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Insights,
+                            val streamPolicy = LocalAnimationPolicy.current
+                            val streamProgress = rememberLifecycleMotionProgress(
+                                active = streamPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (totalLogsCount > 0) 1150 else 3400,
+                                label = "live_logs_stream_packets"
+                            ).value
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
                                 contentDescription = null,
-                                tint = accent,
+                iconSize = 20.dp,
+                                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                if (totalLogsCount > 0) {
+                                    val packetWidth = size.width * 0.30f
+                                    val packetHeight = 2.8.dp.toPx()
+                                    for (i in 0..1) {
+                                        val t = (streamProgress + i * 0.5f) % 1f
+                                        val x = -packetWidth + t * (size.width + packetWidth)
+                                        drawRoundRect(
+                                            color = accent.copy(alpha = 0.95f),
+                                            topLeft = Offset(x, 1.6.dp.toPx()),
+                                            size = Size(packetWidth, packetHeight),
+                                            cornerRadius = CornerRadius(packetHeight / 2f)
+                                        )
+                                    }
+                                } else {
+                                    val idleWave = 0.14f + 0.10f * (kotlin.math.sin(streamProgress * 2f * kotlin.math.PI).toFloat() * 0.5f + 0.5f)
+                                    drawCircle(
+                                        color = accent.copy(alpha = idleWave),
+                                        radius = size.minDimension * 0.30f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+                                    )
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -135,7 +168,7 @@ fun LiveLogsStreamHeroCard(
             // Bento Split: Left Live Histogram, Right 3-KPI Tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // Left Tile: Live Histogram Canvas
                 Surface(
@@ -206,7 +239,7 @@ fun LiveLogsStreamHeroCard(
                 // Right Tile: 3-Row Metric Summary Tiles
                 Column(
                     modifier = Modifier.weight(0.88f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     LogKpiTile(
                         label = "Total",
@@ -240,20 +273,20 @@ fun LiveLogsStreamHeroCard(
             // Action Buttons Row: Open Logs & Clear
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 OutlinedButton(
                     onClick = onOpenVpnDpiLogs,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
                         .testTag("sni_dpi_open_vpn_logs_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Terminal,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -269,14 +302,14 @@ fun LiveLogsStreamHeroCard(
                             containerColor = BlockedRed.copy(alpha = if (isDark) 0.16f else 0.10f),
                             contentColor = BlockedRed
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .weight(0.72f)
                             .height(42.dp)
                             .testTag("clear_dns_logs_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )

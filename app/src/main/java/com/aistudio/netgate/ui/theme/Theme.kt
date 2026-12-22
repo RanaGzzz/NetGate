@@ -38,6 +38,7 @@ import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.behavior
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.data.model.isFuturisticPalette
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
@@ -404,6 +405,13 @@ private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
             large = RoundedCornerShape(20.dp),
             extraLarge = RoundedCornerShape(26.dp)
         )
+        NetGateThemeStyle.AURORA_BUBBLE -> Shapes(
+            extraSmall = RoundedCornerShape(12.dp),
+            small = RoundedCornerShape(16.dp),
+            medium = RoundedCornerShape(22.dp),
+            large = RoundedCornerShape(28.dp),
+            extraLarge = RoundedCornerShape(30.dp)
+        )
     }
 }
 
@@ -520,6 +528,7 @@ fun NetGateTheme(
     blurIntensity: Float = 1.0f,
     blurAnimationEnabled: Boolean = true,
     visualPerformancePriority: VisualPerformancePriority = VisualPerformancePriority.BALANCED,
+    recommendedPerformancePriority: VisualPerformancePriority? = null,
     lowPowerMode: Boolean = false,
     hapticConfig: NetGateHapticConfig = NetGateHapticConfig(),
     content: @Composable () -> Unit
@@ -630,21 +639,30 @@ fun NetGateTheme(
             }
             // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
             NetGateThemeStyle.MIDNIGHT_GLASS,
-            NetGateThemeStyle.COSMIC_NEBULA -> futuristicColorScheme(themeStyle, darkTheme)
+            NetGateThemeStyle.COSMIC_NEBULA,
+            NetGateThemeStyle.AURORA_BUBBLE -> futuristicColorScheme(themeStyle, darkTheme)
         }
     }
 
     val reduceTransparencyState = rememberReduceTransparencyState()
     val reduceTransparency by reduceTransparencyState
     val rootMotionActiveState = rememberMotionActive(true)
+    val deviceRecommendedPriority = recommendedPerformancePriority ?: remember(context) {
+        assessDeviceVisualPerformancePriority(context)
+    }
     val effectivePriority = resolveEffectivePerformancePriority(
         savedPriority = visualPerformancePriority,
-        lowPowerMode = lowPowerMode,
         reduceTransparency = reduceTransparency,
-        blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        recommendedPriority = deviceRecommendedPriority
     )
     val systemRemoveAnimations = remember(context) { isSystemRemoveAnimationsEnabled(context) }
     val isReducedMotion = !blurAnimationEnabled || systemRemoveAnimations
+    val animationPolicy = animationPolicyFor(
+        priority = effectivePriority,
+        reducedMotion = isReducedMotion,
+        motionActive = rootMotionActiveState.value
+    )
 
     // Futuristic palettes behave exactly like Cyber Slate; only the colours differ.
     val behaviorStyle = themeStyle.behavior
@@ -671,12 +689,13 @@ fun NetGateTheme(
         LocalRawThemeStyle provides themeStyle,
         LocalDynamicColorEnabled provides (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
         LocalExpressiveMotion provides motionSpec,
-        LocalPerformanceMode provides lowPowerMode,
+        LocalPerformanceMode provides false,
         LocalVisualPerformancePriority provides visualPerformancePriority,
         LocalEffectivePerformancePriority provides effectivePriority,
         LocalReducedMotion provides isReducedMotion,
         LocalReduceTransparencyState provides reduceTransparencyState,
         LocalMotionActiveState provides rootMotionActiveState,
+        LocalAnimationPolicy provides animationPolicy,
         LocalSystemRemoveAnimations provides systemRemoveAnimations,
         LocalNetGateHaptics provides netGateHaptics,
         LocalBlurEngineConfig provides BlurEngineConfig(
@@ -691,8 +710,8 @@ fun NetGateTheme(
     ) {
         MaterialTheme(
             colorScheme = animatedColorScheme,
-            typography = AppTypography,
-            shapes = shapesForStyle(behaviorStyle),
+            typography = if (themeStyle.isAuroraBubble) AuroraBubbleTypography else AppTypography,
+            shapes = shapesForStyle(themeStyle),
             content = content
         )
     }

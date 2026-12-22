@@ -26,22 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EnhancedEncryption
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.vectorResource
@@ -245,10 +230,11 @@ fun VpnDpiLogsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Terminal,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                iconSize = 24.dp,
+                            primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -271,7 +257,7 @@ fun VpnDpiLogsSheet(
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
@@ -292,13 +278,13 @@ fun VpnDpiLogsSheet(
                             },
                             enabled = activeVisibleCount > 0,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("vpn_dpi_logs_copy_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                 contentDescription = "Copy logs",
                                 modifier = Modifier.size(16.dp)
                             )
@@ -351,7 +337,7 @@ fun VpnDpiLogsSheet(
                                 .testTag("logs_export_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Share,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_share),
                                 contentDescription = "Share or export logs"
                             )
                         }
@@ -363,7 +349,7 @@ fun VpnDpiLogsSheet(
                                 .testTag("vpn_dpi_logs_clear_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                                 contentDescription = "Clear logs"
                             )
                         }
@@ -374,23 +360,27 @@ fun VpnDpiLogsSheet(
 
                 // Stream Mode Switcher (Live App & Crash vs VPN & DPI Events)
                 val streamTabs = LogStreamTab.entries
+                val liveIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
+                val vpnIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
                 val streamTabItems = streamTabs.map { tab ->
                     val count = if (tab == LogStreamTab.LIVE_APP) appLogs.size else logs.size
                     when (tab) {
                         LogStreamTab.LIVE_APP -> GlassTabItem(
                             label = "Live App",
                             testTag = "logs_tab_live_app",
-                            activeIcon = Icons.Rounded.Terminal,
-                            inactiveIcon = Icons.Outlined.Terminal,
+                            activeIcon = liveIcon,
+                            inactiveIcon = liveIcon,
                             badgeText = "$count",
+                            twoTone = true,
                             contentDescription = "${tab.label} ($count)"
                         )
                         LogStreamTab.VPN_DPI -> GlassTabItem(
                             label = "VPN & DPI",
                             testTag = "logs_tab_vpn_dpi",
-                            activeIcon = Icons.Rounded.Shield,
-                            inactiveIcon = Icons.Outlined.Shield,
+                            activeIcon = vpnIcon,
+                            inactiveIcon = vpnIcon,
                             badgeText = "$count",
+                            twoTone = true,
                             contentDescription = "${tab.label} ($count)"
                         )
                     }
@@ -399,7 +389,7 @@ fun VpnDpiLogsSheet(
                     items = streamTabItems,
                     selectedIndex = streamTabs.indexOf(selectedTab).coerceAtLeast(0),
                     onSelect = { index -> selectedTab = streamTabs[index] },
-                    variant = GlassTabVariant.TOP_SEGMENTED
+                    variant = GlassTabVariant.CHIP
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -413,7 +403,7 @@ fun VpnDpiLogsSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val guardAccent = when (vpnGuardRuntimeState.connectionState) {
                             VpnGuardConnectionState.CONNECTED -> EmeraldPrimary
@@ -466,10 +456,11 @@ fun VpnDpiLogsSheet(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -506,7 +497,7 @@ fun VpnDpiLogsSheet(
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                     contentDescription = "Clear search",
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -612,7 +603,7 @@ fun VpnDpiLogsSheet(
                         ) {
                             LazyColumn(
                                 state = liveListState,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("vpn_dpi_logs_list")
@@ -625,7 +616,7 @@ fun VpnDpiLogsSheet(
                                 visible = !autoScrollEnabled && filteredAppLogs.size > 4,
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .padding(8.dp)
+                                    .padding(4.dp)
                             ) {
                                 Surface(
                                     shape = CircleShape,
@@ -649,10 +640,11 @@ fun VpnDpiLogsSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
+                                        IconsaxTwoToneIcon(
+                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down_1),
                                             contentDescription = "Jump to latest log",
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                iconSize = 16.dp,
+                                            primaryColor = MaterialTheme.colorScheme.onPrimaryContainer, secondaryColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -679,7 +671,7 @@ fun VpnDpiLogsSheet(
                     } else {
                         LazyColumn(
                             state = vpnListState,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 400.dp)
@@ -710,13 +702,14 @@ private fun EmptyLogsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Terminal,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 36.dp,
+                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(36.dp)
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -745,10 +738,10 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
         AppLogLevel.CRASH -> BlockedRed
     }
     val icon = when (entry.level) {
-        AppLogLevel.INFO -> Icons.Rounded.Info
-        AppLogLevel.WARN -> Icons.Rounded.WarningAmber
-        AppLogLevel.ERROR -> Icons.Rounded.ErrorOutline
-        AppLogLevel.CRASH -> Icons.Rounded.BugReport
+        AppLogLevel.INFO -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle)
+        AppLogLevel.WARN -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
+        AppLogLevel.ERROR -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger)
+        AppLogLevel.CRASH -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code)
     }
 
     FrostedSurface(
@@ -780,10 +773,11 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
                 modifier = Modifier.size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = icon,
                         contentDescription = entry.level.label,
-                        tint = accent,
+                iconSize = 17.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier.size(17.dp)
                     )
                 }
@@ -796,7 +790,7 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -856,7 +850,7 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 14,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(8.dp)
+                            modifier = Modifier.padding(4.dp)
                         )
                     }
                 }
@@ -895,9 +889,9 @@ private fun VpnDpiLogRow(entry: VpnDpiLogEntry) {
     val vpnTunnelIcon = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
     val icon = when (entry.category) {
         VpnDpiLogCategory.VPN_GUARD -> vpnTunnelIcon
-        VpnDpiLogCategory.DPI_BYPASS -> Icons.Rounded.EnhancedEncryption
-        VpnDpiLogCategory.VPN_TUNNEL, VpnDpiLogCategory.ALL -> Icons.Rounded.Shield
-        VpnDpiLogCategory.APP -> Icons.Rounded.BugReport
+        VpnDpiLogCategory.DPI_BYPASS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock)
+        VpnDpiLogCategory.VPN_TUNNEL, VpnDpiLogCategory.ALL -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
+        VpnDpiLogCategory.APP -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code)
     }
 
     FrostedSurface(
@@ -922,10 +916,11 @@ private fun VpnDpiLogRow(entry: VpnDpiLogEntry) {
                 modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = icon,
                         contentDescription = entry.category.label,
-                        tint = accent,
+                iconSize = 18.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier.size(18.dp)
                     )
                 }

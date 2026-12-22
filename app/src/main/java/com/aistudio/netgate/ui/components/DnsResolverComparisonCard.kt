@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -20,11 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,11 +53,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.DnsProbeState
+import com.aistudio.netgate.data.model.DnsResolverPingAllState
+import com.aistudio.netgate.data.model.DnsResolverPingResult
+import com.aistudio.netgate.data.model.DnsResolverPingStatus
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.providerAccent
 import kotlin.math.max
@@ -66,9 +70,62 @@ import kotlin.math.max
 private data class BenchmarkEntry(
     val server: UpstreamDnsServer,
     val label: String,
-    val latencyMs: Long,
+    val singleProbeLatencyMs: Long?,
     val accentColor: Color
 )
+
+internal data class ResolverRowDisplay(
+    val latencyMs: Int?,
+    val statusText: String
+)
+
+/**
+ * Chooses the honest text and bar value for one resolver row. A completed single-provider probe
+ * wins over an older Ping All result for that same provider, because the user just asked for it.
+ * Ping All results remain for providers that have no newer single-provider measurement.
+ * Missing, testing, timed-out and failed results never get a latency value.
+ */
+internal fun resolverRowDisplay(
+    singleProbeLatencyMs: Int?,
+    pingResult: DnsResolverPingResult?
+): ResolverRowDisplay {
+    if (singleProbeLatencyMs != null) {
+        return ResolverRowDisplay(singleProbeLatencyMs, "${singleProbeLatencyMs}ms")
+    }
+    if (pingResult != null) {
+        when (pingResult.status) {
+            DnsResolverPingStatus.TESTING -> return ResolverRowDisplay(null, "Testing…")
+            DnsResolverPingStatus.TIMEOUT -> return ResolverRowDisplay(null, "Timeout")
+            DnsResolverPingStatus.FAILED -> return ResolverRowDisplay(null, "Failed")
+            DnsResolverPingStatus.SUCCESS -> {
+                val latency = pingResult.medianLatencyMs
+                return if (latency != null) {
+                    ResolverRowDisplay(latency, "${latency}ms")
+                } else {
+                    ResolverRowDisplay(null, "Not tested")
+                }
+            }
+            DnsResolverPingStatus.NOT_TESTED -> Unit
+        }
+    }
+    return ResolverRowDisplay(null, "Not tested")
+}
+
+/**
+ * Returns the probe latency only when the measurement belongs to [server].
+ * [DnsProbeState] carries no provider identity, so the caller must pass the provider that was
+ * selected when the probe was started. An unknown or different provider yields null.
+ */
+internal fun verifiedResolverLatencyMs(
+    probeState: DnsProbeState,
+    probedProvider: UpstreamDnsServer?,
+    server: UpstreamDnsServer
+): Long? {
+    if (probeState.isTesting) return null
+    val measured = probeState.latencyMs ?: return null
+    if (probedProvider == null || probedProvider != server) return null
+    return measured.toLong()
+}
 
 /**
  * Option 2 Bento: Upstream Resolver Latency Comparison Card
@@ -82,6 +139,8 @@ internal fun DnsResolverComparisonCard(
     onSelectUpstreamDns: (UpstreamDnsServer) -> Unit,
     onSaveCustomDns: (dohUrl: String, udpIp: String) -> Unit,
     onTestCloudflareDoh: () -> Unit,
+    benchmarkState: DnsResolverPingAllState = DnsResolverPingAllState(),
+    onPingAllDnsResolvers: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -95,39 +154,81 @@ internal fun DnsResolverComparisonCard(
     }
     var providersExpanded by rememberSaveable { mutableStateOf(false) }
 
-    // Benchmark comparison entries matching Option 2 Mockup
-    val benchmarks = remember(probeState.latencyMs, preferences.selectedUpstreamDns) {
-        val dynamicSelectedMs: Long = probeState.latencyMs?.toLong() ?: 14L
+    // Provider that was active when this card started the last DoH probe. DnsProbeState does not
+    // record the tested provider, so a measurement is attributed only to this recorded provider.
+    var probedProvider by remember { mutableStateOf<UpstreamDnsServer?>(null) }
+
+    // A new Ping All session is newer than any single-provider probe. Clear the single-probe
+    // attribution while it runs so every row shows the Ping All result and the next single probe
+    // can override its own row again.
+    LaunchedEffect(benchmarkState.isRunning) {
+        if (benchmarkState.isRunning) probedProvider = null
+    }
+
+    // Comparison entries: latency is shown only for a verified provider-specific measurement.
+    val benchmarks = remember(probeState, probedProvider, preferences.selectedUpstreamDns) {
         listOf(
             BenchmarkEntry(
                 server = UpstreamDnsServer.CLOUDFLARE_STANDARD,
                 label = "Cloudflare 1.1.1.1",
-                latencyMs = if (preferences.selectedUpstreamDns == UpstreamDnsServer.CLOUDFLARE_STANDARD) dynamicSelectedMs else 14L,
+                singleProbeLatencyMs = verifiedResolverLatencyMs(probeState, probedProvider, UpstreamDnsServer.CLOUDFLARE_STANDARD),
                 accentColor = CloudflareOrange
             ),
             BenchmarkEntry(
                 server = UpstreamDnsServer.QUAD9_SECURITY,
                 label = "Quad9 9.9.9.9",
-                latencyMs = if (preferences.selectedUpstreamDns == UpstreamDnsServer.QUAD9_SECURITY) dynamicSelectedMs else 19L,
+                singleProbeLatencyMs = verifiedResolverLatencyMs(probeState, probedProvider, UpstreamDnsServer.QUAD9_SECURITY),
                 accentColor = Color(0xFF9333EA)
             ),
             BenchmarkEntry(
                 server = UpstreamDnsServer.ADGUARD_DNS,
                 label = "AdGuard DNS",
-                latencyMs = if (preferences.selectedUpstreamDns == UpstreamDnsServer.ADGUARD_DNS) dynamicSelectedMs else 23L,
+                singleProbeLatencyMs = verifiedResolverLatencyMs(probeState, probedProvider, UpstreamDnsServer.ADGUARD_DNS),
                 accentColor = EmeraldPrimary
             ),
             BenchmarkEntry(
                 server = UpstreamDnsServer.GOOGLE_DNS,
                 label = "Google DNS 8.8.8.8",
-                latencyMs = if (preferences.selectedUpstreamDns == UpstreamDnsServer.GOOGLE_DNS) dynamicSelectedMs else 28L,
+                singleProbeLatencyMs = verifiedResolverLatencyMs(probeState, probedProvider, UpstreamDnsServer.GOOGLE_DNS),
                 accentColor = Color(0xFF3B82F6)
+            ),
+            BenchmarkEntry(
+                server = UpstreamDnsServer.OPENDNS,
+                label = "OpenDNS",
+                singleProbeLatencyMs = verifiedResolverLatencyMs(probeState, probedProvider, UpstreamDnsServer.OPENDNS),
+                accentColor = UpstreamDnsServer.OPENDNS.providerAccent()
             )
         )
     }
 
-    val maxLatency = remember(benchmarks) {
-        max(benchmarks.maxOf { it.latencyMs }, 35L)
+    val selectedProviderLatencyMs = verifiedResolverLatencyMs(
+        probeState = probeState,
+        probedProvider = probedProvider,
+        server = preferences.selectedUpstreamDns
+    )
+    val testingProvider = if (probeState.isTesting) {
+        probedProvider ?: preferences.selectedUpstreamDns
+    } else {
+        preferences.selectedUpstreamDns
+    }
+
+    val benchmarkCompletedCount = benchmarks.count { entry ->
+        val status = benchmarkState.results[entry.server]?.status
+        status == DnsResolverPingStatus.SUCCESS ||
+            status == DnsResolverPingStatus.TIMEOUT ||
+            status == DnsResolverPingStatus.FAILED
+    }
+    val benchmarkTestingEntry = benchmarks.firstOrNull { entry ->
+        benchmarkState.results[entry.server]?.status == DnsResolverPingStatus.TESTING
+    }
+    val rowDisplays = benchmarks.associate { entry ->
+        entry.server to resolverRowDisplay(
+            singleProbeLatencyMs = entry.singleProbeLatencyMs?.toInt(),
+            pingResult = benchmarkState.results[entry.server]
+        )
+    }
+    val maxLatency = remember(benchmarks, benchmarkState.results) {
+        max((rowDisplays.values.mapNotNull { it.latencyMs }.maxOrNull() ?: 0).toLong(), 35L)
     }
 
     FrostedSurface(
@@ -137,7 +238,7 @@ internal fun DnsResolverComparisonCard(
             .fillMaxWidth()
             .testTag("vpn_upstream_dns_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -150,10 +251,52 @@ internal fun DnsResolverComparisonCard(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Dns,
+                        val resolverPolicy = LocalAnimationPolicy.current
+                        val resolverProgress = rememberLifecycleMotionProgress(
+                            active = resolverPolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (probeState.isTesting) 1100 else 3000,
+                            label = "dns_resolver_compare_icon"
+                        ).value
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val radius = size.minDimension / 2f * 0.72f
+                            if (probeState.isTesting) {
+                                val sweepStart = resolverProgress * 360f
+                                drawArc(
+                                    color = headerAccent.copy(alpha = 0.85f),
+                                    startAngle = sweepStart - 30f,
+                                    sweepAngle = 60f,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = 2.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                    ),
+                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                )
+                            } else if (selectedProviderLatencyMs != null) {
+                                val pulse = 0.30f + 0.20f * kotlin.math.sin(resolverProgress * 2f * kotlin.math.PI).toFloat()
+                                drawCircle(
+                                    color = headerAccent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                    radius = radius * 0.7f,
+                                    center = center,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                                )
+                            } else {
+                                val pulse = 0.18f + 0.10f * kotlin.math.sin(resolverProgress * 2f * kotlin.math.PI).toFloat()
+                                drawCircle(
+                                    color = headerAccent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                    radius = radius * 0.6f,
+                                    center = center,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+                                )
+                            }
+                        }
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                             contentDescription = null,
-                            tint = headerAccent,
+                iconSize = 22.dp,
+                            primaryColor = headerAccent, secondaryColor = headerAccent.copy(alpha = 0.5f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -182,7 +325,7 @@ internal fun DnsResolverComparisonCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -222,10 +365,17 @@ internal fun DnsResolverComparisonCard(
                         }
 
                         // Bar Rows
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             benchmarks.forEach { entry ->
                                 val selected = preferences.selectedUpstreamDns == entry.server
-                                val progress = (entry.latencyMs.toFloat() / maxLatency.toFloat()).coerceIn(0.12f, 1f)
+                                val display = rowDisplays[entry.server]
+                                    ?: ResolverRowDisplay(null, "Not tested")
+                                val isFastest = !benchmarkState.isRunning &&
+                                    benchmarkState.fastestServer == entry.server &&
+                                    display.latencyMs != null
+                                val progress = display.latencyMs
+                                    ?.let { (it.toFloat() / maxLatency.toFloat()).coerceIn(0.12f, 1f) }
+                                    ?: 0f
                                 val animatedProgress by animateFloatAsState(targetValue = progress, label = "bar")
 
                                 Row(
@@ -234,18 +384,32 @@ internal fun DnsResolverComparisonCard(
                                         .height(30.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable { onSelectUpstreamDns(entry.server) }
+                                        .testTag("resolver_row_${entry.server.name.lowercase()}")
                                         .padding(horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) entry.accentColor else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.width(115.dp),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Column(modifier = Modifier.width(115.dp)) {
+                                        Text(
+                                            text = entry.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) entry.accentColor else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isFastest) {
+                                            Text(
+                                                text = "Fastest",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = EmeraldPrimary,
+                                                maxLines = 1,
+                                                modifier = Modifier.testTag(
+                                                    "resolver_fastest_${entry.server.name.lowercase()}"
+                                                )
+                                            )
+                                        }
+                                    }
 
                                     Spacer(modifier = Modifier.width(6.dp))
 
@@ -279,11 +443,15 @@ internal fun DnsResolverComparisonCard(
                                     Spacer(modifier = Modifier.width(8.dp))
 
                                     Text(
-                                        text = "${entry.latencyMs}ms",
+                                        text = display.statusText,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (selected) entry.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(42.dp)
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .width(62.dp)
+                                            .testTag("resolver_latency_value_${entry.server.name.lowercase()}")
                                     )
                                 }
                             }
@@ -296,8 +464,11 @@ internal fun DnsResolverComparisonCard(
 
             // DoH Latency Probe Button — matches DNS Bento primary action buttons
             Button(
-                onClick = onTestCloudflareDoh,
-                enabled = !probeState.isTesting,
+                onClick = {
+                    probedProvider = preferences.selectedUpstreamDns
+                    onTestCloudflareDoh()
+                },
+                enabled = !probeState.isTesting && !benchmarkState.isRunning,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = headerAccent),
                 modifier = Modifier
@@ -313,22 +484,22 @@ internal fun DnsResolverComparisonCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Testing ${preferences.selectedUpstreamDns.title} DoH…",
+                        text = "Testing ${testingProvider.title} DoH…",
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Speed,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when {
-                            probeState.latencyMs != null ->
-                                "Probe ${preferences.selectedUpstreamDns.title} DoH (${probeState.latencyMs} ms) — Retest"
+                            selectedProviderLatencyMs != null ->
+                                "Probe ${preferences.selectedUpstreamDns.title} DoH (${selectedProviderLatencyMs} ms) — Retest"
                             probeState.errorMessage != null ->
                                 "Retry DoH Latency Check"
                             else -> "Ping ${preferences.selectedUpstreamDns.title} DoH"
@@ -347,6 +518,55 @@ internal fun DnsResolverComparisonCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // User-initiated comparison of every supported provider using real DNS requests.
+            FilledTonalButton(
+                onClick = onPingAllDnsResolvers,
+                enabled = !benchmarkState.isRunning && !probeState.isTesting,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("ping_all_dns_button")
+            ) {
+                if (benchmarkState.isRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Testing ${benchmarkTestingEntry?.label ?: "resolvers"}… " +
+                            "($benchmarkCompletedCount/${benchmarks.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val hasResults = benchmarkState.results.values.any {
+                        it.status != DnsResolverPingStatus.NOT_TESTED
+                    }
+                    Text(
+                        text = if (hasResults) {
+                            "Ping All DNS Resolvers — Retest"
+                        } else {
+                            "Ping All DNS Resolvers"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -384,17 +604,18 @@ internal fun DnsResolverComparisonCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = if (providersExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    IconsaxTwoToneIcon(
+                        imageVector = if (providersExpanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = if (providersExpanded) "Collapse upstream providers" else "Expand upstream providers",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
 
             AnimatedVisibility(visible = providersExpanded) {
                 Column(modifier = Modifier.padding(top = 8.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         UpstreamDnsServer.entries.forEach { server ->
                             val selected = preferences.selectedUpstreamDns == server
                             val providerAccent = server.providerAccent()

@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -6,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,11 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,8 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,16 +71,21 @@ import com.aistudio.netgate.system.ResourceWarning
 import com.aistudio.netgate.system.ResourceWarningPolicy
 import com.aistudio.netgate.system.ResourceWarningSeverity
 import com.aistudio.netgate.system.SystemHistorySample
+import com.aistudio.netgate.system.totalCpuCapacityPercent
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Combined Card 1 on the Services tab: NetGate Health verdict, segmented health breakdown,
@@ -129,10 +138,24 @@ internal fun HealthCheckCard(
     } else {
         remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
     }
-    val heartScale = if (animatePulse && overall == HealthSeverity.HEALTHY) {
-        1f + (pulseFraction * 0.08f)
+    val healthPolicy = LocalAnimationPolicy.current
+    val healthCheckAvailable = report != null &&
+        overall != HealthSeverity.NOT_CHECKED &&
+        overall != HealthSeverity.NOT_SUPPORTED
+    val healthScanProgress = rememberLifecycleMotionProgress(
+        active = healthPolicy.infiniteAnimationsEnabled && healthCheckAvailable,
+        durationMillis = when (overall) {
+            HealthSeverity.CRITICAL -> 1400
+            HealthSeverity.WARNING -> 1800
+            else -> 2600
+        },
+        initialPhase = 0f,
+        label = "health_diagnostic_scan"
+    ).value
+    val healthScanAngle = if (healthPolicy.infiniteAnimationsEnabled && healthCheckAvailable) {
+        healthScanProgress * 360f - 90f
     } else {
-        1f
+        -90f
     }
 
     FrostedSurface(
@@ -143,8 +166,9 @@ internal fun HealthCheckCard(
             .testTag("sysperf_health_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Top Header: Icon + Title + Action Summary + Verdict Pill
             Row(
@@ -163,14 +187,39 @@ internal fun HealthCheckCard(
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.FavoriteBorder,
-                                contentDescription = null,
-                                tint = baseAccent,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .scale(heartScale)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(18.dp)
+                            ) {
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_heart),
+                                    contentDescription = null,
+                iconSize = 24.dp,
+                                    primaryColor = baseAccent, secondaryColor = baseAccent.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clipToBounds()
+                                ) {
+                                    val stroke = 1.6.dp.toPx()
+                                    val inset = stroke / 2f + 0.4.dp.toPx()
+                                    drawArc(
+                                        color = baseAccent.copy(alpha = if (healthCheckAvailable) 0.95f else 0.28f),
+                                        startAngle = healthScanAngle,
+                                        sweepAngle = when (overall) {
+                                            HealthSeverity.CRITICAL -> 80f
+                                            HealthSeverity.WARNING -> 100f
+                                            else -> 120f
+                                        },
+                                        useCenter = false,
+                                        topLeft = Offset(inset, inset),
+                                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                                    )
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -208,7 +257,7 @@ internal fun HealthCheckCard(
                 val totalChecks = report.items.size.coerceAtLeast(1).toFloat()
                 val neutralColor = MaterialTheme.colorScheme.outline
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     PerfStackedBar(
                         barHeight = 11.dp,
                         segments = listOf(
@@ -220,8 +269,8 @@ internal fun HealthCheckCard(
                         )
                     )
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         ChartLegendItem("$healthy healthy", EmeraldPrimary)
                         ChartLegendItem("$warningCount warning", WarningAmber)
@@ -269,13 +318,13 @@ internal fun HealthCheckCard(
                 }
                 TextButton(
                     onClick = onRecheck,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("sysperf_health_recheck")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -292,7 +341,7 @@ internal fun HealthCheckCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ordered.forEach { item ->
                         HealthRow(
                             item = item,
@@ -321,19 +370,28 @@ private fun LiveResourceWavePanel(
         if (recent.size < 2) {
             emptyList<Float?>() to emptyList<Float?>()
         } else {
-            val cpus = ArrayList<Float?>(recent.size - 1)
-            val mems = ArrayList<Float?>(recent.size - 1)
-            for (i in 1 until recent.size) {
-                val prev = recent[i - 1]
-                val curr = recent[i]
-                val dt = curr.timestampMs - prev.timestampMs
-                val dCpu = curr.cpuTimeMs - prev.cpuTimeMs
-                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                val cpu = if (dt > 0L && prev.cpuTimeMs > 0L && curr.cpuTimeMs > 0L && dCpu >= 0L) {
-                    (dCpu.toFloat() / dt.toFloat()) * 100f / cores.toFloat()
-                } else {
-                    null
-                }
+                            val cpus = ArrayList<Float?>(recent.size - 1)
+                val mems = ArrayList<Float?>(recent.size - 1)
+                for (i in 1 until recent.size) {
+                    val curr = recent[i]
+                    // Use the same last-valid-pair selection as CpuEstimate when the
+                    // immediately preceding sample is unusable.
+                    val prev = run {
+                        if (recent[i - 1].cpuTimeMs > 0L) recent[i - 1]
+                        else recent.subList(0, i).lastOrNull { it.cpuTimeMs > 0L }
+                    }
+                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                    val cpu = if (prev != null && curr.cpuTimeMs > 0L) {
+                        val dt = curr.timestampMs - prev.timestampMs
+                        val dCpu = curr.cpuTimeMs - prev.cpuTimeMs
+                        if (dt > 0L && dCpu >= 0L) {
+                            totalCpuCapacityPercent(dCpu, dt, cores)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                 val memMb = if (curr.processMemoryBytes > 0L) {
                     curr.processMemoryBytes.toFloat() / (1024f * 1024f)
                 } else {
@@ -359,8 +417,8 @@ private fun LiveResourceWavePanel(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -373,7 +431,7 @@ private fun LiveResourceWavePanel(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChartLegendItem(label = "CPU $cpuNow", color = WarningAmber)
                     ChartLegendItem(label = "Mem $memNow", color = WifiAccent)
                 }
@@ -431,6 +489,25 @@ private fun IntegratedResourceWarningsPanel(
     }
     val criticalCount = warnings.count { it.severity == ResourceWarningSeverity.CRITICAL }
     val warningCount = warnings.count { it.severity == ResourceWarningSeverity.WARNING }
+    val pressureFraction = listOfNotNull(
+        snapshot.processMemoryBytes.takeIf { it > 0L }?.let {
+            (it.toFloat() / ResourceWarningPolicy.MEMORY_CRITICAL_BYTES.toFloat()).coerceIn(0f, 1f)
+        },
+        snapshot.cpuEstimatePercent?.let {
+            (it / ResourceWarningPolicy.CPU_CRITICAL_PERCENT).coerceIn(0f, 1f)
+        },
+        snapshot.openFileDescriptorCount.takeIf { it > 0 }?.let {
+            (it.toFloat() / ResourceWarningPolicy.FD_CRITICAL_COUNT.toFloat()).coerceIn(0f, 1f)
+        }
+    ).maxOrNull()
+    val resourcePolicy = LocalAnimationPolicy.current
+    val resourceMotionActive = resourcePolicy.infiniteAnimationsEnabled && pressureFraction != null
+    val resourceProgress = rememberLifecycleMotionProgress(
+        active = resourceMotionActive,
+        durationMillis = 2200,
+        initialPhase = 0f,
+        label = "resource_pressure_indicator"
+    ).value
     var showDiagnostics by remember { mutableStateOf(false) }
     val diagnosticSession by CpuDiagnosticEngine.diagnosticSession.collectAsStateWithLifecycle()
     DisposableEffect(Unit) {
@@ -446,8 +523,8 @@ private fun IntegratedResourceWarningsPanel(
             .testTag("sysperf_resource_warnings_card")
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -458,12 +535,56 @@ private fun IntegratedResourceWarningsPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = accent,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier.size(18.dp)
-                    )
+                    ) {
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
+                            contentDescription = null,
+                iconSize = 24.dp,
+                            primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clipToBounds()
+                        ) {
+                            val railX = size.width * 0.10f
+                            val topY = size.height * 0.16f
+                            val bottomY = size.height * 0.88f
+                            drawLine(
+                                color = accent.copy(alpha = 0.28f),
+                                start = Offset(railX, topY),
+                                end = Offset(railX, bottomY),
+                                strokeWidth = 1.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            val pressure = pressureFraction
+                            if (pressure == null) {
+                                drawCircle(
+                                    color = accent.copy(alpha = 0.28f),
+                                    radius = 1.4.dp.toPx(),
+                                    center = Offset(railX, bottomY)
+                                )
+                            } else {
+                                val baseY = bottomY - (bottomY - topY) * pressure
+                                val amplitude = (bottomY - topY) * 0.16f
+                                val y = if (resourceMotionActive) {
+                                    (baseY + amplitude * sin(resourceProgress * 2f * PI.toFloat()))
+                                        .coerceIn(topY, bottomY)
+                                } else {
+                                    baseY
+                                }
+                                drawCircle(
+                                    color = accent.copy(alpha = 0.95f),
+                                    radius = 1.8.dp.toPx(),
+                                    center = Offset(railX, y)
+                                )
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
@@ -545,10 +666,10 @@ private fun IntegratedResourceWarningsPanel(
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth >= 280.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PerfMeterBar(
                                 label = "Memory (400/700M)",
@@ -571,7 +692,7 @@ private fun IntegratedResourceWarningsPanel(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PerfMeterBar(
                                 label = "Open FDs (700/950)",
@@ -594,7 +715,7 @@ private fun IntegratedResourceWarningsPanel(
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         PerfMeterBar("Memory (400/700M)", memValue, memFraction, memAccent, barHeight = 6.dp)
                         PerfMeterBar("CPU (35/70%)", cpuValue, cpuFraction, cpuAccent, barHeight = 6.dp)
                         PerfMeterBar("Open FDs (700/950)", fdValue, fdFraction, fdAccent, barHeight = 6.dp)
@@ -618,7 +739,7 @@ private fun IntegratedResourceWarningsPanel(
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -684,10 +805,11 @@ private fun IntegratedResourceWarningsPanel(
                     onClick = { showDiagnostics = !showDiagnostics },
                     modifier = Modifier.testTag("sysperf_cpu_diagnostic_toggle")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                         contentDescription = "CPU diagnostic details",
-                        tint = accent
+                iconSize = 24.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -784,7 +906,7 @@ private fun IntegratedResourceWarningsPanel(
                                 CpuDiagnosticEngine.startDiagnosticSession()
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("sysperf_cpu_diagnostic_run")
                     ) {
                         Text(
@@ -895,13 +1017,23 @@ private fun HealthRow(
             )
             Spacer(modifier = Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val displayTitle = if (item.id == "vpn-guard") {
+                    item.title.replace("VPN Guard", "VPN")
+                } else {
+                    item.title
+                }
+                val displayExplanation = if (item.id == "vpn-guard") {
+                    item.explanation.replace("VPN Guard", "VPN")
+                } else {
+                    item.explanation
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = item.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -916,7 +1048,7 @@ private fun HealthRow(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = item.explanation,
+                    text = displayExplanation,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -926,7 +1058,7 @@ private fun HealthRow(
                         onClick = { onAction(action) },
                         shape = CircleShape,
                         border = BorderStroke(1.dp, itemAccent.copy(alpha = 0.45f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 36.dp)
                             .minimumInteractiveComponentSize()

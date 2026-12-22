@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,10 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.SignalCellularOff
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ButtonDefaults
@@ -71,7 +69,7 @@ fun BatchSelectionBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp)
+                    .padding(10.dp)
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -84,7 +82,7 @@ fun BatchSelectionBar(
                         modifier = Modifier.testTag("batch_exit_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                             contentDescription = "Exit batch selection"
                         )
                     }
@@ -100,7 +98,7 @@ fun BatchSelectionBar(
                     modifier = Modifier.testTag("batch_select_all_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SelectAll,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_square),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -113,11 +111,11 @@ fun BatchSelectionBar(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 BatchActionButton(
                     label = "Block Wi-Fi",
-                    icon = Icons.Rounded.WifiOff,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                     enabled = selectedCount > 0,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -127,7 +125,7 @@ fun BatchSelectionBar(
                 )
                 BatchActionButton(
                     label = "Block Data",
-                    icon = Icons.Rounded.SignalCellularOff,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                     enabled = selectedCount > 0,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -141,11 +139,11 @@ fun BatchSelectionBar(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 BatchActionButton(
                     label = "Block Both",
-                    icon = Icons.Rounded.Block,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden),
                     enabled = selectedCount > 0,
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError,
@@ -155,7 +153,7 @@ fun BatchSelectionBar(
                 )
                 BatchActionButton(
                     label = "Allow All",
-                    icon = Icons.Rounded.CheckCircle,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                     enabled = selectedCount > 0,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,

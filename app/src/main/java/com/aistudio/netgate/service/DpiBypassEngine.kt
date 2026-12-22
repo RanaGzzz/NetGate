@@ -279,7 +279,8 @@ object DpiBypassEngine {
         strategy: DpiStrategy,
         chunkSize: Int,
         fragmentDelayMs: Int,
-        hello: TlsClientHelloInfo? = null
+        hello: TlsClientHelloInfo? = null,
+        telemetry: DpiTelemetrySink? = null
     ) {
         runCatching { socket.tcpNoDelay = true }
         writeTlsClientHello(
@@ -289,7 +290,8 @@ object DpiBypassEngine {
             strategy = strategy,
             chunkSize = chunkSize,
             fragmentDelayMs = fragmentDelayMs,
-            hello = hello
+            hello = hello,
+            telemetry = telemetry
         )
     }
 
@@ -309,7 +311,8 @@ object DpiBypassEngine {
         strategy: DpiStrategy,
         chunkSize: Int,
         fragmentDelayMs: Int,
-        hello: TlsClientHelloInfo? = null
+        hello: TlsClientHelloInfo? = null,
+        telemetry: DpiTelemetrySink? = null
     ) {
         val safeLen = minOf(length, packet.size)
         if (safeLen <= 0) return
@@ -360,31 +363,75 @@ object DpiBypassEngine {
                 System.arraycopy(packet, splitPos, this, 5, body2Len)
             }
 
-            output.write(rec1)
-            output.flush()
-            if (delay > 0L && !gap(delay)) return
-            output.write(rec2)
-            output.flush()
+            var writtenBytes = 0
+            var writtenSegments = 0
+            var smallestSegment = Int.MAX_VALUE
+            var largestSegment = 0
+            try {
+                output.write(rec1)
+                writtenBytes += rec1.size
+                writtenSegments++
+                if (rec1.size < smallestSegment) smallestSegment = rec1.size
+                if (rec1.size > largestSegment) largestSegment = rec1.size
+                output.flush()
+                if (delay > 0L && !gap(delay)) return
+                output.write(rec2)
+                writtenBytes += rec2.size
+                writtenSegments++
+                if (rec2.size < smallestSegment) smallestSegment = rec2.size
+                if (rec2.size > largestSegment) largestSegment = rec2.size
+                output.flush()
+            } finally {
+                recordDpiWrite(
+                    telemetry = telemetry,
+                    protocol = DpiTelemetryProtocol.TLS,
+                    strategy = strategy,
+                    bytes = writtenBytes,
+                    segmentCount = writtenSegments,
+                    minSegmentBytes = smallestSegment,
+                    maxSegmentBytes = largestSegment
+                )
+            }
             return
         }
 
         if (strategy == DpiStrategy.MICRO_CHUNKS) {
-            writeMicroChunks(output, packet, safeLen, sniRange, chunkSize, delay)
+            writeMicroChunks(output, packet, safeLen, sniRange, chunkSize, delay, telemetry)
             return
         }
 
         // At most two segments here, so the list is a return value and not a hot-path allocation.
         val segments = computeTlsSegmentSizes(safeLen, sniRange, strategy, chunkSize)
         var offset = 0
-        for (i in segments.indices) {
-            if (Thread.currentThread().isInterrupted) return
-            val segLen = segments[i]
-            output.write(packet, offset, segLen)
-            output.flush()
-            offset += segLen
-            if (delay > 0L && i < segments.lastIndex) {
-                if (!gap(delay)) return
+        var writtenBytes = 0
+        var writtenSegments = 0
+        var smallestSegment = Int.MAX_VALUE
+        var largestSegment = 0
+        try {
+            for (i in segments.indices) {
+                if (Thread.currentThread().isInterrupted) return
+                val segLen = segments[i]
+                output.write(packet, offset, segLen)
+                writtenBytes += segLen
+                writtenSegments++
+                if (segLen < smallestSegment) smallestSegment = segLen
+                if (segLen > largestSegment) largestSegment = segLen
+                output.flush()
+                offset += segLen
+                if (delay > 0L && i < segments.lastIndex) {
+                    if (!gap(delay)) return
+                }
             }
+        } finally {
+            recordDpiWrite(
+                telemetry = telemetry,
+                protocol = DpiTelemetryProtocol.TLS,
+                strategy = strategy,
+                bytes = writtenBytes,
+                segmentCount = writtenSegments,
+                minSegmentBytes = smallestSegment,
+                maxSegmentBytes = largestSegment
+            )
         }
     }
 
@@ -401,7 +448,8 @@ object DpiBypassEngine {
         safeLen: Int,
         sniRange: IntRange?,
         chunkSize: Int,
-        delayMs: Long
+        delayMs: Long,
+        telemetry: DpiTelemetrySink?
     ) {
         val step = chunkSize.coerceIn(1, 32)
         val prefixTarget = if (sniRange != null) {
@@ -412,23 +460,43 @@ object DpiBypassEngine {
         val prefixLimit = minOf(safeLen, minOf(prefixTarget, MICRO_CHUNK_MAX_PREFIX_BYTES))
         var offset = 0
         var gaps = 0
-        while (offset < safeLen) {
-            if (Thread.currentThread().isInterrupted) return
-            val segLen = if (offset < prefixLimit) {
-                minOf(step, prefixLimit - offset)
-            } else {
-                safeLen - offset
+        var writtenBytes = 0
+        var writtenSegments = 0
+        var smallestSegment = Int.MAX_VALUE
+        var largestSegment = 0
+        try {
+            while (offset < safeLen) {
+                if (Thread.currentThread().isInterrupted) return
+                val segLen = if (offset < prefixLimit) {
+                    minOf(step, prefixLimit - offset)
+                } else {
+                    safeLen - offset
+                }
+                output.write(packet, offset, segLen)
+                writtenBytes += segLen
+                writtenSegments++
+                if (segLen < smallestSegment) smallestSegment = segLen
+                if (segLen > largestSegment) largestSegment = segLen
+                output.flush()
+                val chunkStart = offset
+                offset += segLen
+                if (delayMs > 0L && offset < safeLen &&
+                    shouldGap(DpiStrategy.MICRO_CHUNKS, sniRange, chunkStart, offset, gaps)
+                ) {
+                    gaps++
+                    if (!gap(delayMs)) return
+                }
             }
-            output.write(packet, offset, segLen)
-            output.flush()
-            val chunkStart = offset
-            offset += segLen
-            if (delayMs > 0L && offset < safeLen &&
-                shouldGap(DpiStrategy.MICRO_CHUNKS, sniRange, chunkStart, offset, gaps)
-            ) {
-                gaps++
-                if (!gap(delayMs)) return
-            }
+        } finally {
+            recordDpiWrite(
+                telemetry = telemetry,
+                protocol = DpiTelemetryProtocol.TLS,
+                strategy = DpiStrategy.MICRO_CHUNKS,
+                bytes = writtenBytes,
+                segmentCount = writtenSegments,
+                minSegmentBytes = smallestSegment,
+                maxSegmentBytes = largestSegment
+            )
         }
     }
 
@@ -486,7 +554,8 @@ object DpiBypassEngine {
         headerBytes: ByteArray,
         strategy: DpiStrategy,
         chunkSize: Int,
-        fragmentDelayMs: Int
+        fragmentDelayMs: Int,
+        telemetry: DpiTelemetrySink? = null
     ) {
         runCatching { socket.tcpNoDelay = true }
         writeHttpRequest(
@@ -494,7 +563,8 @@ object DpiBypassEngine {
             headerBytes = headerBytes,
             strategy = strategy,
             chunkSize = chunkSize,
-            fragmentDelayMs = fragmentDelayMs
+            fragmentDelayMs = fragmentDelayMs,
+            telemetry = telemetry
         )
     }
 
@@ -503,61 +573,95 @@ object DpiBypassEngine {
         headerBytes: ByteArray,
         strategy: DpiStrategy,
         chunkSize: Int,
-        fragmentDelayMs: Int
+        fragmentDelayMs: Int,
+        telemetry: DpiTelemetrySink? = null
     ) {
         if (headerBytes.isEmpty()) return
-        if (strategy == DpiStrategy.DIRECT) {
-            output.write(headerBytes)
-            output.flush()
-            return
-        }
-
-        val effectiveBytes = if (strategy == DpiStrategy.HTTP_HEADER_DESYNC) {
-            val text = String(headerBytes, Charsets.ISO_8859_1)
-            transformPlainHttpHeaders(text, strategy).toByteArray(Charsets.ISO_8859_1)
-        } else {
-            headerBytes
-        }
-
-        val delay = fragmentDelayMs.coerceIn(0, 15).toLong()
-        if (strategy == DpiStrategy.MICRO_CHUNKS) {
-            val step = chunkSize.coerceIn(1, 32)
-            val hostRange = if (delay > 0L) findHostHeaderValueRange(effectiveBytes) else null
-            var offset = 0
-            var gaps = 0
-            while (offset < effectiveBytes.size) {
-                if (Thread.currentThread().isInterrupted) return
-                val seg = minOf(step, effectiveBytes.size - offset)
-                output.write(effectiveBytes, offset, seg)
+        var writtenBytes = 0
+        var writtenSegments = 0
+        var smallestSegment = Int.MAX_VALUE
+        var largestSegment = 0
+        try {
+            if (strategy == DpiStrategy.DIRECT) {
+                output.write(headerBytes)
+                writtenBytes += headerBytes.size
+                writtenSegments++
+                smallestSegment = headerBytes.size
+                largestSegment = headerBytes.size
                 output.flush()
-                val chunkStart = offset
-                offset += seg
-                if (delay > 0L && offset < effectiveBytes.size &&
-                    shouldGap(DpiStrategy.MICRO_CHUNKS, hostRange, chunkStart, offset, gaps)
-                ) {
-                    gaps++
-                    if (!gap(delay)) return
-                }
+                return
             }
-            return
-        }
 
-        // Scanned as bytes: the previous version allocated the whole header block as a String just
-        // to locate the `Host:` value.
-        val hostRange = findHostHeaderValueRange(effectiveBytes)
-        val splitPoint = if (hostRange != null) {
-            val valueStart = hostRange.first
-            val lineEnd = hostRange.last + 1
-            ((valueStart + lineEnd) / 2).coerceIn(1, effectiveBytes.size - 1)
-        } else {
-            minOf(effectiveBytes.size / 2, 16).coerceIn(1, effectiveBytes.size - 1)
-        }
+            val effectiveBytes = if (strategy == DpiStrategy.HTTP_HEADER_DESYNC) {
+                val text = String(headerBytes, Charsets.ISO_8859_1)
+                transformPlainHttpHeaders(text, strategy).toByteArray(Charsets.ISO_8859_1)
+            } else {
+                headerBytes
+            }
 
-        output.write(effectiveBytes, 0, splitPoint)
-        output.flush()
-        if (delay > 0L && !gap(delay)) return
-        output.write(effectiveBytes, splitPoint, effectiveBytes.size - splitPoint)
-        output.flush()
+            val delay = fragmentDelayMs.coerceIn(0, 15).toLong()
+            if (strategy == DpiStrategy.MICRO_CHUNKS) {
+                val step = chunkSize.coerceIn(1, 32)
+                val hostRange = if (delay > 0L) findHostHeaderValueRange(effectiveBytes) else null
+                var offset = 0
+                var gaps = 0
+                while (offset < effectiveBytes.size) {
+                    if (Thread.currentThread().isInterrupted) return
+                    val seg = minOf(step, effectiveBytes.size - offset)
+                    output.write(effectiveBytes, offset, seg)
+                    writtenBytes += seg
+                    writtenSegments++
+                    if (seg < smallestSegment) smallestSegment = seg
+                    if (seg > largestSegment) largestSegment = seg
+                    output.flush()
+                    val chunkStart = offset
+                    offset += seg
+                    if (delay > 0L && offset < effectiveBytes.size &&
+                        shouldGap(DpiStrategy.MICRO_CHUNKS, hostRange, chunkStart, offset, gaps)
+                    ) {
+                        gaps++
+                        if (!gap(delay)) return
+                    }
+                }
+                return
+            }
+
+            // Scanned as bytes: the previous version allocated the whole header block as a String just
+            // to locate the `Host:` value.
+            val hostRange = findHostHeaderValueRange(effectiveBytes)
+            val splitPoint = if (hostRange != null) {
+                val valueStart = hostRange.first
+                val lineEnd = hostRange.last + 1
+                ((valueStart + lineEnd) / 2).coerceIn(1, effectiveBytes.size - 1)
+            } else {
+                minOf(effectiveBytes.size / 2, 16).coerceIn(1, effectiveBytes.size - 1)
+            }
+
+            output.write(effectiveBytes, 0, splitPoint)
+            writtenBytes += splitPoint
+            writtenSegments++
+            if (splitPoint < smallestSegment) smallestSegment = splitPoint
+            if (splitPoint > largestSegment) largestSegment = splitPoint
+            output.flush()
+            if (delay > 0L && !gap(delay)) return
+            val remaining = effectiveBytes.size - splitPoint
+            output.write(effectiveBytes, splitPoint, remaining)
+            writtenBytes += remaining
+            writtenSegments++
+            if (remaining < smallestSegment) smallestSegment = remaining
+            if (remaining > largestSegment) largestSegment = remaining
+            output.flush()
+        } finally {
+            recordDpiWrite(
+                telemetry = telemetry,
+                protocol = DpiTelemetryProtocol.HTTP,
+                strategy = strategy,
+                bytes = writtenBytes,
+                segmentCount = writtenSegments,
+                minSegmentBytes = smallestSegment,
+                maxSegmentBytes = largestSegment
+            )
+        }
     }
 
     /**
@@ -636,6 +740,32 @@ object DpiBypassEngine {
         autopilotCache[normalizedHost] = CachedStrategyEntry(
             strategy = strategy,
             lastUsedSeq = seqCounter.incrementAndGet()
+        )
+    }
+
+    private fun recordDpiWrite(
+        telemetry: DpiTelemetrySink?,
+        protocol: DpiTelemetryProtocol,
+        strategy: DpiStrategy,
+        bytes: Int,
+        segmentCount: Int,
+        minSegmentBytes: Int,
+        maxSegmentBytes: Int
+    ) {
+        if (telemetry == null || bytes <= 0 || segmentCount <= 0) return
+        val traffic = if (segmentCount > 1) {
+            DpiTelemetryTraffic.SPLIT
+        } else {
+            DpiTelemetryTraffic.ORIGINAL
+        }
+        telemetry.record(
+            protocol = protocol,
+            strategy = strategy,
+            traffic = traffic,
+            bytes = bytes,
+            segmentCount = segmentCount,
+            minSegmentBytes = minSegmentBytes,
+            maxSegmentBytes = maxSegmentBytes
         )
     }
 

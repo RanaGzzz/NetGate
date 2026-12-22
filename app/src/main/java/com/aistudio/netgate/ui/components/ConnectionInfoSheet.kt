@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,11 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SignalCellularOff
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
@@ -98,7 +96,7 @@ fun ConnectionInfoSheet(
                     modifier = Modifier.testTag("refresh_connection_info_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = "Refresh connection info"
                     )
                 }
@@ -109,7 +107,7 @@ fun ConnectionInfoSheet(
             // Radio ON/OFF Status Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 RadioStateCard(
                     title = "Wi-Fi",
@@ -120,7 +118,7 @@ fun ConnectionInfoSheet(
                     },
                     isOn = details.isWifiRadioEnabled,
                     isConnected = details.isWifiConnected,
-                    icon = if (details.isWifiRadioEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                    icon = if (details.isWifiRadioEnabled) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                     accent = WifiAccent,
                     modifier = Modifier.weight(1f)
                 )
@@ -137,9 +135,9 @@ fun ConnectionInfoSheet(
                     isOn = details.isMobileDataEnabled || details.isMobileDataConnected,
                     isConnected = details.isMobileDataConnected,
                     icon = if (details.isMobileDataEnabled || details.isMobileDataConnected) {
-                        Icons.Rounded.SignalCellularAlt
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile)
                     } else {
-                        Icons.Rounded.SignalCellularOff
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile)
                     },
                     accent = DataAccent,
                     modifier = Modifier.weight(1f)
@@ -149,13 +147,13 @@ fun ConnectionInfoSheet(
             // Wi-Fi Telemetry Section
             if (details.isWifiConnected) {
                 Spacer(modifier = Modifier.height(14.dp))
-                SectionTitle(icon = Icons.Rounded.Wifi, title = "Wi-Fi Details")
+                SectionTitle(icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi), title = "Wi-Fi Details")
                 Spacer(modifier = Modifier.height(8.dp))
                 FrostedSurface(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         details.wifiStandardLabel?.let {
                             InfoRow("Standard", it)
                         }
@@ -220,13 +218,13 @@ fun ConnectionInfoSheet(
 
             // Current IP & Routing Info
             Spacer(modifier = Modifier.height(14.dp))
-            SectionTitle(icon = Icons.Rounded.Router, title = "Current Network Details")
+            SectionTitle(icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square), title = "Current Network Details")
             Spacer(modifier = Modifier.height(8.dp))
             FrostedSurface(
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(10.dp)) {
                     InfoRow("Interface", details.interfaceName ?: "Unavailable")
                     InfoRow("IPv4 Address", details.ipv4Address ?: "Unavailable")
                     details.ipv6Address?.let { InfoRow("IPv6 Address", it) }
@@ -264,13 +262,13 @@ fun ConnectionInfoSheet(
             // All network interfaces
             if (details.allInterfaces.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(14.dp))
-                SectionTitle(icon = Icons.Rounded.Router, title = "All Network Interfaces")
+                SectionTitle(icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square), title = "All Network Interfaces")
                 Spacer(modifier = Modifier.height(8.dp))
                 FrostedSurface(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         details.allInterfaces.forEach { iface ->
                             Text(
                                 text = iface,
@@ -310,13 +308,14 @@ private fun RadioStateCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isOn) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 22.dp,
+                primaryColor = if (isOn) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (isOn) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -339,10 +338,11 @@ private fun RadioStateCard(
 @Composable
 private fun SectionTitle(icon: ImageVector, title: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
+        IconsaxTwoToneIcon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+                iconSize = 18.dp,
+            primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))

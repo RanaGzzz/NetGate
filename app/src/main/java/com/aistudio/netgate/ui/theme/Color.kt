@@ -161,3 +161,42 @@ val ObsidianCyanAccent = md_theme_dark_primary
 val ObsidianSilverAccent = md_theme_dark_secondary
 val ObsidianCoralAlert = BlockedRedBright
 
+// Aurora Bubble + Liquid Glass v2 palette tokens
+val AuroraBubbleDarkBg = Color(0xFF0A0B10)
+val AuroraBubbleDarkSurface = Color(0xFF141522)
+val AuroraBubbleDarkSurfaceElevated = Color(0xFF1E1F2E)
+val AuroraBubbleDarkSurfaceHighest = Color(0xFF282A3E)
+val AuroraBubbleDarkInk = Color(0xFFF4F5FB)
+val AuroraBubbleDarkInkSecondary = Color(0xFFB9BDD1)
+val AuroraBubbleDarkOutline = Color(0xFF434760)
+val AuroraBubbleDarkOutlineVariant = Color(0xFF2B2E3B)
+
+val AuroraBubbleLightBg = Color(0xFFF6F7FC)
+val AuroraBubbleLightSurface = Color(0xFFFFFFFF)
+val AuroraBubbleLightSurfaceElevated = Color(0xFFEEF0FA)
+val AuroraBubbleLightSurfaceHighest = Color(0xFFE3E6F5)
+val AuroraBubbleLightInk = Color(0xFF111322)
+val AuroraBubbleLightInkSecondary = Color(0xFF4C516D)
+val AuroraBubbleLightOutline = Color(0xFF9EA4C0)
+val AuroraBubbleLightOutlineVariant = Color(0xFFD6DAE9)
+
+val AuroraMagentaGlow = Color(0xFFE5499B)
+val AuroraVioletGlow = Color(0xFF7B5CFF)
+val AuroraTealAccent = Color(0xFF2DD4BF)
+val AuroraAmberGlow = Color(0xFFFFB547)
+val AuroraAmberSoft = Color(0xFFFFD27A)
+val AuroraIceCyan = Color(0xFF7CE7FF)
+val AuroraPinkDispersion = Color(0xFFFF7AD9)
+val AuroraCoralBlocked = Color(0xFFFF6B8A)
+val AuroraOrbRingIce = Color(0xFFCFD8FF)
+val AuroraRainbowConicStops = listOf(
+    Color(0xFFFF3D6E),
+    Color(0xFFFFB340),
+    Color(0xFFE6E83A),
+    Color(0xFF2DE08A),
+    Color(0xFF2DB8FF),
+    Color(0xFF7B5CFF),
+    Color(0xFFFF3D6E)
+)
+
+

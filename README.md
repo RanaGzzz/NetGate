@@ -141,6 +141,7 @@ A manual run with prerelease checked publishes under the rolling `beta` tag, so 
 
 - Architecture baseline: [docs/ARCHITECTURE_BASELINE.md](docs/ARCHITECTURE_BASELINE.md)
 - Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- Licensing and source availability: [docs/licensing/README.md](docs/licensing/README.md)
 - Release process: [docs/RELEASING.md](docs/RELEASING.md)
 
 ## Technology
@@ -149,3 +150,40 @@ A manual run with prerelease checked publishes under the rolling `beta` tag, so 
 - **Architecture:** MVVM, repository pattern, coroutines, `StateFlow`
 - **Storage:** Room, Jetpack DataStore
 - **Networking & system:** Android `VpnService`, local `ServerSocket` SNI/hotspot proxies, `ConnectivityManager`, `NetworkStatsManager`, `TrafficStats`, `WifiManager`, `AlarmManager`
+
+## Acknowledgements
+
+NetGate builds on the work of open-source projects, independent developers, standards communities, and service providers. We sincerely thank everyone whose work and contributions have helped make NetGate possible.
+
+Projects, libraries, datasets, and services used by or integrated with NetGate include:
+
+- Android and application foundations: Android Open Source Project, AndroidX, Kotlin and JetBrains.
+- Networking and VPN technologies: WireGuard, OpenVPN 3, OpenSSL, OkHttp, Okio, Asio and LZ4.
+- Other open-source libraries: MMKV, Koin, Stately, ZXing, Liquid and Guava.
+- DNS and filtering services: Cloudflare DNS and WARP, AdGuard DNS, Quad9 and Google Public DNS.
+- Filter lists and public resources: StevenBlack, OISD, HaGeZi and the Public Suffix List.
+- Design resources: Google Material Design Icons, Space Grotesk and Plus Jakarta Sans.
+
+We appreciate the developers, maintainers and organisations behind these projects and services. Their work provides technologies and resources that we build upon in NetGate.
+
+## Ownership and intellectual property
+
+All third-party software, services, libraries, datasets, fonts, artwork, trademarks and other materials remain the property of their respective authors, developers, organisations and rights holders.
+
+NetGate does not claim ownership of their original work or intellectual property. Their names and contributions are acknowledged with respect and gratitude. Acknowledgement does not imply endorsement, affiliation or transfer of ownership.
+
+Where licence information is confirmed, we retain the applicable licence information and notices in our third-party documentation. Where details have not been verified, we do not invent a licence or claim ownership. We acknowledge identifiable work without making unsupported claims about its licensing.
+
+NetGate's own licensing applies only to original material owned by the NetGate project. It does not replace or override the rights and terms applicable to third-party materials.
+
+Thank you to everyone whose work has helped us build NetGate.
+
+## Development Status and Project Ownership
+
+NetGate is currently under active and substantial development. Its source code, architecture, features, interfaces, and implementation details may change at any time as development progresses.
+
+The project is provided in its current development state. Features, functionality, and compatibility are subject to change without notice.
+
+Original contributions to NetGate remain subject to the rights of their respective authors and contributors. Third-party software, libraries, artwork, fonts, and other materials remain the property of their respective rights holders and are subject to their applicable licences and terms.
+
+See "THIRD_PARTY_NOTICES.md" (THIRD_PARTY_NOTICES.md) for acknowledgements and available third-party licensing information.

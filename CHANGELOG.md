@@ -1,3 +1,40 @@
+# What's New — NetGate 3.11.1-beta.2
+
+### Notification Center
+- **Persistent in-app notifications:** important app events now live in the Notification Center instead of disappearing as transient toast messages.
+- **Unread and severity controls:** browse notifications by category and unread state, with grouped history and clear notification details.
+- **Local-first storage:** notification history is stored on-device, with deduplication, aggregation, bounded retention, and protection for unread critical alerts.
+
+### Speed Test & VPN
+- **Speed Test history:** review previous results and follow trends over time.
+- **Down Sites monitor:** check service reachability and distinguish slow, unavailable, DNS-related, and firewall-blocked results.
+- **VPN Command Center:** a more focused overview of VPN status, protocol, split tunneling, and protection controls.
+
+### Analytics
+- **Ad analytics:** clearer visibility into ad-protection activity and its reported results.
+
+### Networking & Protection
+- **DPI Bypass improvements:** clearer independent control and more reliable synchronization with VPN and proxy state.
+- **Live SNI Proxy analytics:** see live proxy activity and relay/block information directly in the DPI/SNI experience.
+- **Expanded DNS diagnostics:** DNS Connection Checker, resolver benchmarking and comparison, latency gauge, and Ping All make resolver troubleshooting easier.
+- **DNS Groups A+B:** expanded DNS protection and resolver-management workflows.
+- **More useful network charts:** chart updates preserve real telemetry and improve performance without inventing activity or changing sampling behavior.
+
+### Data Usage & Interface
+- **Redesigned Data Usage experience:** refreshed screen hierarchy, clearer usage presentation, and new usage guard and insight cards.
+- **Customizable navigation:** additional bottom-navigation styles, including a vertical rail, with placement and behavior controls in Appearance settings.
+- **Refined Firewall and visual experience:** updated Firewall presentation, glass tabs, game-logo components, and startup splash designs.
+
+### Permissions, Privacy & Reliability
+- **Clearer permission diagnostics:** unified Usage Access and Location permission state, with Location guidance in Device & Permissions and Wi-Fi Diagnostics.
+- **Better permission recovery:** clearer paths back to Android Settings when optional access has been denied.
+- **Crash-log backup exclusion:** local crash logs are excluded from Android backup and device transfer.
+- **More reliable background guidance:** battery settings navigation now uses Android's standard settings destination with an App Info fallback.
+- **Continued system and performance stabilization:** improved health-check placement and safer permission-derived state refresh.
+
+### Beta Preview
+- **Versioned beta candidate:** this release gathers pre-release feedback on the latest official NetGate features and reliability improvements. No stable OTA release is published by this beta.
+
 # What's New — NetGate 3.11.0
 
 ### Improvements

@@ -125,6 +125,14 @@ enum class NetGateThemeStyle(
         cornerRadiusBoostDp = 4f,
         springDampingRatio = 0.80f,
         springStiffness = 440f
+    ),
+    AURORA_BUBBLE(
+        title = "Aurora Bubble",
+        subtitle = "Aurora corner glow, cyan-pink liquid dispersion, conic rims & animated icons",
+        badgeLabel = "Aurora",
+        cornerRadiusBoostDp = 6f,
+        springDampingRatio = 0.72f,
+        springStiffness = 420f
     )
 }
 
@@ -136,7 +144,8 @@ enum class NetGateThemeStyle(
 val NetGateThemeStyle.behavior: NetGateThemeStyle
     get() = when (this) {
         NetGateThemeStyle.MIDNIGHT_GLASS,
-        NetGateThemeStyle.COSMIC_NEBULA -> NetGateThemeStyle.CYBER_SLATE
+        NetGateThemeStyle.COSMIC_NEBULA,
+        NetGateThemeStyle.AURORA_BUBBLE -> NetGateThemeStyle.CYBER_SLATE
         else -> this
     }
 
@@ -144,7 +153,12 @@ val NetGateThemeStyle.isFuturisticPalette: Boolean
     get() = behavior != this
 
 val NetGateThemeStyle.isFuturisticGlass: Boolean
-    get() = this == NetGateThemeStyle.MIDNIGHT_GLASS || this == NetGateThemeStyle.COSMIC_NEBULA
+    get() = this == NetGateThemeStyle.MIDNIGHT_GLASS ||
+        this == NetGateThemeStyle.COSMIC_NEBULA ||
+        this == NetGateThemeStyle.AURORA_BUBBLE
+
+val NetGateThemeStyle.isAuroraBubble: Boolean
+    get() = this == NetGateThemeStyle.AURORA_BUBBLE
 
 enum class VisualPerformancePriority(
     val title: String,
@@ -201,6 +215,20 @@ enum class VisualPerformancePriority(
         allowNoiseGrain = false,
         allowAnimatedGlows = false,
         allowContinuousBackgroundMotion = false
+    ),
+    AUTO(
+        title = "Auto (Recommended)",
+        subtitle = "Automatically chooses the best profile for this device",
+        badgeLabel = "Auto",
+        blurRadiusScale = 1.0f,
+        saturationBoostScale = 1.0f,
+        glowMultiplier = 1.00f,
+        motionDurationScale = 1.0f,
+        allowRefraction = true,
+        allowChromaticBorder = true,
+        allowNoiseGrain = true,
+        allowAnimatedGlows = true,
+        allowContinuousBackgroundMotion = true
     )
 }
 
@@ -418,6 +446,14 @@ enum class UpstreamDnsServer(
         secondaryUdpIp = "8.8.4.4",
         dotHostname = "dns.google"
     ),
+    OPENDNS(
+        title = "OpenDNS",
+        subtitle = "Cisco OpenDNS DoH & UDP resolver",
+        dohUrl = "https://doh.opendns.com/dns-query",
+        primaryUdpIp = "208.67.222.222",
+        secondaryUdpIp = "208.67.220.220",
+        dotHostname = "dns.opendns.com"
+    ),
     CUSTOM_DNS(
         title = "Custom Upstream DNS",
         subtitle = "Your own DoH URL or custom UDP resolver IP",
@@ -466,6 +502,31 @@ data class DnsProbeState(
     val errorMessage: String? = null
 )
 
+enum class DnsResolverPingStatus {
+    NOT_TESTED,
+    TESTING,
+    SUCCESS,
+    TIMEOUT,
+    FAILED
+}
+
+/** One provider's result from a user-initiated Ping All DNS session. */
+data class DnsResolverPingResult(
+    val server: UpstreamDnsServer,
+    val status: DnsResolverPingStatus = DnsResolverPingStatus.NOT_TESTED,
+    val medianLatencyMs: Int? = null,
+    val sampleCount: Int = 0,
+    val successfulSampleCount: Int = 0,
+    val errorMessage: String? = null
+)
+
+/** State of the current Ping All DNS session; cleared only by a new user tap. */
+data class DnsResolverPingAllState(
+    val isRunning: Boolean = false,
+    val results: Map<UpstreamDnsServer, DnsResolverPingResult> = emptyMap(),
+    val fastestServer: UpstreamDnsServer? = null
+)
+
 data class DnsServerIdentity(
     val address: String,
     val providerName: String,
@@ -473,8 +534,18 @@ data class DnsServerIdentity(
     val isEncrypted: Boolean = false
 )
 
+enum class DnsCheckProbeStatus {
+    IDLE,
+    CHECKING,
+    SUCCESS,
+    TIMEOUT,
+    FAILED,
+    UNAVAILABLE
+}
+
 data class DnsCheckState(
     val isChecking: Boolean = false,
+    val probeStatus: DnsCheckProbeStatus = DnsCheckProbeStatus.IDLE,
     val connectedProvider: String = "Checking DNS…",
     val transportLabel: String = "",
     val isEncrypted: Boolean = false,
@@ -1664,6 +1735,10 @@ data class VpnGuardUiState(
     val isFetchingRiseup: Boolean = false,
     val isFetchingProton: Boolean = false,
     val isFetchingCommunityOvpn: Boolean = false,
+    val warpError: String? = null,
+    val riseupFetchError: String? = null,
+    val protonFetchError: String? = null,
+    val communityOvpnFetchError: String? = null,
     val vpnGateServers: List<VpnGateServer> = emptyList(),
     val isLoadingVpnGate: Boolean = false,
     val vpnGateError: String? = null,

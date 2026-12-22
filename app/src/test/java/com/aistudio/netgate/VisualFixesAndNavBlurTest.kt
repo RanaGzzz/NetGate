@@ -959,41 +959,6 @@ class VisualFixesAndNavBlurTest {
     }
 
     @Test
-    fun `Visual blur diagnostics report performance mode restriction`() {
-        VisualBlurDiagnosticsRegistry.clearAll()
-
-        composeRule.setContent {
-            NetGateTheme(
-                themeMode = ThemeMode.DARK,
-                themeStyle = NetGateThemeStyle.LIQUID_OBSIDIAN,
-                dynamicColor = false,
-                blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
-                blurAnimationEnabled = false,
-                lowPowerMode = true
-            ) {
-                FrostedBackdrop(isFirewallActive = true) {
-                    FrostedSurface(
-                        modifier = Modifier.testTag("diag_performance"),
-                        diagnosticsSurfaceType = VisualBlurSurfaceType.CARD
-                    ) {
-                        androidx.compose.material3.Text("content")
-                    }
-                }
-            }
-        }
-
-        composeRule.waitForIdle()
-        val diagnostics = VisualBlurDiagnosticsRegistry.snapshot().values.first {
-            it.surfaceType == VisualBlurSurfaceType.CARD
-        }
-        assertEquals(VisualBlurBackend.TINT_ONLY, diagnostics.backend)
-        assertFalse(diagnostics.blurActive)
-        assertTrue(diagnostics.performanceMode)
-        assertTrue(diagnostics.fallbackActive)
-        assertEquals("Performance mode disables blur", diagnostics.fallbackReason)
-    }
-
-    @Test
     fun `Visual blur diagnostics report battery efficiency restriction`() {
         VisualBlurDiagnosticsRegistry.clearAll()
 
@@ -1602,7 +1567,7 @@ class VisualFixesAndNavBlurTest {
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false,
-                lowPowerMode = true
+                visualPerformancePriority = VisualPerformancePriority.BATTERY_EFFICIENCY
             ) {
                 FrostedBackdrop(isFirewallActive = true) {
                     FrostedSheetContainer(
@@ -1670,7 +1635,7 @@ class VisualFixesAndNavBlurTest {
                 dynamicColor = false,
                 blurEngineStyle = BlurEngineStyle.LIQUID_GLASS,
                 blurAnimationEnabled = false,
-                lowPowerMode = true
+                visualPerformancePriority = VisualPerformancePriority.BATTERY_EFFICIENCY
             ) {
                 FrostedBackdrop(isFirewallActive = true) {
                     FrostedSheetContainer(

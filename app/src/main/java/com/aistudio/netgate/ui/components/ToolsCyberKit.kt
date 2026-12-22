@@ -47,15 +47,23 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 
 internal val ToolsNeonCyan = Color(0xFF18E2FF)
 internal val ToolsNeonEmerald = Color(0xFF22E58B)
@@ -67,19 +75,21 @@ internal fun toolsPillSurfaceColor(): Color {
     return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.50f else 0.72f)
 }
 
+@Composable
 internal fun toolsBorderGradient(
     accent: Color,
     isActive: Boolean,
     hasError: Boolean
 ): Brush {
     val alpha = if (isActive) 0.88f else 0.62f
+    val secondary = MaterialTheme.colorScheme.secondary
     return if (hasError) {
         Brush.linearGradient(listOf(BlockedRed.copy(alpha = 0.85f), accent.copy(alpha = 0.70f)))
     } else {
         Brush.linearGradient(
             listOf(
-                ToolsNeonCyan.copy(alpha = alpha),
-                ToolsNeonEmerald.copy(alpha = alpha * 0.90f)
+                accent.copy(alpha = alpha),
+                secondary.copy(alpha = alpha * 0.90f)
             )
         )
     }
@@ -99,6 +109,7 @@ internal fun ToolsMockupCardShell(
     cardTestTag: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    iconSlot: (@Composable () -> Unit)? = null,
     headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -106,14 +117,27 @@ internal fun ToolsMockupCardShell(
     val isDark = LocalIsDarkTheme.current
     val borderBrush = toolsBorderGradient(accent = accent, isActive = isActive, hasError = hasError)
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val cardShape = RoundedCornerShape(18.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
         tintColor = null,
         borderAccent = if (hasError) BlockedRed.copy(alpha = 0.72f) else accent.copy(alpha = 0.62f),
-        borderBrushOverride = borderBrush,
+        borderBrushOverride = if (isAurora) null else borderBrush,
         glowAccent = if (isActive) accent else null,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraSheenBorder(
+                        shape = cardShape,
+                        accentTint = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag(cardTestTag)
     ) {
         Column(
@@ -134,20 +158,41 @@ internal fun ToolsMockupCardShell(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (icon != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
+                    if (iconSlot != null) {
+                        iconSlot()
+                        Spacer(modifier = Modifier.width(10.dp))
+                    } else if (icon != null) {
+                        if (isAurora) {
+                            AuroraBubbleOrb(
+                                diameter = 44.dp,
+                                isActive = isActive,
+                                accentGlow = accent
+                            ) {
+                                AuroraAnimatedIcon(
                                     imageVector = icon,
                                     contentDescription = null,
                                     tint = accent,
-                                    modifier = Modifier.size(20.dp)
+                                    animate = isActive,
+                                    pulseHalo = isActive,
+                                    size = 20.dp
                                 )
+                            }
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    IconsaxTwoToneIcon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                iconSize = 20.dp,
+                                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
@@ -253,6 +298,7 @@ internal fun ToolsCompactInputPill(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { focused = it.isFocused }
+                        .semantics { contentDescription = if (prefix.isNotEmpty()) "$prefix: $placeholder" else placeholder }
                         .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
                 )
             }
@@ -296,7 +342,11 @@ internal fun <T> ToolsCompactSegmentedCapsule(
                         .background(
                             if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent
                         )
-                        .clickable { onSelect(option) }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = labelFor(option)
+                            this.selected = isSelected
+                        }
+                        .clickable(role = Role.Tab) { onSelect(option) }
                         .padding(horizontal = 9.dp)
                         .testTag(testTagFor(option))
                 ) {
@@ -339,6 +389,8 @@ internal fun ToolsVibrantActionPill(
         label = "toolsVibrantPress"
     )
 
+    val contentColor = if (accent.luminance() > 0.5f) ToolsDarkButtonText else Color.White
+
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -346,14 +398,15 @@ internal fun ToolsVibrantActionPill(
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = accent,
-            contentColor = ToolsDarkButtonText,
+            contentColor = contentColor,
             disabledContainerColor = accent.copy(alpha = 0.45f),
-            disabledContentColor = ToolsDarkButtonText.copy(alpha = 0.72f)
+            disabledContentColor = contentColor.copy(alpha = 0.72f)
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
         modifier = modifier
             .defaultMinSize(minHeight = 44.dp)
             .height(44.dp)
+            .semantics { contentDescription = label }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -384,7 +437,7 @@ internal fun ToolsMockupStatusChip(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
         modifier = modifier
             .height(32.dp)
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) { contentDescription = label }
     ) {
         Box(
             contentAlignment = Alignment.Center,

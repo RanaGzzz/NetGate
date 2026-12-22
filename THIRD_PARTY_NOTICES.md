@@ -48,6 +48,7 @@ version-catalog declarations.
 | Koin | 4.1.0 | Kotzilla / Koin contributors | Apache-2.0 | https://github.com/InsertKoinIO/koin |
 | Stately | 2.1.0 | Touchlab | Apache-2.0 | https://github.com/touchlab/Stately |
 | ZXing Core | 3.5.3 | ZXing authors | Apache-2.0 | https://github.com/zxing/zxing |
+| Iconsax Android | 1.0.0 | Eyram Michael (unofficial Iconsax Android wrapper) | MIT (wrapper); Iconsax Free License (icon designs, iconsax.io) | https://github.com/being-eyram/iconsaxandroid |
 | Liquid | 1.1.1 | Fletch McKean | Apache-2.0 | https://github.com/fletchmckee/liquid |
 | Guava ListenableFuture | 1.0 | Google LLC | Apache-2.0 | https://github.com/google/guava |
 | jspecify | 1.0.0 | jspecify contributors | Apache-2.0 | https://github.com/jspecify/jspecify |
@@ -170,6 +171,12 @@ Copyright notices and subsetting notes are in
 
 ## Assets
 
+- Bottom navigation icons use authentic Iconsax Two Tone vector assets from
+  `io.github.being-eyram:iconsax-android:1.0.0` (MIT wrapper). Iconsax icon designs
+  are used under the Iconsax Free License (iconsax.io): free for personal and
+  commercial use in finished products, no attribution required for an app, and no
+  resale or redistribution as standalone icon files. The icons are integrated into
+  the app and are not shipped as a separate icon pack.
 - The shield glyph in `docs/assets/netgate-icon.svg` is from Google Material Design
   Icons, Apache-2.0.
 - Three launcher JPEGs carry C2PA "Created by Google Generative AI" metadata.
@@ -183,28 +190,6 @@ Copyright notices and subsetting notes are in
 - JUnit 4.13.2: EPL-1.0.
 - AndroidX Test (core 1.6.1, runner 1.6.2), Espresso 3.7.0: Apache-2.0.
 - AndroidX Baseline Profile 1.5.0, benchmark-macro-junit4 1.5.0, uiautomator 2.3.0: Apache-2.0.
-
-## Unresolved items
-
-- **`pie_openvpn` launcher**: a corresponding-source bundle is published and the
-  narrow reading is documented. A stricter combined-work reading (which would also
-  need the exact `schwabe/openvpn` revision) is not resolved. See the GPL launcher page.
-- **OpenVPN 3 exact build**: the identified upstream commit is the best available
-  correspondence; bit-for-bit reproducibility from that commit is not proved, and the
-  original wrapper build project is deleted.
-- **WireGuard `libwg-quick.so` corresponding source**: license and upstream
-  revision are established, and the source ZIP (53,331 bytes, SHA-256
-  `ee9698c4…`) is published as an additional asset on v3.11.0 since 2026-12-14.
-  Whether that separate asset satisfies the GPL-2.0 section 3 route for the
-  binary already distributed in the APK still needs legal confirmation. This
-  applies to `libwg-quick.so` only.
-- **WireGuard `libwg.so` license election**: the MIT option is selected in this
-  record, but it needs legal confirmation. The option is also untested against
-  the AAR's Apache-2.0 declaration, which does not cover the native files.
-  Whether the combined app distribution is acceptable is a legal question.
-- **PNG launcher icons and README screenshots**: no embedded provenance metadata;
-  capture/generation method not established.
-- **NetGate project license**: not decided. No root `LICENSE` file is present.
 
 ## Project license
 

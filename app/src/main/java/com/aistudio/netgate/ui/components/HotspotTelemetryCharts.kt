@@ -3,6 +3,7 @@ package com.aistudio.netgate.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -26,21 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FilterAlt
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SettingsEthernet
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -72,6 +60,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -86,13 +76,21 @@ import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.formatDataBytes
+import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
+import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldBright
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.auroraConicRim
 import kotlin.math.max
 
 private data class RelayWaveformSample(
@@ -161,40 +159,140 @@ internal fun HotspotProxyBentoHeroCard(
         "Standby"
     }
 
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val animationPolicy = LocalAnimationPolicy.current
+    val hotspotIconActive = active
+    val hotspotIconOff = !active
+    val hotspotOffNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val hotspotIconProgressOn = rememberLifecycleMotionProgress(
+        active = hotspotIconActive && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 2000,
+        label = "hotspot_icon_pulse_on"
+    )
+    val hotspotIconProgressOff = rememberLifecycleMotionProgress(
+        active = hotspotIconOff && animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = 3600,
+        label = "hotspot_icon_pulse_off"
+    )
+    val hotspotIconProgress = if (hotspotIconActive) hotspotIconProgressOn.value else if (hotspotIconOff) hotspotIconProgressOff.value else 0f
+    val hotspotIconScale = if (hotspotIconActive) {
+        1f + 0.02f * kotlin.math.sin(hotspotIconProgress * 2f * Math.PI).toFloat()
+    } else if (hotspotIconOff) {
+        1f + 0.01f * kotlin.math.sin(hotspotIconProgress * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
+    val hotspotIconGlowBase by animateFloatAsState(
+        targetValue = if (hotspotIconActive) 0.30f else 0.18f,
+        animationSpec = tween(durationMillis = 400),
+        label = "hotspot_icon_glow"
+    )
+    val hotspotIconGlowAlpha = hotspotIconGlowBase * if (hotspotIconActive || hotspotIconOff) {
+        val mid = if (hotspotIconOff) 0.62f else 0.75f
+        val amp = if (hotspotIconOff) 0.16f else 0.25f
+        mid + amp * kotlin.math.sin(hotspotIconProgress * 2f * Math.PI).toFloat()
+    } else {
+        1f
+    }
+    val heroShape = RoundedCornerShape(22.dp)
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = heroShape,
         borderAccent = accent.copy(alpha = if (active) 0.55f else 0.35f),
         glowAccent = if (active) accent else null,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isAurora) {
+                    Modifier.auroraConicRim(
+                        shape = heroShape,
+                        variant = AuroraRimVariant.HERO,
+                        primaryOverride = accent
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("hotspot_proxy_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header Row: Icon Badge + Single-Line Heading
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.WifiTethering,
+                if (isAurora) {
+                    AuroraBubbleOrb(
+                        diameter = 48.dp,
+                        isActive = active,
+                        accentGlow = accent
+                    ) {
+                        AuroraAnimatedIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(22.dp)
+                            animate = true,
+                            pulseHalo = active,
+                            size = 22.dp,
+                            scaleAmplitude = if (active) 0.09f else 0.04f
                         )
+                    }
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                                contentDescription = null,
+                iconSize = 22.dp,
+                                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = hotspotIconScale
+                                        scaleY = hotspotIconScale
+                                    }
+                                    .drawWithContent {
+                                        val hotspotGlowColor = if (hotspotIconOff) hotspotOffNeutralColor else accent
+                                        if (hotspotIconGlowAlpha > 0f) {
+                                            drawCircle(
+                                                color = hotspotGlowColor.copy(alpha = hotspotIconGlowAlpha.coerceIn(0f, 1f)),
+                                                radius = size.minDimension / 2f * 1.20f
+                                            )
+                                        }
+                                        // Broadcast waves: expanding concentric rings, sequentially phased.
+                                        val hotspotWaveBase = if (hotspotIconOff) 0.20f else 0.34f
+                                        for (i in 0..2) {
+                                            val phase = ((hotspotIconProgress + i * 0.33f) % 1f)
+                                            val radius = size.minDimension / 2f * (0.35f + 0.85f * phase)
+                                            val alpha = (1f - phase).coerceIn(0f, 1f) * hotspotWaveBase
+                                            if (alpha > 0f) {
+                                                val waveColor = if (hotspotIconOff) hotspotOffNeutralColor else accent
+                                                drawCircle(
+                                                    color = waveColor.copy(alpha = alpha),
+                                                    radius = radius,
+                                                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                                                )
+                                            }
+                                        }
+                                        drawContent()
+                                    }
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Hotspot Proxy Sharing",
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 22.sp),
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 19.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
@@ -287,9 +385,10 @@ internal fun HotspotProxyBentoHeroCard(
                         softWrap = false
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Switch(
+                    NetGateSwitch(
                         checked = preferences.hotspotProxyEnabled,
                         onCheckedChange = onToggleHotspotProxy,
+                        compact = true,
                         modifier = Modifier.testTag("hotspot_proxy_switch")
                     )
                 }
@@ -306,7 +405,7 @@ internal fun HotspotProxyBentoHeroCard(
                         text = err,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(10.dp)
+                        modifier = Modifier.padding(6.dp)
                     )
                 }
             }
@@ -318,7 +417,7 @@ internal fun HotspotProxyBentoHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -331,7 +430,7 @@ internal fun HotspotProxyBentoHeroCard(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(12.dp),
+                            .padding(8.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
@@ -347,10 +446,11 @@ internal fun HotspotProxyBentoHeroCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapVert,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sort),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -402,7 +502,7 @@ internal fun HotspotProxyBentoHeroCard(
                     modifier = Modifier
                         .weight(1.06f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Right Top Tile: Proxy Endpoint
                     Surface(
@@ -433,10 +533,11 @@ internal fun HotspotProxyBentoHeroCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                     contentDescription = "Copy proxy endpoint",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -500,11 +601,11 @@ internal fun HotspotProxyBentoHeroCard(
                             Spacer(modifier = Modifier.height(6.dp))
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     listOf(8890, 8080).forEach { port ->
                                         val selected = preferences.hotspotProxyPort == port
@@ -521,7 +622,7 @@ internal fun HotspotProxyBentoHeroCard(
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     val selected3128 = preferences.hotspotProxyPort == 3128
                                     BentoCompactPill(
@@ -565,7 +666,7 @@ internal fun HotspotProxyBentoHeroCard(
             // Bottom Action Controls: Ad & Site Filters full width + Settings & Setup Guide row (uncropped)
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val filterOn = preferences.hotspotApplyNetGateFilters
                 Surface(
@@ -593,10 +694,11 @@ internal fun HotspotProxyBentoHeroCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterAlt,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter),
                             contentDescription = null,
-                            tint = if (filterOn) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 16.dp,
+                            primaryColor = if (filterOn) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (filterOn) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -622,7 +724,7 @@ internal fun HotspotProxyBentoHeroCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -643,10 +745,11 @@ internal fun HotspotProxyBentoHeroCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 15.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -684,10 +787,11 @@ internal fun HotspotProxyBentoHeroCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                                 contentDescription = null,
-                                tint = if (showGuide) WifiAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 15.dp,
+                                primaryColor = if (showGuide) WifiAccent else MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = if (showGuide) WifiAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -720,8 +824,8 @@ internal fun HotspotProxyBentoHeroCard(
                         .padding(top = 10.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         Text(
                             text = "How VPN & Hotspot Sharing Works (No Root)",
@@ -908,7 +1012,7 @@ internal fun HotspotClientComparisonCard(
             .fillMaxWidth()
             .testTag("hotspot_client_usage_chart_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header matching Option 2 Mockup: "Client Data Comparison Bar Chart"
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -926,10 +1030,37 @@ internal fun HotspotClientComparisonCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.BarChart,
+                            val hasClients = rankedClients.isNotEmpty()
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (hasClients) 1700 else 3400,
+                                label = "hotspot_client_compare_icon"
+                            ).value
+                            val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val count = rankedClients.size.coerceIn(1, 6)
+                                val radius = size.minDimension / 2f * 0.62f
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                for (i in 0 until count) {
+                                    val angle = (i.toFloat() / count) * 2f * kotlin.math.PI.toFloat()
+                                    val nx = center.x + radius * kotlin.math.cos(angle)
+                                    val ny = center.y + radius * kotlin.math.sin(angle)
+                                    val active = hasClients && (progress * count).toInt().coerceIn(0, count - 1) == i
+                                    val alpha = if (active) 0.85f else (if (hasClients) 0.4f else 0.2f)
+                                    val color = if (hasClients) WifiAccent else neutralColor
+                                    drawCircle(
+                                        color = color.copy(alpha = alpha),
+                                        radius = 2.4.dp.toPx(),
+                                        center = Offset(nx, ny)
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
                                 contentDescription = null,
-                                tint = WifiAccent,
+                iconSize = 20.dp,
+                                primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -938,9 +1069,10 @@ internal fun HotspotClientComparisonCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Client Data Comparison Bar Chart",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 22.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -979,10 +1111,11 @@ internal fun HotspotClientComparisonCard(
                             onClick = onClearAllStats,
                             modifier = Modifier.testTag("clear_hotspot_stats_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteSweep,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                                 contentDescription = "Reset Hotspot session stats",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                             )
                         }
                     }
@@ -1001,13 +1134,14 @@ internal fun HotspotClientComparisonCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SettingsEthernet,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
                             contentDescription = null,
-                            tint = WifiAccent,
+                iconSize = 28.dp,
+                            primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1027,7 +1161,7 @@ internal fun HotspotClientComparisonCard(
                 }
             } else {
                 val activeCap = rankedClients.firstOrNull { it.dataCapBytes > 0L }?.dataCapBytes
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     rankedClients.forEachIndexed { idx, client ->
                         val targetFraction = if (client.totalBytes > 0L) {
                             (client.totalBytes.toFloat() / maxScaleBytes.toFloat()).coerceIn(0.08f, 1f)
@@ -1156,10 +1290,11 @@ internal fun HotspotClientComparisonCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1220,7 +1355,7 @@ internal fun HotspotClientBentoCard(
             .fillMaxWidth()
             .testTag("hotspot_client_row_${client.clientIp}")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1237,10 +1372,40 @@ internal fun HotspotClientBentoCard(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Devices,
+                            val isActive = client.isHotspotConnected || client.hasProxyTraffic
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (isActive) 1500 else 3400,
+                                label = "hotspot_client_bento_icon"
+                            ).value
+                            val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.62f
+                                // connection pulse between hotspot (center) and client (edge)
+                                val travel = progress
+                                val px = center.x + radius * kotlin.math.cos((travel * 2f * kotlin.math.PI).toFloat())
+                                val py = center.y + radius * kotlin.math.sin((travel * 2f * kotlin.math.PI).toFloat())
+                                val dotAlpha = if (isActive) 0.8f else 0.3f
+                                val color = if (isActive) cardAccent else neutralColor
+                                drawCircle(
+                                    color = color.copy(alpha = dotAlpha),
+                                    radius = 2.4.dp.toPx(),
+                                    center = Offset(px, py)
+                                )
+                                // client node at edge
+                                drawCircle(
+                                    color = color.copy(alpha = 0.4f),
+                                    radius = 3.0.dp.toPx(),
+                                    center = Offset(center.x + radius, center.y)
+                                )
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_devices),
                                 contentDescription = null,
-                                tint = cardAccent,
+                iconSize = 18.dp,
+                                primaryColor = cardAccent, secondaryColor = cardAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1309,10 +1474,10 @@ internal fun HotspotClientBentoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 HotspotClientMiniTile(
-                    icon = Icons.Rounded.ArrowDownward,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                     label = "Download",
                     primary = formatDataBytes(client.bytesReceived),
                     secondary = "↓ Rx traffic",
@@ -1324,7 +1489,7 @@ internal fun HotspotClientBentoCard(
                         .fillMaxHeight()
                 )
                 HotspotClientMiniTile(
-                    icon = Icons.Rounded.ArrowUpward,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up),
                     label = "Upload",
                     primary = formatDataBytes(client.bytesSent),
                     secondary = "↑ Tx traffic",
@@ -1336,7 +1501,7 @@ internal fun HotspotClientBentoCard(
                         .fillMaxHeight()
                 )
                 HotspotClientMiniTile(
-                    icon = Icons.Rounded.SwapVert,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sort),
                     label = "Requests",
                     primary = "${client.requestCount} reqs",
                     secondary = if (client.blockedCount > 0) {
@@ -1359,12 +1524,12 @@ internal fun HotspotClientBentoCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = "Data cap",
@@ -1428,10 +1593,11 @@ internal fun HotspotClientBentoCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_edit),
                             contentDescription = "Configure client cap or label",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 14.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1451,9 +1617,10 @@ internal fun HotspotClientBentoCard(
                         color = if (client.isManuallyBlocked) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Switch(
+                    NetGateSwitch(
                         checked = client.isManuallyBlocked,
                         onCheckedChange = { blocked -> onToggleBlocked(blocked) },
+                        compact = true,
                         modifier = Modifier.testTag("hotspot_client_toggle_${client.clientIp}")
                     )
                 }
@@ -1486,10 +1653,11 @@ private fun HotspotClientMiniTile(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
+                iconSize = 13.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))

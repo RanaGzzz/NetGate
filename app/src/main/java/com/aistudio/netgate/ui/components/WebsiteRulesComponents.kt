@@ -23,25 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.GppGood
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.PublicOff
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -62,11 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -85,9 +72,12 @@ import com.aistudio.netgate.ui.WebsiteBlockerUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 
 /** Quick-add sites with their brand colour (used for the chip icon). */
 private val QUICK_SUGGESTED_SITES = listOf(
@@ -268,21 +258,21 @@ fun WebsiteRulesSubTabsBar(
         ) {
             TextButton(
                 onClick = onOpenImport,
-                contentPadding = PaddingValues(horizontal = 8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.testTag("rules_import_button")
             ) {
                 Text("Import", maxLines = 1, softWrap = false)
             }
             TextButton(
                 onClick = onOpenExport,
-                contentPadding = PaddingValues(horizontal = 8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.testTag("rules_export_button")
             ) {
                 Text("Export", maxLines = 1, softWrap = false)
             }
             TextButton(
                 onClick = onOpenBackupRestore,
-                contentPadding = PaddingValues(horizontal = 8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.testTag("rules_backup_restore_button")
             ) {
                 Text("Backup", maxLines = 1, softWrap = false)
@@ -290,7 +280,7 @@ fun WebsiteRulesSubTabsBar(
             if (currentCount > 0) {
                 TextButton(
                     onClick = onClearCurrent,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     modifier = Modifier.testTag("clear_current_website_section_button")
                 ) {
                     Text("Clear ($currentCount)", maxLines = 1, softWrap = false)
@@ -298,7 +288,10 @@ fun WebsiteRulesSubTabsBar(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
-        val sectionTabItems = remember(blocklistCount, whitelistCount, allowedAppsCount) {
+        val blocklistSectionIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+        val whitelistSectionIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
+        val allowedAppsSectionIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1)
+        val sectionTabItems = remember(blocklistCount, whitelistCount, allowedAppsCount, blocklistSectionIcon, whitelistSectionIcon, allowedAppsSectionIcon) {
             ruleSections.map { section ->
                 val count = when (section) {
                     WebsiteTabSection.BLOCKLIST -> blocklistCount
@@ -307,9 +300,9 @@ fun WebsiteRulesSubTabsBar(
                     else -> 0
                 }
                 val (activeIcon, inactiveIcon) = when (section) {
-                    WebsiteTabSection.BLOCKLIST -> Icons.Rounded.Block to Icons.Outlined.Block
-                    WebsiteTabSection.WHITELIST -> Icons.Rounded.GppGood to Icons.Outlined.GppGood
-                    else -> Icons.Rounded.Apps to Icons.Outlined.Apps
+                    WebsiteTabSection.BLOCKLIST -> blocklistSectionIcon to blocklistSectionIcon
+                    WebsiteTabSection.WHITELIST -> whitelistSectionIcon to whitelistSectionIcon
+                    else -> allowedAppsSectionIcon to allowedAppsSectionIcon
                 }
                 GlassTabItem(
                     label = "${section.label} ($count)",
@@ -323,7 +316,7 @@ fun WebsiteRulesSubTabsBar(
             items = sectionTabItems,
             selectedIndex = ruleSections.indexOf(selectedSection).coerceAtLeast(0),
             onSelect = { index -> onSelectSection(ruleSections[index]) },
-            variant = GlassTabVariant.TOP_SEGMENTED,
+            variant = GlassTabVariant.CHIP,
             minScrollableTabWidth = 114.dp
         )
     }
@@ -349,7 +342,7 @@ fun LazyListScope.websiteRulesSectionItems(
                     EmptyWebsiteRulesCard(
                         title = "No blocked websites yet",
                         subtitle = "Type any domain above (e.g. tiktok.com) and tap Blocklist to prevent browsers and apps from resolving it.",
-                        icon = Icons.Rounded.PublicOff
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
                     )
                 }
             } else {
@@ -369,7 +362,7 @@ fun LazyListScope.websiteRulesSectionItems(
                     EmptyWebsiteRulesCard(
                         title = "No whitelisted websites yet",
                         subtitle = "Add trusted domains here (e.g. wikipedia.org). Whitelisted domains always bypass both Ad Blocker and Website Lockdown.",
-                        icon = Icons.Rounded.GppGood
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
                     )
                 }
             } else {
@@ -396,7 +389,7 @@ fun LazyListScope.websiteRulesSectionItems(
                     EmptyWebsiteRulesCard(
                         title = "No matching apps",
                         subtitle = "Clear your app search query to select apps that bypass Website & Ad Filtering.",
-                        icon = Icons.Rounded.Apps
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1)
                     )
                 }
             } else {
@@ -429,6 +422,19 @@ fun WebsiteModeControlCard(
         WebsiteFilterMode.BLOCKLIST -> BlockedRed
         WebsiteFilterMode.WHITELIST_ONLY -> EmeraldPrimary
     }
+    val modePolicy = LocalAnimationPolicy.current
+    val modeEnforced = state.filterMode != WebsiteFilterMode.OFF && isFirewallActive
+    val modeProgress = rememberLifecycleMotionProgress(
+        active = modePolicy.infiniteAnimationsEnabled,
+        durationMillis = when {
+            !modeEnforced -> 3600
+            state.filterMode == WebsiteFilterMode.BLOCKLIST -> 1500
+            state.filterMode == WebsiteFilterMode.WHITELIST_ONLY -> 1800
+            else -> 4200
+        },
+        label = "website_filter_mode_icon"
+    ).value
+    val modeNeutral = MaterialTheme.colorScheme.onSurfaceVariant
 
     FrostedSurface(
         shape = RoundedCornerShape(22.dp),
@@ -438,7 +444,7 @@ fun WebsiteModeControlCard(
             .fillMaxWidth()
             .testTag("website_mode_control_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -451,15 +457,77 @@ fun WebsiteModeControlCard(
                         modifier = Modifier.size(38.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            IconsaxTwoToneIcon(
                                 imageVector = when (state.filterMode) {
-                                    WebsiteFilterMode.OFF -> Icons.Rounded.Language
-                                    WebsiteFilterMode.BLOCKLIST -> Icons.Rounded.PublicOff
-                                    WebsiteFilterMode.WHITELIST_ONLY -> Icons.Rounded.Lock
+                                    WebsiteFilterMode.OFF -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search)
+                                    WebsiteFilterMode.BLOCKLIST -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+                                    WebsiteFilterMode.WHITELIST_ONLY -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock)
                                 },
                                 contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(20.dp)
+                iconSize = 20.dp,
+                                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .drawWithContent {
+                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                        val radius = size.minDimension * 0.72f
+                                        val y = center.y
+                                        when (state.filterMode) {
+                                            WebsiteFilterMode.BLOCKLIST -> {
+                                                // Blocklist: request dot enters from the right and is stopped at the icon edge.
+                                                val p = modeProgress
+                                                val startX = size.width * 1.15f
+                                                val stopX = size.width * 0.62f
+                                                val x = startX + (stopX - startX) * p
+                                                drawCircle(
+                                                    color = accent.copy(alpha = if (modeEnforced) 0.90f else 0.45f),
+                                                    radius = 1.6.dp.toPx(),
+                                                    center = Offset(x, y)
+                                                )
+                                                if (p > 0.86f) {
+                                                    val burst = (p - 0.86f) / 0.14f
+                                                    drawCircle(
+                                                        color = accent.copy(alpha = (1f - burst).coerceIn(0f, 1f) * 0.7f),
+                                                        radius = 3.dp.toPx() * (0.6f + burst * 0.6f),
+                                                        center = Offset(stopX, y),
+                                                        style = Stroke(width = 1.2.dp.toPx())
+                                                    )
+                                                }
+                                            }
+                                            WebsiteFilterMode.WHITELIST_ONLY -> {
+                                                // Whitelist: trusted request dot passes through the locked ring.
+                                                val p = modeProgress
+                                                val x = size.width * (-0.20f + 1.40f * p)
+                                                drawCircle(
+                                                    color = accent.copy(alpha = if (modeEnforced) 0.90f else 0.45f),
+                                                    radius = 1.6.dp.toPx(),
+                                                    center = Offset(x, y)
+                                                )
+                                                drawArc(
+                                                    color = accent.copy(alpha = if (modeEnforced) 0.65f else 0.30f),
+                                                    startAngle = p * 360f,
+                                                    sweepAngle = 80f,
+                                                    useCenter = false,
+                                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                                                    style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                                                )
+                                            }
+                                            WebsiteFilterMode.OFF -> {
+                                                // Off: neutral marker drifts slowly around the globe icon.
+                                                val angle = (modeProgress * 2f * Math.PI).toFloat()
+                                                drawCircle(
+                                                    color = modeNeutral.copy(alpha = 0.45f),
+                                                    radius = 1.3.dp.toPx(),
+                                                    center = Offset(
+                                                        center.x + radius * kotlin.math.cos(angle),
+                                                        center.y + radius * kotlin.math.sin(angle)
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        drawContent()
+                                    }
                             )
                         }
                     }
@@ -502,7 +570,7 @@ fun WebsiteModeControlCard(
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     DnsCounterPill(
                         label = "Blocked Queries",
@@ -530,7 +598,7 @@ fun WebsiteModeControlCard(
                         .testTag("website_enable_firewall_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_logout),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -551,13 +619,14 @@ fun WebsiteModeControlCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2),
                             contentDescription = null,
-                            tint = WarningAmber,
+                iconSize = 20.dp,
+                            primaryColor = WarningAmber, secondaryColor = WarningAmber.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -591,13 +660,14 @@ fun WebsiteModeControlCard(
                         .testTag("website_doh_guard_banner")
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GppGood,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick),
                             contentDescription = null,
-                            tint = WifiAccent,
+                iconSize = 18.dp,
+                            primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -612,7 +682,7 @@ fun WebsiteModeControlCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 WebsiteFilterMode.entries.forEach { mode ->
                     val selected = state.filterMode == mode
                     val modeAccent = when (mode) {
@@ -722,7 +792,7 @@ fun ManualDomainEntryCard(
         shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 text = "Add Website Manually",
                 style = MaterialTheme.typography.titleMedium,
@@ -748,11 +818,48 @@ fun ManualDomainEntryCard(
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
+                    val inputPolicy = LocalAnimationPolicy.current
+                    val inputProgress = rememberLifecycleMotionProgress(
+                        active = inputPolicy.infiniteAnimationsEnabled,
+                        durationMillis = if (domainInput.isNotEmpty()) 1800 else 3600,
+                        label = "manual_domain_input_icon"
+                    ).value
+                    val inputNeutral = MaterialTheme.colorScheme.onSurfaceVariant
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                iconSize = 20.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .drawWithContent {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension * 0.68f
+                                if (domainInput.isNotEmpty()) {
+                                    // Typing a domain: scan arc circles the globe input icon.
+                                    drawArc(
+                                        color = EmeraldPrimary.copy(alpha = 0.85f),
+                                        startAngle = inputProgress * 360f,
+                                        sweepAngle = 90f,
+                                        useCenter = false,
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                } else {
+                                    // Empty input: neutral marker drifts slowly.
+                                    val angle = (inputProgress * 2f * Math.PI).toFloat()
+                                    drawCircle(
+                                        color = inputNeutral.copy(alpha = 0.42f),
+                                        radius = 1.2.dp.toPx(),
+                                        center = Offset(
+                                            center.x + radius * kotlin.math.cos(angle),
+                                            center.y + radius * kotlin.math.sin(angle)
+                                        )
+                                    )
+                                }
+                                drawContent()
+                            }
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
@@ -798,7 +905,7 @@ fun ManualDomainEntryCard(
                                 .testTag("clear_domain_input_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                 contentDescription = "Clear domain input",
                                 modifier = Modifier.size(18.dp)
                             )
@@ -811,7 +918,7 @@ fun ManualDomainEntryCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Button(
                     onClick = {
@@ -830,7 +937,7 @@ fun ManualDomainEntryCard(
                         .testTag("add_blocklist_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Block,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -855,7 +962,7 @@ fun ManualDomainEntryCard(
                         .testTag("add_whitelist_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -868,7 +975,7 @@ fun ManualDomainEntryCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -886,7 +993,7 @@ fun ManualDomainEntryCard(
                             },
                             enabled = domainInput.isNotBlank(),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .height(32.dp)
                                 .testTag("temp_allow_${duration.name.lowercase()}_button")
@@ -911,11 +1018,12 @@ fun ManualDomainEntryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
-            val quickSuggestedItems = remember {
+            val quickAddIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_add)
+            val quickSuggestedItems = remember(quickAddIcon) {
                 QUICK_SUGGESTED_SITES.map { (domain, brand) ->
                     GlassTabItem(
                         label = domain,
-                        activeIcon = Icons.Rounded.Add,
+                        activeIcon = quickAddIcon,
                         accentColor = brand,
                         testTag = "quick_domain_$domain"
                     )
@@ -943,18 +1051,19 @@ fun RecentBlockedDomainsCard(
         borderAccent = BlockedRed.copy(alpha = 0.4f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Text(
                 text = "Recently Blocked Domains (tap to Whitelist)",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val recentDomainItems = remember(domains) {
+            val recentVerifyIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify)
+            val recentDomainItems = remember(domains, recentVerifyIcon) {
                 domains.map { domain ->
                     GlassTabItem(
                         label = domain,
-                        activeIcon = Icons.Rounded.VerifiedUser,
+                        activeIcon = recentVerifyIcon,
                         contentDescription = "Allow $domain"
                     )
                 }
@@ -995,6 +1104,17 @@ fun WebsiteRuleRow(
         }
     } else null
 
+    val rulePolicy = LocalAnimationPolicy.current
+    val ruleProgress = rememberLifecycleMotionProgress(
+        active = rulePolicy.infiniteAnimationsEnabled,
+        durationMillis = when {
+            rule.isEnabled && rule.isWhitelist -> 1700
+            rule.isEnabled -> 1400
+            else -> 4200
+        },
+        label = "website_rule_icon"
+    ).value
+    val ruleNeutral = MaterialTheme.colorScheme.onSurfaceVariant
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
         borderBrushOverride = borderBrush,
@@ -1018,15 +1138,63 @@ fun WebsiteRuleRow(
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    IconsaxTwoToneIcon(
                         imageVector = if (rule.isWhitelist) {
-                            Icons.Rounded.VerifiedUser
+                            ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify)
                         } else {
-                            Icons.Rounded.Block
+                            ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
                         },
                         contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
+                iconSize = 20.dp,
+                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .drawWithContent {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                if (rule.isEnabled) {
+                                    if (rule.isWhitelist) {
+                                        // Enabled allow rule: trusted dot passes through the icon.
+                                        val x = size.width * (-0.15f + 1.30f * ruleProgress)
+                                        drawCircle(
+                                            color = EmeraldPrimary.copy(alpha = 0.85f),
+                                            radius = 1.5.dp.toPx(),
+                                            center = Offset(x, size.height * 0.5f)
+                                        )
+                                    } else {
+                                        // Enabled block rule: incoming dot stops at the icon edge and bounces away.
+                                        val p = ruleProgress
+                                        val stopX = size.width * 0.60f
+                                        val x = size.width * 1.15f + (stopX - size.width * 1.15f) * p
+                                        drawCircle(
+                                            color = accent.copy(alpha = 0.88f),
+                                            radius = 1.5.dp.toPx(),
+                                            center = Offset(x, size.height * 0.5f)
+                                        )
+                                        if (p > 0.85f) {
+                                            val d = (p - 0.85f) / 0.15f
+                                            drawCircle(
+                                                color = accent.copy(alpha = (1f - d).coerceIn(0f, 1f) * 0.7f),
+                                                radius = 2.6.dp.toPx(),
+                                                center = Offset(stopX, size.height * (0.5f - 0.3f * d)),
+                                                style = Stroke(width = 1.1.dp.toPx())
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    // Disabled rule: neutral marker drifts slowly around the icon.
+                                    val angle = (ruleProgress * 2f * Math.PI).toFloat()
+                                    val r = size.minDimension * 0.64f
+                                    drawCircle(
+                                        color = ruleNeutral.copy(alpha = 0.42f),
+                                        radius = 1.2.dp.toPx(),
+                                        center = Offset(
+                                            center.x + r * kotlin.math.cos(angle),
+                                            center.y + r * kotlin.math.sin(angle)
+                                        )
+                                    )
+                                }
+                                drawContent()
+                            }
                     )
                 }
             }
@@ -1074,9 +1242,10 @@ fun WebsiteRuleRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Switch(
+            NetGateSwitch(
                 checked = rule.isEnabled,
                 onCheckedChange = onToggleEnabled,
+                compact = true,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = accent
@@ -1089,10 +1258,11 @@ fun WebsiteRuleRow(
                     .minimumInteractiveComponentSize()
                     .testTag("website_rule_delete_${rule.domain}")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                     contentDescription = "Delete ${rule.domain}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 )
             }
         }
@@ -1110,7 +1280,7 @@ private fun AllowedAppsSearchCard(
         borderAccent = DataAccent.copy(alpha = 0.4f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Text(
                 text = "Selected Apps Bypass ($selectedCount selected)",
                 style = MaterialTheme.typography.titleSmall,
@@ -1134,11 +1304,46 @@ private fun AllowedAppsSearchCard(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
+                    val bypassSearchPolicy = LocalAnimationPolicy.current
+                    val bypassSearchProgress = rememberLifecycleMotionProgress(
+                        active = bypassSearchPolicy.infiniteAnimationsEnabled,
+                        durationMillis = if (query.isNotEmpty()) 1800 else 3600,
+                        label = "bypass_app_search_icon"
+                    ).value
+                    val bypassSearchAccent = MaterialTheme.colorScheme.primary
+                    val bypassSearchNeutral = MaterialTheme.colorScheme.onSurfaceVariant
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                iconSize = 18.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .drawWithContent {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val r = size.minDimension * 0.48f
+                                if (query.isNotEmpty()) {
+                                    // Active app filter: scan marker orbits the search lens.
+                                    val angle = (bypassSearchProgress * 2f * Math.PI).toFloat()
+                                    drawCircle(
+                                        color = bypassSearchAccent.copy(alpha = 0.85f),
+                                        radius = 1.4.dp.toPx(),
+                                        center = Offset(
+                                            center.x + r * kotlin.math.cos(angle),
+                                            center.y + r * kotlin.math.sin(angle)
+                                        )
+                                    )
+                                } else {
+                                    // Idle: tiny neutral marker slides along the lens.
+                                    val x = size.width * (0.25f + 0.5f * ((bypassSearchProgress * 2f) % 1f))
+                                    drawCircle(
+                                        color = bypassSearchNeutral.copy(alpha = 0.45f),
+                                        radius = 1.1.dp.toPx(),
+                                        center = Offset(x, size.height * 0.5f)
+                                    )
+                                }
+                                drawContent()
+                            }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(modifier = Modifier.weight(1f)) {
@@ -1168,7 +1373,7 @@ private fun AllowedAppsSearchCard(
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                                 contentDescription = "Clear app filter",
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1225,10 +1430,11 @@ private fun AllowedBypassAppRow(
                                 .clip(RoundedCornerShape(8.dp))
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1),
                             contentDescription = app.appName,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 20.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1255,9 +1461,10 @@ private fun AllowedBypassAppRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Switch(
+            NetGateSwitch(
                 checked = isBypassEnabled,
                 onCheckedChange = { onToggle() },
+                compact = true,
                 modifier = Modifier.testTag("bypass_app_switch_${app.packageName}")
             )
         }
@@ -1277,14 +1484,38 @@ fun EmptyWebsiteRulesCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
+            val emptyPolicy = LocalAnimationPolicy.current
+            val emptyProgress = rememberLifecycleMotionProgress(
+                active = emptyPolicy.infiniteAnimationsEnabled,
+                durationMillis = 4000,
+                label = "empty_website_rules_icon"
+            ).value
+            val emptyTint = MaterialTheme.colorScheme.onSurfaceVariant
+            IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(40.dp)
+                primaryColor = emptyTint,
+                secondaryColor = emptyTint.copy(alpha = 0.5f),
+                iconSize = 40.dp,
+                modifier = Modifier
+                    .size(40.dp)
+                    .drawWithContent {
+                        // Empty rules state: a neutral marker drifts around the icon, no filtering implied.
+                        val angle = (emptyProgress * 2f * Math.PI).toFloat()
+                        val r = size.minDimension * 0.66f
+                        drawCircle(
+                            color = emptyTint.copy(alpha = 0.42f),
+                            radius = 1.8.dp.toPx(),
+                            center = Offset(
+                                size.width / 2f + r * kotlin.math.cos(angle),
+                                size.height / 2f + r * kotlin.math.sin(angle)
+                            )
+                        )
+                        drawContent()
+                    }
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(

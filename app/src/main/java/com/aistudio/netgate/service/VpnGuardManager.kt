@@ -56,6 +56,11 @@ object VpnGuardManager {
     private val _runtimeState = MutableStateFlow(VpnGuardRuntimeState())
     val runtimeState: StateFlow<VpnGuardRuntimeState> = _runtimeState.asStateFlow()
 
+    /** Test-only hook so UI tests can drive the card's direct runtime-state collection. */
+    internal fun setRuntimeStateForTesting(state: VpnGuardRuntimeState) {
+        _runtimeState.value = state
+    }
+
     @Volatile
     private var backend: GoBackend? = null
     private var statsJob: Job? = null
@@ -748,7 +753,7 @@ object VpnGuardManager {
         activateTunnel: suspend () -> Unit = {}
     ): VpnSessionPorts = VpnSessionPorts(
         firewallRunning = { NetGateVpnService.runtimeState.value.isServiceRunning },
-        stopFirewall = { NetGateVpnService.stop(appContext) },
+                 stopFirewall = { NetGateVpnService.stop(appContext, preserveEnabled = true) },
         startFirewall = { NetGateVpnService.startOrReload(appContext) },
         tunnelRunning = { tunnelUp },
         activateTunnel = activateTunnel,

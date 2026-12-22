@@ -13,6 +13,7 @@ import com.aistudio.netgate.data.model.NetGateThemeStyle
 internal fun futuristicColorScheme(style: NetGateThemeStyle, dark: Boolean): ColorScheme = when (style) {
     NetGateThemeStyle.MIDNIGHT_GLASS -> if (dark) MidnightGlassDark else MidnightGlassLight
     NetGateThemeStyle.COSMIC_NEBULA -> if (dark) CosmicNebulaDark else CosmicNebulaLight
+    NetGateThemeStyle.AURORA_BUBBLE -> if (dark) AuroraBubbleDark else AuroraBubbleLight
     else -> if (dark) MidnightGlassDark else MidnightGlassLight
 }
 
@@ -142,4 +143,68 @@ val CosmicNebulaLight = lightColorScheme(
     surfaceContainerHighest = Color(0xFFDFD8EE),
     outline = Color(0xFF857E99),
     outlineVariant = Color(0xFFD4CCE6)
+)
+
+val AuroraBubbleDark = darkColorScheme(
+    primary = AuroraTealAccent,
+    onPrimary = Color(0xFF002621),
+    primaryContainer = Color(0xFF11333A),
+    onPrimaryContainer = Color(0xFFB5FFF4),
+    secondary = AuroraVioletGlow,
+    onSecondary = Color(0xFFF4F5FB),
+    secondaryContainer = Color(0xFF28224A),
+    onSecondaryContainer = Color(0xFFE1DAFF),
+    tertiary = AuroraMagentaGlow,
+    onTertiary = Color(0xFFFFF5FA),
+    tertiaryContainer = Color(0xFF3F1B36),
+    onTertiaryContainer = Color(0xFFFFD6EC),
+    error = AuroraCoralBlocked,
+    onError = Color(0xFF3E0514),
+    errorContainer = Color(0xFF4C1726),
+    onErrorContainer = Color(0xFFFFD8E2),
+    background = AuroraBubbleDarkBg,
+    onBackground = AuroraBubbleDarkInk,
+    surface = AuroraBubbleDarkSurface,
+    onSurface = AuroraBubbleDarkInk,
+    surfaceVariant = AuroraBubbleDarkSurfaceElevated,
+    onSurfaceVariant = AuroraBubbleDarkInkSecondary,
+    surfaceContainerLowest = Color(0xFF07080C),
+    surfaceContainerLow = Color(0xFF10111B),
+    surfaceContainer = AuroraBubbleDarkSurfaceElevated,
+    surfaceContainerHigh = AuroraBubbleDarkSurfaceHighest,
+    surfaceContainerHighest = Color(0xFF32354D),
+    outline = AuroraBubbleDarkOutline,
+    outlineVariant = AuroraBubbleDarkOutlineVariant
+)
+
+val AuroraBubbleLight = lightColorScheme(
+    primary = Color(0xFF0D9488),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF003831),
+    secondary = Color(0xFF6242F5),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8E2FF),
+    onSecondaryContainer = Color(0xFF240F73),
+    tertiary = Color(0xFFC8287C),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFD9EB),
+    onTertiaryContainer = Color(0xFF54052E),
+    error = Color(0xFFD92D58),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE0E8),
+    onErrorContainer = Color(0xFF7A0C27),
+    background = AuroraBubbleLightBg,
+    onBackground = AuroraBubbleLightInk,
+    surface = AuroraBubbleLightSurface,
+    onSurface = AuroraBubbleLightInk,
+    surfaceVariant = AuroraBubbleLightSurfaceElevated,
+    onSurfaceVariant = AuroraBubbleLightInkSecondary,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF8F9FE),
+    surfaceContainer = AuroraBubbleLightSurfaceElevated,
+    surfaceContainerHigh = Color(0xFFE8EAF6),
+    surfaceContainerHighest = AuroraBubbleLightSurfaceHighest,
+    outline = AuroraBubbleLightOutline,
+    outlineVariant = AuroraBubbleLightOutlineVariant
 )

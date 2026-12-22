@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import android.content.Context
 import android.content.Intent
@@ -6,12 +9,14 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,19 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Feedback
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,6 +42,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +61,8 @@ import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.TempAllowDuration
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -118,7 +114,7 @@ fun FilterLogEntryCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp)
+                .padding(8.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -132,16 +128,41 @@ fun FilterLogEntryCard(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
+                        val filterPolicy = LocalAnimationPolicy.current
+                        val filterProgress = rememberLifecycleMotionProgress(
+                            active = filterPolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (isBlocked) 1200 else 2600,
+                            label = "filter_log_entry_scan"
+                        ).value
+                        IconsaxTwoToneIcon(
                             imageVector = when {
-                                isBlocked -> Icons.Rounded.Block
-                                entry.status == DnsQueryStatus.SAFE_REWRITE -> Icons.Rounded.Security
-                                else -> Icons.Rounded.CheckCircle
+                                isBlocked -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+                                entry.status == DnsQueryStatus.SAFE_REWRITE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security)
+                                else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle)
                             },
                             contentDescription = if (isBlocked) "Blocked" else "Allowed",
-                            tint = accent,
+                iconSize = 18.dp,
+                            primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                             modifier = Modifier.size(18.dp)
                         )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val edge = 2.5.dp.toPx()
+                            val scanX = edge + filterProgress * (size.width - edge * 2f)
+                            drawLine(
+                                color = accent.copy(alpha = if (isBlocked) 0.40f else 0.30f),
+                                start = Offset(scanX, edge),
+                                end = Offset(scanX, size.height - edge),
+                                strokeWidth = 5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = accent.copy(alpha = if (isBlocked) 0.95f else 0.85f),
+                                start = Offset(scanX, edge),
+                                end = Offset(scanX, size.height - edge),
+                                strokeWidth = 2.2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
                     }
                 }
 
@@ -150,7 +171,7 @@ fun FilterLogEntryCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = entry.domain,
@@ -182,7 +203,7 @@ fun FilterLogEntryCard(
                     val appBadgeLabel = entry.appName.ifBlank { entry.appPackage }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -241,10 +262,11 @@ fun FilterLogEntryCard(
                     onClick = { isExpanded = !isExpanded },
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    IconsaxTwoToneIcon(
+                        imageVector = if (isExpanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = if (isExpanded) "Collapse" else "Expand details",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -261,14 +283,15 @@ fun FilterLogEntryCard(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(modifier = Modifier.padding(6.dp)) {
                             // Full URL
                             if (entry.fullUrl.isNotBlank()) {
                                 Row(verticalAlignment = Alignment.Top) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Link,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_link),
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 14.dp,
+                                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                         modifier = Modifier
                                             .size(14.dp)
                                             .padding(top = 2.dp)
@@ -316,17 +339,17 @@ fun FilterLogEntryCard(
                     // Allow / Block are full-size primary actions; the utility icons sit under them.
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                         // Action 1: Allow (Temporary / Permanent)
                         Box(modifier = Modifier.weight(1f)) {
                             OutlinedButton(
                                 onClick = { isAllowMenuOpen = true },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.55f)),
                                 modifier = Modifier
@@ -334,11 +357,12 @@ fun FilterLogEntryCard(
                                     .heightIn(min = 44.dp)
                                     .testTag("filter_log_action_allow_${entry.domain}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                                     contentDescription = null,
+                iconSize = 18.dp,
                                     modifier = Modifier.size(18.dp),
-                                    tint = EmeraldPrimary
+                                    primaryColor = EmeraldPrimary, secondaryColor = EmeraldPrimary.copy(alpha = 0.5f)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Allow", style = MaterialTheme.typography.labelLarge, color = EmeraldPrimary)
@@ -350,7 +374,7 @@ fun FilterLogEntryCard(
                             ) {
                                 GlassDropdownMenuItem(
                                     text = "Allow for 1 Hour",
-                                    leadingIcon = Icons.Rounded.Timer,
+                                    leadingIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                                     leadingIconTint = WifiAccent,
                                     onClick = {
                                         isAllowMenuOpen = false
@@ -360,7 +384,7 @@ fun FilterLogEntryCard(
                                 )
                                 GlassDropdownMenuItem(
                                     text = "Allow for 24 Hours",
-                                    leadingIcon = Icons.Rounded.Timer,
+                                    leadingIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                                     leadingIconTint = WifiAccent,
                                     onClick = {
                                         isAllowMenuOpen = false
@@ -370,7 +394,7 @@ fun FilterLogEntryCard(
                                 )
                                 GlassDropdownMenuItem(
                                     text = "Allow for 7 Days",
-                                    leadingIcon = Icons.Rounded.Timer,
+                                    leadingIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                                     leadingIconTint = WifiAccent,
                                     onClick = {
                                         isAllowMenuOpen = false
@@ -380,7 +404,7 @@ fun FilterLogEntryCard(
                                 )
                                 GlassDropdownMenuItem(
                                     text = "Permanent Allow",
-                                    leadingIcon = Icons.Rounded.CheckCircle,
+                                    leadingIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                                     leadingIconTint = EmeraldPrimary,
                                     onClick = {
                                         isAllowMenuOpen = false
@@ -394,7 +418,7 @@ fun FilterLogEntryCard(
                         // Action 2: Permanent Block
                         OutlinedButton(
                             onClick = { onBlockPermanently(entry.domain) },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, BlockedRed.copy(alpha = 0.55f)),
                             modifier = Modifier
@@ -402,11 +426,12 @@ fun FilterLogEntryCard(
                                 .heightIn(min = 44.dp)
                                 .testTag("filter_log_action_block_${entry.domain}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Block,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden),
                                 contentDescription = null,
+                iconSize = 18.dp,
                                 modifier = Modifier.size(18.dp),
-                                tint = BlockedRed
+                                primaryColor = BlockedRed, secondaryColor = BlockedRed.copy(alpha = 0.5f)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Block", style = MaterialTheme.typography.labelLarge, color = BlockedRed)
@@ -430,10 +455,11 @@ fun FilterLogEntryCard(
                                 .minimumInteractiveComponentSize()
                                 .testTag("filter_log_action_copy_${entry.domain}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                 contentDescription = "Copy domain",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -447,10 +473,11 @@ fun FilterLogEntryCard(
                                 .minimumInteractiveComponentSize()
                                 .testTag("filter_log_action_whois_${entry.domain}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInBrowser,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                                 contentDescription = "Whois Lookup",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -464,10 +491,11 @@ fun FilterLogEntryCard(
                                 .minimumInteractiveComponentSize()
                                 .testTag("filter_log_action_virustotal_${entry.domain}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                                 contentDescription = "VirusTotal Scan",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -479,10 +507,11 @@ fun FilterLogEntryCard(
                                 .minimumInteractiveComponentSize()
                                 .testTag("filter_log_action_false_positive_${entry.domain}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Feedback,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_message),
                                 contentDescription = "Report False Positive",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 18.dp,
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -529,7 +558,7 @@ private fun openBrowserSafe(context: Context, url: String) {
         }
         context.startActivity(intent)
     }.onFailure {
-        Toast.makeText(context, "Unable to open web browser", Toast.LENGTH_SHORT).show()
+        com.aistudio.netgate.service.NotificationCenter.recordMessage("Unable to open web browser", context)
     }
 }
 

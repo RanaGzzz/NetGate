@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -21,10 +23,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,13 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +57,11 @@ import com.aistudio.netgate.data.network.BufferbloatPhase
 import com.aistudio.netgate.ui.BufferbloatUiState
 import com.aistudio.netgate.ui.BufferbloatViewModel
 import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -68,11 +77,12 @@ fun BufferbloatCard(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
 
+    val defaultAccent = MaterialTheme.colorScheme.primary
     val gradeAccent = when (state.result?.grade) {
         BufferbloatGrade.A, BufferbloatGrade.B -> ToolsNeonEmerald
         BufferbloatGrade.C, BufferbloatGrade.D -> WarningAmber
         BufferbloatGrade.F -> BlockedRed
-        else -> ToolsNeonEmerald
+        else -> defaultAccent
     }
 
     val gradeLabel = when {
@@ -96,7 +106,13 @@ fun BufferbloatCard(
         isActive = state.isRunning,
         hasError = state.result?.error != null || state.result?.grade == BufferbloatGrade.F,
         cardTestTag = "bufferbloat_card",
-        icon = Icons.Rounded.Speed,
+        iconSlot = {
+            BufferbloatAnimatedIconBadge(
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
+                accent = gradeAccent,
+                isRunning = state.isRunning
+            )
+        },
         headerTrailing = {
             ToolsMockupStatusChip(
                 label = gradeLabel,
@@ -122,15 +138,15 @@ fun BufferbloatCard(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(CircleShape),
-                color = ToolsNeonEmerald,
-                trackColor = ToolsNeonEmerald.copy(alpha = 0.16f)
+                color = defaultAccent,
+                trackColor = defaultAccent.copy(alpha = 0.16f)
             )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val res = state.result
             val metricsPillText = when {
@@ -177,7 +193,7 @@ fun BufferbloatCard(
             ToolsVibrantActionPill(
                 label = if (state.isRunning) "Stop" else "Run test",
                 onClick = { if (state.isRunning) viewModel.cancel() else viewModel.start() },
-                accent = if (state.isRunning) WarningAmber else ToolsNeonEmerald,
+                accent = if (state.isRunning) WarningAmber else defaultAccent,
                 modifier = Modifier.testTag("bufferbloat_action")
             )
         }
@@ -203,7 +219,7 @@ fun BufferbloatCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("bufferbloat_result"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Text(
                         text = "Grade ${result.grade.label} — ${result.grade.detail} • ${result.downloadedBytes / 1024} KB loaded",
@@ -228,6 +244,65 @@ fun BufferbloatCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BufferbloatAnimatedIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    isRunning: Boolean
+) {
+    val isDark = LocalIsDarkTheme.current
+    val animationPolicy = LocalAnimationPolicy.current
+    // Bufferbloat network waveform: changing peaks/troughs with recovery/settling.
+    val bbProgress = rememberLifecycleMotionProgress(
+        active = animationPolicy.infiniteAnimationsEnabled,
+        durationMillis = if (isRunning) 1600 else 3000,
+        label = "bufferbloat_icon_wave"
+    ).value
+
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+        modifier = Modifier.size(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            IconsaxTwoToneIcon(
+                imageVector = icon,
+                contentDescription = null,
+                iconSize = 20.dp,
+                primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .size(20.dp)
+                    .drawWithContent {
+                        drawContent()
+                        // Waveform behind icon: peaks and troughs that change, then settle.
+                        val waveColor = accent
+                        val baseAlpha = if (isRunning) 0.30f else 0.18f
+                        val steps = 24
+                        val path = Path()
+                        val amplitude = size.height * (if (isRunning) 0.28f else 0.16f)
+                        for (i in 0..steps) {
+                            val x = size.width * i / steps
+                            // varying peaks/troughs via combined sines; recovery settles amplitude over cycle
+                            val phase = bbProgress * 2f * Math.PI
+                            val t = i / steps.toFloat()
+                            val settle = 1f - kotlin.math.abs(0.5f - (bbProgress % 1f)) * 0.8f
+                            val y = size.height / 2f + amplitude * settle *
+                                kotlin.math.sin(t * 4f * Math.PI + phase).toFloat() *
+                                kotlin.math.sin(t * Math.PI).toFloat()
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = waveColor.copy(alpha = baseAlpha),
+                            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+            )
         }
     }
 }

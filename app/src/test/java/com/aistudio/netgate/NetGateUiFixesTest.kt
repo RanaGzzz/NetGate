@@ -659,7 +659,7 @@ class NetGateUiFixesTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Firewall Active").assertIsDisplayed()
+        composeRule.onNodeWithText("Firewall Paused").assertIsDisplayed()
         composeRule.onNodeWithText("Wi-Fi ON").assertIsDisplayed()
         composeRule.onNodeWithText("Data OFF").assertIsDisplayed()
         composeRule.onNodeWithText("WI-FI OFF").assertIsDisplayed()
@@ -829,6 +829,11 @@ class NetGateUiFixesTest {
         composeRule.onNodeWithTag("biometric_area_backup_import")
             .performScrollTo()
             .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_diagnostics_logs_header")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_security_audit_button")
             .performScrollTo()
             .assertIsDisplayed()

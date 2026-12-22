@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,9 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -55,7 +55,7 @@ fun HapticSettingsAccordionBody(
             title = "Tactile Haptic Feedback",
             summary = "Mechanical pulses powered by Android haptic primitives",
             checked = preferences.hapticFeedbackEnabled,
-            icon = Icons.Rounded.Vibration,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_volume_high),
             onCheckedChange = onToggleHapticsEnabled,
             testTag = "settings_haptics_enabled_switch"
         )
@@ -66,7 +66,7 @@ fun HapticSettingsAccordionBody(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -89,11 +89,11 @@ fun HapticSettingsAccordionBody(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 HapticFeedbackStrength.entries.chunked(2).forEach { rowEntries ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         rowEntries.forEach { strength ->
                             GlassChipPill(
@@ -128,14 +128,14 @@ fun HapticSettingsAccordionBody(
                 },
                 enabled = isActivelyEnabled,
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("settings_haptics_test_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Vibration,
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_volume_high),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -159,7 +159,7 @@ fun HapticSettingsAccordionBody(
             title = "Navigation & Tabs",
             summary = "Bottom bar tabs, segmented controls & chips",
             checked = preferences.hapticNavEnabled,
-            icon = Icons.Rounded.TouchApp,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mouse),
             onCheckedChange = onToggleNavHaptics,
             testTag = "settings_haptics_nav_switch"
         )
@@ -170,7 +170,7 @@ fun HapticSettingsAccordionBody(
             title = "Controls & Shield Switch",
             summary = "Firewall power switch, toggles, sliders & reorder",
             checked = preferences.hapticControlsEnabled,
-            icon = Icons.Rounded.Tune,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting_2),
             onCheckedChange = onToggleControlsHaptics,
             testTag = "settings_haptics_controls_switch"
         )
@@ -181,7 +181,7 @@ fun HapticSettingsAccordionBody(
             title = "Alerts & Confirmations",
             summary = "Completion cues and blocked action alerts",
             checked = preferences.hapticAlertsEnabled,
-            icon = Icons.Rounded.NotificationsActive,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_notification),
             onCheckedChange = onToggleAlertsHaptics,
             testTag = "settings_haptics_alerts_switch"
         )
@@ -192,7 +192,7 @@ fun HapticSettingsAccordionBody(
             title = "Card Touch Haptics",
             summary = "Tactile feedback when pressing interactive cards",
             checked = preferences.hapticCardTouchEnabled,
-            icon = Icons.Rounded.TouchApp,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mouse),
             onCheckedChange = onToggleCardTouchHaptics,
             testTag = "settings_haptics_card_touch_switch"
         )

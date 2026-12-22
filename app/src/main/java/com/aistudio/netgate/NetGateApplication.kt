@@ -27,6 +27,10 @@ class NetGateApplication : Application() {
         AppLogCollector.init(this)
         // Restores the small persisted tail of lifecycle events and their counters.
         ServiceEventLog.install(this)
+        com.aistudio.netgate.service.NotificationCenter.install(this)
+        ServiceEventLog.setEventListener { event ->
+            com.aistudio.netgate.service.NotificationCenter.recordServiceEvent(event)
+        }
         // If a self-test was killed mid-run, restore the firewall to its original state.
         // Run off the main thread to avoid blocking Application.onCreate / first frame.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

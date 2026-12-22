@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -12,17 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,7 +62,9 @@ import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,23 +91,48 @@ fun SentReceivedSummaryCard(
             .fillMaxWidth()
             .testTag("sent_received_summary_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Sent vs. Received Traffic",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                val headingPolicy = LocalAnimationPolicy.current
+                val headingProgress = rememberLifecycleMotionProgress(
+                    active = headingPolicy.infiniteAnimationsEnabled,
+                    durationMillis = 2200,
+                    label = "sent_received_heading_icon"
+                ).value
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_swap_horizontal),
+                        contentDescription = null,
+                        iconSize = 22.dp,
+                        primaryColor = MaterialTheme.colorScheme.primary,
+                        secondaryColor = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                translationX = kotlin.math.sin(headingProgress * 2f * Math.PI).toFloat() * 2.dp.toPx()
+                                alpha = 0.82f + 0.18f * kotlin.math.sin(headingProgress * 2f * Math.PI).toFloat()
+                            }
                     )
-                    Text(
-                        text = "$periodLabel • Wi-Fi + Mobile Data",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Sent vs. Received Traffic",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "$periodLabel • Wi-Fi + Mobile Data",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -123,7 +151,7 @@ fun SentReceivedSummaryCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 DirectionMetricTile(
                     title = "Received (Rx)",
@@ -131,7 +159,8 @@ fun SentReceivedSummaryCard(
                     wifiBytes = summary.totalWifiRxBytes,
                     mobileBytes = summary.totalMobileRxBytes,
                     accent = EmeraldPrimary,
-                    icon = Icons.Rounded.ArrowDownward,
+                    isReceived = true,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("total_received_tile")
@@ -142,7 +171,8 @@ fun SentReceivedSummaryCard(
                     wifiBytes = summary.totalWifiTxBytes,
                     mobileBytes = summary.totalMobileTxBytes,
                     accent = WarningAmber,
-                    icon = Icons.Rounded.ArrowUpward,
+                    isReceived = false,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("total_sent_tile")
@@ -209,6 +239,7 @@ private fun DirectionMetricTile(
     wifiBytes: Long,
     mobileBytes: Long,
     accent: Color,
+    isReceived: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier
 ) {
@@ -218,13 +249,41 @@ private fun DirectionMetricTile(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                val tilePolicy = LocalAnimationPolicy.current
+                val tileProgress = rememberLifecycleMotionProgress(
+                    active = tilePolicy.infiniteAnimationsEnabled,
+                    durationMillis = if (totalBytes > 0L) 1800 else 3400,
+                    label = "direction_metric_icon"
+                ).value
+                val hasDirectionData = totalBytes > 0L
+                val directionWave = if (hasDirectionData) {
+                    kotlin.math.sin(tileProgress * 2f * Math.PI).toFloat()
+                } else 0f
+                val directionShift = (if (isReceived) 1f else -1f) * directionWave * 2.2f
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(16.dp)
+                iconSize = 16.dp,
+                    primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            translationY = directionShift
+                        }
+                        .drawWithContent {
+                            if (hasDirectionData) {
+                                // Rx arrow travels down while Tx arrow travels up; each leaves a trailing dot.
+                                val trailY = size.height / 2f - directionShift
+                                drawCircle(
+                                    color = accent.copy(alpha = 0.40f),
+                                    radius = 1.2.dp.toPx(),
+                                    center = Offset(size.width / 2f, trailY)
+                                )
+                            }
+                            drawContent()
+                        }
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
@@ -263,7 +322,19 @@ fun HistoricalTrafficChartCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val textMeasurer = rememberTextMeasurer()
-    var selectedDayIndex by remember(dailyHistory.size) {
+    val historySignature = remember(dailyHistory) {
+        dailyHistory.map { point ->
+            listOf(
+                point.dateEpochDay,
+                point.wifiRxBytes,
+                point.wifiTxBytes,
+                point.mobileRxBytes,
+                point.mobileTxBytes,
+                point.appsCount
+            )
+        }
+    }
+    var selectedDayIndex by remember(historySignature) {
         mutableStateOf(if (dailyHistory.isNotEmpty()) dailyHistory.lastIndex else -1)
     }
 
@@ -288,7 +359,7 @@ fun HistoricalTrafficChartCard(
             .fillMaxWidth()
             .testTag("historical_traffic_chart_card")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -304,10 +375,46 @@ fun HistoricalTrafficChartCard(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
+                            val hasHistory = visiblePoints.isNotEmpty()
+                            val animationPolicy = LocalAnimationPolicy.current
+                            val progress = rememberLifecycleMotionProgress(
+                                active = animationPolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (hasHistory) 2000 else 3400,
+                                label = "historical_traffic_icon"
+                            ).value
+                            val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.62f
+                                if (hasHistory) {
+                                    val barCount = 4
+                                    val barW = size.width / (barCount * 2f + 1f)
+                                    val maxH = size.height * 0.55f
+                                    val baseY = size.height * 0.8f
+                                    for (i in 0 until barCount) {
+                                        val h = maxH * ((i + 1).toFloat() / barCount) * (0.6f + 0.4f * kotlin.math.sin((progress + i * 0.2f) * 2f * kotlin.math.PI).toFloat())
+                                        val x = (i + 1) * barW + i * barW
+                                        drawRect(
+                                            color = WifiAccent.copy(alpha = 0.45f),
+                                            topLeft = Offset(x, baseY - h.coerceAtLeast(2.dp.toPx())),
+                                            size = androidx.compose.ui.geometry.Size(barW, h.coerceAtLeast(2.dp.toPx()))
+                                        )
+                                    }
+                                } else {
+                                    val pulse = 0.25f + 0.15f * kotlin.math.sin(progress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = neutralColor.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.5f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
                                 contentDescription = null,
-                                tint = WifiAccent,
+                iconSize = 19.dp,
+                                primaryColor = WifiAccent, secondaryColor = WifiAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -338,10 +445,11 @@ fun HistoricalTrafficChartCard(
                             .minimumInteractiveComponentSize()
                             .testTag("clear_traffic_history_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                             contentDescription = "Clear Room history",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                     }
                 }
@@ -376,7 +484,7 @@ fun HistoricalTrafficChartCard(
                 // Totals strip across all Room-persisted days
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     HistorySummaryBadge(
                         label = "All ↓ Rx",

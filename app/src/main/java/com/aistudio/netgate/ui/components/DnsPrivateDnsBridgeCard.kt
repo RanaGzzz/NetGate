@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import android.content.Context
 import android.content.Intent
@@ -11,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,13 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -52,6 +51,8 @@ import com.aistudio.netgate.data.model.DnsProviderPreset
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.providerAccent
@@ -86,7 +87,7 @@ internal fun DnsPrivateDnsBridgeCard(
         borderAccent = statusAccent.copy(alpha = 0.45f),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // Header Row: Status of OS Private DNS
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -104,10 +105,41 @@ internal fun DnsPrivateDnsBridgeCard(
                         modifier = Modifier.size(42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isCfActive) Icons.Rounded.CheckCircle else Icons.Rounded.Dns,
+                            val bridgePolicy = LocalAnimationPolicy.current
+                            val bridgeProgress = rememberLifecycleMotionProgress(
+                                active = bridgePolicy.infiniteAnimationsEnabled,
+                                durationMillis = if (isAnyPrivateActive) 1400 else 3200,
+                                label = "dns_private_bridge_icon"
+                            ).value
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val radius = size.minDimension / 2f * 0.72f
+                                if (isAnyPrivateActive) {
+                                    // encrypted tunnel flow
+                                    for (i in 0..2) {
+                                        val t = (bridgeProgress + i * 0.33f) % 1f
+                                        val x = size.width * (0.15f + 0.7f * t)
+                                        drawCircle(
+                                            color = statusAccent.copy(alpha = (1f - t).coerceIn(0.2f, 1f) * 0.8f),
+                                            radius = 2.dp.toPx(),
+                                            center = Offset(x, center.y)
+                                        )
+                                    }
+                                } else {
+                                    val pulse = 0.20f + 0.12f * kotlin.math.sin(bridgeProgress * 2f * kotlin.math.PI).toFloat()
+                                    drawCircle(
+                                        color = statusAccent.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                        radius = radius * 0.6f,
+                                        center = center,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                    )
+                                }
+                            }
+                            IconsaxTwoToneIcon(
+                                imageVector = if (isCfActive) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                                 contentDescription = null,
-                                tint = statusAccent,
+                iconSize = 24.dp,
+                                primaryColor = statusAccent, secondaryColor = statusAccent.copy(alpha = 0.5f),
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -161,7 +193,7 @@ internal fun DnsPrivateDnsBridgeCard(
                     .testTag("copy_and_open_dns_settings_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -206,10 +238,11 @@ internal fun DnsPrivateDnsBridgeCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = if (hostnamesExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    IconsaxTwoToneIcon(
+                        imageVector = if (hostnamesExpanded) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_up) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
                         contentDescription = if (hostnamesExpanded) "Collapse DoT hostnames" else "Expand DoT hostnames",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -217,7 +250,7 @@ internal fun DnsPrivateDnsBridgeCard(
             AnimatedVisibility(visible = hostnamesExpanded) {
                 Column(
                     modifier = Modifier.padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     DnsProviderPreset.entries.forEach { preset ->
                         val selected = selectedPreset == preset
@@ -267,10 +300,11 @@ internal fun DnsPrivateDnsBridgeCard(
                                     onClick = { onCopyPreset(preset.hostname) },
                                     modifier = Modifier.testTag("copy_dns_${preset.name.lowercase()}")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                                         contentDescription = "Copy ${preset.hostname}",
-                                        tint = presetAccent,
+                iconSize = 18.dp,
+                                        primaryColor = presetAccent, secondaryColor = presetAccent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }

@@ -38,6 +38,7 @@ import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.service.BackgroundPowerHelper
 import com.aistudio.netgate.service.NetGateVpnService
+import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.service.NetworkMonitorService
 import com.aistudio.netgate.service.SystemNetworkMonitor
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
@@ -140,7 +141,10 @@ class MainActivity : FragmentActivity() {
 
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
-                ) { _ ->
+                ) { granted ->
+                    if (!granted) {
+                        viewModel.onFirewallNotificationPermissionDenied()
+                    }
                     launchVpnConsentOrStart()
                 }
 
@@ -210,6 +214,7 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(appPreferences.isFirewallEnabled) {
                     if (appPreferences.isFirewallEnabled &&
                         !NetGateVpnService.runtimeState.value.isServiceRunning &&
+                        !VpnGuardManager.runtimeState.value.isConnectedOrConnecting &&
                         VpnService.prepare(this@MainActivity) == null
                     ) {
                         // A request being accepted is not a successful start; the service writes the
@@ -239,6 +244,8 @@ class MainActivity : FragmentActivity() {
                 androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                     // Live throughput is sampled only while this screen can show it.
                     viewModel.setLiveTelemetryVisible(true)
+                    // Refresh permission-derived state after returning from system Settings.
+                    viewModel.refreshWifiDiagnostics()
                     if (appPreferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
                         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                             ContextCompat.checkSelfPermission(
@@ -309,8 +316,6 @@ class MainActivity : FragmentActivity() {
                             }
                         )
                     }
-
-                    GlassToastHost()
 
                     if (showStartupAnimation) {
                         key(startupReplayNonce) {

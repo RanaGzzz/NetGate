@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import com.aistudio.netgate.R
 import androidx.compose.ui.res.stringResource
@@ -6,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,15 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SignalCellularOff
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.TimerOff
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,8 +52,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
@@ -76,7 +74,10 @@ import com.aistudio.netgate.data.model.TimerTargetNetwork
 import com.aistudio.netgate.data.model.formatCountdownTimer
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 
@@ -140,7 +141,7 @@ fun AppDetailBottomSheet(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Android,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_android),
                             contentDescription = "${app.appName} icon",
                             modifier = Modifier.size(28.dp)
                         )
@@ -194,7 +195,7 @@ fun AppDetailBottomSheet(
                 title = "Disable Wi-Fi",
                 subtitle = "Block all Wi-Fi traffic for this app",
                 checked = app.blockWifi,
-                icon = if (app.blockWifi) Icons.Rounded.WifiOff else Icons.Rounded.Wifi,
+                icon = if (app.blockWifi) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
                 iconTint = if (app.blockWifi) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 onCheckedChange = { blocked -> onUpdateRule(blocked, app.blockMobileData) },
                 testTag = "detail_block_wifi_switch"
@@ -206,7 +207,7 @@ fun AppDetailBottomSheet(
                 title = "Disable Mobile Data",
                 subtitle = "Block cellular 4G/5G traffic for this app",
                 checked = app.blockMobileData,
-                icon = if (app.blockMobileData) Icons.Rounded.SignalCellularOff else Icons.Rounded.SignalCellularAlt,
+                icon = if (app.blockMobileData) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile),
                 iconTint = if (app.blockMobileData) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 onCheckedChange = { blocked -> onUpdateRule(app.blockWifi, blocked) },
                 testTag = "detail_block_data_switch"
@@ -238,7 +239,7 @@ fun AppDetailBottomSheet(
                     .testTag("open_system_app_info_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_export),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -268,7 +269,7 @@ private fun AutoDisableTimerCard(
             .fillMaxWidth()
             .testTag("app_timer_card")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
@@ -276,10 +277,47 @@ private fun AutoDisableTimerCard(
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
+                        val hasActiveTimer = activeTimer != null
+                        val animationPolicy = LocalAnimationPolicy.current
+                        val progress = rememberLifecycleMotionProgress(
+                            active = animationPolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (hasActiveTimer) 1000 else 3000,
+                            label = "auto_disable_timer_icon"
+                        ).value
+                        val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val radius = size.minDimension / 2f * 0.62f
+                            if (hasActiveTimer) {
+                                // countdown arc
+                                val remaining = if (activeTimer!!.durationMillis > 0L) {
+                                    (activeTimer.remainingMillis(nowMillis).toFloat() / activeTimer.durationMillis.toFloat()).coerceIn(0f, 1f)
+                                } else 0f
+                                val sweep = 360f * remaining
+                                drawArc(
+                                    color = WarningAmber.copy(alpha = 0.8f),
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                )
+                            } else {
+                                val pulse = 0.25f + 0.15f * kotlin.math.sin(progress * 2f * kotlin.math.PI).toFloat()
+                                drawCircle(
+                                    color = neutralColor.copy(alpha = pulse.coerceIn(0f, 1f)),
+                                    radius = radius * 0.5f,
+                                    center = center,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                                )
+                            }
+                        }
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                iconSize = 18.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -320,7 +358,7 @@ private fun AutoDisableTimerCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -361,7 +399,7 @@ private fun AutoDisableTimerCard(
                         .testTag("cancel_app_timer_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.TimerOff,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -428,7 +466,7 @@ private fun AutoDisableTimerCard(
                             .testTag("timer_decrease_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Remove,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                             contentDescription = "Decrease countdown minutes"
                         )
                     }
@@ -450,7 +488,7 @@ private fun AutoDisableTimerCard(
                             .testTag("timer_increase_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_add),
                             contentDescription = "Increase countdown minutes"
                         )
                     }
@@ -467,7 +505,7 @@ private fun AutoDisableTimerCard(
                         .testTag("start_app_timer_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Timer,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -504,11 +542,27 @@ private fun RuleToggleCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(
+                val ruleTogglePolicy = LocalAnimationPolicy.current
+                val ruleToggleProgress = rememberLifecycleMotionProgress(
+                    active = ruleTogglePolicy.infiniteAnimationsEnabled,
+                    durationMillis = if (checked) 1800 else 3000,
+                    label = "rule_toggle_icon"
+                ).value
+                IconsaxTwoToneIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp)
+                iconSize = 22.dp,
+                    primaryColor = iconTint, secondaryColor = iconTint.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .size(22.dp)
+                        .drawWithContent {
+                            val pulseAlpha = if (checked) 0.25f + 0.15f * kotlin.math.sin(ruleToggleProgress * 2f * kotlin.math.PI).toFloat() else 0.12f
+                            drawCircle(
+                                color = iconTint.copy(alpha = pulseAlpha.coerceIn(0f, 1f)),
+                                radius = size.minDimension * 0.9f
+                            )
+                            drawContent()
+                        }
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
@@ -524,9 +578,10 @@ private fun RuleToggleCard(
                     )
                 }
             }
-            Switch(
+            NetGateSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                compact = true,
                 modifier = Modifier.testTag(testTag)
             )
         }
@@ -542,8 +597,8 @@ private fun AppUsageSummaryCard(usage: AppUsageBreakdownItem) {
             .testTag("app_detail_usage_card")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = "Measured data usage",

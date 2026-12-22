@@ -65,6 +65,8 @@ class LocalFilteringProxyServer(
     private val upstreamProxyProvider: () -> Pair<String, Int>? = { null },
     private val dpiBypassConfigProvider: () -> DpiBypassConfig = { DpiBypassConfig() },
     private val onDpiBypassApplied: (host: String, strategy: DpiStrategy) -> Unit = { _, _ -> },
+    /** Passive DPI write telemetry. Null means this proxy instance does not record. */
+    private val dpiTelemetry: DpiTelemetrySink? = null,
     private val onRequestLogged: (host: String, decision: ProxyFilterDecision) -> Unit,
     private val onClientTraffic: (
         clientIp: String,
@@ -297,6 +299,7 @@ class LocalFilteringProxyServer(
         val connectHost = resolveTargetHost(host).ifBlank { host }
         val upstreamProxy = upstreamProxyProvider()
         val dpiConfig = dpiBypassConfigProvider()
+        val telemetry = if (dpiConfig.mode == DpiBypassMode.OFF) null else dpiTelemetry
 
         // Destination policy: a proxy client on the hotspot must not be able to reach this phone's
         // loopback services (including this proxy, which would recurse), link-local peers or LAN
@@ -393,7 +396,8 @@ class LocalFilteringProxyServer(
                             strategy = activeStrategy,
                             chunkSize = dpiConfig.chunkSize,
                             fragmentDelayMs = dpiConfig.fragmentDelayMs,
-                            hello = hello
+                            hello = hello,
+                            telemetry = telemetry
                         )
 
                         if (firstResp != null) {
@@ -432,7 +436,8 @@ class LocalFilteringProxyServer(
                                         strategy = escalated,
                                         chunkSize = dpiConfig.chunkSize,
                                         fragmentDelayMs = dpiConfig.fragmentDelayMs,
-                                        hello = hello
+                                        hello = hello,
+                                        telemetry = telemetry
                                     )
                                     if (escalatedResp != null) {
                                         clientOut.write(escalatedResp)
@@ -477,7 +482,8 @@ class LocalFilteringProxyServer(
                             strategy = activeStrategy,
                             chunkSize = dpiConfig.chunkSize,
                             fragmentDelayMs = dpiConfig.fragmentDelayMs,
-                            hello = hello
+                            hello = hello,
+                            telemetry = telemetry
                         )
                         if (activeStrategy != DpiStrategy.DIRECT) {
                             DpiBypassEngine.recordSuccess(activeHost, activeStrategy)
@@ -565,7 +571,8 @@ class LocalFilteringProxyServer(
         strategy: DpiStrategy,
         chunkSize: Int,
         fragmentDelayMs: Int,
-        hello: TlsClientHelloInfo? = null
+        hello: TlsClientHelloInfo? = null,
+        telemetry: DpiTelemetrySink? = null
     ): ByteArray? {
         return runCatching {
             DpiBypassEngine.writeTlsClientHello(
@@ -575,7 +582,8 @@ class LocalFilteringProxyServer(
                 strategy = strategy,
                 chunkSize = chunkSize,
                 fragmentDelayMs = fragmentDelayMs,
-                hello = hello
+                hello = hello,
+                telemetry = telemetry
             )
             upstream.soTimeout = 1_600
             val serverProbe = ByteArray(4096)
@@ -831,6 +839,7 @@ class LocalFilteringProxyServer(
 
         val connectHost = resolveTargetHost(host).ifBlank { host }
         val dpiConfig = dpiBypassConfigProvider()
+        val telemetry = if (dpiConfig.mode == DpiBypassMode.OFF) null else dpiTelemetry
         val strategy = DpiBypassEngine.resolveStrategy(host, dpiConfig)
         val upstream = openUpstreamConnectSocket(
             connectHost = connectHost,
@@ -870,7 +879,8 @@ class LocalFilteringProxyServer(
                 headerBytes = headerOutBytes,
                 strategy = strategy,
                 chunkSize = dpiConfig.chunkSize,
-                fragmentDelayMs = dpiConfig.fragmentDelayMs
+                fragmentDelayMs = dpiConfig.fragmentDelayMs,
+                telemetry = telemetry
             )
             if (strategy != DpiStrategy.DIRECT) {
                 DpiBypassEngine.recordSuccess(host, strategy)

@@ -59,4 +59,18 @@ class SystemPerfModernKitTest {
         composeRule.onNodeWithText("CPU step").assertIsDisplayed()
         composeRule.onNodeWithText("4200 mV").assertIsDisplayed()
     }
+
+    @Test
+    fun `perf area chart renders in reduced motion`() {
+        composeRule.setContent {
+            NetGateTheme(blurAnimationEnabled = false) {
+                PerfAreaChart(
+                    series = listOf(
+                        PerfSeries("CPU step", Color.Green, listOf(1f, 4f, 2f, 6f, 3f), min = 0f, filled = true)
+                    )
+                )
+            }
+        }
+        composeRule.onNodeWithText("CPU step").assertIsDisplayed()
+    }
 }

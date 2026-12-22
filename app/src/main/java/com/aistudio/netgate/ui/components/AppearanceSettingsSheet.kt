@@ -1,4 +1,7 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 
 import com.aistudio.netgate.R
 import android.os.Build
@@ -21,22 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -67,13 +57,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.runtime.LaunchedEffect
 import com.aistudio.netgate.data.model.AppIconStyle
 import com.aistudio.netgate.data.model.BlurEngineStyle
@@ -84,9 +76,11 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.NetGateSwitch
 import com.aistudio.netgate.ui.theme.isSystemRemoveAnimationsEnabled
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.visualPerformanceRecommendationReason
 import kotlin.math.roundToInt
 
 /**
@@ -134,12 +128,12 @@ fun AppearanceSettingsAccordionBody(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 10.dp)
             .testTag("appearance_settings_view"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         val themeModeIcon = when (preferences.themeMode) {
-            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-            ThemeMode.DARK -> Icons.Rounded.DarkMode
+            ThemeMode.SYSTEM -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_autobrightness)
+            ThemeMode.LIGHT -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sun)
+            ThemeMode.DARK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_moon)
         }
         val themeModeSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             "Mode: ${preferences.themeMode.label} • Dynamic ${if (preferences.useDynamicColor) "On" else "Off"}"
@@ -162,9 +156,9 @@ fun AppearanceSettingsAccordionBody(
                 GlassTabs(
                     items = themeModes.map { mode ->
                         val icon = when (mode) {
-                            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                            ThemeMode.DARK -> Icons.Rounded.DarkMode
+                            ThemeMode.SYSTEM -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_autobrightness)
+                            ThemeMode.LIGHT -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_sun)
+                            ThemeMode.DARK -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_moon)
                         }
                         GlassTabItem(
                             label = mode.label,
@@ -175,7 +169,7 @@ fun AppearanceSettingsAccordionBody(
                     },
                     selectedIndex = themeModes.indexOf(preferences.themeMode).coerceAtLeast(0),
                     onSelect = { index -> onThemeModeChange(themeModes[index]) },
-                    variant = GlassTabVariant.TOP_SEGMENTED,
+                    variant = GlassTabVariant.CHIP,
                     forceEqualWidth = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -188,7 +182,7 @@ fun AppearanceSettingsAccordionBody(
                         title = "Material You Dynamic Color",
                         summary = "Match your device wallpaper palette",
                         checked = preferences.useDynamicColor,
-                        icon = Icons.Rounded.Palette,
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_color_swatch),
                         onCheckedChange = onToggleDynamicColor,
                         testTag = "settings_material_you_switch"
                     )
@@ -199,7 +193,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Theme Style & Motion",
             summary = preferences.themeStyle.subtitle,
-            icon = Icons.Rounded.Layers,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_layer),
             statusLabel = preferences.themeStyle.badgeLabel,
             statusModifier = Modifier.testTag("theme_style_preview_pill"),
             expanded = themeStyleExpanded,
@@ -211,14 +205,14 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 GlassGroupTrack(modifier = Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         NetGateThemeStyle.entries.chunked(2).forEach { rowStyles ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 rowStyles.forEach { style ->
                                     GlassChipPill(
@@ -245,7 +239,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Blur Engine Effect",
             summary = preferences.blurEngineStyle.subtitle,
-            icon = Icons.Rounded.BlurOn,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_blur),
             statusLabel = preferences.blurEngineStyle.title,
             statusModifier = Modifier.testTag("blur_engine_preview_pill"),
             expanded = blurSectionExpanded,
@@ -258,14 +252,14 @@ fun AppearanceSettingsAccordionBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     GlassGroupTrack(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             SelectableGlassStyles.chunked(2).forEach { rowStyles ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     rowStyles.forEach { style ->
                                         GlassChipPill(
@@ -386,7 +380,7 @@ fun AppearanceSettingsAccordionBody(
                     title = "Ambient Motion & Depth Blur",
                     summary = "Spring backdrop drift & modal blur depth",
                     checked = preferences.isBlurAnimationEnabled,
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star),
                     onCheckedChange = onToggleBlurAnimation,
                     testTag = "settings_blur_animation_switch"
                 )
@@ -398,12 +392,9 @@ fun AppearanceSettingsAccordionBody(
         val savedPriority = preferences.visualPerformancePriority
         val computedRuntimePriority = resolveEffectivePerformancePriority(
             savedPriority = savedPriority,
-            lowPowerMode = preferences.lowPowerMode,
             reduceTransparency = reduceTransparency
         )
         val runtimeOverrideReason = when {
-            preferences.lowPowerMode && savedPriority != VisualPerformancePriority.BATTERY_EFFICIENCY ->
-                "Low Power Mode is temporarily stepping graphics down to ${computedRuntimePriority.title}. Your saved preference is preserved."
             reduceTransparency && savedPriority != VisualPerformancePriority.BATTERY_EFFICIENCY ->
                 "System Reduce Transparency / High Contrast is stepping transparency down to ${computedRuntimePriority.title}."
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S && savedPriority == VisualPerformancePriority.VISUAL_QUALITY ->
@@ -412,11 +403,16 @@ fun AppearanceSettingsAccordionBody(
                 "Active runtime priority: ${effectivePriority.title} (saved preference: ${savedPriority.title})."
             else -> null
         }
+        val autoRecommendationReason = if (savedPriority == VisualPerformancePriority.AUTO) {
+            "Auto recommends ${effectivePriority.title} for this device: ${visualPerformanceRecommendationReason(LocalContext.current)}"
+        } else {
+            null
+        }
 
         SettingsAccordionCard(
             title = "Visual Performance Priority",
             summary = savedPriority.subtitle,
-            icon = Icons.Rounded.Speed,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
             statusLabel = savedPriority.badgeLabel,
             statusModifier = Modifier.testTag("performance_priority_preview_pill"),
             expanded = perfPriorityExpanded,
@@ -428,7 +424,7 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val selectionHaptics = LocalNetGateHaptics.current
                 VisualPerformancePriority.entries.forEach { priority ->
@@ -463,7 +459,7 @@ fun AppearanceSettingsAccordionBody(
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
                                 Text(
                                     text = priority.title,
@@ -522,13 +518,34 @@ fun AppearanceSettingsAccordionBody(
                         )
                     }
                 }
+
+                if (autoRecommendationReason != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("performance_priority_auto_recommendation")
+                    ) {
+                        Text(
+                            text = autoRecommendationReason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         }
 
         SettingsAccordionCard(
             title = "Background Animation",
             summary = "Live backdrop rendered behind every screen",
-            icon = Icons.Rounded.Wallpaper,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_gallery),
             statusLabel = preferences.backgroundAnimation.title,
             expanded = backgroundAnimExpanded,
             onToggleExpand = { backgroundAnimExpanded = !backgroundAnimExpanded },
@@ -539,7 +556,7 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Active preset: ${preferences.backgroundAnimation.title}. Preview and switch live shaders behind all screens.",
@@ -549,14 +566,14 @@ fun AppearanceSettingsAccordionBody(
                 FilledTonalButton(
                     onClick = onOpenBackgroundAnimation,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("settings_open_background_animation")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Wallpaper,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_gallery),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -574,7 +591,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "App Icon",
             summary = "Adaptive launcher icon style",
-            icon = Icons.Rounded.Shield,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
             statusLabel = preferences.appIconStyle.title,
             expanded = appIconExpanded,
             onToggleExpand = { appIconExpanded = !appIconExpanded },
@@ -585,7 +602,7 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val selectionHaptics = LocalNetGateHaptics.current
                 AppIconStyle.entries.forEach { style ->
@@ -628,7 +645,7 @@ fun AppearanceSettingsAccordionBody(
         SettingsAccordionCard(
             title = "Accessibility",
             summary = if (preferences.isBlurAnimationEnabled) "Motion enabled" else "Reduced motion",
-            icon = Icons.Rounded.Accessibility,
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_people),
             statusLabel = if (preferences.isBlurAnimationEnabled) "On" else "Reduced",
             expanded = accessibilityExpanded,
             onToggleExpand = { accessibilityExpanded = !accessibilityExpanded },
@@ -639,13 +656,13 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CompactSwitchRow(
                     title = "Reduce Motion",
                     summary = "Limits nonessential animations and transitions",
                     checked = !preferences.isBlurAnimationEnabled,
-                    icon = Icons.Rounded.Accessibility,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_people),
                     onCheckedChange = { enabled -> onToggleBlurAnimation(!enabled) },
                     testTag = "settings_reduce_motion_switch"
                 )
@@ -665,9 +682,9 @@ fun AppearanceSettingsAccordionBody(
 
         SettingsAccordionCard(
             title = "Bottom Navigation Bar",
-            summary = "Visible count, tab visibility & drag order",
-            icon = Icons.Rounded.Navigation,
-            statusLabel = "${navConfig.visibleCount} icons • ${navConfig.activeOrderedTabs.size}/${BottomNavTabId.entries.size}",
+            summary = "Style layout, vertical rail, blur & tab order",
+            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_map),
+            statusLabel = "${navConfig.navStyle.title} • ${navConfig.activeOrderedTabs.size}/${BottomNavTabId.entries.size}",
             expanded = bottomNavExpanded,
             onToggleExpand = { bottomNavExpanded = !bottomNavExpanded },
             modifier = Modifier.testTag("settings_bottom_nav_card"),
@@ -677,10 +694,217 @@ fun AppearanceSettingsAccordionBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Section: Navigation Bar Style
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("nav_style_picker_section")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Navigation Style",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = navConfig.navStyle.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("nav_style_active_label")
+                        )
+                    }
+
+                    val horizontalStyles = listOf(
+                        BottomNavStyle.FLOATING_PILL,
+                        BottomNavStyle.EDGE_DOCK,
+                        BottomNavStyle.EXPANDING_GLOW,
+                        BottomNavStyle.SPLIT_ACTION
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        horizontalStyles.chunked(2).forEach { rowStyles ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowStyles.forEach { style ->
+                                    NavStylePickerCard(
+                                        style = style,
+                                        selected = navConfig.navStyle == style,
+                                        railSide = navConfig.railSide,
+                                        onClick = {
+                                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                                            BottomNavConfigManager.setNavStyle(context, style)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        NavStylePickerCard(
+                            style = BottomNavStyle.VERTICAL_RAIL,
+                            selected = navConfig.navStyle == BottomNavStyle.VERTICAL_RAIL,
+                            railSide = navConfig.railSide,
+                            wideLayout = true,
+                            onClick = {
+                                haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                                BottomNavConfigManager.setNavStyle(context, BottomNavStyle.VERTICAL_RAIL)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Section: Vertical Rail customization (when Vertical Rail is active)
+                AnimatedVisibility(visible = navConfig.navStyle == BottomNavStyle.VERTICAL_RAIL) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f))
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("nav_vertical_rail_options"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Vertical Rail Options",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Screen Edge",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VerticalRailSide.entries.forEach { side ->
+                                    GlassChipPill(
+                                        item = GlassTabItem(
+                                            label = side.label,
+                                            testTag = "nav_rail_side_${side.name.lowercase()}"
+                                        ),
+                                        selected = navConfig.railSide == side,
+                                        onClick = {
+                                            haptics.perform(NetGateHapticCue.CHIP_SELECT)
+                                            BottomNavConfigManager.setRailSide(context, side)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Show Tab Labels",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Display short labels under rail icons",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            NetGateSwitch(
+                                checked = navConfig.railShowLabels,
+                                onCheckedChange = { checked ->
+                                    haptics.performToggle(checked)
+                                    BottomNavConfigManager.setRailShowLabels(context, checked)
+                                },
+                                compact = true,
+                                modifier = Modifier.testTag("nav_rail_show_labels_switch")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-Hide Rail",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Keeps cards full-width; tucks into a glowing edge handle on scroll",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            NetGateSwitch(
+                                checked = navConfig.railAutoHide,
+                                onCheckedChange = { checked ->
+                                    haptics.performToggle(checked)
+                                    BottomNavConfigManager.setRailAutoHide(context, checked)
+                                },
+                                compact = true,
+                                modifier = Modifier.testTag("nav_rail_auto_hide_switch")
+                            )
+                        }
+
+                        if (!navConfig.railAutoHide) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Collapse Side Rail",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Shrinks pinned rail to a compact icon handle",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                NetGateSwitch(
+                                    checked = navConfig.railCollapsed,
+                                    onCheckedChange = { checked ->
+                                        haptics.performToggle(checked)
+                                        BottomNavConfigManager.setRailCollapsed(context, checked)
+                                    },
+                                    compact = true,
+                                    modifier = Modifier.testTag("nav_rail_collapsed_switch")
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Section: Icons shown at once
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     val maxVisibleCount = BottomNavTabId.entries.size
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -726,7 +950,7 @@ fun AppearanceSettingsAccordionBody(
                 }
 
                 // Section: Bottom Navigation Bar Blur Effect
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val activeNavBlurLabel = navConfig.blurStyleOverride?.title
                         ?: "Match App (${preferences.blurEngineStyle.title})"
                     Row(
@@ -747,11 +971,11 @@ fun AppearanceSettingsAccordionBody(
                         )
                     }
                     val blurChoices: List<BlurEngineStyle?> = listOf(null) + SelectableGlassStyles
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         blurChoices.chunked(2).forEach { rowChoices ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 rowChoices.forEach { style ->
                                     val label = style?.title ?: "Match App"
@@ -776,7 +1000,7 @@ fun AppearanceSettingsAccordionBody(
                 }
 
                 // Section: Visible Tabs & Ordering (drag to reorder)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -871,16 +1095,22 @@ fun AppearanceSettingsAccordionBody(
                                     Row(
                                         modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(
+                                        IconsaxTwoToneIcon(
                                             imageVector = tabId.resolveIcon(),
                                             contentDescription = null,
-                                            tint = if (isVisible) {
+                iconSize = 18.dp,
+                                            primaryColor = if (isVisible) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                             },
+                                            secondaryColor = (if (isVisible) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            }).copy(alpha = 0.5f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
@@ -900,7 +1130,7 @@ fun AppearanceSettingsAccordionBody(
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
@@ -963,19 +1193,25 @@ fun AppearanceSettingsAccordionBody(
                                                 }
                                                 .testTag("nav_drag_handle_${tabId.name.lowercase()}")
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragHandle,
+                                            IconsaxTwoToneIcon(
+                                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_more),
                                                 contentDescription = "Drag to reorder ${tabId.title}",
-                                                tint = if (isDragging) {
+                iconSize = 20.dp,
+                                                primaryColor = if (isDragging) {
                                                     MaterialTheme.colorScheme.primary
                                                 } else {
                                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                                                 },
+                                                secondaryColor = (if (isDragging) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                                }).copy(alpha = 0.5f),
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
 
-                                        Switch(
+                                        NetGateSwitch(
                                             checked = isVisible,
                                             onCheckedChange = {
                                                 val changed = BottomNavConfigManager.toggleTabVisibility(context, tabId)
@@ -985,13 +1221,13 @@ fun AppearanceSettingsAccordionBody(
                                                     haptics.perform(NetGateHapticCue.WARNING_REJECT)
                                                 }
                                                 if (!changed && isVisible) {
-                                                    Toast.makeText(
-                                                        context,
+                                                    com.aistudio.netgate.service.NotificationCenter.recordMessage(
                                                         "At least one navigation tab must stay visible.",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
+                                                        context
+                                                    )
                                                 }
                                             },
+                                            compact = true,
                                             modifier = Modifier.testTag("nav_toggle_${tabId.name.lowercase()}")
                                         )
                                     }
@@ -1005,14 +1241,14 @@ fun AppearanceSettingsAccordionBody(
                 FilledTonalButton(
                     onClick = { BottomNavConfigManager.resetToDefaults(context) },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
                         .testTag("nav_reset_defaults_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1043,10 +1279,11 @@ private fun AppIconTilePreview(style: AppIconStyle) {
             .background(bgColor)
     ) {
         when (style) {
-            AppIconStyle.EMERALD -> Icon(
-                imageVector = Icons.Rounded.VerifiedUser,
+            AppIconStyle.EMERALD -> IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_verify),
                 contentDescription = style.title,
-                tint = Color(0xFFD9E533),
+                iconSize = 21.dp,
+                primaryColor = Color(0xFFD9E533), secondaryColor = Color(0xFFD9E533).copy(alpha = 0.5f),
                 modifier = Modifier.size(21.dp)
             )
             AppIconStyle.NEON -> Image(
@@ -1055,7 +1292,7 @@ private fun AppIconTilePreview(style: AppIconStyle) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(26.dp)
-                    .padding(1.dp)
+                    .padding(0.dp)
             )
             AppIconStyle.VIOLET -> Image(
                 painter = painterResource(id = R.drawable.ic_launcher_tunnel_img),
@@ -1063,7 +1300,7 @@ private fun AppIconTilePreview(style: AppIconStyle) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(26.dp)
-                    .padding(1.dp)
+                    .padding(0.dp)
             )
             AppIconStyle.AMBER -> Image(
                 painter = painterResource(id = R.drawable.ic_launcher_bastion_img),
@@ -1071,7 +1308,7 @@ private fun AppIconTilePreview(style: AppIconStyle) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(26.dp)
-                    .padding(1.dp)
+                    .padding(0.dp)
             )
         }
     }
@@ -1082,4 +1319,290 @@ private fun iconPreviewColor(style: AppIconStyle): Color = when (style) {
     AppIconStyle.NEON -> Color(0xFF22D3EE)
     AppIconStyle.VIOLET -> Color(0xFF60A5FA)
     AppIconStyle.AMBER -> Color(0xFF34D399)
+}
+
+@Composable
+private fun NavStylePickerCard(
+    style: BottomNavStyle,
+    selected: Boolean,
+    railSide: VerticalRailSide,
+    wideLayout: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    val bgColor = if (selected) {
+        scheme.primary.copy(alpha = 0.14f)
+    } else {
+        scheme.surfaceContainerHigh.copy(alpha = 0.50f)
+    }
+    val borderColor = if (selected) {
+        scheme.primary.copy(alpha = 0.72f)
+    } else {
+        scheme.outlineVariant.copy(alpha = 0.45f)
+    }
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = shape
+            )
+            .semantics { this.selected = selected }
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(10.dp)
+            .testTag("nav_style_${style.name.lowercase()}")
+    ) {
+        if (wideLayout) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NavStyleMiniWireframe(
+                    style = style,
+                    railSide = railSide,
+                    selected = selected,
+                    modifier = Modifier
+                        .width(92.dp)
+                        .height(50.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = style.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) scheme.primary else scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.primary)
+                            )
+                        }
+                    }
+                    Text(
+                        text = style.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                NavStyleMiniWireframe(
+                    style = style,
+                    railSide = railSide,
+                    selected = selected,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = style.title,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (selected) scheme.primary else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(scheme.primary)
+                        )
+                    }
+                }
+                Text(
+                    text = style.subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavStyleMiniWireframe(
+    style: BottomNavStyle,
+    railSide: VerticalRailSide,
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = scheme.primary
+    val secondary = scheme.secondary
+    val muted = scheme.onSurfaceVariant.copy(alpha = 0.35f)
+    val frameBg = scheme.surface.copy(alpha = 0.72f)
+    val glassBg = if (selected) accent.copy(alpha = 0.16f) else scheme.surfaceVariant.copy(alpha = 0.55f)
+    val frameBorder = if (selected) accent.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.35f)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(frameBg)
+            .border(1.dp, frameBorder, RoundedCornerShape(10.dp))
+            .padding(4.dp)
+    ) {
+        when (style) {
+            BottomNavStyle.FLOATING_PILL -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(CircleShape)
+                        .background(glassBg)
+                        .border(0.8.dp, accent.copy(alpha = 0.35f), CircleShape)
+                        .padding(horizontal = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(width = 14.dp, height = 8.dp).clip(CircleShape).background(accent.copy(alpha = 0.85f)))
+                        repeat(3) {
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(muted))
+                        }
+                    }
+                }
+            }
+            BottomNavStyle.EDGE_DOCK -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(15.dp)
+                        .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                        .background(glassBg)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 8.dp)
+                            .size(width = 16.dp, height = 2.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                        repeat(3) {
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(muted))
+                        }
+                    }
+                }
+            }
+            BottomNavStyle.EXPANDING_GLOW -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(CircleShape)
+                        .background(glassBg)
+                        .padding(horizontal = 5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 24.dp, height = 9.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.85f))
+                        )
+                        repeat(3) {
+                            Box(Modifier.size(4.5.dp).clip(CircleShape).background(muted))
+                        }
+                    }
+                }
+            }
+            BottomNavStyle.SPLIT_ACTION -> {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(14.dp)
+                            .clip(CircleShape)
+                            .background(glassBg)
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(width = 10.dp, height = 6.dp).clip(CircleShape).background(accent))
+                        repeat(2) {
+                            Box(Modifier.size(4.5.dp).clip(CircleShape).background(muted))
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(secondary.copy(alpha = 0.78f))
+                    )
+                }
+            }
+            BottomNavStyle.VERTICAL_RAIL -> {
+                val railAlign = if (railSide == VerticalRailSide.LEFT) {
+                    Alignment.CenterStart
+                } else {
+                    Alignment.CenterEnd
+                }
+                Column(
+                    modifier = Modifier
+                        .align(railAlign)
+                        .width(14.dp)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(glassBg)
+                        .border(0.8.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                    repeat(3) {
+                        Box(Modifier.size(4.dp).clip(CircleShape).background(muted))
+                    }
+                }
+            }
+        }
+    }
 }

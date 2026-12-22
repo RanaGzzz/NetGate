@@ -865,7 +865,7 @@ fun Modifier.nativeBackdropBlur(
     // using this composition's LocalGraphicsContext.current and pass it to ensureBucket, restoring
     // the previous fallback contract. The fallback layer is owned by this modifier and released on
     // disposal; it is never added to the holder's ownedBuckets, so there is no double release.
-    val fallbackLayer = if (holder?.graphicsContext == null) {
+    val fallbackLayer = if (holder.graphicsContext == null) {
         remember(holder, includeContent) { graphicsContext.createGraphicsLayer() }
     } else {
         null

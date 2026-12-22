@@ -25,7 +25,9 @@ import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.components.AppearanceSettingsAccordionBody
 import com.aistudio.netgate.ui.theme.GlassBlurStyle
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.NetGateTheme
+import com.aistudio.netgate.ui.theme.assessDeviceVisualPerformancePriority
 import com.aistudio.netgate.ui.theme.resolveEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.theme.wcagContrastRatio
@@ -96,9 +98,34 @@ class VisualExperienceUpgradeTest {
         // Normal modern device
         assertEquals(
             VisualPerformancePriority.VISUAL_QUALITY,
+                            resolveEffectivePerformancePriority(
+                savedPriority = VisualPerformancePriority.VISUAL_QUALITY,
+                reduceTransparency = false,
+                blurSupported = true
+            )
+        )
+        assertEquals(
+            VisualPerformancePriority.BALANCED,
+                            resolveEffectivePerformancePriority(
+                savedPriority = VisualPerformancePriority.BALANCED,
+                reduceTransparency = false,
+                blurSupported = true
+            )
+        )
+        assertEquals(
+            VisualPerformancePriority.BATTERY_EFFICIENCY,
+                            resolveEffectivePerformancePriority(
+                savedPriority = VisualPerformancePriority.BATTERY_EFFICIENCY,
+                reduceTransparency = false,
+                blurSupported = true
+            )
+        )
+
+        // Low Power Mode no longer forces visual priority (telemetry only)
+        assertEquals(
+            VisualPerformancePriority.VISUAL_QUALITY,
             resolveEffectivePerformancePriority(
                 savedPriority = VisualPerformancePriority.VISUAL_QUALITY,
-                lowPowerMode = false,
                 reduceTransparency = false,
                 blurSupported = true
             )
@@ -107,36 +134,6 @@ class VisualExperienceUpgradeTest {
             VisualPerformancePriority.BALANCED,
             resolveEffectivePerformancePriority(
                 savedPriority = VisualPerformancePriority.BALANCED,
-                lowPowerMode = false,
-                reduceTransparency = false,
-                blurSupported = true
-            )
-        )
-        assertEquals(
-            VisualPerformancePriority.BATTERY_EFFICIENCY,
-            resolveEffectivePerformancePriority(
-                savedPriority = VisualPerformancePriority.BATTERY_EFFICIENCY,
-                lowPowerMode = false,
-                reduceTransparency = false,
-                blurSupported = true
-            )
-        )
-
-        // Low Power Mode step-down
-        assertEquals(
-            VisualPerformancePriority.BATTERY_EFFICIENCY,
-            resolveEffectivePerformancePriority(
-                savedPriority = VisualPerformancePriority.VISUAL_QUALITY,
-                lowPowerMode = true,
-                reduceTransparency = false,
-                blurSupported = true
-            )
-        )
-        assertEquals(
-            VisualPerformancePriority.BATTERY_EFFICIENCY,
-            resolveEffectivePerformancePriority(
-                savedPriority = VisualPerformancePriority.BALANCED,
-                lowPowerMode = true,
                 reduceTransparency = false,
                 blurSupported = true
             )
@@ -145,9 +142,8 @@ class VisualExperienceUpgradeTest {
         // Reduce transparency step-down
         assertEquals(
             VisualPerformancePriority.BATTERY_EFFICIENCY,
-            resolveEffectivePerformancePriority(
+                            resolveEffectivePerformancePriority(
                 savedPriority = VisualPerformancePriority.VISUAL_QUALITY,
-                lowPowerMode = false,
                 reduceTransparency = true,
                 blurSupported = true
             )
@@ -156,9 +152,8 @@ class VisualExperienceUpgradeTest {
         // Pre-Android S (no RenderEffect) steps VISUAL_QUALITY down to BALANCED
         assertEquals(
             VisualPerformancePriority.BALANCED,
-            resolveEffectivePerformancePriority(
+                            resolveEffectivePerformancePriority(
                 savedPriority = VisualPerformancePriority.VISUAL_QUALITY,
-                lowPowerMode = false,
                 reduceTransparency = false,
                 blurSupported = false
             )
@@ -166,18 +161,16 @@ class VisualExperienceUpgradeTest {
         // Pre-Android S keeps BALANCED and BATTERY_EFFICIENCY intact
         assertEquals(
             VisualPerformancePriority.BALANCED,
-            resolveEffectivePerformancePriority(
+                            resolveEffectivePerformancePriority(
                 savedPriority = VisualPerformancePriority.BALANCED,
-                lowPowerMode = false,
                 reduceTransparency = false,
                 blurSupported = false
             )
         )
         assertEquals(
             VisualPerformancePriority.BATTERY_EFFICIENCY,
-            resolveEffectivePerformancePriority(
+                            resolveEffectivePerformancePriority(
                 savedPriority = VisualPerformancePriority.BATTERY_EFFICIENCY,
-                lowPowerMode = false,
                 reduceTransparency = false,
                 blurSupported = false
             )
@@ -303,5 +296,66 @@ class VisualExperienceUpgradeTest {
         composeRule.onNodeWithTag("performance_priority_balanced").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(VisualPerformancePriority.BALANCED, selectedPriority)
+    }
+
+    @Test
+    fun `toggling Low Power Mode does not change effective visual performance priority`() {
+        var savedPriority by mutableStateOf(VisualPerformancePriority.BALANCED)
+        var lowPower by mutableStateOf(false)
+        var captured: VisualPerformancePriority? = null
+        composeRule.setContent {
+            NetGateTheme(
+                visualPerformancePriority = savedPriority,
+                lowPowerMode = lowPower,
+                dynamicColor = false
+            ) {
+                captured = LocalEffectivePerformancePriority.current
+                Box(modifier = Modifier.fillMaxSize())
+            }
+        }
+
+        VisualPerformancePriority.entries.forEach { saved ->
+            savedPriority = saved
+            lowPower = false
+            composeRule.waitForIdle()
+            val withoutLowPower = captured
+
+            lowPower = true
+            composeRule.waitForIdle()
+            val withLowPower = captured
+
+            if (saved != VisualPerformancePriority.AUTO) {
+                assertEquals(saved, withoutLowPower)
+            }
+            assertEquals(
+                "effective priority changed when Low Power Mode toggled for saved=$saved",
+                withoutLowPower,
+                withLowPower
+            )
+        }
+    }
+
+    @Test
+    fun `Auto selects device recommended profile and ignores Low Power Mode`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val recommended = assessDeviceVisualPerformancePriority(context)
+        var lowPower by mutableStateOf(false)
+        var captured: VisualPerformancePriority? = null
+        composeRule.setContent {
+            NetGateTheme(
+                visualPerformancePriority = VisualPerformancePriority.AUTO,
+                lowPowerMode = lowPower,
+                dynamicColor = false
+            ) {
+                captured = LocalEffectivePerformancePriority.current
+                Box(modifier = Modifier.fillMaxSize())
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(recommended, captured)
+
+        lowPower = true
+        composeRule.waitForIdle()
+        assertEquals(recommended, captured)
     }
 }

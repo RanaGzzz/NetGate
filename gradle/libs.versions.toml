@@ -52,6 +52,7 @@ vpnprotocolsOpenvpn = "3.0.4"
 desugarJdkLibs = "2.1.5"
 fletchmckeeLiquid = "1.1.1"
 zxing = "3.5.3"
+iconsaxAndroid = "1.0.0"
 
 
 [libraries]
@@ -115,6 +116,7 @@ vpnprotocols-openvpn = { group = "io.github.tim06", name = "vpnprotocols-openvpn
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 fletchmckee-liquid = { group = "io.github.fletchmckee.liquid", name = "liquid", version.ref = "fletchmckeeLiquid" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+iconsax-android = { group = "io.github.being-eyram", name = "iconsax-android", version.ref = "iconsaxAndroid" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacroJunit4" }
 androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }

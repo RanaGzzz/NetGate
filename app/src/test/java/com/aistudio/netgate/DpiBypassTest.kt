@@ -1,19 +1,28 @@
 package com.aistudio.netgate
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.DnsTransportMode
@@ -31,7 +40,12 @@ import com.aistudio.netgate.service.ProxyFilterDecision
 import com.aistudio.netgate.ui.SniDpiContent
 import com.aistudio.netgate.ui.WebsiteBlockerContent
 import com.aistudio.netgate.ui.WebsiteBlockerUiState
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.components.DpiBypassShieldCard
+import com.aistudio.netgate.ui.components.DpiNetworkGuardsCard
+import com.aistudio.netgate.ui.components.HttpsFilteringProxyCard
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -428,25 +442,20 @@ class DpiBypassTest {
         }
 
         composeRule.onNodeWithTag("sni_dpi_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("https_filtering_proxy_card").assertIsDisplayed()
-
-        // Expand SNI Presets, Ports & Tracking accordion and verify all controls exist
-        composeRule.onNodeWithTag("sni_presets_accordion_toggle").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("sni_dpi_settings_list")
-            .performScrollToNode(hasTestTag("sni_preset_standard_direct"))
-        composeRule.onNodeWithTag("sni_preset_standard_direct").assertIsDisplayed()
-        composeRule.onNodeWithTag("sni_dpi_settings_list")
-            .performScrollToNode(hasTestTag("proxy_port_chip_8899"))
-        composeRule.onNodeWithTag("proxy_port_chip_8899").assertIsDisplayed()
-        composeRule.onNodeWithTag("sni_dpi_settings_list")
-            .performScrollToNode(hasTestTag("proxy_strip_tracking_switch"))
-        composeRule.onNodeWithTag("proxy_strip_tracking_switch").assertIsDisplayed()
-
-        // Scroll to DPI Bypass Strategy card and expand Bypass Tuning & Chunk Size accordion
-        composeRule.onNodeWithTag("sni_dpi_settings_list")
-            .performScrollToNode(hasTestTag("dpi_bypass_card"))
         composeRule.onNodeWithTag("dpi_bypass_card").assertIsDisplayed()
+
+        // DPI Bypass appears above HTTPS Filtering Proxy in the compact SETTINGS list
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("https_filtering_proxy_card"))
+        composeRule.onNodeWithTag("https_filtering_proxy_card").assertIsDisplayed()
+        val proxyBounds = composeRule.onNodeWithTag("https_filtering_proxy_card").fetchSemanticsNode().boundsInRoot
+        val dpiAfterScroll = composeRule.onAllNodes(hasTestTag("dpi_bypass_card")).fetchSemanticsNodes()
+        assertTrue(
+            "Expected DPI Bypass above HTTPS Filtering Proxy (proxyTop=${proxyBounds.top}, dpiAfter=${dpiAfterScroll.firstOrNull()?.boundsInRoot?.top})",
+            dpiAfterScroll.isEmpty() || dpiAfterScroll.first().boundsInRoot.top < proxyBounds.top
+        )
+
+        // Expand Bypass Tuning & Chunk Size accordion on DPI Bypass card first
         composeRule.onNodeWithTag("sni_dpi_settings_list")
             .performScrollToNode(hasTestTag("dpi_tuning_accordion_toggle"))
         composeRule.onNodeWithTag("dpi_tuning_accordion_toggle").performClick()
@@ -461,7 +470,22 @@ class DpiBypassTest {
             .performScrollToNode(hasTestTag("dns_transport_doh_with_fallback"))
         composeRule.onNodeWithTag("dns_transport_doh_with_fallback").assertIsDisplayed()
 
-        // Standalone Network Guards card
+        // Scroll to HTTPS Filtering Proxy card and expand SNI Presets, Ports & Tracking accordion
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("sni_presets_accordion_toggle"))
+        composeRule.onNodeWithTag("sni_presets_accordion_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("sni_preset_standard_direct"))
+        composeRule.onNodeWithTag("sni_preset_standard_direct").assertIsDisplayed()
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("proxy_port_chip_8899"))
+        composeRule.onNodeWithTag("proxy_port_chip_8899").assertIsDisplayed()
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("proxy_strip_tracking_switch"))
+        composeRule.onNodeWithTag("proxy_strip_tracking_switch").assertIsDisplayed()
+
+        // Standalone Network Guards card remains after both
         composeRule.onNodeWithTag("sni_dpi_settings_list")
             .performScrollToNode(hasTestTag("dpi_network_guards_card"))
         composeRule.onNodeWithTag("dpi_network_guards_card").assertIsDisplayed()
@@ -854,7 +878,9 @@ class DpiBypassTest {
             }
         }
 
-        // Tab 1: Proxy endpoint pill & DPI Bento Hero
+        // Tab 1: DPI Bento Hero first, then scroll to Proxy endpoint pill below it
+        composeRule.onNodeWithTag("sni_dpi_settings_list")
+            .performScrollToNode(hasTestTag("copy_https_proxy_endpoint"))
         composeRule.onNodeWithTag("copy_https_proxy_endpoint").performClick()
         assertTrue(copiedEndpoint.startsWith("127.0.0.1:"))
 
@@ -877,6 +903,248 @@ class DpiBypassTest {
             .performScrollToNode(hasTestTag("clear_dns_logs_button"))
         composeRule.onNodeWithTag("clear_dns_logs_button").performClick()
         assertTrue(clearedLogs)
+    }
+
+    @Test
+    fun `dpi bypass card uses accurate flow labels without duplicating bypassed counter`() {
+        var collapsible by mutableStateOf(true)
+        var dpiMode by mutableStateOf(DpiBypassMode.AUTOPILOT)
+        var firewallActive by mutableStateOf(true)
+        var vpnActive by mutableStateOf(false)
+
+        composeRule.setContent {
+            NetGateTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    DpiBypassShieldCard(
+                        dpiBypassMode = dpiMode,
+                        dpiFragmentChunkSize = 4,
+                        dpiIdleKeepAliveEnabled = true,
+                        blockQuicForDpiBypass = true,
+                        antiDnsPoisonEnabled = true,
+                        dnsTransportMode = DnsTransportMode.DOH_WITH_FALLBACK,
+                        dpiBypassedConnectionsCount = 42L,
+                        dpiAutopilotLearnedCount = 7,
+                        antiDnsPoisonBlockedCount = 2L,
+                        quicStrippedCount = 15L,
+                        isFirewallActive = firewallActive,
+                        isVpnActive = vpnActive,
+                        collapsibleTuning = collapsible,
+                        onSelectDpiMode = { dpiMode = it },
+                        onSelectChunkSize = {},
+                        onToggleIdleKeepAlive = {},
+                        onToggleBlockQuic = {},
+                        onToggleAntiDnsPoison = {},
+                        onSelectDnsTransportMode = {},
+                        onFlushCache = {},
+                        onRequestEnableFirewall = {}
+                    )
+                }
+            }
+        }
+
+        // Consistent metric strip labels and accurate unit in collapsibleTuning = true mode
+        composeRule.onNodeWithText("Bypassed Flows").assertIsDisplayed()
+        composeRule.onNodeWithText("42 flows").assertIsDisplayed()
+        composeRule.onNodeWithText("42").assertDoesNotExist()
+        composeRule.onNodeWithText("42 pkts").assertDoesNotExist()
+        composeRule.onNodeWithText("Bypassed Stream").assertDoesNotExist()
+        composeRule.onNodeWithText("BYPASSED").assertDoesNotExist()
+        composeRule.onNodeWithText("Learned Hosts").assertIsDisplayed()
+        composeRule.onNodeWithText("LEARNED HOSTS").assertDoesNotExist()
+        composeRule.onNodeWithText("7").assertIsDisplayed()
+        composeRule.onNodeWithText("Spoof / QUIC").assertIsDisplayed()
+        composeRule.onNodeWithText("QUIC").assertDoesNotExist()
+        composeRule.onNodeWithText("17").assertIsDisplayed()
+        composeRule.onNodeWithText("Active TLS SNI fragmentation").assertDoesNotExist()
+        composeRule.onNodeWithText("Waiting for TLS/HTTP traffic").assertIsDisplayed()
+        composeRule.onNodeWithText("Status").assertIsDisplayed()
+        composeRule.onNodeWithText("Active").assertIsDisplayed()
+
+        // Same consistent labels when collapsibleTuning = false
+        collapsible = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Bypassed Flows").assertIsDisplayed()
+        composeRule.onNodeWithText("42 flows").assertIsDisplayed()
+        composeRule.onNodeWithText("42").assertDoesNotExist()
+        composeRule.onNodeWithText("DPI Bypassed").assertDoesNotExist()
+        composeRule.onNodeWithText("Learned Hosts").assertIsDisplayed()
+        composeRule.onNodeWithText("Spoof / QUIC").assertIsDisplayed()
+        composeRule.onNodeWithText("17").assertIsDisplayed()
+
+        // Paused by VPN must not claim active fragmentation
+        vpnActive = true
+        firewallActive = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Active TLS SNI fragmentation").assertDoesNotExist()
+        composeRule.onNodeWithText("Paused while VPN active").assertIsDisplayed()
+        composeRule.onNodeWithText("Paused").assertIsDisplayed()
+
+        // Firewall inactive must not claim active fragmentation
+        vpnActive = false
+        firewallActive = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Active TLS SNI fragmentation").assertDoesNotExist()
+        composeRule.onNodeWithText("Standby • Firewall off").assertIsDisplayed()
+        composeRule.onNodeWithText("Standby").assertIsDisplayed()
+
+        // Engine off must show standby caption and Off status
+        dpiMode = DpiBypassMode.OFF
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Active TLS SNI fragmentation").assertDoesNotExist()
+        composeRule.onNodeWithText("Engine standby").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("Off") and hasAnyAncestor(hasTestTag("dpi_status_pill"))
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w1024dp-h900dp-mdpi")
+    fun `wide settings layout places dpi bypass above https proxy with guards beside them`() {
+        composeRule.setContent {
+            NetGateTheme {
+                Box(modifier = Modifier.size(width = 960.dp, height = 840.dp)) {
+                    SniDpiContent(
+                        state = WebsiteBlockerUiState(
+                            dpiBypassMode = DpiBypassMode.AUTOPILOT,
+                            isHttpsProxyEnabled = false
+                        ),
+                        isFirewallActive = true,
+                        onToggleHttpsProxy = {},
+                        onSelectProxyPort = {},
+                        onToggleProxyStripTracking = {},
+                        onSelectSniPreset = {},
+                        onSaveCustomSniProxy = { _, _ -> },
+                        onSelectDpiMode = {},
+                        onSelectDpiChunkSize = {},
+                        onToggleDpiIdleKeepAlive = {},
+                        onToggleBlockQuic = {},
+                        onToggleAntiDnsPoison = {},
+                        onSelectDnsTransportMode = {},
+                        onFlushDpiCache = {},
+                        onCopiedProxyEndpoint = {},
+                        onClearDnsLogs = {},
+                        onRequestEnableFirewall = {},
+                        onOpenDpiLogs = {},
+                        onAllowDomainTemporarily = { _, _ -> },
+                        onAllowDomainPermanently = {},
+                        onBlockDomainPermanently = {},
+                        onReportFalsePositive = {},
+                        onNotifyCopied = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("dpi_bypass_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("https_filtering_proxy_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("dpi_network_guards_card").assertIsDisplayed()
+
+        val dpiBounds = composeRule.onNodeWithTag("dpi_bypass_card").fetchSemanticsNode().boundsInRoot
+        val proxyBounds = composeRule.onNodeWithTag("https_filtering_proxy_card").fetchSemanticsNode().boundsInRoot
+        val guardsBounds = composeRule.onNodeWithTag("dpi_network_guards_card").fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected DPI Bypass (${dpiBounds.top}) above HTTPS Filtering Proxy (${proxyBounds.top}) in wide layout",
+            dpiBounds.top < proxyBounds.top
+        )
+        assertTrue(
+            "Expected Network Guards (${guardsBounds.left}) in the right pane beside DPI Bypass (${dpiBounds.right})",
+            guardsBounds.left >= dpiBounds.right - 1f
+        )
+    }
+
+    @Test
+    fun `https proxy and network guards respect reduced motion and update state cleanly`() {
+        var proxyState by mutableStateOf(
+            WebsiteBlockerUiState(
+                isHttpsProxyEnabled = false,
+                isHttpsProxyActive = false,
+                httpsProxyPort = 8899
+            )
+        )
+        var quicBlocked by mutableStateOf(false)
+        var antiPoison by mutableStateOf(false)
+        var keepAlive by mutableStateOf(false)
+
+        composeRule.setContent {
+            NetGateTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalEffectivePerformancePriority provides VisualPerformancePriority.BATTERY_EFFICIENCY
+                ) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        HttpsFilteringProxyCard(
+                            state = proxyState,
+                            isFirewallActive = true,
+                            onToggleHttpsProxy = { enabled ->
+                                proxyState = proxyState.copy(
+                                    isHttpsProxyEnabled = enabled,
+                                    isHttpsProxyActive = enabled
+                                )
+                            },
+                            onSelectProxyPort = {},
+                            onToggleStripTracking = {},
+                            onSelectSniPreset = {},
+                            onSaveCustomSniProxy = { _, _ -> },
+                            onRequestEnableFirewall = {},
+                            onCopiedEndpoint = {},
+                            collapsibleDetails = true,
+                            initiallyExpanded = false
+                        )
+                        DpiNetworkGuardsCard(
+                            blockQuicForDpiBypass = quicBlocked,
+                            antiDnsPoisonEnabled = antiPoison,
+                            dpiIdleKeepAliveEnabled = keepAlive,
+                            antiDnsPoisonBlockedCount = 0L,
+                            quicStrippedCount = 0L,
+                            onToggleBlockQuic = { quicBlocked = it },
+                            onToggleAntiDnsPoison = { antiPoison = it },
+                            onToggleIdleKeepAlive = { keepAlive = it },
+                            onFlushCache = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initial OFF state stays settled without hanging waitForIdle() on any infinite pulse
+        composeRule.onNodeWithTag("https_filtering_proxy_card").assertIsDisplayed()
+        composeRule.onNodeWithText("0/3 ON").performScrollTo().assertIsDisplayed()
+
+        // Accordion expands and collapses cleanly under reduced motion (snap())
+        composeRule.onNodeWithTag("sni_presets_accordion_toggle")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sni_preset_standard_direct").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("sni_presets_accordion_toggle")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sni_preset_standard_direct").assertDoesNotExist()
+
+        // Toggle HTTPS proxy ON -> OFF without stalling waitForIdle() under reduced motion
+        composeRule.onNodeWithTag("https_proxy_master_switch")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertTrue(proxyState.isHttpsProxyEnabled)
+
+        composeRule.onNodeWithTag("https_proxy_master_switch")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertFalse(proxyState.isHttpsProxyEnabled)
+
+        // Toggle a guard switch and confirm counter updates cleanly under reduced motion
+        composeRule.onNodeWithTag("block_quic_switch")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertTrue(quicBlocked)
+        composeRule.onNodeWithText("1/3 ON").performScrollTo().assertIsDisplayed()
     }
 
 }

@@ -53,35 +53,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.FilterListOff
-import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Search
 import android.net.VpnService
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,6 +80,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,6 +95,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.vectorResource
@@ -139,6 +122,7 @@ import com.aistudio.netgate.data.model.AppFilterMode
 import com.aistudio.netgate.data.model.DataUsageSubTab
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
@@ -147,6 +131,11 @@ import com.aistudio.netgate.data.model.WebsiteTabSection
 import com.aistudio.netgate.ui.components.AppChangelogSheet
 import com.aistudio.netgate.ui.components.AppDetailBottomSheet
 import com.aistudio.netgate.ui.components.AppRuleRow
+import com.aistudio.netgate.ui.components.AuroraAnimatedIcon
+import com.aistudio.netgate.ui.components.IconsaxTwoTone
+import com.aistudio.netgate.ui.components.IconsaxTwoToneIcon
+import io.eyram.iconsax.R as IconsaxR
+import com.aistudio.netgate.ui.components.AuroraAnimatedTabIcon
 import com.aistudio.netgate.ui.components.BackgroundAnimationSheet
 import com.aistudio.netgate.ui.components.BackupAndRestoreRulesDialog
 import com.aistudio.netgate.ui.components.BatchSelectionBar
@@ -156,27 +145,34 @@ import com.aistudio.netgate.ui.components.ExportRulesDialog
 import com.aistudio.netgate.ui.components.FirewallHeaderCard
 import com.aistudio.netgate.ui.components.FirewallSettingsSheet
 import com.aistudio.netgate.ui.components.FloatingFrostedNavBar
+import com.aistudio.netgate.ui.components.FloatingVerticalGlassRailBar
 import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedBackdrop
 import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.components.GlassTabItem
 import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
-import com.aistudio.netgate.ui.components.GlassToast
 import com.aistudio.netgate.ui.components.HotspotAndWifiContent
 import com.aistudio.netgate.ui.components.ImportRulesDialog
+import com.aistudio.netgate.ui.components.NotificationBellButton
+import com.aistudio.netgate.ui.components.NotificationCenterSheet
 import com.aistudio.netgate.ui.components.VpnDpiLogsSheet
 import com.aistudio.netgate.ui.components.VpnGuardContent
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
+import com.aistudio.netgate.ui.components.BottomNavStyle
 import com.aistudio.netgate.ui.components.BottomNavTabId
 import com.aistudio.netgate.ui.components.DEFAULT_TAB_ORDER
 import com.aistudio.netgate.ui.components.LocalBottomNavConfig
+import com.aistudio.netgate.ui.components.VerticalRailSide
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import com.aistudio.netgate.ui.components.websiteManagementItems
 import com.aistudio.netgate.ui.visual.engine.LocalNativeBackdropBlurHolder
 import com.aistudio.netgate.ui.visual.engine.glassCaptureRoot
 import com.aistudio.netgate.ui.visual.engine.nativeBackdropContentModifier
 import com.aistudio.netgate.service.AppLogCollector
+import com.aistudio.netgate.service.NotificationCenter
+import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.data.model.AppNotificationActionType
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
@@ -184,10 +180,13 @@ import com.aistudio.netgate.ui.theme.currentProviderAccent
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalOverlayLiquidState
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import io.github.fletchmckee.liquid.liquefiable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -223,6 +222,7 @@ fun FirewallScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val vpnGuardRuntimeState by VpnGuardManager.runtimeState.collectAsStateWithLifecycle()
     val advancedPreferences by viewModel.advancedPreferences.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
     val appLogsCount by AppLogCollector.count.collectAsStateWithLifecycle()
@@ -232,6 +232,11 @@ fun FirewallScreen(
     val diagnosticsChooserTitle = stringResource(R.string.diagnostics_chooser_title)
     val diagnosticsExportFailed = stringResource(R.string.diagnostics_export_failed)
     val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
+    val unreadCriticalNotificationCount by viewModel.unreadCriticalNotificationCount.collectAsStateWithLifecycle()
+    val isNotificationsOpen by viewModel.isNotificationsOpen.collectAsStateWithLifecycle()
+    val recoveryPending by TunnelWatchdog.recoveryPendingFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     var appLockAreaProtected by remember { mutableStateOf(false) }
     var biometricAvailable by remember { mutableStateOf(false) }
@@ -258,6 +263,7 @@ fun FirewallScreen(
         isImportRulesDialogOpen = false
         isExportRulesDialogOpen = false
         isBackupRestoreDialogOpen = false
+        viewModel.closeNotifications()
     }
     LaunchedEffect(context, uiState.isSettingsOpen) {
         val (protected, available) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -335,12 +341,6 @@ fun FirewallScreen(
             )
     }
 
-    LaunchedEffect(viewModel) {
-        viewModel.snackbarMessages.collect { message ->
-            GlassToast.show(message)
-        }
-    }
-
     BackHandler(enabled = uiState.isSelectionMode) {
         viewModel.exitSelectionMode()
     }
@@ -395,6 +395,7 @@ fun FirewallScreen(
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             val hasOpenSheet = uiState.isSettingsOpen ||
+                isNotificationsOpen ||
                 uiState.isConnectionInfoOpen ||
                 showBackgroundSheet ||
                 showSelfTest ||
@@ -411,8 +412,10 @@ fun FirewallScreen(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                 ),
                 topBar = {
+                    val isVpnGuardTopBar = !isSniDpiSelected &&
+                        uiState.currentDestination == AppDestination.VPN_GUARD
                     CenterAlignedTopAppBar(
-                        expandedHeight = 76.dp,
+                        expandedHeight = if (isVpnGuardTopBar) 60.dp else 76.dp,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -493,12 +496,20 @@ fun FirewallScreen(
                                 }
                             }
                         },
-                        // Same width as the actions on the right, so the title is truly centred.
-                        navigationIcon = { Spacer(modifier = Modifier.size(52.dp)) },
+                        // Symmetric 48.dp + 4.dp padding on both sides keeps heading and description centered.
+                        navigationIcon = {
+                            Box(modifier = Modifier.padding(start = 4.dp)) {
+                                NotificationBellButton(
+                                    unreadCount = unreadNotificationCount,
+                                    unreadCriticalCount = unreadCriticalNotificationCount,
+                                    onClick = { viewModel.openNotifications() }
+                                )
+                            }
+                        },
                         actions = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
                                 IconButton(
@@ -507,9 +518,12 @@ fun FirewallScreen(
                                         .size(48.dp)
                                         .testTag("open_settings_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = stringResource(R.string.action_settings)
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting),
+                                        contentDescription = stringResource(R.string.action_settings),
+                                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                        iconSize = 24.dp,
                                     )
                                 }
                             }
@@ -517,6 +531,61 @@ fun FirewallScreen(
                     )
                 }
             ) { innerPadding ->
+                val activeNavConfig = LocalBottomNavConfig.current
+                val isPortraitVerticalRail = !isWideLayout &&
+                    activeNavConfig.navStyle == BottomNavStyle.VERTICAL_RAIL &&
+                    !uiState.isSelectionMode
+                val isAutoHideVerticalRail = isPortraitVerticalRail && activeNavConfig.railAutoHide
+                var isAutoHideRailVisible by rememberSaveable { mutableStateOf(true) }
+                var autoHideInteractionNonce by remember { mutableIntStateOf(0) }
+
+                LaunchedEffect(isAutoHideVerticalRail) {
+                    if (isAutoHideVerticalRail) {
+                        isAutoHideRailVisible = true
+                        autoHideInteractionNonce++
+                    }
+                }
+
+                LaunchedEffect(
+                    isAutoHideVerticalRail,
+                    isAutoHideRailVisible,
+                    autoHideInteractionNonce,
+                    uiState.isConnectionInfoOpen
+                ) {
+                    if (isAutoHideVerticalRail && isAutoHideRailVisible && !uiState.isConnectionInfoOpen) {
+                        delay(3500L)
+                        isAutoHideRailVisible = false
+                    }
+                }
+
+                val verticalRailNestedScroll = remember(isAutoHideVerticalRail) {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (!isAutoHideVerticalRail || source != NestedScrollSource.UserInput) return Offset.Zero
+                            if (available.y < -12f) {
+                                isAutoHideRailVisible = false
+                            } else if (available.y > 12f) {
+                                isAutoHideRailVisible = true
+                                autoHideInteractionNonce++
+                            }
+                            return Offset.Zero
+                        }
+
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource
+                        ): Offset {
+                            if (!isAutoHideVerticalRail || source != NestedScrollSource.UserInput) return Offset.Zero
+                            if (consumed.y == 0f && available.y > 8f) {
+                                isAutoHideRailVisible = true
+                                autoHideInteractionNonce++
+                            }
+                            return Offset.Zero
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -539,25 +608,36 @@ fun FirewallScreen(
                                 }
                         ) {
                             Spacer(modifier = Modifier.height(12.dp))
+                            val isAuroraRail = LocalRawThemeStyle.current.isAuroraBubble
+                            val firewallSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.FIREWALL
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.FIREWALL,
+                                selected = firewallSelected,
                                 onClick = { selectAppDestination(AppDestination.FIREWALL) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = stringResource(R.string.nav_firewall)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.FIREWALL,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
+                                        contentDescription = stringResource(R.string.nav_firewall),
+tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = firewallSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_firewall)) },
                                 modifier = Modifier.testTag("nav_rail_firewall")
                             )
+                            val websitesSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.WEBSITES
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.WEBSITES,
+                                selected = websitesSelected,
                                 onClick = { selectAppDestination(AppDestination.WEBSITES) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Public,
-                                        contentDescription = stringResource(R.string.nav_websites)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.AD_BLOCKER,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
+                                        contentDescription = stringResource(R.string.nav_websites),
+tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = websitesSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_websites)) },
@@ -567,127 +647,211 @@ fun FirewallScreen(
                                 selected = isSniDpiSelected,
                                 onClick = selectSniDpi,
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = stringResource(R.string.sni_dpi_title)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.SNI_DPI,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
+                                        contentDescription = stringResource(R.string.sni_dpi_title),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = isSniDpiSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.sni_dpi_title)) },
                                 modifier = Modifier.testTag("nav_rail_sni_dpi")
                             )
+                            val vpnSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.VPN_GUARD
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.VPN_GUARD,
+                                selected = vpnSelected,
                                 onClick = { selectAppDestination(AppDestination.VPN_GUARD) },
                                 icon = {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
-                                        contentDescription = stringResource(R.string.nav_vpn_guard)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.VPN,
+                                        imageVector = if (isAuroraRail) {
+                                            ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
+                                        } else {
+                                            ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
+                                        },
+                                        contentDescription = stringResource(R.string.nav_vpn_guard),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = vpnSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_vpn_guard)) },
                                 modifier = Modifier.testTag("nav_rail_vpn_guard")
                             )
+                            val dnsSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DNS
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DNS,
+                                selected = dnsSelected,
                                 onClick = { selectAppDestination(AppDestination.DNS) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Dns,
-                                        contentDescription = stringResource(R.string.nav_dns)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.DNS,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
+                                        contentDescription = stringResource(R.string.nav_dns),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = dnsSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_dns)) },
                                 modifier = Modifier.testTag("nav_rail_dns")
                             )
+                            val hotspotSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.HOTSPOT
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.HOTSPOT,
+                                selected = hotspotSelected,
                                 onClick = { selectAppDestination(AppDestination.HOTSPOT) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WifiTethering,
-                                        contentDescription = stringResource(R.string.nav_hotspot)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.HOTSPOT,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi_square),
+                                        contentDescription = stringResource(R.string.nav_hotspot),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = hotspotSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_hotspot)) },
                                 modifier = Modifier.testTag("nav_rail_hotspot")
                             )
+                            val usageSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                uiState.dataUsageState.selectedSubTab != DataUsageSubTab.WIFI &&
+                                uiState.dataUsageState.selectedSubTab != DataUsageSubTab.SPEED_TEST
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
-                                    uiState.dataUsageState.selectedSubTab != DataUsageSubTab.WIFI &&
-                                    uiState.dataUsageState.selectedSubTab != DataUsageSubTab.SPEED_TEST,
+                                selected = usageSelected,
                                 onClick = {
                                     selectAppDestination(AppDestination.DATA_USAGE)
                                     viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.BarChart,
-                                        contentDescription = stringResource(R.string.nav_data_usage)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.USAGE,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
+                                        contentDescription = stringResource(R.string.nav_data_usage),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = usageSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_data_usage)) },
                                 modifier = Modifier.testTag("nav_rail_data_usage")
                             )
+                            val wifiSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                uiState.dataUsageState.selectedSubTab == DataUsageSubTab.WIFI
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
-                                    uiState.dataUsageState.selectedSubTab == DataUsageSubTab.WIFI,
+                                selected = wifiSelected,
                                 onClick = {
                                     selectAppDestination(AppDestination.DATA_USAGE)
                                     viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Wifi,
-                                        contentDescription = stringResource(R.string.wifi_title)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.WIFI,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi),
+                                        contentDescription = stringResource(R.string.wifi_title),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = wifiSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.wifi_title)) },
                                 modifier = Modifier.testTag("nav_rail_wifi")
                             )
+                            val speedSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
+                                uiState.dataUsageState.selectedSubTab == DataUsageSubTab.SPEED_TEST
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.DATA_USAGE &&
-                                    uiState.dataUsageState.selectedSubTab == DataUsageSubTab.SPEED_TEST,
+                                selected = speedSelected,
                                 onClick = {
                                     selectAppDestination(AppDestination.DATA_USAGE)
                                     viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Speed,
-                                        contentDescription = stringResource(R.string.speed_test_title)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.SPEED_TEST,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
+                                        contentDescription = stringResource(R.string.speed_test_title),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = speedSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.speed_test_title)) },
                                 modifier = Modifier.testTag("nav_rail_speed_test")
                             )
+                            val perfSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.SYSTEM_PERFORMANCE
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.SYSTEM_PERFORMANCE,
+                                selected = perfSelected,
                                 onClick = { selectAppDestination(AppDestination.SYSTEM_PERFORMANCE) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Dashboard,
-                                        contentDescription = stringResource(R.string.nav_system_performance)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.SYSTEM_PERF,
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1),
+                                        contentDescription = stringResource(R.string.nav_system_performance),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = perfSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_system_performance)) },
                                 modifier = Modifier.testTag("nav_rail_system_performance")
                             )
+                            val toolsSelected = !isSniDpiSelected && uiState.currentDestination == AppDestination.TOOLS
                             NavigationRailItem(
-                                selected = !isSniDpiSelected && uiState.currentDestination == AppDestination.TOOLS,
+                                selected = toolsSelected,
                                 onClick = { selectAppDestination(AppDestination.TOOLS) },
                                 icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Handyman,
-                                        contentDescription = stringResource(R.string.nav_tools)
+                                    AuroraAnimatedTabIcon(
+                                        tabId = BottomNavTabId.TOOLS,
+                                        imageVector = if (isAuroraRail) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_designtools) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_designtools),
+                                        contentDescription = stringResource(R.string.nav_tools),
+                tint = androidx.compose.material3.LocalContentColor.current,
+                                        size = 22.dp,
+                                        selected = toolsSelected
                                     )
                                 },
                                 label = { Text(stringResource(R.string.nav_tools)) },
                                 modifier = Modifier.testTag("nav_rail_tools")
                             )
                         }
+                    } else if (isPortraitVerticalRail && !isAutoHideVerticalRail && activeNavConfig.railSide == VerticalRailSide.LEFT) {
+                        FloatingVerticalGlassRailBar(
+                            currentDestination = uiState.currentDestination,
+                            isConnectionInfoOpen = uiState.isConnectionInfoOpen,
+                            onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
+                            onSelectWebsites = { selectAppDestination(AppDestination.WEBSITES) },
+                            onSelectDataUsage = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                            },
+                            onSelectDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                            onSelectHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                            onSelectVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) },
+                            isSniDpiSelected = isSniDpiSelected,
+                            onSelectSniDpi = selectSniDpi,
+                            currentDataUsageSubTab = uiState.dataUsageState.selectedSubTab,
+                            onSelectWifi = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                            },
+                            onSelectSpeedTest = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                            },
+                            onSelectSystemPerformance = {
+                                selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                            },
+                            onSelectTools = {
+                                selectAppDestination(AppDestination.TOOLS)
+                            }
+                        )
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .nestedScroll(verticalRailNestedScroll)
+                    ) {
                         val overlayLiquidState = LocalOverlayLiquidState.current
                         val nativeBackdropHolder = LocalNativeBackdropBlurHolder.current
                         val nativeContentLayer = LocalNativeContentLayer.current
@@ -920,6 +1084,7 @@ fun FirewallScreen(
                                         isFirewallActive = isFirewallActive,
                                         vpnRuntimeState = uiState.vpnRuntimeState,
                                         probeState = uiState.dnsProbeState,
+                                        dnsPingAllState = uiState.dnsPingAllState,
                                         leakTestState = uiState.dnsLeakTestState,
                                         dnsCheckState = uiState.dnsCheckState,
                                         onSelectUpstreamDns = viewModel::selectUpstreamDns,
@@ -928,6 +1093,7 @@ fun FirewallScreen(
                                         onRunDnsCheck = viewModel::runDnsCheck,
                                         onRunDnsLeakTest = viewModel::runDnsLeakTest,
                                         onTestCloudflareDoh = viewModel::testCloudflareDoh,
+                                        onPingAllDnsResolvers = viewModel::pingAllDnsResolvers,
                                         onSelectDpiMode = viewModel::setDpiBypassMode,
                                         onSelectDpiChunkSize = viewModel::setDpiFragmentChunkSize,
                                         onToggleDpiIdleKeepAlive = viewModel::setDpiIdleKeepAliveEnabled,
@@ -1019,7 +1185,8 @@ fun FirewallScreen(
                                         state = uiState.vpnGuardState,
                                         allManagedApps = uiState.allManagedApps,
                                         isLocalFirewallActive = isFirewallActive,
-                                        dpiBypassMode = uiState.vpnRuntimeState.dpiBypassMode,
+                                        isFirewallEnabled = uiState.preferences.isFirewallEnabled,
+                                        dpiBypassMode = uiState.preferences.dpiBypassMode,
                                         nowMillis = clockMillis,
                                         loadIcon = viewModel::getAppIconBitmap,
                                         onSelectSubTab = viewModel::selectVpnGuardSubTab,
@@ -1040,7 +1207,7 @@ fun FirewallScreen(
                                         advancedPreferences = advancedPreferences,
                                         vpnRuntimeState = uiState.vpnRuntimeState,
                                         onToggleKillSwitch = viewModel::setKillSwitchEnabled,
-                                        recoveryPending = TunnelWatchdog.isRecoveryPending,
+                                        recoveryPending = recoveryPending,
                                         onConnectVpnGateServer = viewModel::connectVpnGateServerDirect,
                                         onSaveVpnGateServer = viewModel::saveVpnGateServerProfile,
                                         onApplySplitTunnelPreset = viewModel::applySplitTunnelPreset,
@@ -1170,7 +1337,7 @@ fun FirewallScreen(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .padding(horizontal = 20.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
                                             Column(
                                                 modifier = Modifier
@@ -1190,8 +1357,13 @@ fun FirewallScreen(
                                                     liveTelemetryFlow = viewModel.liveTelemetryFlow,
                                                     isGlobalWifiBlocked = uiState.preferences.globalWifiBlocked,
                                                     isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
-                                                    isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
-                                                    vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
+                                                    isFirewallEnabled = uiState.preferences.isFirewallEnabled,
+                                                    isKillSwitchActive = uiState.vpnRuntimeState.isKillSwitchActive,
+                                                    isVpnGuardActive = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTED,
+                                                    isVpnGuardConnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTING,
+                                                    isVpnGuardDisconnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
+                                                    vpnGuardError = vpnGuardRuntimeState.errorMessage,
+                                                    vpnGuardProfileLabel = vpnGuardRuntimeState.activeProfileName,
                                                     vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                     blockedWebsitesCount = websiteRulesCount,
                                                     websiteRulesBadgeText = websiteRulesBadge,
@@ -1244,8 +1416,8 @@ fun FirewallScreen(
                                                         modifier = Modifier
                                                             .fillMaxSize()
                                                             .testTag("firewall_websites_list"),
-                                                        contentPadding = PaddingValues(bottom = 24.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                                        contentPadding = PaddingValues(bottom = 20.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         websiteManagementItems(
                                                             state = websiteState,
@@ -1314,8 +1486,13 @@ fun FirewallScreen(
                                                             liveTelemetryFlow = viewModel.liveTelemetryFlow,
                                                             isGlobalWifiBlocked = uiState.preferences.globalWifiBlocked,
                                                             isHotspotProxyActive = uiState.hotspotProxyState.isProxyRunning,
-                                                            isVpnGuardActive = uiState.vpnGuardState.runtimeState.isConnectedOrConnecting,
-                                                            vpnGuardProfileLabel = uiState.vpnGuardState.runtimeState.activeProfileName,
+                                                            isFirewallEnabled = uiState.preferences.isFirewallEnabled,
+                                                            isKillSwitchActive = uiState.vpnRuntimeState.isKillSwitchActive,
+                                                            isVpnGuardActive = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTED,
+                                                            isVpnGuardConnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.CONNECTING,
+                                                            isVpnGuardDisconnecting = vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.DISCONNECTING,
+                                                            vpnGuardError = vpnGuardRuntimeState.errorMessage,
+                                                            vpnGuardProfileLabel = vpnGuardRuntimeState.activeProfileName,
                                                             vpnGuardAccentColor = uiState.vpnGuardState.currentProviderAccent(),
                                                             blockedWebsitesCount = websiteRulesCount,
                                                             websiteRulesBadgeText = websiteRulesBadge,
@@ -1378,7 +1555,7 @@ fun FirewallScreen(
                                                             top = 8.dp,
                                                             bottom = rememberBottomNavClearancePadding()
                                                         ),
-                                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         item(key = "firewall_websites_header") {
                                                             firewallHeaderBlock()
@@ -1430,7 +1607,9 @@ fun FirewallScreen(
                         }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = !isWideLayout && !uiState.isSelectionMode,
+                        visible = !isWideLayout &&
+                            !uiState.isSelectionMode &&
+                            activeNavConfig.navStyle != BottomNavStyle.VERTICAL_RAIL,
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -1490,6 +1669,90 @@ fun FirewallScreen(
                             onApplyBatchAction = viewModel::applyBatchAction
                         )
                     }
+
+                    if (isAutoHideVerticalRail) {
+                        FloatingVerticalGlassRailBar(
+                            currentDestination = uiState.currentDestination,
+                            isConnectionInfoOpen = uiState.isConnectionInfoOpen,
+                            onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
+                            onSelectWebsites = { selectAppDestination(AppDestination.WEBSITES) },
+                            onSelectDataUsage = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                            },
+                            onSelectDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                            onSelectHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                            onSelectVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) },
+                            isSniDpiSelected = isSniDpiSelected,
+                            onSelectSniDpi = selectSniDpi,
+                            currentDataUsageSubTab = uiState.dataUsageState.selectedSubTab,
+                            onSelectWifi = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                            },
+                            onSelectSpeedTest = {
+                                selectAppDestination(AppDestination.DATA_USAGE)
+                                viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                            },
+                            onSelectSystemPerformance = {
+                                selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                            },
+                            onSelectTools = {
+                                selectAppDestination(AppDestination.TOOLS)
+                            },
+                            isAutoHideMode = true,
+                            autoHideVisible = isAutoHideRailVisible,
+                            onRevealAutoHide = {
+                                isAutoHideRailVisible = true
+                                autoHideInteractionNonce++
+                            },
+                            onHideAutoHide = {
+                                isAutoHideRailVisible = false
+                            },
+                            onTabInteraction = {
+                                autoHideInteractionNonce++
+                            },
+                            modifier = Modifier.align(
+                                if (activeNavConfig.railSide == VerticalRailSide.LEFT) {
+                                    Alignment.CenterStart
+                                } else {
+                                    Alignment.CenterEnd
+                                }
+                            )
+                        )
+                    }
+                }
+                if (isPortraitVerticalRail && !isAutoHideVerticalRail && activeNavConfig.railSide == VerticalRailSide.RIGHT) {
+                    FloatingVerticalGlassRailBar(
+                        currentDestination = uiState.currentDestination,
+                        isConnectionInfoOpen = uiState.isConnectionInfoOpen,
+                        onSelectFirewall = { selectAppDestination(AppDestination.FIREWALL) },
+                        onSelectWebsites = { selectAppDestination(AppDestination.WEBSITES) },
+                        onSelectDataUsage = {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                        },
+                        onSelectDnsProtection = { selectAppDestination(AppDestination.DNS) },
+                        onSelectHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                        onSelectVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) },
+                        isSniDpiSelected = isSniDpiSelected,
+                        onSelectSniDpi = selectSniDpi,
+                        currentDataUsageSubTab = uiState.dataUsageState.selectedSubTab,
+                        onSelectWifi = {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                        },
+                        onSelectSpeedTest = {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                        },
+                        onSelectSystemPerformance = {
+                            selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                        },
+                        onSelectTools = {
+                            selectAppDestination(AppDestination.TOOLS)
+                        }
+                    )
                 }
             }
         }
@@ -1660,10 +1923,10 @@ fun FirewallScreen(
                             }
                             context.startActivity(chooser)
                         }.onFailure {
-                            android.widget.Toast.makeText(context, diagnosticsExportFailed, android.widget.Toast.LENGTH_SHORT).show()
+                            NotificationCenter.recordMessage(diagnosticsExportFailed, context)
                         }
                     } else {
-                        android.widget.Toast.makeText(context, diagnosticsExportFailed, android.widget.Toast.LENGTH_SHORT).show()
+                        NotificationCenter.recordMessage(diagnosticsExportFailed, context)
                     }
                 }
             },
@@ -1673,6 +1936,72 @@ fun FirewallScreen(
                 if (!enabled) viewModel.unlockApp()
             },
             onDismiss = viewModel::closeSettings
+        )
+    }
+
+    if (isNotificationsOpen) {
+        NotificationCenterSheet(
+            notifications = notifications,
+            unreadCount = unreadNotificationCount,
+            onMarkRead = viewModel::markNotificationRead,
+            onMarkAllRead = viewModel::markAllNotificationsRead,
+            onClearRead = viewModel::clearReadNotifications,
+            onDeleteNotification = viewModel::deleteNotification,
+            onNavigateAction = { item ->
+                when (item.actionType) {
+                    AppNotificationActionType.OPEN_FIREWALL -> {
+                        selectAppDestination(AppDestination.FIREWALL)
+                        selectedFirewallTab = FirewallContentTab.ALL_APPS
+                    }
+                    AppNotificationActionType.OPEN_VPN -> selectAppDestination(AppDestination.VPN_GUARD)
+                    AppNotificationActionType.OPEN_WEBSITES -> selectAppDestination(AppDestination.WEBSITES)
+                    AppNotificationActionType.OPEN_DPI_BYPASS -> selectSniDpi()
+                    AppNotificationActionType.OPEN_DNS -> selectAppDestination(AppDestination.DNS)
+                    AppNotificationActionType.OPEN_HOTSPOT -> selectAppDestination(AppDestination.HOTSPOT)
+                    AppNotificationActionType.OPEN_DATA_USAGE -> {
+                        selectAppDestination(AppDestination.DATA_USAGE)
+                        viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                    }
+                    AppNotificationActionType.OPEN_WIFI -> {
+                        selectAppDestination(AppDestination.DATA_USAGE)
+                        viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                    }
+                    AppNotificationActionType.OPEN_SPEED_TEST -> {
+                        selectAppDestination(AppDestination.DATA_USAGE)
+                        viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                    }
+                    AppNotificationActionType.OPEN_SYSTEM_PERFORMANCE ->
+                        selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                    AppNotificationActionType.OPEN_TOOLS -> selectAppDestination(AppDestination.TOOLS)
+                    AppNotificationActionType.OPEN_SETTINGS -> viewModel.openSettings()
+                    AppNotificationActionType.OPEN_DIAGNOSTICS -> {
+                        val category = when (item.category) {
+                            com.aistudio.netgate.data.model.AppNotificationCategory.VPN ->
+                                VpnDpiLogCategory.VPN_GUARD
+                            else -> VpnDpiLogCategory.ALL
+                        }
+                        viewModel.openVpnDpiLogs(category)
+                    }
+                    AppNotificationActionType.OPEN_PERMISSION_SETTINGS -> {
+                        val launched = runCatching {
+                            val intent = if (item.actionTarget == "battery") {
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                )
+                            } else {
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", context.packageName, null)
+                                )
+                            }.apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            context.startActivity(intent)
+                        }.isSuccess
+                        if (!launched) viewModel.openSettings()
+                    }
+                    AppNotificationActionType.NONE -> Unit
+                }
+            },
+            onDismiss = viewModel::closeNotifications
         )
     }
 
@@ -1857,22 +2186,27 @@ private fun FirewallSegmentedTabToggle(
     modifier: Modifier = Modifier
 ) {
     val tabs = FirewallContentTab.entries
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     val allAppsLabel = stringResource(R.string.firewall_screen_tab_all_apps, totalAppsCount)
     val websitesLabel = stringResource(R.string.firewall_screen_tab_websites)
-    val tabItems = remember(totalAppsCount, allAppsLabel, websitesLabel) {
+    val allAppsIcon = if (isAurora) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1)
+    val websitesIcon = if (isAurora) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search) else ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search)
+    val tabItems = remember(totalAppsCount, allAppsLabel, websitesLabel, isAurora) {
         tabs.map { tab ->
             when (tab) {
                 FirewallContentTab.ALL_APPS -> GlassTabItem(
                     label = allAppsLabel,
                     testTag = "firewall_tab_all_apps",
-                    activeIcon = Icons.Rounded.Apps,
-                    inactiveIcon = Icons.Outlined.Apps
+                    activeIcon = allAppsIcon,
+                    inactiveIcon = allAppsIcon,
+                    twoTone = true
                 )
                 FirewallContentTab.WEBSITES -> GlassTabItem(
                     label = websitesLabel,
                     testTag = "firewall_tab_websites",
-                    activeIcon = Icons.Rounded.Public,
-                    inactiveIcon = Icons.Outlined.Public
+                    activeIcon = websitesIcon,
+                    inactiveIcon = websitesIcon,
+                    twoTone = true
                 )
             }
         }
@@ -1881,7 +2215,7 @@ private fun FirewallSegmentedTabToggle(
         items = tabItems,
         selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
         onSelect = { index -> onSelectTab(tabs[index]) },
-        variant = GlassTabVariant.TOP_SEGMENTED,
+        variant = GlassTabVariant.CHIP,
         modifier = modifier.testTag("firewall_segmented_tabs")
     )
 }
@@ -1892,11 +2226,21 @@ private fun SearchAndFiltersBlock(
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (AppFilterMode) -> Unit
 ) {
+    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
     // Filters remain visible so app rules are easy to discover without an extra tap.
     Column(modifier = Modifier.fillMaxWidth()) {
+        val searchShape = if (isAurora) CircleShape else RoundedCornerShape(16.dp)
         FrostedSurface(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
+            shape = searchShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isAurora) {
+                        Modifier.auroraSheenBorder(shape = searchShape, strokeWidth = 1.dp)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -1905,10 +2249,12 @@ private fun SearchAndFiltersBlock(
                     .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    iconSize = 20.dp,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -1940,9 +2286,12 @@ private fun SearchAndFiltersBlock(
                             .size(36.dp)
                             .testTag("clear_search_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
                             contentDescription = stringResource(R.string.firewall_screen_cd_clear_search),
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            iconSize = 18.dp,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1992,10 +2341,11 @@ private fun SearchAndFiltersBlock(
                     .padding(horizontal = 4.dp)
                     .testTag("app_list_hint")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.TouchApp,
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_finger_scan),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                iconSize = 15.dp,
+                    primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -2070,23 +2420,24 @@ private fun AppsCollectionContent(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 contentPadding = PaddingValues(bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("apps_grid")
             ) {
-                items(
+                gridItemsIndexed(
                     items = uiState.filteredApps,
-                    key = { it.packageName },
-                    contentType = { "app_rule_row" }
-                ) { app ->
+                    key = { _, app -> app.packageName },
+                    contentType = { _, _ -> "app_rule_row" }
+                ) { index, app ->
                     AppRuleRow(
                         app = app,
                         activeNetworkType = uiState.effectiveNetworkType,
                         isFirewallActive = isFirewallActive,
                         isSelectionMode = uiState.isSelectionMode,
                         isSelected = app.packageName in uiState.selectedPackages,
+                        isFeatured = index == 0,
                         clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
@@ -2124,7 +2475,7 @@ private fun AppsCollectionContent(
                 top = 8.dp,
                 bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("apps_list")
@@ -2154,17 +2505,18 @@ private fun AppsCollectionContent(
                     )
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = uiState.filteredApps,
-                    key = { it.packageName },
-                    contentType = { "app_rule_row" }
-                ) { app ->
+                    key = { _, app -> app.packageName },
+                    contentType = { _, _ -> "app_rule_row" }
+                ) { index, app ->
                     AppRuleRow(
                         app = app,
                         activeNetworkType = uiState.effectiveNetworkType,
                         isFirewallActive = isFirewallActive,
                         isSelectionMode = uiState.isSelectionMode,
                         isSelected = app.packageName in uiState.selectedPackages,
+                        isFeatured = index == 0,
                         clockMillisFlow = if (app.activeTimer != null) viewModel.clockMillisFlow else null,
                         loadIcon = viewModel::getAppIconBitmap,
                         cachedIcon = viewModel::getCachedAppIconBitmap,
@@ -2236,7 +2588,18 @@ internal fun AppLockOverlay(
             },
                 enabled = com.aistudio.netgate.security.BiometricLockController.isAvailable(context) &&
                 !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
-            ) { Text(stringResource(R.string.firewall_screen_unlock)) }
+            ) {
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
+                    contentDescription = null,
+                    iconSize = 18.dp,
+                    primaryColor = MaterialTheme.colorScheme.onPrimary,
+                    secondaryColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.firewall_screen_unlock))
+            }
         }
     }
 }
@@ -2254,14 +2617,15 @@ private fun EmptyAppsPlaceholder(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.FilterListOff,
+            IconsaxTwoToneIcon(
+                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter_remove),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 44.dp,
+                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(44.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))

@@ -1,4 +1,6 @@
 package com.aistudio.netgate.ui.components
+import io.eyram.iconsax.R as IconsaxR
+import androidx.compose.ui.res.vectorResource
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,20 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Circle
-import androidx.compose.material.icons.rounded.DonutLarge
-import androidx.compose.material.icons.rounded.Grain
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -191,7 +179,7 @@ fun BackgroundAnimationSheet(
 
                 SettingsSectionHeader(
                     title = "Animation Style",
-                    icon = Icons.Rounded.Wallpaper
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_gallery)
                 )
 
                 SettingsAccordionCard(
@@ -207,12 +195,12 @@ fun BackgroundAnimationSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         BackgroundAnimationStyle.entries.chunked(3).forEach { rowStyles ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 rowStyles.forEach { style ->
                                     BackgroundAnimationTile(
@@ -234,7 +222,7 @@ fun BackgroundAnimationSheet(
 
                 SettingsSectionHeader(
                     title = "Motion & Tint",
-                    icon = Icons.Rounded.AutoAwesome
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star)
                 )
 
                 val activeEffects = listOf(
@@ -244,7 +232,7 @@ fun BackgroundAnimationSheet(
                 SettingsAccordionCard(
                     title = "Motion, Speed & Seasonal Effects",
                     summary = "Speed $speedLabel • Parallax & seasonal tint",
-                    icon = Icons.Rounded.BlurOn,
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_blur),
                     statusLabel = "$speedLabel • $activeEffects/2",
                     expanded = effectsExpanded,
                     onToggleExpand = { effectsExpanded = !effectsExpanded },
@@ -263,11 +251,11 @@ fun BackgroundAnimationSheet(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     SettingsIconBadge(
-                                        icon = Icons.Rounded.Speed,
+                                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                                         accent = MaterialTheme.colorScheme.primary
                                     )
                                     Column {
@@ -321,7 +309,7 @@ fun BackgroundAnimationSheet(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 SPEED_PRESETS.forEach { (presetSpeed, presetTitle) ->
                                     val tagSuffix = presetSpeed.toString().replace('.', '_')
@@ -344,7 +332,7 @@ fun BackgroundAnimationSheet(
                             title = "Parallax Effect",
                             summary = "Smooth background shifting when tilting the device",
                             checked = preferences.backgroundParallaxEnabled,
-                            icon = Icons.Rounded.BlurOn,
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_blur),
                             onCheckedChange = onToggleParallax,
                             testTag = "background_parallax_switch"
                         )
@@ -353,7 +341,7 @@ fun BackgroundAnimationSheet(
                             title = "Seasonal Themes",
                             summary = "Festive tint on the animation for the current season",
                             checked = preferences.backgroundSeasonalEnabled,
-                            icon = Icons.Rounded.AutoAwesome,
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star),
                             onCheckedChange = onToggleSeasonal,
                             testTag = "background_seasonal_switch"
                         )
@@ -365,7 +353,7 @@ fun BackgroundAnimationSheet(
                 FilledTonalButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -427,16 +415,17 @@ private fun BackgroundAnimationTile(
     }
 }
 
+@Composable
 private fun BackgroundAnimationStyle.icon(): ImageVector = when (this) {
-    BackgroundAnimationStyle.CIRCLES -> Icons.Rounded.Circle
-    BackgroundAnimationStyle.RINGS -> Icons.Rounded.DonutLarge
-    BackgroundAnimationStyle.MESH -> Icons.Rounded.BlurOn
-    BackgroundAnimationStyle.SPACE -> Icons.Rounded.AutoAwesome
-    BackgroundAnimationStyle.SHAPES -> Icons.Rounded.Category
-    BackgroundAnimationStyle.SNOW -> Icons.Rounded.AcUnit
-    BackgroundAnimationStyle.GRID -> Icons.Rounded.Apps
-    BackgroundAnimationStyle.PARTICLES -> Icons.Rounded.Grain
-    BackgroundAnimationStyle.LAVA_LAMP -> Icons.Rounded.WaterDrop
-    BackgroundAnimationStyle.NONE -> Icons.Rounded.Block
-    BackgroundAnimationStyle.RANDOM -> Icons.Rounded.Shuffle
+    BackgroundAnimationStyle.CIRCLES -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_record_circle)
+    BackgroundAnimationStyle.RINGS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart)
+    BackgroundAnimationStyle.MESH -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_blur)
+    BackgroundAnimationStyle.SPACE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_magic_star)
+    BackgroundAnimationStyle.SHAPES -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_category)
+    BackgroundAnimationStyle.SNOW -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cloud_snow)
+    BackgroundAnimationStyle.GRID -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1)
+    BackgroundAnimationStyle.PARTICLES -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1)
+    BackgroundAnimationStyle.LAVA_LAMP -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_drop)
+    BackgroundAnimationStyle.NONE -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+    BackgroundAnimationStyle.RANDOM -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shuffle)
 }

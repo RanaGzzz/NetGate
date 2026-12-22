@@ -12,6 +12,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,30 +45,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EnhancedEncryption
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -95,14 +72,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -135,7 +117,9 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.countryAccent
 import com.aistudio.netgate.ui.theme.currentProviderAccent
@@ -153,6 +137,7 @@ fun VpnGuardContent(
     state: VpnGuardUiState,
     allManagedApps: List<ManagedApp>,
     isLocalFirewallActive: Boolean,
+    isFirewallEnabled: Boolean = false,
     dpiBypassMode: DpiBypassMode = DpiBypassMode.OFF,
     nowMillis: Long,
     loadIcon: suspend (String) -> ImageBitmap?,
@@ -324,6 +309,7 @@ fun VpnGuardContent(
     val runtime = state.runtimeState
     val isConnected = runtime.connectionState == VpnGuardConnectionState.CONNECTED
     val isConnecting = runtime.connectionState == VpnGuardConnectionState.CONNECTING
+    val isDisconnecting = runtime.connectionState == VpnGuardConnectionState.DISCONNECTING
     val selectedProfile = state.profiles.firstOrNull { it.id == state.selectedProfileId }
 
     var selectedEngineTab by rememberSaveable { mutableStateOf(VpnEngineTab.WARP) }
@@ -358,26 +344,53 @@ fun VpnGuardContent(
         else -> VpnHubMainTab.QUICK_CONNECT
     }
 
+    val activeRoutingMode = if (isConnected) {
+        runtime.routingMode
+    } else {
+        selectedProfile?.routingMode ?: VpnGuardRoutingMode.WHOLE_SYSTEM
+    }
+    val activeRoutedCount = if (isConnected) {
+        runtime.routedPackagesCount
+    } else {
+        selectedProfile?.targetPackages?.size ?: 0
+    }
+    val splitTunnelActive = activeRoutingMode != VpnGuardRoutingMode.WHOLE_SYSTEM
+
+    val hasActiveOrSelectedProfile = isConnected || selectedProfile != null
+
     LazyColumn(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 8.dp,
+            top = 0.dp,
             bottom = portraitBottomPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxSize()
             .widthIn(max = 860.dp)
             .testTag("vpn_guard_screen")
     ) {
+        item(key = "vpn_guard_split_tunnel_status") {
+            SplitTunnelingStatusPill(
+                darkTheme = isDark,
+                isSplitTunnelingActive = splitTunnelActive,
+                routingMode = activeRoutingMode,
+                routedPackagesCount = activeRoutedCount,
+                hasActiveOrSelectedProfile = hasActiveOrSelectedProfile
+            )
+        }
+
         item(key = "vpn_guard_subtabs") {
             val mainTabs = VpnHubMainTab.entries
+            val quickIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash)
+            val addIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_add)
+            val serverIcon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search)
             val mainTabItems = mainTabs.map { tab ->
                 val icon = when (tab) {
-                    VpnHubMainTab.QUICK_CONNECT -> Icons.Rounded.Bolt
-                    VpnHubMainTab.ADD_CONFIG -> Icons.Rounded.Add
-                    VpnHubMainTab.SERVER_LIST -> Icons.Rounded.Public
+                    VpnHubMainTab.QUICK_CONNECT -> quickIcon
+                    VpnHubMainTab.ADD_CONFIG -> addIcon
+                    VpnHubMainTab.SERVER_LIST -> serverIcon
                 }
                 val tag = when (tab) {
                     VpnHubMainTab.QUICK_CONNECT -> "vpn_guard_tab_quick_connect"
@@ -388,7 +401,8 @@ fun VpnGuardContent(
                     label = tab.label,
                     testTag = tag,
                     activeIcon = icon,
-                    inactiveIcon = icon
+                    inactiveIcon = icon,
+                    twoTone = true
                 )
             }
             GlassTabs(
@@ -410,7 +424,7 @@ fun VpnGuardContent(
                         }
                     }
                 },
-                variant = GlassTabVariant.TOP_SEGMENTED,
+                variant = GlassTabVariant.CHIP,
                 minScrollableTabWidth = 104.dp
             )
         }
@@ -419,19 +433,20 @@ fun VpnGuardContent(
             VpnHubMainTab.QUICK_CONNECT -> {
                 item(key = "vpn_guard_hero") {
                     val themeStyle = LocalRawThemeStyle.current
-                    val isDark = LocalIsDarkTheme.current
                     SegmentedVpnHeroCard(
                         style = themeStyle,
                         darkTheme = isDark,
                         isConnected = isConnected,
                         selectedTab = selectedEngineTab,
                         onSelectTab = { tab ->
-                            // While connected, the active engine is authoritative; ignore tab switches so
+                            // While connected or reconnecting, the active engine is authoritative; ignore tab switches so
                             // the session is never silently retargeted.
-                            if (!isConnected) selectedEngineTab = tab
+                            if (!isConnected && !isConnecting && !isDisconnecting) selectedEngineTab = tab
                         },
                         onPrimaryActionClick = {
-                            if (isConnected || isConnecting) {
+                            if (isDisconnecting) {
+                                // Disconnect already in progress; ignore new actions.
+                            } else if (isConnected || isConnecting) {
                                 onDisconnect(false)
                             } else {
                                 when (selectedEngineTab) {
@@ -466,30 +481,50 @@ fun VpnGuardContent(
                         isKillSwitchActive = vpnRuntimeState.isKillSwitchActive,
                         recoveryPending = recoveryPending,
                         onToggleKillSwitch = onToggleKillSwitch,
+                        dpiBypassMode = dpiBypassMode,
+                        isLocalFirewallActive = isLocalFirewallActive,
+                        isFirewallEnabled = isFirewallEnabled,
+                        isSplitTunnelingActive = splitTunnelActive,
+                        routingMode = activeRoutingMode,
+                        routedPackagesCount = activeRoutedCount,
+                        hasActiveOrSelectedProfile = hasActiveOrSelectedProfile,
+                        showSplitTunnelingPill = false,
+                        runtime = runtime,
+                        nowMillis = nowMillis,
                         modifier = Modifier.testTag("vpn_guard_hero_card")
                     )
                 }
 
                 item(key = "vpn_guard_status_block") {
-                    val runtime = state.runtimeState
                     val showStatus = runtime.connectionState != VpnGuardConnectionState.DISCONNECTED
                     if (showStatus) {
                         FrostedSurface(
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            borderAccent = when (runtime.connectionState) {
+                                VpnGuardConnectionState.ERROR -> BlockedRed.copy(alpha = 0.55f)
+                                VpnGuardConnectionState.CONNECTED -> EmeraldPrimary.copy(alpha = 0.45f)
+                                else -> null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("vpn_guard_status_block")
                         ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = when (runtime.connectionState) {
                                         VpnGuardConnectionState.CONNECTED -> "Connected (${runtime.protocol.label})"
                                         VpnGuardConnectionState.CONNECTING -> "Connecting (${runtime.protocol.label})…"
                                         VpnGuardConnectionState.DISCONNECTING -> "Disconnecting…"
                                         VpnGuardConnectionState.ERROR -> "Error"
-                                        else -> ""
+                                        VpnGuardConnectionState.DISCONNECTED -> ""
                                     },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = when (runtime.connectionState) {
+                                        VpnGuardConnectionState.ERROR -> BlockedRed
+                                        VpnGuardConnectionState.CONNECTED -> EmeraldPrimary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                 )
                                 if (runtime.activeProfileName.isNotBlank()) {
                                     Text(
@@ -509,7 +544,7 @@ fun VpnGuardContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                if (runtime.connectionState == VpnGuardConnectionState.CONNECTED) {
+                                if (isConnected) {
                                     Text(
                                         text = "↓ ${formatDataBytes(runtime.rxBytes)} (${formatSpeedBytesPerSec(runtime.rxSpeedBytesPerSec)})  ↑ ${formatDataBytes(runtime.txBytes)} (${formatSpeedBytesPerSec(runtime.txSpeedBytesPerSec)})",
                                         style = MaterialTheme.typography.labelMedium,
@@ -531,7 +566,7 @@ fun VpnGuardContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (runtime.connectionState == VpnGuardConnectionState.CONNECTED && dpiBypassMode != DpiBypassMode.OFF) {
+                                if (isConnected && dpiBypassMode != DpiBypassMode.OFF) {
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
                                         color = WarningAmber.copy(alpha = 0.10f),
@@ -595,6 +630,13 @@ fun VpnGuardContent(
 
                 if (state.profiles.isEmpty()) {
                     item(key = "empty_profiles") {
+                        val emptyProfilePolicy = LocalAnimationPolicy.current
+                        val emptyProfileProgress = rememberLifecycleMotionProgress(
+                            active = emptyProfilePolicy.infiniteAnimationsEnabled,
+                            durationMillis = 3600,
+                            label = "vpn_empty_profiles_icon"
+                        ).value
+                        val emptyProfileTint = MaterialTheme.colorScheme.primary
                         FrostedSurface(
                             shape = RoundedCornerShape(22.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -602,14 +644,31 @@ fun VpnGuardContent(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(24.dp),
+                                    .padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(40.dp)
+                iconSize = 40.dp,
+                                    primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .drawWithContent {
+                                            // Empty state: a neutral marker drifts around the shield, no VPN activity is implied.
+                                            val center = Offset(size.width / 2f, size.height / 2f)
+                                            val r = size.minDimension * 0.66f
+                                            val angle = (emptyProfileProgress * 2f * Math.PI).toFloat()
+                                            drawCircle(
+                                                color = emptyProfileTint.copy(alpha = 0.50f),
+                                                radius = 2.dp.toPx(),
+                                                center = Offset(
+                                                    center.x + r * kotlin.math.cos(angle),
+                                                    center.y + r * kotlin.math.sin(angle)
+                                                )
+                                            )
+                                            drawContent()
+                                        }
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
@@ -630,13 +689,14 @@ fun VpnGuardContent(
                 } else {
                     items(state.profiles, key = { it.id }) { profile ->
                         val isActiveProfile = runtime.activeProfileId == profile.id &&
-                            (isConnected || isConnecting)
+                            (isConnected || isConnecting || isDisconnecting)
                         val isSelectedProfile = state.selectedProfileId == profile.id
                         VpnGuardProfileCard(
                             profile = profile,
                             isSelected = isSelectedProfile,
                             isActive = isActiveProfile,
                             isConnecting = isActiveProfile && isConnecting,
+                            isDisconnecting = isDisconnecting,
                             onSelect = { onSelectProfile(profile.id) },
                             onConnect = { connectWithPermissionCheck(profile) },
                             onDisconnect = { onDisconnect(false) },
@@ -700,15 +760,16 @@ fun VpnGuardContent(
                             .fillMaxWidth()
                             .testTag("about_vpn_hub_card")
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lightbulb,
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lamp),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                iconSize = 18.dp,
+                                    primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
@@ -731,131 +792,21 @@ fun VpnGuardContent(
 
             VpnHubMainTab.ADD_CONFIG -> {
                 item(key = "wg_quick_actions") {
-                    FrostedSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        borderAccent = WifiAccent.copy(alpha = 0.50f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = WifiAccent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, WifiAccent.copy(alpha = 0.40f)),
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Cloud,
-                                            contentDescription = null,
-                                            tint = WifiAccent,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "Load or Generate Profiles",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = WifiAccent
-                                    )
-                                    Text(
-                                        text = "Create a live Cloudflare WARP config, or import your own WireGuard (.conf) and OpenVPN (.ovpn) files to connect securely.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    onGenerateWarpProfile(
-                                        "Cloudflare WARP",
-                                        VpnGuardRoutingMode.WHOLE_SYSTEM,
-                                        emptySet(),
-                                        false
-                                    )
-                                },
-                                enabled = !state.isGeneratingWarp,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_generate_warp_button")
-                            ) {
-                                if (state.isGeneratingWarp) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (state.isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf")
-                            }
-
-                            OutlinedButton(
-                                onClick = { importFileLauncher.launch(arrayOf("*/*")) },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_import_conf_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FileOpen,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Load .conf / .ovpn File")
-                            }
-
-                            OutlinedButton(
-                                onClick = { showPasteDialog = true },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_paste_conf_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentPaste,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Paste Config Text")
-                            }
-
-                            OutlinedButton(
-                                onClick = { onGenerateKeypairTemplate("Custom WireGuard") },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("vpn_guard_keypair_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EnhancedEncryption,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("New Keypair .conf")
-                            }
-                        }
-                    }
+                    AddVpnConfigCard(
+                        isGeneratingWarp = state.isGeneratingWarp,
+                        warpError = state.warpError,
+                        onGenerateWarpClick = {
+                            onGenerateWarpProfile(
+                                "Cloudflare WARP",
+                                VpnGuardRoutingMode.WHOLE_SYSTEM,
+                                emptySet(),
+                                false
+                            )
+                        },
+                        onImportFileClick = { importFileLauncher.launch(arrayOf("*/*")) },
+                        onPasteConfigClick = { showPasteDialog = true },
+                        onGenerateKeypairClick = { onGenerateKeypairTemplate("Custom WireGuard") }
+                    )
                 }
             }
 
@@ -921,6 +872,10 @@ fun VpnGuardContent(
                                 isFetchingRiseup = state.isFetchingRiseup,
                                 isFetchingProton = state.isFetchingProton,
                                 isFetchingCommunityOvpn = state.isFetchingCommunityOvpn,
+                                warpError = state.warpError,
+                                riseupFetchError = state.riseupFetchError,
+                                protonFetchError = state.protonFetchError,
+                                communityOvpnFetchError = state.communityOvpnFetchError,
                                 onGenerateWarp = {
                                     onGenerateWarpProfile(
                                         "Cloudflare WARP",
@@ -953,8 +908,10 @@ fun VpnGuardContent(
                             loadingMessage = "Fetching RiseupVPN gateways & anonymous LEAP certs…",
                             errorMessage = state.riseupError,
                             errorTitle = "Unable to reach RiseupVPN gateways",
+                            serverLabel = "RiseupVPN",
                             isConnected = isConnected,
                             isConnecting = isConnecting,
+                            isDisconnecting = isDisconnecting,
                             activeProfileId = runtime.activeProfileId,
                             activeServerIp = runtime.activeServerIp,
                             onSearchChange = onRiseupSearchChange,
@@ -997,8 +954,10 @@ fun VpnGuardContent(
                             loadingMessage = "Fetching live Public OpenVPN feed…",
                             errorMessage = state.publicOpenVpnError,
                             errorTitle = "Unable to reach Public OpenVPN feeds",
+                            serverLabel = "Public OpenVPN",
                             isConnected = isConnected,
                             isConnecting = isConnecting,
+                            isDisconnecting = isDisconnecting,
                             activeProfileId = runtime.activeProfileId,
                             activeServerIp = runtime.activeServerIp,
                             onSearchChange = onPublicOpenVpnSearchChange,
@@ -1037,11 +996,11 @@ fun VpnGuardContent(
                                 shape = RoundedCornerShape(22.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.padding(10.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         OutlinedTextField(
                                             value = state.vpnGateSearchQuery,
@@ -1055,7 +1014,45 @@ fun VpnGuardContent(
                                                 )
                                             },
                                             leadingIcon = {
-                                                Icon(Icons.Rounded.Search, contentDescription = null)
+                                                val searchPolicy = LocalAnimationPolicy.current
+                                                val searchProgress = rememberLifecycleMotionProgress(
+                                                    active = searchPolicy.infiniteAnimationsEnabled,
+                                                    durationMillis = if (state.isLoadingVpnGate) 1400 else 3000,
+                                                    label = "vpngate_search_icon"
+                                                ).value
+                                                val vpnGateSearchAccent = MaterialTheme.colorScheme.primary
+                                                IconsaxTwoToneIcon(
+                                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
+                                                    contentDescription = null,
+                                                    primaryColor = vpnGateSearchAccent,
+                                                    secondaryColor = vpnGateSearchAccent.copy(alpha = 0.5f),
+                                                    iconSize = 20.dp,
+                                                    modifier = Modifier.drawWithContent {
+                                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                                        val r = size.minDimension * 0.58f
+                                                        if (state.isLoadingVpnGate) {
+                                                            // Fetching servers: sweep arc travels around the search lens.
+                                                            drawArc(
+                                                                color = vpnGateSearchAccent.copy(alpha = 0.85f),
+                                                                startAngle = searchProgress * 360f,
+                                                                sweepAngle = 80f,
+                                                                useCenter = false,
+                                                                topLeft = Offset(center.x - r, center.y - r),
+                                                                size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                                                                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                                                            )
+                                                        } else if (state.vpnGateSearchQuery.isNotBlank()) {
+                                                            // Active filter: small marker tracks beside the icon.
+                                                            val x = size.width * (0.15f + 0.7f * ((searchProgress * 2f) % 1f))
+                                                            drawCircle(
+                                                                color = vpnGateSearchAccent.copy(alpha = 0.75f),
+                                                                radius = 1.3.dp.toPx(),
+                                                                center = Offset(x, size.height * 0.90f)
+                                                            )
+                                                        }
+                                                        drawContent()
+                                                    }
+                                                )
                                             },
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
@@ -1075,9 +1072,12 @@ fun VpnGuardContent(
                                                     strokeWidth = 2.dp
                                                 )
                                             } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Refresh,
-                                                    contentDescription = "Refresh VPNGate servers"
+                                                IconsaxTwoToneIcon(
+                                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
+                                                    contentDescription = "Refresh VPNGate servers",
+                                                    primaryColor = MaterialTheme.colorScheme.onSurface,
+                                                    secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                                    iconSize = 20.dp,
                                                 )
                                             }
                                         }
@@ -1115,7 +1115,7 @@ fun VpnGuardContent(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(24.dp),
+                                            .padding(20.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -1132,7 +1132,7 @@ fun VpnGuardContent(
                                     borderAccent = BlockedRed,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(18.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
                                         Text(
                                             text = "Unable to reach VPNGate feed",
                                             style = MaterialTheme.typography.titleSmall,
@@ -1152,15 +1152,44 @@ fun VpnGuardContent(
                                     }
                                 }
                             }
+                        } else if (state.vpnGateServers.isEmpty()) {
+                            item(key = "vpngate_empty") {
+                                FrostedSurface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("vpngate_empty_state")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        VpnEmptyStatePublicIcon(modifier = Modifier.size(32.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = if (state.vpnGateSearchQuery.isNotBlank()) {
+                                                "No VPNGate servers match your filter."
+                                            } else {
+                                                "No VPNGate servers available right now."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                             items(state.vpnGateServers.take(80), key = { "${it.hostName}_${it.ip}" }) { server ->
                                 val deterministicId = "vpngate_${server.hostName.ifBlank { server.ip }.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
-                                val matchesActive = (isConnected || isConnecting) &&
+                                val matchesActive = (isConnected || isConnecting || isDisconnecting) &&
                                     (runtime.activeProfileId == deterministicId || runtime.activeServerIp == server.ip)
                                 VpnGateServerCard(
                                     server = server,
                                     isActive = matchesActive,
                                     isConnecting = isConnecting && matchesActive,
+                                    isDisconnecting = isDisconnecting,
                                     onConnectDirect = { connectVpnGateWithPermissionCheck(server) },
                                     onDisconnect = { onDisconnect(false) },
                                     onSaveProfile = {
@@ -1261,7 +1290,7 @@ fun VpnGuardContent(
             onDismissRequest = { editingCredentialsProfile = null },
             title = { Text("Edit Credentials — ${profile.name}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
@@ -1305,6 +1334,40 @@ fun VpnGuardContent(
     }
 }
 
+@Composable
+private fun VpnEmptyStatePublicIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val policy = LocalAnimationPolicy.current
+    val progress = rememberLifecycleMotionProgress(
+        active = policy.infiniteAnimationsEnabled,
+        durationMillis = 3600,
+        label = "vpn_empty_public_icon"
+    ).value
+    IconsaxTwoToneIcon(
+        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
+        contentDescription = null,
+        primaryColor = tint,
+        secondaryColor = tint.copy(alpha = 0.5f),
+        iconSize = 32.dp,
+        modifier = modifier.drawWithContent {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val r = size.minDimension * 0.64f
+            val angle = (progress * 2f * Math.PI).toFloat()
+            drawCircle(
+                color = tint.copy(alpha = 0.45f),
+                radius = 1.6.dp.toPx(),
+                center = Offset(
+                    center.x + r * kotlin.math.cos(angle),
+                    center.y + r * kotlin.math.sin(angle)
+                )
+            )
+            drawContent()
+        }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VpnGuardProfileCard(
@@ -1312,6 +1375,7 @@ private fun VpnGuardProfileCard(
     isSelected: Boolean,
     isActive: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean = false,
     onSelect: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -1335,15 +1399,15 @@ private fun VpnGuardProfileCard(
                 else -> 0.40f
             }
         ),
-        enableBackdropBlur = false,
+        enableBackdropBlur = true,
         publishDiagnostics = false,
-        pressFeedback = false,
+        pressFeedback = true,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
             .testTag("vpn_guard_profile_${profile.id}")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1356,10 +1420,55 @@ private fun VpnGuardProfileCard(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
+                        val profilePolicy = LocalAnimationPolicy.current
+                        val profileProgress = rememberLifecycleMotionProgress(
+                            active = profilePolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (isConnecting || isDisconnecting) 1100 else if (isActive) 1500 else 3200,
+                            label = "vpn_guard_profile_icon"
+                        ).value
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val radius = size.minDimension / 2f * 0.72f
+                            // Static tunnel ring keeps the badge shape; movement shows the live state.
+                            drawCircle(
+                                color = providerAccent.copy(alpha = if (isActive) 0.45f else 0.22f),
+                                radius = radius * 0.7f,
+                                center = center,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (isActive) 1.6.dp.toPx() else 1.2.dp.toPx())
+                            )
+                            if (isConnecting || isDisconnecting) {
+                                val sweepStart = profileProgress * 360f
+                                drawArc(
+                                    color = providerAccent.copy(alpha = 0.90f),
+                                    startAngle = sweepStart - 35f,
+                                    sweepAngle = 70f,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = 2.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                    ),
+                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                )
+                            } else {
+                                // A packet dot travels around the ring; active profiles move faster and brighter.
+                                val angle = (profileProgress * 2f * Math.PI).toFloat()
+                                val orbitR = radius * 0.82f
+                                drawCircle(
+                                    color = providerAccent.copy(alpha = if (isActive) 0.95f else if (isSelected) 0.70f else 0.40f),
+                                    radius = (if (isActive) 2.4.dp else 1.9.dp).toPx(),
+                                    center = Offset(
+                                        center.x + orbitR * kotlin.math.cos(angle),
+                                        center.y + orbitR * kotlin.math.sin(angle)
+                                    )
+                                )
+                            }
+                        }
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                             contentDescription = null,
-                            tint = providerAccent,
+                iconSize = 22.dp,
+                            primaryColor = providerAccent, secondaryColor = providerAccent.copy(alpha = 0.5f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1415,18 +1524,20 @@ private fun VpnGuardProfileCard(
 
                 if (profile.protocol == VpnGuardProtocol.OPENVPN) {
                     IconButton(onClick = onEditCredentials) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_edit),
                             contentDescription = "Edit credentials ${profile.name}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                     }
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
                         contentDescription = "Delete profile ${profile.name}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                iconSize = 24.dp,
+                        primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -1481,15 +1592,15 @@ private fun VpnGuardProfileCard(
             if (profile.routingMode != VpnGuardRoutingMode.WHOLE_SYSTEM) {
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     FilledTonalButton(
                         onClick = onOpenAppPicker,
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
+                        IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Pick Apps (${profile.targetPackages.size})")
                     }
@@ -1497,7 +1608,7 @@ private fun VpnGuardProfileCard(
                         OutlinedButton(
                             onClick = onQuickWhatsAppPreset,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text("WhatsApp & Calls Preset")
                         }
@@ -1510,26 +1621,29 @@ private fun VpnGuardProfileCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnect() },
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isDisconnecting,
                     colors = if (isActive) {
                         ButtonDefaults.buttonColors(containerColor = BlockedRed)
                     } else {
                         ButtonDefaults.buttonColors()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vpn_guard_profile_connect_${profile.id}")
                 ) {
-                    Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_toggle_on), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = when {
+                            isDisconnecting && isActive -> "Disconnecting…"
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
@@ -1543,13 +1657,13 @@ private fun VpnGuardProfileCard(
                 OutlinedButton(
                     onClick = onDownloadConf,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = if (isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier.weight(1.2f)
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_import), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Download .${profile.protocol.fileExtension}",
@@ -1562,10 +1676,10 @@ private fun VpnGuardProfileCard(
                 OutlinedButton(
                     onClick = onViewConf,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.weight(0.8f)
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "View",
@@ -1584,6 +1698,7 @@ private fun VpnGateServerCard(
     server: VpnGateServer,
     isActive: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean = false,
     onConnectDirect: () -> Unit,
     onDisconnect: () -> Unit,
     onSaveProfile: () -> Unit,
@@ -1599,15 +1714,15 @@ private fun VpnGateServerCard(
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
-        enableBackdropBlur = false,
+        enableBackdropBlur = true,
         publishDiagnostics = false,
-        pressFeedback = false,
+        pressFeedback = true,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -1664,24 +1779,24 @@ private fun VpnGateServerCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnectDirect() },
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isDisconnecting,
                     colors = if (isActive) {
                         ButtonDefaults.buttonColors(containerColor = BlockedRed)
                     } else {
                         ButtonDefaults.buttonColors()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1.25f)
                         .testTag("vpngate_connect_${server.ip}")
                 ) {
-                    if (isConnecting) {
+                    if (isConnecting || (isDisconnecting && isActive)) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(15.dp),
                             strokeWidth = 2.dp,
@@ -1689,7 +1804,7 @@ private fun VpnGateServerCard(
                         )
                     } else {
                         Icon(
-                            Icons.Rounded.PowerSettingsNew,
+                            ImageVector.vectorResource(id = IconsaxR.drawable.twotone_logout),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1697,6 +1812,7 @@ private fun VpnGateServerCard(
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = when {
+                            isDisconnecting && isActive -> "Disconnecting…"
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
@@ -1710,10 +1826,10 @@ private fun VpnGateServerCard(
                 FilledTonalButton(
                     onClick = onSaveProfile,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_bookmark), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "Save",
@@ -1726,11 +1842,11 @@ private fun VpnGateServerCard(
                 OutlinedButton(
                     onClick = onDownloadOvpn,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 40.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.Download,
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_download),
                         contentDescription = "Download .ovpn",
                         modifier = Modifier.size(17.dp)
                     )
@@ -1739,11 +1855,11 @@ private fun VpnGateServerCard(
                 OutlinedButton(
                     onClick = onCopyOvpn,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 40.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.ContentCopy,
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                         contentDescription = "Copy .ovpn",
                         modifier = Modifier.size(17.dp)
                     )
@@ -1762,8 +1878,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
     loadingMessage: String,
     errorMessage: String?,
     errorTitle: String,
+    serverLabel: String,
     isConnected: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean,
     activeProfileId: String?,
     activeServerIp: String,
     onSearchChange: (String) -> Unit,
@@ -1782,9 +1900,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 OutlinedTextField(
                     value = searchQuery,
@@ -1798,7 +1916,40 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null)
+                        val remoteSearchPolicy = LocalAnimationPolicy.current
+                        val remoteSearchProgress = rememberLifecycleMotionProgress(
+                            active = remoteSearchPolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (isLoading) 1400 else 3000,
+                            label = "remote_vpn_search_icon"
+                        ).value
+                        val remoteSearchAccent = MaterialTheme.colorScheme.primary
+                        Icon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
+                            contentDescription = null,
+                            modifier = Modifier.drawWithContent {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val r = size.minDimension * 0.58f
+                                if (isLoading) {
+                                    drawArc(
+                                        color = remoteSearchAccent.copy(alpha = 0.85f),
+                                        startAngle = remoteSearchProgress * 360f,
+                                        sweepAngle = 80f,
+                                        useCenter = false,
+                                        topLeft = Offset(center.x - r, center.y - r),
+                                        size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                } else if (searchQuery.isNotBlank()) {
+                                    val x = size.width * (0.15f + 0.7f * ((remoteSearchProgress * 2f) % 1f))
+                                    drawCircle(
+                                        color = remoteSearchAccent.copy(alpha = 0.75f),
+                                        radius = 1.3.dp.toPx(),
+                                        center = Offset(x, size.height * 0.90f)
+                                    )
+                                }
+                                drawContent()
+                            }
+                        )
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -1819,7 +1970,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                             contentDescription = "Refresh servers"
                         )
                     }
@@ -1837,7 +1988,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
+                        .padding(20.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1854,7 +2005,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                 borderAccent = BlockedRed,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         text = errorTitle,
                         style = MaterialTheme.typography.titleSmall,
@@ -1874,15 +2025,44 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                 }
             }
         }
+    } else if (servers.isEmpty()) {
+        item(key = "${tagPrefix}_empty") {
+            FrostedSurface(
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}_empty_state")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    VpnEmptyStatePublicIcon(modifier = Modifier.size(32.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (searchQuery.isNotBlank()) {
+                            "No $serverLabel servers match your filter."
+                        } else {
+                            "No $serverLabel servers available right now."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     } else {
         items(servers.take(80), key = { it.id }) { server ->
             val remoteIpPart = server.endpointSummary.substringBefore(':')
-            val matchesActive = (isConnected || isConnecting) &&
+            val matchesActive = (isConnected || isConnecting || isDisconnecting) &&
                 (activeProfileId == server.id || (remoteIpPart.isNotBlank() && activeServerIp == remoteIpPart))
             RemoteVpnServerCard(
                 server = server,
                 isActive = matchesActive,
                 isConnecting = isConnecting && matchesActive,
+                isDisconnecting = isDisconnecting,
                 onConnectDirect = { onConnectServer(server) },
                 onDisconnect = onDisconnect,
                 onSaveProfile = { onSaveServer(server) },
@@ -1898,6 +2078,7 @@ private fun RemoteVpnServerCard(
     server: RemoteVpnServer,
     isActive: Boolean,
     isConnecting: Boolean,
+    isDisconnecting: Boolean = false,
     onConnectDirect: () -> Unit,
     onDisconnect: () -> Unit,
     onSaveProfile: () -> Unit,
@@ -1913,15 +2094,15 @@ private fun RemoteVpnServerCard(
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
         borderAccent = serverAccent.copy(alpha = if (isActive) 0.9f else 0.55f),
-        enableBackdropBlur = false,
+        enableBackdropBlur = true,
         publishDiagnostics = false,
-        pressFeedback = false,
+        pressFeedback = true,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -1978,24 +2159,24 @@ private fun RemoteVpnServerCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
                     onClick = { if (isActive) onDisconnect() else onConnectDirect() },
-                    enabled = !isConnecting,
+                    enabled = !isConnecting && !isDisconnecting,
                     colors = if (isActive) {
                         ButtonDefaults.buttonColors(containerColor = BlockedRed)
                     } else {
                         ButtonDefaults.buttonColors()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1.25f)
                         .testTag("remote_connect_${server.id}")
                 ) {
-                    if (isConnecting) {
+                    if (isConnecting || (isDisconnecting && isActive)) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(15.dp),
                             strokeWidth = 2.dp,
@@ -2003,7 +2184,7 @@ private fun RemoteVpnServerCard(
                         )
                     } else {
                         Icon(
-                            Icons.Rounded.PowerSettingsNew,
+                            ImageVector.vectorResource(id = IconsaxR.drawable.twotone_logout),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -2011,6 +2192,7 @@ private fun RemoteVpnServerCard(
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = when {
+                            isDisconnecting && isActive -> "Disconnecting…"
                             isConnecting -> "Connecting…"
                             isActive -> "Disconnect"
                             else -> "Connect"
@@ -2024,12 +2206,12 @@ private fun RemoteVpnServerCard(
                 FilledTonalButton(
                     onClick = onSaveProfile,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("remote_save_${server.id}")
                 ) {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_bookmark), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "Save",
@@ -2042,11 +2224,11 @@ private fun RemoteVpnServerCard(
                 OutlinedButton(
                     onClick = onDownloadOvpn,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 40.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.Download,
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_document_download),
                         contentDescription = "Download .ovpn",
                         modifier = Modifier.size(17.dp)
                     )
@@ -2055,11 +2237,11 @@ private fun RemoteVpnServerCard(
                 OutlinedButton(
                     onClick = onCopyOvpn,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 40.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.ContentCopy,
+                        ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
                         contentDescription = "Copy .ovpn",
                         modifier = Modifier.size(17.dp)
                     )
@@ -2076,6 +2258,10 @@ private fun OpenSourceProvidersSection(
     isFetchingRiseup: Boolean,
     isFetchingProton: Boolean,
     isFetchingCommunityOvpn: Boolean,
+    warpError: String? = null,
+    riseupFetchError: String? = null,
+    protonFetchError: String? = null,
+    communityOvpnFetchError: String? = null,
     onGenerateWarp: () -> Unit,
     onFetchRiseup: () -> Unit,
     onFetchProton: () -> Unit,
@@ -2085,13 +2271,15 @@ private fun OpenSourceProvidersSection(
     onOpenVpnGate: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ProviderGuideCard(
             title = "Cloudflare WARP (WireGuard Engine)",
             badge = "Built-In • Free",
             description = "Registers a live Curve25519 key directly with Cloudflare WARP, generates a genuine WireGuard .conf file you can download or connect inside NetGate with WhatsApp-only or Whole-System split tunneling.",
             primaryLabel = if (isGeneratingWarp) "Registering WARP…" else "Generate WARP .conf",
             isPrimaryLoading = isGeneratingWarp,
+            errorMessage = warpError,
+            errorTestTag = "provider_warp_error",
             onPrimaryClick = onGenerateWarp,
             accent = VpnGuardProviderType.CLOUDFLARE_WARP.accentColor()
         )
@@ -2103,6 +2291,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = if (isFetchingRiseup) "Fetching RiseupVPN…" else "Auto-Fetch RiseupVPN",
             secondaryLabel = "Browse RiseupVPN",
             isPrimaryLoading = isFetchingRiseup,
+            errorMessage = riseupFetchError,
+            errorTestTag = "provider_riseup_error",
             primaryTestTag = "provider_fetch_riseup_button",
             onPrimaryClick = onFetchRiseup,
             onSecondaryClick = { onOpenUrl("https://riseup.net/en/vpn") },
@@ -2116,6 +2306,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = if (isFetchingProton) "Fetching Proton Free…" else "Auto-Fetch Proton Free",
             secondaryLabel = "Proton Portal",
             isPrimaryLoading = isFetchingProton,
+            errorMessage = protonFetchError,
+            errorTestTag = "provider_proton_error",
             primaryTestTag = "provider_fetch_proton_button",
             onPrimaryClick = onFetchProton,
             onSecondaryClick = { onOpenUrl("https://account.protonvpn.com/downloads") },
@@ -2140,6 +2332,8 @@ private fun OpenSourceProvidersSection(
             primaryLabel = if (isFetchingCommunityOvpn) "Fetching Free .ovpn…" else "Auto-Fetch Free .ovpn",
             secondaryLabel = "Load .ovpn File",
             isPrimaryLoading = isFetchingCommunityOvpn,
+            errorMessage = communityOvpnFetchError,
+            errorTestTag = "provider_community_error",
             primaryTestTag = "provider_fetch_community_button",
             onPrimaryClick = onFetchCommunityOvpn,
             onSecondaryClick = onImportConf,
@@ -2168,6 +2362,8 @@ private fun ProviderGuideCard(
     primaryLabel: String,
     secondaryLabel: String? = null,
     isPrimaryLoading: Boolean = false,
+    errorMessage: String? = null,
+    errorTestTag: String? = null,
     primaryTestTag: String? = null,
     onPrimaryClick: () -> Unit,
     onSecondaryClick: (() -> Unit)? = null,
@@ -2178,7 +2374,7 @@ private fun ProviderGuideCard(
         borderAccent = accent.copy(alpha = 0.50f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2191,10 +2387,55 @@ private fun ProviderGuideCard(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield),
+                        val guidePolicy = LocalAnimationPolicy.current
+                        val guideProgress = rememberLifecycleMotionProgress(
+                            active = guidePolicy.infiniteAnimationsEnabled,
+                            durationMillis = if (isPrimaryLoading) 1100 else 3400,
+                            label = "provider_guide_icon"
+                        ).value
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val radius = size.minDimension / 2f * 0.72f
+                            drawCircle(
+                                color = accent.copy(alpha = if (isPrimaryLoading) 0.48f else 0.24f),
+                                radius = radius * 0.66f,
+                                center = center,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+                            )
+                            if (isPrimaryLoading) {
+                                // Live fetch: scan arc rotates around the provider shield.
+                                val sweepStart = guideProgress * 360f
+                                drawArc(
+                                    color = accent.copy(alpha = 0.90f),
+                                    startAngle = sweepStart - 30f,
+                                    sweepAngle = 60f,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = 2.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                    ),
+                                    topLeft = Offset(center.x - radius, center.y - radius),
+                                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                                )
+                            } else {
+                                // Idle provider: a small marker orbits the shield ring.
+                                val angle = (guideProgress * 2f * Math.PI).toFloat()
+                                val orbitR = radius * 0.80f
+                                drawCircle(
+                                    color = accent.copy(alpha = 0.65f),
+                                    radius = 1.8.dp.toPx(),
+                                    center = Offset(
+                                        center.x + orbitR * kotlin.math.cos(angle),
+                                        center.y + orbitR * kotlin.math.sin(angle)
+                                    )
+                                )
+                            }
+                        }
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                             contentDescription = null,
-                            tint = accent,
+                iconSize = 20.dp,
+                            primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -2228,8 +2469,8 @@ private fun ProviderGuideCard(
             )
             Spacer(modifier = Modifier.height(10.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 FilledTonalButton(
                     onClick = onPrimaryClick,
@@ -2251,6 +2492,15 @@ private fun ProviderGuideCard(
                         Text(secondaryLabel)
                     }
                 }
+            }
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = if (errorTestTag != null) Modifier.testTag(errorTestTag) else Modifier
+                )
             }
         }
     }
@@ -2313,7 +2563,7 @@ private fun PasteVpnConfigDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
                     value = name,
@@ -2423,7 +2673,7 @@ private fun ProtonFetchCredentialsDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Proton Free OpenVPN servers require your dedicated OpenVPN/IKEv2 username & password (found under Account at account.protonvpn.com). You can enter them now or leave blank to download the .ovpn profiles first.",
@@ -2529,7 +2779,7 @@ private fun SplitTunnelAppPickerSheet(
                 VpnGuardRoutingMode.EXCLUDE_APPS to "Bypass Selected Apps"
             )
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 GlassChipFlowGroup(
@@ -2544,7 +2794,7 @@ private fun SplitTunnelAppPickerSheet(
                         selectedPackages = selectedPackages + WireGuardConfigHelper.WHATSAPP_PACKAGES
                     },
                     shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("+ WhatsApp")
@@ -2556,7 +2806,7 @@ private fun SplitTunnelAppPickerSheet(
                 onValueChange = { searchQuery = it },
                 placeholder = { Text("Search installed apps…") },
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                leadingIcon = { IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), iconSize = 20.dp) },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -2565,7 +2815,7 @@ private fun SplitTunnelAppPickerSheet(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 items(filteredApps, key = { it.packageName }) { app ->
                     var iconBitmap by remember(app.packageName) { mutableStateOf<ImageBitmap?>(null) }
@@ -2594,9 +2844,12 @@ private fun SplitTunnelAppPickerSheet(
                                 modifier = Modifier.size(32.dp)
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Apps,
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_grid_1),
                                 contentDescription = app.appName,
+                                primaryColor = MaterialTheme.colorScheme.onSurface,
+                                secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                iconSize = 32.dp,
                                 modifier = Modifier.size(32.dp)
                             )
                         }
@@ -2635,7 +2888,7 @@ private fun SplitTunnelAppPickerSheet(
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
