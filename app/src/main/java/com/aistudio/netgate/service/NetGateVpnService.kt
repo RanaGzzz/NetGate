@@ -1462,7 +1462,7 @@ class NetGateVpnService : VpnService() {
             47 * (if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) 1 else 0) +
             53 * caps.linkDownstreamBandwidthKbps +
             59 * caps.linkUpstreamBandwidthKbps +
-            61 * (caps.transportInfo?.hashCode() ?: 0)
+            61 * (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) (caps.transportInfo?.hashCode() ?: 0) else 0)
         val previous = capabilitySignatures.put(network, signature)
         return previous == null || previous != signature
     }
@@ -1473,7 +1473,7 @@ class NetGateVpnService : VpnService() {
             linkProperties.routes.hashCode() * 41 +
             (linkProperties.domains?.hashCode() ?: 0) * 43 +
             (linkProperties.httpProxy?.hashCode() ?: 0) * 47 +
-            linkProperties.mtu * 53
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) linkProperties.mtu else 0) * 53
         val previous = linkPropertySignatures.put(network, signature)
         return previous == null || previous != signature
     }
@@ -1731,15 +1731,15 @@ class NetGateVpnService : VpnService() {
         // If TUN configuration hasn't changed (e.g. only upstream DNS, rule lists, or UID blocks in hybrid mode),
         // keep existing TUN running seamlessly and refresh state + notification.
         if (!forceRebuild && vpnInterface != null && activeTunnelSignature == plan.signature) {
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                isTunnelActive = true,
-                netType = netType,
-                blockedCount = plan.blockedPackages.size,
-                websiteMode = websiteMode,
-                adBlockEnabled = adBlockEnabled,
-                tunnelMode = plan.mode
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+            if (!publishRuntimeStateIfCurrent(networkGeneration,
+                    isTunnelActive = true,
+                    netType = netType,
+                    blockedCount = plan.blockedPackages.size,
+                    websiteMode = websiteMode,
+                    adBlockEnabled = adBlockEnabled,
+                    tunnelMode = plan.mode
+            )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+            if (!updateNotificationIfCurrent(networkGeneration, plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
             return TunnelRebuildOutcome.TUNNEL_STARTED
         }
 
@@ -1750,29 +1750,29 @@ class NetGateVpnService : VpnService() {
 
         if (!plan.shouldRunTunnel) {
             stopProxyServerLocked()
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                isTunnelActive = false,
-                netType = netType,
-                blockedCount = 0,
-                websiteMode = websiteMode,
-                adBlockEnabled = adBlockEnabled,
-                tunnelMode = plan.mode
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+            if (!publishRuntimeStateIfCurrent(networkGeneration,
+                    isTunnelActive = false,
+                    netType = netType,
+                    blockedCount = 0,
+                    websiteMode = websiteMode,
+                    adBlockEnabled = adBlockEnabled,
+                    tunnelMode = plan.mode
+            )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+            if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
             return TunnelRebuildOutcome.TUNNEL_NOT_REQUIRED
         }
 
         when (plan.mode) {
             FirewallTunnelMode.DISABLED -> {
                 stopProxyServerLocked()
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                    isTunnelActive = false,
-                    netType = netType,
-                    blockedCount = 0,
-                    websiteMode = websiteMode,
-                    adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                if (!publishRuntimeStateIfCurrent(networkGeneration,
+                            isTunnelActive = false,
+                            netType = netType,
+                            blockedCount = 0,
+                            websiteMode = websiteMode,
+                            adBlockEnabled = adBlockEnabled
+                )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
             }
 
             FirewallTunnelMode.KILL_SWITCH,
@@ -1793,14 +1793,14 @@ class NetGateVpnService : VpnService() {
                         if (killSwitch) "Kill switch tunnel could not start"
                         else "Global Wi-Fi lock tunnel could not start"
                     )
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                        isTunnelActive = false,
-                        netType = netType,
-                        blockedCount = 0,
-                        websiteMode = websiteMode,
-                        adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!publishRuntimeStateIfCurrent(networkGeneration,
+                                    isTunnelActive = false,
+                                    netType = netType,
+                                    blockedCount = 0,
+                                    websiteMode = websiteMode,
+                                    adBlockEnabled = adBlockEnabled
+                    )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                     return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
@@ -1810,18 +1810,18 @@ class NetGateVpnService : VpnService() {
                 try {
                     vpnInterface = established
                     activeTunnelSignature = plan.signature
-        if (!syncUnderlyingNetworks(netType, networkGeneration)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!syncUnderlyingNetworks(netType, networkGeneration)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                     drainJob = serviceScope.launch(Dispatchers.IO) {
                         drainPackets(established, emptyList())
                     }
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                        isTunnelActive = true,
-                        netType = netType,
-                        blockedCount = reportedBlocked,
-                        websiteMode = websiteMode,
-                        adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, reportedBlocked, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!publishRuntimeStateIfCurrent(networkGeneration,
+                                    isTunnelActive = true,
+                                    netType = netType,
+                                    blockedCount = reportedBlocked,
+                                    websiteMode = websiteMode,
+                                    adBlockEnabled = adBlockEnabled
+                    )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!updateNotificationIfCurrent(networkGeneration, reportedBlocked, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                 } catch (t: Throwable) {
                     detachFailedTunnel(
                         established = established,
@@ -1843,14 +1843,14 @@ class NetGateVpnService : VpnService() {
                     closeIfUnowned(established)
                     AppLog.warn("Tunnel", "per-app sinkhole interface establish failed")
                     scheduleTunnelRetry("Per-app firewall tunnel could not start")
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                        isTunnelActive = false,
-                        netType = netType,
-                        blockedCount = 0,
-                        websiteMode = websiteMode,
-                        adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!publishRuntimeStateIfCurrent(networkGeneration,
+                                    isTunnelActive = false,
+                                    netType = netType,
+                                    blockedCount = 0,
+                                    websiteMode = websiteMode,
+                                    adBlockEnabled = adBlockEnabled
+                    )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                     return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
@@ -1860,18 +1860,18 @@ class NetGateVpnService : VpnService() {
                 try {
                     vpnInterface = established
                     activeTunnelSignature = plan.signature
-        if (!syncUnderlyingNetworks(netType, networkGeneration)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!syncUnderlyingNetworks(netType, networkGeneration)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                     drainJob = serviceScope.launch(Dispatchers.IO) {
                         drainPackets(established, plan.blockedPackages)
                     }
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                        isTunnelActive = true,
-                        netType = netType,
-                        blockedCount = addedCount,
-                        websiteMode = websiteMode,
-                        adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, addedCount, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!publishRuntimeStateIfCurrent(networkGeneration,
+                                    isTunnelActive = true,
+                                    netType = netType,
+                                    blockedCount = addedCount,
+                                    websiteMode = websiteMode,
+                                    adBlockEnabled = adBlockEnabled
+                    )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!updateNotificationIfCurrent(networkGeneration, addedCount, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                 } catch (t: Throwable) {
                     detachFailedTunnel(
                         established = established,
@@ -1909,14 +1909,14 @@ class NetGateVpnService : VpnService() {
                     AppLog.warn("Tunnel", "hybrid DNS proxy interface establish failed")
                     scheduleTunnelRetry("DNS proxy tunnel could not start")
                     stopProxyServerLocked()
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                        isTunnelActive = false,
-                        netType = netType,
-                        blockedCount = 0,
-                        websiteMode = websiteMode,
-                        adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!publishRuntimeStateIfCurrent(networkGeneration,
+                                    isTunnelActive = false,
+                                    netType = netType,
+                                    blockedCount = 0,
+                                    websiteMode = websiteMode,
+                                    adBlockEnabled = adBlockEnabled
+                    )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!updateNotificationIfCurrent(networkGeneration, 0, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                     return TunnelRebuildOutcome.REBUILD_FAILED
                 }
                 if (stopping) {
@@ -1926,18 +1926,18 @@ class NetGateVpnService : VpnService() {
                 try {
                     vpnInterface = established
                     activeTunnelSignature = plan.signature
-        if (!syncUnderlyingNetworks(netType, networkGeneration)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!syncUnderlyingNetworks(netType, networkGeneration)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                     drainJob = serviceScope.launch(Dispatchers.IO) {
                         runDnsProxyLoop(established)
                     }
-        if (!publishRuntimeStateIfCurrent(networkGeneration,
-                        isTunnelActive = true,
-                        netType = netType,
-                        blockedCount = plan.blockedPackages.size,
-                        websiteMode = websiteMode,
-                        adBlockEnabled = adBlockEnabled
-        )) return TunnelRebuildOutcome.REBUILD_CANCELLED
-        if (!updateNotificationIfCurrent(networkGeneration, plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!publishRuntimeStateIfCurrent(networkGeneration,
+                                    isTunnelActive = true,
+                                    netType = netType,
+                                    blockedCount = plan.blockedPackages.size,
+                                    websiteMode = websiteMode,
+                                    adBlockEnabled = adBlockEnabled
+                    )) return TunnelRebuildOutcome.REBUILD_CANCELLED
+                    if (!updateNotificationIfCurrent(networkGeneration, plan.blockedPackages.size, netType, websiteMode, adBlockEnabled)) return TunnelRebuildOutcome.REBUILD_CANCELLED
                 } catch (t: Throwable) {
                     detachFailedTunnel(
                         established = established,

@@ -506,7 +506,7 @@ object VpnGuardManager {
         val wgConfig = WireGuardConfigHelper.buildWireGuardConfig(runtimeProfile).getOrThrow()
 
         val sessionGeneration = wireGuardSessionGeneration.incrementAndGet()
-                    intentionallyDisconnectedGeneration.set(-1L)
+        intentionallyDisconnectedGeneration.set(-1L)
         val sessionTunnel = object : Tunnel {
             override fun getName(): String = "netgate_vpn_guard"
 
