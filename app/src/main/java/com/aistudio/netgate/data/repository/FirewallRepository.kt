@@ -75,6 +75,7 @@ import com.aistudio.netgate.data.network.DnsConnectionChecker
 import com.aistudio.netgate.data.network.DnsLeakTester
 import com.aistudio.netgate.data.network.LocationAccessPermission
 import com.aistudio.netgate.service.AdBlockFilterEngine
+import com.aistudio.netgate.service.AdFilterListRefreshManager
 import com.aistudio.netgate.service.AppTimerScheduler
 import com.aistudio.netgate.service.ConnectionMonitorHub
 import com.aistudio.netgate.service.DnsPacketFilter
@@ -158,7 +159,14 @@ class FirewallRepository(
                     category = entity.category,
                     isEnabled = entity.isEnabled,
                     domainCount = entity.domainCount,
-                    lastSyncedAt = entity.lastSyncedAt
+                    lastSyncedAt = entity.lastSyncedAt,
+                    status = runCatching { com.aistudio.netgate.data.model.AdFilterListStatus.valueOf(entity.status) }
+                        .getOrDefault(com.aistudio.netgate.data.model.AdFilterListStatus.UNAVAILABLE),
+                    lastRefreshAttemptAt = entity.lastRefreshAttemptAt,
+                    lastRefreshError = entity.lastRefreshError,
+                    retryCount = entity.retryCount,
+                    nextRetryAtMs = entity.nextRetryAtMs,
+                    lastBackoffMs = entity.lastBackoffMs
                 )
             }
         }
@@ -876,12 +884,39 @@ class FirewallRepository(
         var lastError: Throwable? = null
         val now = System.currentTimeMillis()
         for (list in enabledLists) {
+            adFilterListDao.updateRefreshStatus(
+                id = list.id,
+                status = com.aistudio.netgate.data.model.AdFilterListStatus.REFRESHING.name,
+                attemptAt = now,
+                error = null,
+                retryCount = 0,
+                nextRetryAtMs = 0L,
+                backoffMs = 0L
+            )
             val res = AdBlockFilterEngine.downloadAndCacheFilterList(context, list)
             res.onSuccess { domainCount ->
                 adFilterListDao.updateSyncStats(list.id, domainCount, now)
+                adFilterListDao.updateRefreshStatus(
+                    id = list.id,
+                    status = com.aistudio.netgate.data.model.AdFilterListStatus.SUCCESSFUL.name,
+                    attemptAt = now,
+                    error = null,
+                    retryCount = 0,
+                    nextRetryAtMs = 0L,
+                    backoffMs = 0L
+                )
                 syncedCount++
             }.onFailure { err ->
                 lastError = err
+                adFilterListDao.updateRefreshStatus(
+                    id = list.id,
+                    status = com.aistudio.netgate.data.model.AdFilterListStatus.FAILED.name,
+                    attemptAt = now,
+                    error = AdFilterListRefreshManager.sanitizeRefreshError(err),
+                    retryCount = 0,
+                    nextRetryAtMs = 0L,
+                    backoffMs = 0L
+                )
             }
         }
 

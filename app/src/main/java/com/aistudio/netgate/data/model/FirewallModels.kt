@@ -1231,7 +1231,13 @@ data class AdFilterListItem(
     val category: String,
     val isEnabled: Boolean,
     val domainCount: Int,
-    val lastSyncedAt: Long
+    val lastSyncedAt: Long,
+    val status: AdFilterListStatus = AdFilterListStatus.UNAVAILABLE,
+    val lastRefreshAttemptAt: Long = 0L,
+    val lastRefreshError: String? = null,
+    val retryCount: Int = 0,
+    val nextRetryAtMs: Long = 0L,
+    val lastBackoffMs: Long = 0L
 )
 
 data class WebsiteRuleItem(

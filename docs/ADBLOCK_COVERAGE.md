@@ -415,3 +415,24 @@ TLS, proxy, firewall, or AdBlock enforcement.
 - Firefox extension packaging and store submission.
 - Verified integration paths for Chrome, Edge, Brave, and Vivaldi.
 - UI surfaces for exporting and importing browser rule artifacts.
+
+## Filter-list status reporting (Phase 4.4)
+
+`AdFilterListStatusReporter` combines persisted DAO state, refresh status, retry/backoff fields, and non-destructive cache integrity checks.
+
+Status values:
+
+- `DISABLED`: intentionally disabled list.
+- `REFRESHING`: refresh in progress.
+- `SUCCESSFUL`: valid cache and no recorded refresh error.
+- `FAILED`: last refresh attempt failed.
+- `INVALID_CACHE`: cache file exists but fails gzip, CRC, size, or SHA-256 validation.
+- `UNAVAILABLE`: enabled list has no usable cache.
+
+Persisted fields:
+
+- `status`, `lastRefreshAttemptAt`, `lastRefreshError`, `retryCount`, `nextRetryAtMs`, and `lastBackoffMs`.
+- `lastSyncedAt` remains the last successful sync timestamp.
+- Cache integrity is evaluated from the cache file and sidecar without deleting data.
+
+Aggregate health is available through `AdFilterListHealthSummary`.

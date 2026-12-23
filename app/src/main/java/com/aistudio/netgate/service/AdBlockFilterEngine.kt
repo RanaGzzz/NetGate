@@ -21,6 +21,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -1090,6 +1091,89 @@ object AdBlockFilterEngine {
         return File(adCacheDir(context), "$listId.hosts")
     }
 
+    fun getCacheHashFile(context: Context, listId: String): File {
+        return File(adCacheDir(context), "$listId.hosts.gz.sha256")
+    }
+
+    fun sha256File(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(8192)
+            var read: Int
+            while (input.read(buffer).also { read = it } != -1) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun cleanupOrphanedCacheTempFiles(context: Context) {
+        val dir = adCacheDir(context)
+        dir.listFiles()?.forEach { file ->
+            if (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp")) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun validateCacheFile(file: File): Boolean {
+        if (!file.exists() || !file.canRead() || file.length() < 10L) {
+            return false
+        }
+
+        val rawBytes = try {
+            file.readBytes()
+        } catch (e: Exception) {
+            return false
+        }
+
+        val decompressed = try {
+            GZIPInputStream(ByteArrayInputStream(rawBytes)).use { it.readBytes() }
+        } catch (e: Exception) {
+            return false
+        }
+
+        if (decompressed.isEmpty() || decompressed.none { it.toInt().toChar().isWhitespace().not() }) {
+            return false
+        }
+
+        if (rawBytes.size < 8) {
+            return false
+        }
+        val footerCrc = java.nio.ByteBuffer.wrap(rawBytes, rawBytes.size - 8, 4)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+        val footerSize = java.nio.ByteBuffer.wrap(rawBytes, rawBytes.size - 4, 4)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+        val computedCrc = java.util.zip.CRC32()
+        computedCrc.update(decompressed)
+        if (footerCrc != computedCrc.value.toInt() || footerSize != (decompressed.size and 0xFFFFFFFF.toInt())) {
+            return false
+        }
+        return true
+    }
+
+    fun validateCachedList(context: Context, listId: String): Boolean {
+        val cacheFile = getCacheFile(context, listId)
+        val valid = validateCacheFile(cacheFile)
+        if (!valid) {
+            runCatching { cacheFile.delete() }
+            runCatching { getCacheHashFile(context, listId).delete() }
+            return false
+        }
+
+        val hashFile = getCacheHashFile(context, listId)
+        if (hashFile.exists() && hashFile.canRead()) {
+            val expected = runCatching { hashFile.readText().trim() }.getOrDefault("")
+            val actual = runCatching { sha256File(cacheFile) }.getOrDefault("")
+            if (expected.isBlank() || actual.isBlank() || expected != actual) {
+                runCatching { cacheFile.delete() }
+                runCatching { hashFile.delete() }
+                return false
+            }
+        }
+        return true
+    }
+
     fun deleteCacheFiles(context: Context, listId: String) {
         runCatching { getCacheFile(context, listId).delete() }
         runCatching { getLegacyCacheFile(context, listId).delete() }
@@ -1116,6 +1200,7 @@ object AdBlockFilterEngine {
         blockedDomains: Collection<String>,
         exceptionDomains: Collection<String> = emptyList()
     ): File {
+        cleanupOrphanedCacheTempFiles(context)
         val cacheFile = getCacheFile(context, listId)
         val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
         try {
@@ -1130,7 +1215,21 @@ object AdBlockFilterEngine {
                     writer.newLine()
                 }
             }
+            if (!validateCacheFile(tempFile)) {
+                runCatching { tempFile.delete() }
+                throw java.io.IOException("Invalid filter cache content: $listId")
+            }
+            runCatching { getCacheHashFile(context, listId).delete() }
             replaceCacheFile(tempFile, cacheFile)
+            val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
+            try {
+                hashTemp.writeText(sha256File(cacheFile))
+                if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
+                    runCatching { hashTemp.delete() }
+                }
+            } catch (e: Exception) {
+                runCatching { hashTemp.delete() }
+            }
         } catch (failure: Throwable) {
             // Never leave a half-written temp file behind, and keep any previous cache file.
             runCatching { tempFile.delete() }
@@ -1185,6 +1284,7 @@ object AdBlockFilterEngine {
                 return Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
             }
 
+            cleanupOrphanedCacheTempFiles(context)
             val blocked = LinkedHashSet<String>(8192)
             val exceptions = LinkedHashSet<String>(512)
 
@@ -1200,6 +1300,10 @@ object AdBlockFilterEngine {
                     }
                     line = reader.readLine()
                 }
+            }
+
+            if (blocked.isEmpty()) {
+                return Result.failure(IllegalStateException("${list.title}: empty or invalid filter content"))
             }
 
             writeCompressedCache(context, list.id, blocked, exceptions)
@@ -1310,6 +1414,9 @@ object AdBlockFilterEngine {
 
         for (list in enabledLists) {
             if (!list.isEnabled) continue
+            if (!validateCachedList(context, list.id)) {
+                continue
+            }
             val gzFile = getCacheFile(context, list.id)
             val legacyFile = getLegacyCacheFile(context, list.id)
             val useGzip = gzFile.exists() && gzFile.canRead()
@@ -1337,7 +1444,13 @@ object AdBlockFilterEngine {
 
             runCatching {
                 val inputStream = if (useGzip) {
-                    GZIPInputStream(FileInputStream(targetFile))
+                    val rawInput = FileInputStream(targetFile)
+                    try {
+                        GZIPInputStream(rawInput)
+                    } catch (e: Exception) {
+                        rawInput.close()
+                        throw e
+                    }
                 } else {
                     FileInputStream(targetFile)
                 }

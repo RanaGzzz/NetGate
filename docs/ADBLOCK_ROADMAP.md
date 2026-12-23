@@ -65,6 +65,11 @@ Known limitations:
 
 ### Phase 4 — Advanced filter list manager
 
+Phase 4.1 status: Implemented and awaiting acceptance.
+Phase 4.2 status: Implemented and awaiting acceptance.
+Phase 4.3 status: Implemented and awaiting acceptance.
+Phase 4.4 status: Implemented and awaiting acceptance.
+
 Dependencies: Phase 1 complete.
 
 Scope:

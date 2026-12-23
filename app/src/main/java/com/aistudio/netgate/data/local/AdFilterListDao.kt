@@ -26,6 +26,28 @@ interface AdFilterListDao {
     @Query("UPDATE ad_filter_lists SET domainCount = :domainCount, lastSyncedAt = :syncedAt WHERE id = :id")
     suspend fun updateSyncStats(id: String, domainCount: Int, syncedAt: Long)
 
+    @Query(
+        """
+        UPDATE ad_filter_lists
+        SET status = :status,
+            lastRefreshAttemptAt = :attemptAt,
+            lastRefreshError = :error,
+            retryCount = :retryCount,
+            nextRetryAtMs = :nextRetryAtMs,
+            lastBackoffMs = :backoffMs
+        WHERE id = :id
+        """
+    )
+    suspend fun updateRefreshStatus(
+        id: String,
+        status: String,
+        attemptAt: Long,
+        error: String?,
+        retryCount: Int,
+        nextRetryAtMs: Long,
+        backoffMs: Long
+    )
+
     @Query("DELETE FROM ad_filter_lists WHERE id = :id")
     suspend fun deleteFilterList(id: String)
 
