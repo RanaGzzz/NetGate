@@ -62,6 +62,8 @@ import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
+import com.aistudio.netgate.service.dns.CnameObservation
+import com.aistudio.netgate.service.dns.CnameObservationStatus
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.TempAllowDuration
 import com.aistudio.netgate.ui.theme.BlockedRed
@@ -396,6 +398,33 @@ fun FilterLogEntryCard(
                                     color = EmeraldPrimary
                                 )
                             }
+
+                            // CNAME observation is diagnostic only. It is never a confirmed tracker.
+                            val cnameObservation = entry.cnameObservation
+                            val cnameText = when (cnameObservation.status) {
+                                CnameObservationStatus.OBSERVED -> {
+                                    val chain = cnameObservation.chain.joinToString(" -> ")
+                                    val ttls = cnameObservation.links.joinToString(", ") { "${it.ttlSeconds}s" }
+                                    buildString {
+                                        append("CNAME observation: $chain")
+                                        if (ttls.isNotBlank()) append(" (TTLs: $ttls)")
+                                        cnameObservation.finalTarget?.let { append("; final target: $it") }
+                                    }
+                                }
+                                CnameObservationStatus.NONE -> "CNAME observation: none observed"
+                                CnameObservationStatus.UNAVAILABLE -> "CNAME evidence: unavailable"
+                            }
+                            Text(
+                                text = cnameText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_cname_${entry.id}")
+                            )
+                            Text(
+                                text = "CNAME target is not a confirmed tracker.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 

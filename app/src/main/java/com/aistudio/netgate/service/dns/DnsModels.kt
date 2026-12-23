@@ -159,7 +159,8 @@ data class CnameObservation(
     val chain: List<String> = emptyList(),
     val finalTarget: String? = null,
     val hasCycle: Boolean = false,
-    val truncatedByHopLimit: Boolean = false
+    val truncatedByHopLimit: Boolean = false,
+    val observedAtMs: Long = 0L
 ) {
     companion object {
         fun unavailable(queriedHost: String = ""): CnameObservation =

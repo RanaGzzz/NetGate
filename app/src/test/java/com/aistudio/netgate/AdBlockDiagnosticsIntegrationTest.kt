@@ -10,6 +10,7 @@ import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.NetGateVpnService
+import com.aistudio.netgate.service.dns.CnameObservation
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,7 +56,8 @@ class AdBlockDiagnosticsIntegrationTest {
                 AdBlockReason::class.java,
                 Long::class.javaPrimitiveType,
                 AdBlockProvenance::class.java,
-                AdBlockDiagnosticOrigin::class.java
+                AdBlockDiagnosticOrigin::class.java,
+                CnameObservation::class.java
             )
             record.isAccessible = true
             record.invoke(
@@ -70,7 +72,8 @@ class AdBlockDiagnosticsIntegrationTest {
                 AdBlockReason.ADS,
                 5L,
                 provenance,
-                AdBlockDiagnosticOrigin.DNS
+                AdBlockDiagnosticOrigin.DNS,
+                CnameObservation.unavailable("")
             )
 
             val diagnostics = AdBlockDiagnosticsHub.snapshot()

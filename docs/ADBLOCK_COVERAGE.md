@@ -170,3 +170,15 @@ Stage 2B.2 adds a bounded, in-memory, TTL-aware cache for observed CNAME alias c
 - DNS response-cache hits may reuse a non-expired alias observation. They do not refresh the alias cache or extend link TTLs.
 - `NONE` and `UNAVAILABLE` observations are not cached.
 - The cache is not persisted and has no Room migration.
+
+## CNAME diagnostics (Stage 2B.3)
+
+Stage 2B.3 connects CNAME observations to AdBlock diagnostics and the filter log.
+
+- `AdBlockDiagnosticEvent` and `DnsQueryLogEntry` carry a `cnameObservation`.
+- Successful DNS responses record their observed CNAME chain, including per-link TTLs.
+- Cached alias observations are reused without refreshing TTL.
+- Missing, expired, or unavailable evidence is represented as `NONE` or `UNAVAILABLE`.
+- The filter log displays the CNAME chain, per-link TTLs, final target, or the absence of CNAME evidence.
+- A CNAME target is displayed only as an alias observation. It is never shown as a confirmed tracker.
+- Diagnostics remain session-only and do not add persistent storage or Room migrations.

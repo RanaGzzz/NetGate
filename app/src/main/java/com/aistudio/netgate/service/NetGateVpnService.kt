@@ -44,6 +44,7 @@ import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.data.network.NetworkSnapshotProvider
 import com.aistudio.netgate.service.dns.DnsEngine
+import com.aistudio.netgate.service.dns.CnameObservation
 import com.aistudio.netgate.service.dns.DnsOutcome
 import com.aistudio.netgate.service.dns.DnsResolutionContext
 import com.aistudio.netgate.service.dns.DnsResolutionContextCache
@@ -2995,7 +2996,8 @@ class NetGateVpnService : VpnService() {
                     appName = ownerAppName,
                     appPackage = ownerPackage,
                     filterListName = if (outcome.isPassthrough) "Essential Passthrough" else outcome.transportLabel,
-                    latencyMicros = outcome.latencyMicros
+                    latencyMicros = outcome.latencyMicros,
+                    cnameObservation = outcome.cnameObservation
                 )
                 if (latestIsDeepMonitorEnabled && !isCanary) {
                     val resolvedIps = DnsPacketFilter.extractResolvedIpsFromDnsResponse(outcome.upstreamPayload)
@@ -3173,7 +3175,8 @@ class NetGateVpnService : VpnService() {
         blockReason: AdBlockReason = AdBlockReason.NONE,
         latencyMicros: Long = 0L,
         provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
-        diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS
+        diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS,
+        cnameObservation: CnameObservation = CnameObservation.unavailable("")
     ) {
         val timestampMs = System.currentTimeMillis()
         val hitCount = AdBlockAnalyticsHub.recordEvent(
@@ -3198,7 +3201,8 @@ class NetGateVpnService : VpnService() {
             blockReason = blockReason,
             hitCount = hitCount,
             latencyMicros = latencyMicros,
-            provenance = provenance
+            provenance = provenance,
+            cnameObservation = cnameObservation
         )
         AdBlockDiagnosticsHub.recordEvent(
             AdBlockDiagnosticEvent(
@@ -3220,7 +3224,8 @@ class NetGateVpnService : VpnService() {
                 appPackage = appPackage,
                 appName = appName,
                 filterListName = filterListName,
-                latencyMicros = latencyMicros
+                latencyMicros = latencyMicros,
+                cnameObservation = cnameObservation
             )
         )
         synchronized(dnsLogLock) {

@@ -73,7 +73,8 @@ object CnameChainParser {
             chain = if (chainLinks.isEmpty()) listOf(normalizedHost) else chain,
             finalTarget = finalTarget,
             hasCycle = hasCycle,
-            truncatedByHopLimit = truncatedByHopLimit
+            truncatedByHopLimit = truncatedByHopLimit,
+            observedAtMs = System.currentTimeMillis()
         )
     }
 

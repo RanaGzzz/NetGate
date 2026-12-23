@@ -1,5 +1,7 @@
 package com.aistudio.netgate.data.model
 
+import com.aistudio.netgate.service.dns.CnameObservation
+
 /**
  * Versioned, privacy-conscious diagnostic record for one AdBlock decision.
  *
@@ -18,7 +20,8 @@ data class AdBlockDiagnosticEvent(
     val appPackage: String = "",
     val appName: String = "",
     val filterListName: String = "",
-    val latencyMicros: Long = 0L
+    val latencyMicros: Long = 0L,
+    val cnameObservation: CnameObservation = CnameObservation.unavailable("")
 ) {
     val completeness: AdBlockDiagnosticCompleteness
         get() = AdBlockDiagnosticCompleteness.classify(
