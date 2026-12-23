@@ -51,7 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.TopAppStat
 import com.aistudio.netgate.data.model.TopDomainStat
 import com.aistudio.netgate.data.model.isAuroraBubble
@@ -820,6 +822,15 @@ private fun TopBlockedDomainBarRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = dashboardProvenanceLabel(stat.provenance),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("blocked_activity_domain_provenance_$rank")
+                    )
                 }
             }
 
@@ -1233,3 +1244,13 @@ private fun AppBlockedPercentBadge(
 private fun formatWithCommas(value: Long): String {
     return NumberFormat.getIntegerInstance(Locale.US).format(value)
 }
+
+private fun dashboardProvenanceLabel(provenance: AdBlockProvenance): String =
+    when (provenance.source) {
+        AdRuleSource.BUILTIN_CORE -> "Core"
+        AdRuleSource.FILTER_LIST -> provenance.sourceListTitle.ifBlank { "Filter list" }
+        AdRuleSource.CUSTOM_RULE -> "Custom rule"
+        AdRuleSource.URL_PATH -> "URL path"
+        AdRuleSource.YOUTUBE_RULE -> "YouTube"
+        AdRuleSource.UNKNOWN -> "Unknown"
+    }

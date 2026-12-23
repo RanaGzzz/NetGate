@@ -56,7 +56,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.data.model.AdBlockDiagnosticCompleteness
+import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.TempAllowDuration
@@ -321,6 +325,67 @@ fun FilterLogEntryCard(
                                 text = "Filter: $listLabel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            val sourceLabel = when (entry.provenance.source) {
+                                AdRuleSource.BUILTIN_CORE -> "Core protection"
+                                AdRuleSource.FILTER_LIST -> "Downloaded filter list"
+                                AdRuleSource.CUSTOM_RULE -> "Custom rule"
+                                AdRuleSource.URL_PATH -> "URL path filter"
+                                AdRuleSource.YOUTUBE_RULE -> "YouTube rule"
+                                AdRuleSource.UNKNOWN -> "Unknown"
+                            }
+                            Text(
+                                text = "Source: $sourceLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_provenance_source_${entry.id}")
+                            )
+
+                            if (entry.provenance.sourceListTitle.isNotBlank()) {
+                                Text(
+                                    text = "List: ${entry.provenance.sourceListTitle}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (entry.provenance.matchedRuleDomain.isNotBlank()) {
+                                Text(
+                                    text = "Matched rule: ${entry.provenance.matchedRuleDomain}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (entry.provenance.ruleIdentifier.isNotBlank()) {
+                                Text(
+                                    text = "Rule ID: ${entry.provenance.ruleIdentifier}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            val diagnosticDecision = if (isBlocked) {
+                                AdBlockDiagnosticDecision.BLOCKED
+                            } else if (entry.status == DnsQueryStatus.SAFE_REWRITE) {
+                                AdBlockDiagnosticDecision.REWRITTEN
+                            } else if (entry.status == DnsQueryStatus.PASSTHROUGH) {
+                                AdBlockDiagnosticDecision.PASSTHROUGH
+                            } else {
+                                AdBlockDiagnosticDecision.ALLOWED
+                            }
+                            val completeness = AdBlockDiagnosticCompleteness.classify(
+                                decision = diagnosticDecision,
+                                blockReason = entry.blockReason,
+                                provenance = entry.provenance,
+                                filterListName = entry.filterListName
+                            )
+                            Text(
+                                text = "Attribution: ${completeness.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_provenance_completeness_${entry.id}")
                             )
 
                             if (entry.latencyMicros > 0L) {

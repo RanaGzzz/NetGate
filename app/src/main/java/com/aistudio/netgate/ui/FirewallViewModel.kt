@@ -105,6 +105,7 @@ import com.aistudio.netgate.data.repository.FirewallRepository
 import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.security.SettingsImportValidator
 import com.aistudio.netgate.service.AdBlockAnalyticsHub
+import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.AdEnginePerfStats
 import com.aistudio.netgate.service.ConnectionMonitorHub
@@ -3037,6 +3038,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun clearDnsLogs() {
         NetGateVpnService.clearRecentDnsLogs()
         AdBlockAnalyticsHub.clear()
+        AdBlockDiagnosticsHub.clear()
         _snackbarMessages.tryEmit("Cleared Filter Log & analytics")
     }
 

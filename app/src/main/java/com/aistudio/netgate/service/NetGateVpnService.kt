@@ -29,6 +29,9 @@ import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.AdBlockProvenance
+import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
+import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
+import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
@@ -1225,6 +1228,7 @@ class NetGateVpnService : VpnService() {
         // Pooled DoH connections and in-flight lookups belong to the interface that just went away.
         AdBlockFilterEngine.closeDohConnections()
         AdBlockAnalyticsHub.flushSnapshot()
+        AdBlockDiagnosticsHub.clear()
         _runtimeState.value = VpnRuntimeState()
         VpnSessionCoordinator.instance.releaseLocalFirewall()
         super.onDestroy()
@@ -2350,7 +2354,8 @@ class NetGateVpnService : VpnService() {
                     AdBlockReason.CUSTOM_RULE
                 },
                 latencyMicros = decision.latencyMicros,
-                provenance = decision.provenance
+                provenance = decision.provenance,
+                diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY
             )
         } else {
             allowedProxyCount.incrementAndGet()
@@ -2364,7 +2369,8 @@ class NetGateVpnService : VpnService() {
                     appPackage = decision.appPackage,
                     filterListName = "HTTPS Proxy",
                     blockReason = AdBlockReason.NONE,
-                    latencyMicros = decision.latencyMicros
+                    latencyMicros = decision.latencyMicros,
+                    diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY
                 )
             }
         }
@@ -3166,8 +3172,10 @@ class NetGateVpnService : VpnService() {
         filterListName: String = "",
         blockReason: AdBlockReason = AdBlockReason.NONE,
         latencyMicros: Long = 0L,
-        provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
+        provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+        diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS
     ) {
+        val timestampMs = System.currentTimeMillis()
         val hitCount = AdBlockAnalyticsHub.recordEvent(
             domain = domain,
             status = status,
@@ -3182,7 +3190,7 @@ class NetGateVpnService : VpnService() {
             domain = domain,
             status = status,
             reason = reason,
-            timestampMs = System.currentTimeMillis(),
+            timestampMs = timestampMs,
             fullUrl = fullUrl,
             appName = appName,
             appPackage = appPackage,
@@ -3191,6 +3199,29 @@ class NetGateVpnService : VpnService() {
             hitCount = hitCount,
             latencyMicros = latencyMicros,
             provenance = provenance
+        )
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = entry.id,
+                timestampMs = timestampMs,
+                origin = diagnosticOrigin,
+                domain = domain.trim().trimEnd('.').lowercase(),
+                decision = when (status) {
+                    DnsQueryStatus.BLOCKED_AD,
+                    DnsQueryStatus.BLOCKED_WEBSITE,
+                    DnsQueryStatus.BLOCKED_HTTPS,
+                    DnsQueryStatus.BLOCKED_APP -> AdBlockDiagnosticDecision.BLOCKED
+                    DnsQueryStatus.ALLOWED -> AdBlockDiagnosticDecision.ALLOWED
+                    DnsQueryStatus.SAFE_REWRITE -> AdBlockDiagnosticDecision.REWRITTEN
+                    DnsQueryStatus.PASSTHROUGH -> AdBlockDiagnosticDecision.PASSTHROUGH
+                },
+                blockReason = blockReason,
+                provenance = provenance,
+                appPackage = appPackage,
+                appName = appName,
+                filterListName = filterListName,
+                latencyMicros = latencyMicros
+            )
         )
         synchronized(dnsLogLock) {
             dnsLogQueue.addFirst(entry)
@@ -3875,6 +3906,7 @@ class NetGateVpnService : VpnService() {
                 dnsLogQueue.clear()
             }
             AdBlockAnalyticsHub.clear()
+            AdBlockDiagnosticsHub.clear()
             _runtimeState.value = _runtimeState.value.copy(recentDnsLogs = emptyList())
         }
 
