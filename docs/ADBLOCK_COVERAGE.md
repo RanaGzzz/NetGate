@@ -447,3 +447,13 @@ Group 5.1 adds persistent storage for user-defined AdBlock allow and block rules
 - Rules are stored in the `ad_custom_rules` Room table.
 - Each rule carries a `profileId`; DAO queries support per-profile read, delete, and isolation.
 - Database version is 13. Migration 12 to 13 creates the table and its profile index.
+
+## Custom AdBlock rule management (Phase 5.2)
+
+Group 5.2 adds repository and ViewModel management for persisted custom rules.
+
+- `FirewallRepository` exposes `adCustomRulesFlow`, filtered by the active smart protection profile.
+- Repository methods support create, update, enable/disable, delete, and read operations.
+- Rules are stored under the active protection profile and stay isolated when the profile changes.
+- `FirewallViewModel` exposes `customAdRulesFlow` and management methods.
+- No filtering enforcement, precedence, matcher behavior, or provenance changed.

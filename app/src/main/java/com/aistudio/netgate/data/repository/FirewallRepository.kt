@@ -20,6 +20,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.aistudio.netgate.data.local.AdCustomRuleDao
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.data.local.AdFilterListDao
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AppNetworkRuleDao
@@ -91,6 +94,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -116,6 +120,9 @@ class FirewallRepository(
 ) {
     private val guardProfileDao: VpnGuardProfileDao by lazy {
         vpnGuardProfileDao ?: NetGateDatabase.getInstance(context).vpnGuardProfileDao()
+    }
+    private val adCustomRuleDao: AdCustomRuleDao by lazy {
+        resolvedDatabase.adCustomRuleDao()
     }
     private val resolvedDatabase: NetGateDatabase by lazy {
         database ?: NetGateDatabase.getInstance(context)
@@ -147,6 +154,11 @@ class FirewallRepository(
                     expiresAtMillis = entity.expiresAtMillis
                 )
             }
+        }
+
+    val adCustomRulesFlow: Flow<List<AdCustomRuleEntity>> =
+        preferences.preferencesFlow.flatMapLatest { prefs ->
+            adCustomRuleDao.observeRulesForProfile(prefs.smartProtectionProfile.name)
         }
     val adFilterListsFlow: Flow<List<AdFilterListItem>> = adFilterListDao.observeAllFilterLists()
         .map { entities ->
@@ -680,6 +692,54 @@ class FirewallRepository(
 
     suspend fun deleteWebsiteRule(domain: String) {
         websiteRuleDao.deleteRule(domain)
+    }
+
+    suspend fun addCustomAdRule(
+        ruleType: String,
+        domainRaw: String? = null,
+        appPackageRaw: String? = null,
+        profileId: String? = null,
+        isEnabled: Boolean = true
+    ): Result<AdCustomRuleEntity> = withContext(Dispatchers.IO) {
+        val targetProfile = profileId
+            ?: preferences.preferencesFlow.first().smartProtectionProfile.name
+        val result = AdCustomRuleValidator.validate(
+            ruleType = ruleType,
+            domainRaw = domainRaw,
+            appPackageRaw = appPackageRaw,
+            profileId = targetProfile,
+            isEnabled = isEnabled
+        )
+        result.onSuccess { rule ->
+            adCustomRuleDao.upsertRule(rule)
+        }
+        result
+    }
+
+    suspend fun updateCustomAdRule(rule: AdCustomRuleEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            adCustomRuleDao.upsertRule(rule.copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun deleteCustomAdRule(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { adCustomRuleDao.deleteRule(id) }
+    }
+
+    suspend fun setCustomAdRuleEnabled(id: String, enabled: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                adCustomRuleDao.setRuleEnabled(id, enabled)
+            }
+        }
+
+    suspend fun getCustomAdRules(profileId: String): List<AdCustomRuleEntity> =
+        withContext(Dispatchers.IO) {
+            adCustomRuleDao.getRulesForProfileOnce(profileId)
+        }
+
+    suspend fun getAllCustomAdRules(): List<AdCustomRuleEntity> = withContext(Dispatchers.IO) {
+        adCustomRuleDao.getAllRulesOnce()
     }
 
     suspend fun clearWebsiteRules(isWhitelist: Boolean) {

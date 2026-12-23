@@ -24,6 +24,8 @@ import androidx.lifecycle.viewModelScope
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.AdCustomRuleType
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.BackupUiState
 import com.aistudio.netgate.data.model.HotspotFilterProfile
@@ -341,6 +343,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = FirewallPreferencesState()
+    )
+    val customAdRulesFlow: StateFlow<List<AdCustomRuleEntity>> = repository.adCustomRulesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
     )
     val vpnServiceRunningFlow: StateFlow<Boolean> = NetGateVpnService.runtimeState
         .map { it.isServiceRunning }
@@ -2633,6 +2640,51 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             } catch (e: Exception) {
                 _snackbarMessages.tryEmit(e.message ?: "Unable to remove website rule")
             }
+        }
+    }
+
+    fun addCustomAdRule(
+        ruleType: String,
+        domain: String? = null,
+        appPackage: String? = null,
+        profileId: String? = null
+    ) {
+        viewModelScope.launch {
+            repository.addCustomAdRule(ruleType, domain, appPackage, profileId)
+                .onSuccess { rule ->
+                    _snackbarMessages.tryEmit("Added custom ${rule.ruleType.lowercase()} rule")
+                }
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Enter a valid custom rule")
+                }
+        }
+    }
+
+    fun updateCustomAdRule(rule: AdCustomRuleEntity) {
+        viewModelScope.launch {
+            repository.updateCustomAdRule(rule)
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Unable to update custom rule")
+                }
+        }
+    }
+
+    fun toggleCustomAdRuleEnabled(id: String, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setCustomAdRuleEnabled(id, enabled)
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Unable to update custom rule")
+                }
+        }
+    }
+
+    fun deleteCustomAdRule(id: String) {
+        viewModelScope.launch {
+            repository.deleteCustomAdRule(id)
+                .onSuccess { _snackbarMessages.tryEmit("Removed custom rule") }
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Unable to remove custom rule")
+                }
         }
     }
 
