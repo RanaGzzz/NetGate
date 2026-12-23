@@ -521,3 +521,62 @@ Legacy backups without `customRules` stay valid. They leave existing custom rule
 `EncryptedBackupManager` includes `customRules` in export and import. Restore runs inside the guarded import boundary. Recovery snapshot schema 3 now captures custom rules, so a failed import restores the previous custom rules. Schema 1 and 2 snapshots remain readable and leave custom rules untouched during recovery.
 
 Profile isolation is preserved. Imported rules keep their stored profile association and do not move to the active profile. Group 5.3 enforcement precedence, matcher behavior, and provenance are unchanged.
+
+## Family policy model and provider registry (Phase 6.2)
+
+Group 6.2 adds typed family protection policy data, a provider capability registry, validation, and profile-scoped persistence. It does not change DNS, proxy, matcher, precedence, provenance, UI, SNI/TLS, or browser behavior.
+
+### Policy model
+
+`FamilyProtectionPolicy` contains:
+
+- `profileId`: stable built-in `SmartProtectionProfile` name.
+- `schemaVersion` and `policyVersion`: version metadata. Current schema version is 1.
+- `safeSearchEnabled` and `safeSearchMode`: `OFF` or `STRICT`, kept consistent by validation.
+- `youtubeRestrictionMode`: existing `YouTubeRestrictedMode` value.
+- `adultContentFiltering`: enabled state, `OFF` or `FILTER` mode, and filter-list IDs.
+- `enabledProviderIds`: selected provider IDs.
+- `exceptions`: excluded provider IDs and normalized allowed domains.
+
+Default policies keep Safe Search and YouTube restriction off. The `FAMILY_SAFE` default keeps existing profile behavior: Safe Search strict and YouTube moderate.
+
+### Provider registry
+
+`FamilyProviderRegistry` is versioned (`REGISTRY_VERSION = 1`) and records capability, source hosts, safe aliases, mapping version, source reference, review date, documentation state, and notes.
+
+| Provider ID | Capability | Source hosts | Alias | Documentation state |
+| :--- | :--- | :--- | :--- | :--- |
+| `google_search` | `SUPPORTED` | `google.com`, `www.google.com` | `forcesafesearch.google.com` | Documented |
+| `bing` | `SUPPORTED` | `bing.com`, `www.bing.com` | `strict.bing.com` | Documented |
+| `duckduckgo` | `SUPPORTED` | Existing DuckDuckGo search hosts | `safe.duckduckgo.com` | Documented |
+| `youtube` | `SUPPORTED` | Existing YouTube restriction hosts | `restrictmoderate.youtube.com`, `restrict.youtube.com` | Documented |
+| `brave_search` | `BEST_EFFORT` | `search.brave.com` | `safesearch.brave.com` | Not documented as stable |
+| `yandex` | `BEST_EFFORT` | Existing Yandex search hosts | `familysearch.yandex.com` | Not documented as stable |
+| `pixabay` | `BEST_EFFORT` | `pixabay.com`, `www.pixabay.com` | `safesearch.pixabay.com` | Not documented as stable |
+| `unlisted_search_engines` | `DETECTION_ONLY` | None | None | No documented alias |
+| `unlisted_video_services` | `UNSUPPORTED` | None | None | No documented alias |
+
+Registry validation checks unique IDs, positive version numbers, metadata presence, canonical hostname syntax, alias syntax, and capability consistency. Detection-only and unsupported entries cannot be selected and cannot define aliases.
+
+### Validation and serialization
+
+`FamilyPolicyValidator` rejects unsupported profile IDs, schema versions, version values, inconsistent enablement and mode pairs, empty or malformed adult list IDs, unknown providers, non-selectable providers, conflicting enabled and excluded providers, and invalid exception domains. Exception domains normalize through `DomainNormalizer.normalize`.
+
+`FamilyPolicyMapper` uses sorted comma-separated sets for entity columns. Malformed enum values or inconsistent stored rows fail validation when read back.
+
+### Persistence and migration
+
+- Table: `family_protection_policies`, keyed by `profileId`.
+- DAO: `FamilyPolicyDao`.
+- Repository: `FamilyPolicyRepository`. Missing rows fall back to deterministic profile defaults.
+- Database version: 14.
+- Migration 13 to 14 creates the table and seeds default rows for all five built-in profiles.
+- Existing tables, profile preferences, custom rules, and other data are not modified.
+- Each profile reads and writes its own policy row. Profiles stay isolated.
+
+### Boundaries
+
+- No policy is enforced in this group.
+- Existing Safe Search, YouTube, essential-service, website-allow, and AdBlock precedence are unchanged.
+- No AI decision path is added.
+- No backup or UI changes are included.

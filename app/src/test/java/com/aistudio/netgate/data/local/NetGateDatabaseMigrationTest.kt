@@ -58,6 +58,9 @@ class NetGateDatabaseMigrationTest {
     fun `migration 12 to 13`() = migrate(12, 13, NetGateDatabase.MIGRATION_12_13)
 
     @Test
+    fun `migration 13 to 14`() = migrate(13, 14, NetGateDatabase.MIGRATION_13_14)
+
+    @Test
     fun `migration 11 to 12 preserves filter list settings and defaults`() {
         val db = helper.createDatabase(TEST_DB, 11)
         db.execSQL(
@@ -100,7 +103,67 @@ class NetGateDatabaseMigrationTest {
     @Test
     fun `migration 1 to 13`() {
         helper.createDatabase(TEST_DB, 1).close()
-        helper.runMigrationsAndValidate(TEST_DB, 13, true, *ALL_MIGRATIONS).close()
+        helper.runMigrationsAndValidate(TEST_DB, 13, true, *ALL_MIGRATIONS.dropLast(1).toTypedArray()).close()
+    }
+
+    @Test
+    fun `migration 13 to 14 preserves existing rows and seeds profile defaults`() {
+        val db = helper.createDatabase(TEST_DB, 13)
+        db.execSQL(
+            "INSERT INTO ad_custom_rules " +
+                "(id,ruleType,domain,appPackage,isEnabled,profileId,createdAt,updatedAt) " +
+                "VALUES ('rule-1','BLOCK','ads.example.com',NULL,1,'BALANCED',100,100)"
+        )
+        db.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DB,
+            14,
+            true,
+            NetGateDatabase.MIGRATION_13_14
+        )
+        migrated.query("SELECT COUNT(*) FROM family_protection_policies").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(5, c.getInt(0))
+        }
+        migrated.query(
+            "SELECT schemaVersion,policyVersion,safeSearchEnabled,safeSearchMode," +
+                "youtubeRestrictionMode,adultContentFilteringEnabled,enabledProviderIdsCsv " +
+                "FROM family_protection_policies WHERE profileId='FAMILY_SAFE'"
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(1, c.getInt(0))
+            assertEquals(1, c.getInt(1))
+            assertEquals(1, c.getInt(2))
+            assertEquals("STRICT", c.getString(3))
+            assertEquals("MODERATE", c.getString(4))
+            assertEquals(0, c.getInt(5))
+            assertEquals("bing,duckduckgo,google_search,youtube", c.getString(6))
+        }
+        migrated.query(
+            "SELECT safeSearchEnabled,safeSearchMode,youtubeRestrictionMode " +
+                "FROM family_protection_policies WHERE profileId='BALANCED'"
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(0, c.getInt(0))
+            assertEquals("OFF", c.getString(1))
+            assertEquals("OFF", c.getString(2))
+        }
+        migrated.query(
+            "SELECT id,domain,profileId FROM ad_custom_rules WHERE id='rule-1'"
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("rule-1", c.getString(0))
+            assertEquals("ads.example.com", c.getString(1))
+            assertEquals("BALANCED", c.getString(2))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun `migration 1 to 14`() {
+        helper.createDatabase(TEST_DB, 1).close()
+        helper.runMigrationsAndValidate(TEST_DB, 14, true, *ALL_MIGRATIONS).close()
     }
 
     private fun migrate(fromVersion: Int, toVersion: Int, vararg migrations: Migration) {
@@ -123,7 +186,8 @@ class NetGateDatabaseMigrationTest {
             NetGateDatabase.MIGRATION_9_10,
             NetGateDatabase.MIGRATION_10_11,
             NetGateDatabase.MIGRATION_11_12,
-            NetGateDatabase.MIGRATION_12_13
+            NetGateDatabase.MIGRATION_12_13,
+            NetGateDatabase.MIGRATION_13_14
         )
     }
 }

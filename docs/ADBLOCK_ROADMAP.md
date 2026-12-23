@@ -103,17 +103,28 @@ Acceptance criteria:
 
 ### Phase 6 — Safe Search and family protection
 
+Phase 6.1 status: Complete. Research and architecture approved.
+Phase 6.2 status: Implemented and awaiting acceptance.
+
 Dependencies: Phase 5 complete.
 
-Scope:
-- Safe Search enforcement.
-- Family protection profiles and schedules.
-- Clear policy precedence with existing firewall and AdBlock rules.
-- Privacy-conscious reporting.
+Completed groups:
+- Group 6.1: Rootless family protection architecture, provider capability matrix, risks, and acceptance criteria.
+- Group 6.2: Typed family policy model, versioned provider capability registry, validation, profile-scoped Room persistence, migration 13 to 14, focused tests, and documentation.
+
+Remaining scope:
+- Profile-aware policy resolution and user controls.
+- Safe Search and YouTube restriction integration.
+- Adult-content domain filtering integration.
+- Diagnostics, backup, and recovery integration for family policies.
+- Final Phase 6 validation and acceptance review.
 
 Acceptance criteria:
 - Safe Search and family rules respect existing allow and exception precedence.
 - No bypass of core enforcement.
+- Provider capability states stay explicit and honest.
+- Policy data stays isolated by stable profile ID.
+- AI must not control policy decisions.
 - Focused tests, compile, and lint pass.
 
 ### Phase 7 — Diagnostics and intelligence

@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConnectionEventEntity::class,
         VpnGuardProfileEntity::class,
         AppNotificationEntity::class,
-        AdCustomRuleEntity::class
+        AdCustomRuleEntity::class,
+        FamilyPolicyEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class NetGateDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class NetGateDatabase : RoomDatabase() {
     abstract fun vpnGuardProfileDao(): VpnGuardProfileDao
     abstract fun appNotificationDao(): AppNotificationDao
     abstract fun adCustomRuleDao(): AdCustomRuleDao
+    abstract fun familyPolicyDao(): FamilyPolicyDao
 
     companion object {
         @Volatile
@@ -244,6 +246,73 @@ abstract class NetGateDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `family_protection_policies` (
+                        `profileId` TEXT NOT NULL,
+                        `schemaVersion` INTEGER NOT NULL,
+                        `policyVersion` INTEGER NOT NULL,
+                        `safeSearchEnabled` INTEGER NOT NULL,
+                        `safeSearchMode` TEXT NOT NULL,
+                        `youtubeRestrictionMode` TEXT NOT NULL,
+                        `adultContentFilteringEnabled` INTEGER NOT NULL,
+                        `adultContentFilteringMode` TEXT NOT NULL,
+                        `adultContentFilterListIdsCsv` TEXT NOT NULL,
+                        `enabledProviderIdsCsv` TEXT NOT NULL,
+                        `excludedProviderIdsCsv` TEXT NOT NULL,
+                        `exceptionDomainsCsv` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`profileId`)
+                    )
+                    """.trimIndent()
+                )
+                val defaultProviders = "bing,duckduckgo,google_search,youtube"
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `family_protection_policies` " +
+                        "(`profileId`,`schemaVersion`,`policyVersion`,`safeSearchEnabled`,`safeSearchMode`," +
+                        "`youtubeRestrictionMode`,`adultContentFilteringEnabled`,`adultContentFilteringMode`," +
+                        "`adultContentFilterListIdsCsv`,`enabledProviderIdsCsv`,`excludedProviderIdsCsv`," +
+                        "`exceptionDomainsCsv`,`createdAt`,`updatedAt`) VALUES " +
+                        "('BALANCED',1,1,0,'OFF','OFF',0,'OFF','','$defaultProviders','','',0,0)"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `family_protection_policies` " +
+                        "(`profileId`,`schemaVersion`,`policyVersion`,`safeSearchEnabled`,`safeSearchMode`," +
+                        "`youtubeRestrictionMode`,`adultContentFilteringEnabled`,`adultContentFilteringMode`," +
+                        "`adultContentFilterListIdsCsv`,`enabledProviderIdsCsv`,`excludedProviderIdsCsv`," +
+                        "`exceptionDomainsCsv`,`createdAt`,`updatedAt`) VALUES " +
+                        "('MAXIMUM_PROTECTION',1,1,0,'OFF','OFF',0,'OFF','','$defaultProviders','','',0,0)"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `family_protection_policies` " +
+                        "(`profileId`,`schemaVersion`,`policyVersion`,`safeSearchEnabled`,`safeSearchMode`," +
+                        "`youtubeRestrictionMode`,`adultContentFilteringEnabled`,`adultContentFilteringMode`," +
+                        "`adultContentFilterListIdsCsv`,`enabledProviderIdsCsv`,`excludedProviderIdsCsv`," +
+                        "`exceptionDomainsCsv`,`createdAt`,`updatedAt`) VALUES " +
+                        "('PRIVACY_FOCUSED',1,1,0,'OFF','OFF',0,'OFF','','$defaultProviders','','',0,0)"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `family_protection_policies` " +
+                        "(`profileId`,`schemaVersion`,`policyVersion`,`safeSearchEnabled`,`safeSearchMode`," +
+                        "`youtubeRestrictionMode`,`adultContentFilteringEnabled`,`adultContentFilteringMode`," +
+                        "`adultContentFilterListIdsCsv`,`enabledProviderIdsCsv`,`excludedProviderIdsCsv`," +
+                        "`exceptionDomainsCsv`,`createdAt`,`updatedAt`) VALUES " +
+                        "('FAMILY_SAFE',1,1,1,'STRICT','MODERATE',0,'OFF','','$defaultProviders','','',0,0)"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `family_protection_policies` " +
+                        "(`profileId`,`schemaVersion`,`policyVersion`,`safeSearchEnabled`,`safeSearchMode`," +
+                        "`youtubeRestrictionMode`,`adultContentFilteringEnabled`,`adultContentFilteringMode`," +
+                        "`adultContentFilterListIdsCsv`,`enabledProviderIdsCsv`,`excludedProviderIdsCsv`," +
+                        "`exceptionDomainsCsv`,`createdAt`,`updatedAt`) VALUES " +
+                        "('GAMING_MODE',1,1,0,'OFF','OFF',0,'OFF','','$defaultProviders','','',0,0)"
+                )
+            }
+        }
+
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -299,7 +368,8 @@ abstract class NetGateDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .build()
                     .also { INSTANCE = it }
