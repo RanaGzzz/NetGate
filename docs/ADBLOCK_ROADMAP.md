@@ -61,6 +61,22 @@ Known limitations:
 - No native messaging, silent activation, or automatic synchronization.
 - Browser diagnostics are disabled by default.
 
+### Phase 5 — Custom rules and user control
+
+Status: Complete.
+
+Completed groups:
+- Group 5.1: Custom rule model, validation, persistence, and migration.
+- Group 5.2: Repository and ViewModel management with profile isolation.
+- Group 5.3: Deterministic enforcement precedence, safety protections, and provenance.
+- Group 5.4: Plain JSON, encrypted, and recovery backup support with validation and rollback.
+
+Acceptance criteria:
+- Custom rules do not override protected essential services.
+- Invalid rules are rejected.
+- Provenance is preserved.
+- Focused tests, compile, and lint pass.
+
 ## Pending stages
 
 ### Phase 4 — Advanced filter list manager
@@ -83,28 +99,6 @@ Acceptance criteria:
 - Lists can be managed without changing enforcement behavior.
 - Failed refreshes preserve last-known-good data.
 - Status is clear and testable.
-- Focused tests, compile, and lint pass.
-
-### Phase 5 — Custom rules and user control
-
-Dependencies: Phase 4 complete.
-
-Phase 5.1 status: Implemented and awaiting acceptance.
-Phase 5.2 status: Implemented and awaiting acceptance.
-Phase 5.3 status: Implemented and awaiting acceptance.
-Phase 5.4 status: Implemented and awaiting acceptance.
-
-Scope:
-- User-defined allow and block rules.
-- Per-app and per-domain controls.
-- Exception and essential-service precedence preserved.
-- Conflict handling and clear rule ownership.
-- Safe import and export of custom rules.
-
-Acceptance criteria:
-- Custom rules do not override protected essential services.
-- Invalid rules are rejected.
-- Provenance is preserved.
 - Focused tests, compile, and lint pass.
 
 ### Phase 6 — Safe Search and family protection

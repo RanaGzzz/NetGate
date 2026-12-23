@@ -88,7 +88,7 @@ Fields: `source`, `sourceListId`, `sourceListTitle`, `matchedRuleDomain`, and `r
 | :--- | :--- | :--- | :--- |
 | `BUILTIN_CORE` | A rule from `BUILTIN_AD_CORE_DOMAINS` | Empty | `matchedRuleDomain` |
 | `FILTER_LIST` | A rule from an enabled downloaded list | `sourceListId` and `sourceListTitle` | `matchedRuleDomain` |
-| `CUSTOM_RULE` | Website blocklist rule or whitelist lockdown | Empty | `ruleIdentifier` (`website_block_rule` or `whitelist_lockdown`), plus `matchedRuleDomain` for a blocklist rule |
+| `CUSTOM_RULE` | Custom AdBlock rule, website blocklist rule, or whitelist lockdown | Empty | `ruleIdentifier` (`custom_ad_rule:<rule-id>`, `website_block_rule`, or `whitelist_lockdown`), plus `matchedRuleDomain` for a domain rule |
 | `URL_PATH` | A path-only ad/tracker URL rule | Empty | `ruleIdentifier = ad_tracker_url_path` |
 | `YOUTUBE_RULE` | YouTube ad domain or path rule | Empty | `ruleIdentifier` (`youtube_domain` or `youtube_path`), plus `matchedRuleDomain` for a domain rule |
 | `UNKNOWN` | A blocked domain with no owner metadata | Empty | `matchedRuleDomain` when the matched domain is known |
