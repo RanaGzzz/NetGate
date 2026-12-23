@@ -98,7 +98,9 @@ class AdBlockDashboardTelemetryRegressionTest {
             AdBlockReason::class.java,
             Long::class.javaPrimitiveType,
             AdBlockProvenance::class.java,
-            com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java
+            com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java,
+            com.aistudio.netgate.service.dns.CnameObservation::class.java,
+            com.aistudio.netgate.service.AppAttribution::class.java
         )
         record.isAccessible = true
         record.invoke(
@@ -116,7 +118,9 @@ class AdBlockDashboardTelemetryRegressionTest {
                 source = com.aistudio.netgate.data.model.AdRuleSource.BUILTIN_CORE,
                 matchedRuleDomain = domain
             ),
-            com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS
+            com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
+            com.aistudio.netgate.service.dns.CnameObservation.unavailable(""),
+            null
         )
     }
 
