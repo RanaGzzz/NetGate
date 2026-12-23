@@ -302,7 +302,8 @@ class FirewallRepository(
             appRules = ruleDao.getAllRulesOnce(),
             websiteRules = websiteRuleDao.getAllRulesOnce(),
             adFilterLists = adFilterListDao.getAllFilterListsOnce(),
-            preferences = preferences.exportSettingsSnapshot()
+            preferences = preferences.exportSettingsSnapshot(),
+            customRules = adCustomRuleDao.getAllRulesOnce()
         )
     }
 
@@ -328,6 +329,12 @@ class FirewallRepository(
                             if (payload.adFilterLists.isNotEmpty()) {
                                 adFilterListDao.upsertFilterLists(payload.adFilterLists)
                             }
+                            payload.customRules?.let { customRules ->
+                                adCustomRuleDao.clearAllRules()
+                                if (customRules.isNotEmpty()) {
+                                    adCustomRuleDao.upsertRules(customRules)
+                                }
+                            }
                         }
                         preferences.importSettingsSnapshot(payload.preferences)
                         verifySettingsImport(payload)
@@ -338,7 +345,8 @@ class FirewallRepository(
                 SettingsImportSummary(
                     appRules = payload.appRules.size,
                     websiteRules = payload.websiteRules.size,
-                    adFilterLists = payload.adFilterLists.size
+                    adFilterLists = payload.adFilterLists.size,
+                    customRules = payload.customRules?.size ?: 0
                 )
             }.onFailure { throwable ->
                 if (throwable is CancellationException) throw throwable
@@ -359,6 +367,12 @@ class FirewallRepository(
         for (list in payload.adFilterLists) {
             require(actualFilterLists[list.id] == list) {
                 "Ad filter import verification failed for ${list.id}"
+            }
+        }
+        payload.customRules?.let { expectedCustomRules ->
+            val actualCustomRules = adCustomRuleDao.getAllRulesOnce().associateBy { it.id }
+            require(actualCustomRules == expectedCustomRules.associateBy { it.id }) {
+                "Custom AdBlock rule import verification failed"
             }
         }
         val expectedPreferences = payload.preferences.filterKeys {
@@ -808,7 +822,8 @@ class FirewallRepository(
         RulesBackupCodec.encodeBackupJson(
             rules = rules,
             filterLists = lists,
-            profile = profile
+            profile = profile,
+            customRules = adCustomRuleDao.getAllRulesOnce()
         )
     }
 
@@ -816,23 +831,43 @@ class FirewallRepository(
         val decoded = RulesBackupCodec.decodeBackupJson(rawJson)
         val payload = decoded.getOrElse { return@withContext Result.failure(it) }
         ensureDefaultAdFilterListsSeeded()
-        preferences.setSmartProtectionProfile(payload.profile)
-        if (payload.enabledFilterIds.isNotEmpty()) {
-            adFilterListDao.getAllFilterListsOnce().forEach { list ->
-                val targetEnabled = list.id in payload.enabledFilterIds
-                if (list.isEnabled != targetEnabled) {
-                    adFilterListDao.setListEnabled(list.id, targetEnabled)
+
+        val guarded = SettingsRecoveryCoordinator.getInstance(context).runGuardedImport {
+            preferences.setSmartProtectionProfile(payload.profile)
+            if (payload.enabledFilterIds.isNotEmpty()) {
+                adFilterListDao.getAllFilterListsOnce().forEach { list ->
+                    val targetEnabled = list.id in payload.enabledFilterIds
+                    if (list.isEnabled != targetEnabled) {
+                        adFilterListDao.setListEnabled(list.id, targetEnabled)
+                    }
+                }
+            } else {
+                val allIds = adFilterListDao.getAllFilterListsOnce().map { it.id }
+                val enabledIds = AdBlockFilterEngine.enabledListIdsForProfile(payload.profile, allIds)
+                allIds.forEach { id ->
+                    adFilterListDao.setListEnabled(id, id in enabledIds)
                 }
             }
-        } else {
-            val allIds = adFilterListDao.getAllFilterListsOnce().map { it.id }
-            val enabledIds = AdBlockFilterEngine.enabledListIdsForProfile(payload.profile, allIds)
-            allIds.forEach { id ->
-                adFilterListDao.setListEnabled(id, id in enabledIds)
+            resolvedDatabase.withTransaction {
+                if (payload.rules.isNotEmpty()) {
+                    websiteRuleDao.upsertRules(payload.rules)
+                }
+                payload.customRules?.let { customRules ->
+                    adCustomRuleDao.clearAllRules()
+                    if (customRules.isNotEmpty()) {
+                        adCustomRuleDao.upsertRules(customRules)
+                    }
+                }
+            }
+            payload.customRules?.let { expected ->
+                val actual = adCustomRuleDao.getAllRulesOnce().associateBy { it.id }
+                require(actual == expected.associateBy { it.id }) {
+                    "Custom AdBlock rule restore verification failed"
+                }
             }
         }
-        if (payload.rules.isNotEmpty()) {
-            websiteRuleDao.upsertRules(payload.rules)
+        guarded.exceptionOrNull()?.let { error ->
+            return@withContext Result.failure(error)
         }
         val refreshedLists = adFilterListDao.getAllFilterListsOnce()
         AdBlockFilterEngine.buildMatcherSnapshotAsync(

@@ -1,5 +1,6 @@
 package com.aistudio.netgate.service.backup
 
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
@@ -12,7 +13,8 @@ import org.json.JSONObject
 data class SettingsImportSummary(
     val appRules: Int,
     val websiteRules: Int,
-    val adFilterLists: Int
+    val adFilterLists: Int,
+    val customRules: Int = 0
 )
 
 /** Everything a settings export carries: rules, filter subscriptions and preference values. */
@@ -20,7 +22,9 @@ data class SettingsTransferPayload(
     val appRules: List<AppNetworkRuleEntity>,
     val websiteRules: List<WebsiteRuleEntity>,
     val adFilterLists: List<AdFilterListEntity>,
-    val preferences: Map<String, String>
+    val preferences: Map<String, String>,
+    /** Null means the legacy export had no customRules section and existing rules must stay. */
+    val customRules: List<AdCustomRuleEntity>? = null
 )
 
 /**
@@ -44,6 +48,7 @@ object SettingsTransferCodec {
         websiteRules: List<WebsiteRuleEntity>,
         adFilterLists: List<AdFilterListEntity>,
         preferences: Map<String, String>,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val root = JSONObject()
@@ -89,6 +94,7 @@ object SettingsTransferCodec {
             )
         }
         root.put("adFilterLists", listArr)
+        root.put("customRules", RulesBackupCodec.encodeCustomRulesArray(customRules))
 
         val prefsObj = JSONObject()
         for ((name, value) in preferences) {
@@ -164,6 +170,14 @@ object SettingsTransferCodec {
             )
         }
 
+        val customRules = if (root.has("customRules")) {
+            val customArr = root.optJSONArray("customRules")
+                ?: throw IllegalArgumentException("Invalid customRules section")
+            RulesBackupCodec.decodeCustomRulesArray(customArr)
+        } else {
+            null
+        }
+
         val preferences = LinkedHashMap<String, String>()
         val prefsObj = root.optJSONObject("preferences") ?: JSONObject()
         for (name in prefsObj.keys()) {
@@ -176,7 +190,8 @@ object SettingsTransferCodec {
             appRules = appRules,
             websiteRules = websiteRules,
             adFilterLists = adFilterLists,
-            preferences = preferences
+            preferences = preferences,
+            customRules = customRules
         )
     }
 }

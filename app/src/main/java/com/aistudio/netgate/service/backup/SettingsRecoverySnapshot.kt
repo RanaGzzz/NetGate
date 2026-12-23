@@ -1,5 +1,6 @@
 package com.aistudio.netgate.service.backup
 
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.AppTimerEntity
@@ -20,6 +21,7 @@ import java.io.FileOutputStream
  * Schema 1 covers app rules, website rules, ad filter lists and [com.aistudio.netgate.data.local.FirewallPreferences].
  * Schema 2 adds app timers, VPN Guard profiles and [com.aistudio.netgate.data.local.AdvancedPreferences],
  * so a full encrypted backup import can be rolled back completely.
+ * Schema 3 adds custom AdBlock rules.
  */
 data class SettingsRecoverySnapshot(
     val schemaVersion: Int = SettingsRecoverySnapshotCodec.SCHEMA_VERSION,
@@ -30,7 +32,8 @@ data class SettingsRecoverySnapshot(
     val preferences: Map<String, String>,
     val timers: List<AppTimerEntity> = emptyList(),
     val vpnProfiles: List<VpnGuardProfileEntity> = emptyList(),
-    val advancedPreferences: Map<String, String>? = null
+    val advancedPreferences: Map<String, String>? = null,
+    val customRules: List<AdCustomRuleEntity> = emptyList()
 ) {
     /**
      * True when this snapshot describes every store a backup import can change.
@@ -38,6 +41,10 @@ data class SettingsRecoverySnapshot(
      */
     val includesExtendedStores: Boolean
         get() = schemaVersion >= 2
+
+    /** Schema 3 snapshots include custom AdBlock rules; older snapshots leave them untouched. */
+    val includesCustomRules: Boolean
+        get() = schemaVersion >= 3
 }
 
 /**
@@ -49,7 +56,7 @@ data class SettingsRecoverySnapshot(
 object SettingsRecoverySnapshotCodec {
 
     const val FORMAT = "netgate_settings_recovery"
-    const val SCHEMA_VERSION = 2
+    const val SCHEMA_VERSION = 3
     const val MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024
 
     fun encode(snapshot: SettingsRecoverySnapshot): String {
@@ -103,6 +110,8 @@ object SettingsRecoverySnapshotCodec {
             )
         }
         root.put("websiteRules", websiteArr)
+
+        root.put("customRules", RulesBackupCodec.encodeCustomRulesArray(snapshot.customRules))
 
         val seenFilterIds = HashSet<String>()
         val listArr = JSONArray()
@@ -319,6 +328,12 @@ object SettingsRecoverySnapshotCodec {
         val timers = if (version >= 2) decodeTimers(root) else emptyList()
         val vpnProfiles = if (version >= 2) decodeVpnProfiles(root) else emptyList()
         val advancedPreferences = if (version >= 2) decodeAdvancedPreferences(root) else null
+        val customRules = if (version >= 3) {
+            val customArr = root.getJSONArray("customRules")
+            RulesBackupCodec.decodeCustomRulesArray(customArr)
+        } else {
+            emptyList()
+        }
 
         SettingsRecoverySnapshot(
             schemaVersion = version,
@@ -329,7 +344,8 @@ object SettingsRecoverySnapshotCodec {
             preferences = preferences,
             timers = timers,
             vpnProfiles = vpnProfiles,
-            advancedPreferences = advancedPreferences
+            advancedPreferences = advancedPreferences,
+            customRules = customRules
         )
     }
 

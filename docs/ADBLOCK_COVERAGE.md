@@ -493,3 +493,31 @@ A more-specific domain match wins over a broader parent match. On an exact tie, 
 - `ruleIdentifier` is `custom_ad_rule:<rule-id>`.
 - `filterListName` is `Custom AdBlock Rule` and `blockReason` is `CUSTOM_RULE`.
 - No full URL, query string, or rule-free user data is added to diagnostics.
+
+## Custom AdBlock rule import and export (Phase 5.4)
+
+Group 5.4 adds custom AdBlock rules to the existing plain JSON and encrypted backup paths.
+
+### Plain JSON backups
+
+`RulesBackupCodec` keeps format `netgate_adblock_rules_v1` and adds an optional `customRules` array. Each entry contains:
+
+- `id`: rule identity.
+- `ruleType`: `ALLOW` or `BLOCK`.
+- `domain`: normalized domain, or null.
+- `appPackage`: package name, or null.
+- `isEnabled`: enabled state.
+- `profileId`: smart protection profile name.
+- `createdAt` and `updatedAt`: timestamps.
+
+`SettingsTransferCodec` also includes an optional `customRules` array with the same fields.
+
+Every imported entry is checked with `AdCustomRuleValidator`. Unknown profiles, invalid domains, invalid packages, invalid types, blank identifiers, and duplicate rule IDs reject the import.
+
+Legacy backups without `customRules` stay valid. They leave existing custom rules unchanged instead of clearing them. A backup that contains `customRules` replaces the custom rule set atomically.
+
+### Encrypted backups and rollback
+
+`EncryptedBackupManager` includes `customRules` in export and import. Restore runs inside the guarded import boundary. Recovery snapshot schema 3 now captures custom rules, so a failed import restores the previous custom rules. Schema 1 and 2 snapshots remain readable and leave custom rules untouched during recovery.
+
+Profile isolation is preserved. Imported rules keep their stored profile association and do not move to the active profile. Group 5.3 enforcement precedence, matcher behavior, and provenance are unchanged.

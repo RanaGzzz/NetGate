@@ -3,6 +3,7 @@ package com.aistudio.netgate.service.backup
 import android.content.Context
 import android.util.Base64
 import com.aistudio.netgate.BuildConfig
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
@@ -60,6 +61,7 @@ object EncryptedBackupManager {
     data class BackupSummary(
         val appRules: Int = 0,
         val websiteRules: Int = 0,
+        val customRules: Int = 0,
         val timers: Int = 0,
         val filterLists: Int = 0,
         val vpnProfiles: Int = 0,
@@ -72,6 +74,7 @@ object EncryptedBackupManager {
         val advancedSettings: Map<String, String>?,
         val appRules: List<AppNetworkRuleEntity>?,
         val websiteRules: List<WebsiteRuleEntity>?,
+        val customRules: List<AdCustomRuleEntity>?,
         val timers: List<AppTimerEntity>?,
         val filterLists: List<AdFilterListEntity>?,
         val vpnProfiles: List<VpnGuardProfileEntity>?
@@ -117,6 +120,10 @@ object EncryptedBackupManager {
                     )
                 }
             }
+        }
+
+        val customRules = root.requireArraySection("customRules")?.let { array ->
+            RulesBackupCodec.decodeCustomRulesArray(array)
         }
 
         val timers = root.requireArraySection("timers")?.let { array ->
@@ -198,6 +205,7 @@ object EncryptedBackupManager {
             advancedSettings = advancedSettings,
             appRules = appRules,
             websiteRules = websiteRules,
+            customRules = customRules,
             timers = timers,
             filterLists = filterLists,
             vpnProfiles = vpnProfiles
@@ -372,6 +380,10 @@ object EncryptedBackupManager {
                     }
                 )
                 root.put(
+                    "customRules",
+                    RulesBackupCodec.encodeCustomRulesArray(db.adCustomRuleDao().getAllRulesOnce())
+                )
+                root.put(
                     "timers",
                     JSONArray().apply {
                         db.appTimerDao().getAllTimersOnce().forEach { timer ->
@@ -464,6 +476,7 @@ object EncryptedBackupManager {
                 BackupSummary(
                     appRules = parsed.appRules?.size ?: 0,
                     websiteRules = parsed.websiteRules?.size ?: 0,
+                    customRules = parsed.customRules?.size ?: 0,
                     timers = parsed.timers?.size ?: 0,
                     filterLists = parsed.filterLists?.size ?: 0,
                     vpnProfiles = parsed.vpnProfiles?.size ?: 0,
@@ -498,6 +511,12 @@ object EncryptedBackupManager {
                 db.websiteRuleDao().clearAllRules()
                 if (rules.isNotEmpty()) {
                     db.websiteRuleDao().upsertRules(rules)
+                }
+            }
+            parsed.customRules?.let { rules ->
+                db.adCustomRuleDao().clearAllRules()
+                if (rules.isNotEmpty()) {
+                    db.adCustomRuleDao().upsertRules(rules)
                 }
             }
             parsed.timers?.let { timers ->
@@ -556,6 +575,12 @@ object EncryptedBackupManager {
             val actual = db.websiteRuleDao().getAllRulesOnce().associateBy { it.domain }
             require(actual == expected.associateBy { it.domain }) {
                 "Website rule import verification failed"
+            }
+        }
+        parsed.customRules?.let { expected ->
+            val actual = db.adCustomRuleDao().getAllRulesOnce().associateBy { it.id }
+            require(actual == expected.associateBy { it.id }) {
+                "Custom AdBlock rule import verification failed"
             }
         }
         parsed.timers?.let { expected ->

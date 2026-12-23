@@ -1,5 +1,7 @@
 package com.aistudio.netgate.service.backup
 
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.AdFilterListItem
@@ -12,7 +14,9 @@ import org.json.JSONObject
 data class AdBlockBackupPayload(
     val profile: SmartProtectionProfile,
     val rules: List<WebsiteRuleEntity>,
-    val enabledFilterIds: Set<String>
+    val enabledFilterIds: Set<String>,
+    /** Null means the legacy backup had no customRules section and existing rules must stay. */
+    val customRules: List<AdCustomRuleEntity>? = null
 )
 
 /**
@@ -114,6 +118,7 @@ object RulesBackupCodec {
         rules: List<WebsiteRuleItem>,
         filterLists: List<AdFilterListItem>,
         profile: SmartProtectionProfile,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val root = JSONObject()
@@ -139,7 +144,107 @@ object RulesBackupCodec {
             if (list.isEnabled) enabledIds.put(list.id)
         }
         root.put("enabledFilterIds", enabledIds)
+        root.put("customRules", encodeCustomRulesArray(customRules))
         return root.toString(2)
+    }
+
+    fun encodeCustomRulesArray(rules: List<AdCustomRuleEntity>): JSONArray {
+        val array = JSONArray()
+        for (rule in rules) {
+            array.put(
+                JSONObject()
+                    .put("id", rule.id)
+                    .put("ruleType", rule.ruleType)
+                    .put("domain", rule.domain ?: JSONObject.NULL)
+                    .put("appPackage", rule.appPackage ?: JSONObject.NULL)
+                    .put("isEnabled", rule.isEnabled)
+                    .put("profileId", rule.profileId)
+                    .put("createdAt", rule.createdAt)
+                    .put("updatedAt", rule.updatedAt)
+            )
+        }
+        return array
+    }
+
+    /**
+     * Decodes and validates every custom rule through [AdCustomRuleValidator].
+     * A missing legacy section is handled by the caller; this function expects the array.
+     */
+    fun decodeCustomRulesArray(array: JSONArray): List<AdCustomRuleEntity> {
+        val byId = LinkedHashMap<String, AdCustomRuleEntity>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i)
+                ?: throw IllegalArgumentException("Invalid custom rule entry")
+            val rule = decodeCustomRule(obj)
+            require(rule.id !in byId) { "Duplicate custom rule id: ${rule.id}" }
+            byId[rule.id] = rule
+        }
+        return byId.values.toList()
+    }
+
+    private fun decodeCustomRule(obj: JSONObject): AdCustomRuleEntity {
+        val ruleType = obj.requiredStringField("ruleType")
+        val domain = obj.optionalStringField("domain")
+        val appPackage = obj.optionalStringField("appPackage")
+        val profile = obj.optionalStringField("profileId")
+            ?: obj.optionalStringField("profile")
+            ?: throw IllegalArgumentException("Custom rule is missing profileId")
+        require(SmartProtectionProfile.entries.any { it.name == profile }) {
+            "Unknown custom rule profile: $profile"
+        }
+        val isEnabled = if (obj.has("isEnabled")) {
+            val value = obj.get("isEnabled")
+            require(value is Boolean) { "Custom rule isEnabled must be a boolean" }
+            value
+        } else {
+            true
+        }
+        val createdAt = obj.optionalNonNegativeLong("createdAt")
+        val updatedAt = obj.optionalNonNegativeLong("updatedAt")
+        val id = if (obj.has("id")) obj.requiredStringField("id") else null
+
+        val validated = AdCustomRuleValidator.validate(
+            ruleType = ruleType,
+            domainRaw = domain,
+            appPackageRaw = appPackage,
+            profileId = profile,
+            isEnabled = isEnabled
+        ).getOrElse { error ->
+            throw IllegalArgumentException(error.message ?: "Invalid custom rule")
+        }
+        val now = validated.createdAt
+        return validated.copy(
+            id = id ?: validated.id,
+            createdAt = createdAt ?: now,
+            updatedAt = updatedAt ?: createdAt ?: now
+        )
+    }
+
+    private fun JSONObject.requiredStringField(name: String): String {
+        val value = get(name)
+        require(value is String) { "Custom rule $name must be a string" }
+        val trimmed = value.trim()
+        require(trimmed.isNotEmpty()) { "Custom rule $name is blank" }
+        return trimmed
+    }
+
+    private fun JSONObject.optionalStringField(name: String): String? {
+        if (!has(name) || isNull(name)) return null
+        val value = get(name)
+        require(value is String) { "Custom rule $name must be a string" }
+        return value.trim()
+    }
+
+    private fun JSONObject.optionalNonNegativeLong(name: String): Long? {
+        if (!has(name) || isNull(name)) return null
+        val value = get(name)
+        val asLong = when (value) {
+            is Int -> value.toLong()
+            is Long -> value
+            else -> throw IllegalArgumentException("Custom rule $name must be an integer")
+        }
+        require(asLong >= 0L) { "Custom rule $name is negative" }
+        return asLong
     }
 
     fun decodeBackupJson(rawJson: String): Result<AdBlockBackupPayload> = runCatching {
@@ -175,10 +280,19 @@ object RulesBackupCodec {
             if (id.isNotEmpty()) enabledIds.add(id)
         }
 
+        val customRules = if (root.has("customRules")) {
+            val customArr = root.optJSONArray("customRules")
+                ?: throw IllegalArgumentException("Invalid customRules section")
+            decodeCustomRulesArray(customArr)
+        } else {
+            null
+        }
+
         AdBlockBackupPayload(
             profile = profile,
             rules = parsedRules,
-            enabledFilterIds = enabledIds
+            enabledFilterIds = enabledIds,
+            customRules = customRules
         )
     }
 }
