@@ -285,3 +285,133 @@ Limitations:
 - IPv4 and IPv6 TLS ClientHello inspection fail open on incomplete, malformed, fragmented, or unsupported traffic.
 - App attribution remains diagnostic-only; shared UID traffic never receives a fabricated single-app owner.
 - Remaining bypasses include QUIC/UDP traffic, ECH/unavailable SNI, encrypted DNS on unknown endpoints, and Android Private DNS outside NetGate control.
+
+## Streaming diagnostics (Stage 3.2)
+
+Stage 3.2 adds privacy-conscious, detection-only streaming diagnostics. It does not change AdBlock enforcement, policy precedence, allowlists, essential-domain exceptions, firewall decisions, DNS, TLS SNI, or proxy behavior.
+
+- Classifications are candidates only: `STREAMING_CANDIDATE`, `AD_RELATED_HOST_CANDIDATE`, and `UNKNOWN`.
+- Candidate classification is based on observable evidence such as DNS, TLS SNI, proxy, or flow metadata.
+- A candidate is never treated as proof that a flow contains an advertisement.
+- Each diagnostic records the evidence source, destination host, protocol, app attribution, observation timestamp, reason, and explicit confidence/evidence-quality.
+- Missing, ambiguous, encrypted, fragmented, or unsupported evidence remains `UNKNOWN`.
+- The diagnostic state is bounded, expiring, in-memory only. It does not add persistent storage or Room migrations.
+- Full URLs, query strings, HTTP bodies, TLS payloads, personal content, and unnecessary IP information are not stored.
+- Feature control is explicit through `StreamingDiagnostics.enabled` and `StreamingDiagnosticsHub.enabled`. Disabled mode preserves existing behavior and avoids diagnostic work.
+- Endpoint association and passive DNS observations remain diagnostic-only and do not authorize blocking.
+- No broad media-CDN classification or blocking is added.
+- Known blind spots remain: QUIC/UDP, ECH or missing SNI, encrypted DNS on unknown endpoints, Android Private DNS, server-side ad insertion, and traffic that bypasses the VPN path.
+
+### Stage 3.2 live observation integration
+
+- DNS hostname observations are recorded from `NetGateVpnService.handleDnsQuery` when diagnostics are enabled.
+- Supported TCP TLS SNI observations are recorded from both VPN packet read loops in `NetGateVpnService` when diagnostics are enabled.
+- Proxy hostname observations are recorded from `NetGateVpnService.handleProxyLogged` when diagnostics are enabled.
+- Flow metadata is only recorded when an observation explicitly provides it; unavailable metadata stays `UNKNOWN`.
+- Disabled mode avoids classification and diagnostic recording.
+- Streaming diagnostics remain detection-only and do not alter DNS, TLS, proxy, firewall, policy, or AdBlock decisions.
+
+## Shared browser rule architecture (Phase 3.4)
+
+Phase 3.4 adds a versioned shared rule contract and compiler for optional
+browser integrations. It does not change DNS, TLS, proxy, firewall, or AdBlock
+enforcement.
+
+- `SharedBrowserRule` normalizes existing rule meaning, source identity,
+  allow/exception semantics, essential-service protection, and provenance.
+- `BrowserRuleCompiler` converts shared rules to browser-specific formats.
+- Unsupported rules are reported instead of being broadened.
+- Samsung Internet supports domain and exception rules in this phase.
+- Firefox Android also supports URL path and resource-type conditions.
+- `BrowserAdapter` defines capability reporting, rule delivery, update, and
+  rollback boundaries.
+- See `docs/BROWSER_RULE_ARCHITECTURE.md` for the architecture details.
+
+## Browser diagnostics foundation (Phase 3.5)
+
+Phase 3.5 adds a privacy-conscious diagnostic foundation for future browser
+integrations. No browser integration is implemented in this phase.
+
+- `BrowserDiagnosticEvent` supports `BLOCKED`, `ALLOWED`, `UNSUPPORTED`, and
+  `ERROR`.
+- Events retain browser identity, adapter version, hostname, resource type,
+  reason, rule ID, list identity, provenance, and explicit unsupported/error
+  explanations.
+- `BrowserDiagnosticsHub` is bounded, expiring, thread-safe, and disabled by
+  default.
+- Only normalized hostnames are stored. Full URLs and request metadata are not.
+- Diagnostics never affect VPN, DNS, TLS, proxy, firewall, or AdBlock
+  decisions.
+
+## Samsung Internet adapter (Phase 3.6)
+
+Phase 3.6 adds a Samsung Internet adapter. It does not change VPN, DNS, TLS,
+proxy, firewall, or AdBlock enforcement.
+
+- `SamsungBrowserAdapter` reuses shared browser rules and provenance.
+- Samsung output uses Adblock Plus filter syntax.
+- Samsung supports domain and exception rules in this phase.
+- URL path, resource-type, and cosmetic rules are unsupported and reported.
+- Rule updates are validated before publication.
+- Invalid updates preserve the last known good generated rules.
+- Rollback restores a previously generated rule set.
+- Samsung requires its own validation and registration process.
+- Browser activation remains a manual user step.
+
+## Firefox for Android adapter (Phase 3.7)
+
+Phase 3.7 adds a Firefox for Android adapter. It does not change VPN, DNS,
+TLS, proxy, firewall, or AdBlock enforcement.
+
+- `FirefoxBrowserAdapter` reuses shared browser rules and provenance.
+- Firefox supports domain, URL path, and resource-type conditions in this
+  phase.
+- Allow, exception, and essential-service rules remain allow rules.
+- Unsupported rules are reported explicitly.
+- Rule artifacts are validated before publication.
+- Invalid updates preserve the last known good generated rules.
+- Rollback restores a previously generated rule set.
+- Firefox Android uses event-page WebExtensions and manual rule import.
+- Native messaging is not available.
+- Firefox 128.0 or later is required for the MV3 event-page extension.
+- The extension requires `webRequest`, `webRequestBlocking`, `storage`, and
+  `<all_urls>`.
+- Rules are imported manually through the extension options page.
+- Imported rules are validated before storage; failed imports keep existing
+  rules.
+
+## Phase 3.8 cross-browser validation
+
+### Capability matrix
+
+| Browser | Integration type | Supported rules | Activation |
+| :--- | :--- | :--- | :--- |
+| Samsung Internet | Adapter plus Adblock Plus export | Domain and exception rules | Manual in Samsung Internet settings |
+| Firefox Android | Event-page WebExtension | Domain, URL path, and resource-type rules | Manual extension install and JSON import |
+| Chrome Android | VPN-level filtering only | No direct browser rule integration | Not applicable |
+| Edge Android | VPN-level filtering only | No verified direct integration | Not applicable |
+| Brave | VPN-level filtering only | No verified direct integration | Not applicable |
+| Vivaldi | VPN-level filtering only | No verified direct integration | Not applicable |
+
+### Validation evidence
+
+- Shared rule identity, provenance, allow/exception/essential precedence, and unsupported reporting are covered by `BrowserRuleCompilerTest`.
+- Samsung behavior is covered by `SamsungBrowserAdapterTest`.
+- Firefox behavior is covered by `FirefoxBrowserAdapterTest` and `FirefoxBrowserExtensionTest`.
+- Browser diagnostics defaults, bounds, expiry, and privacy behavior are covered by `BrowserDiagnosticsTest`.
+- Focused unit tests, `:app:compileDebugKotlin`, and `:app:lintDebug` passed.
+
+### Limitations
+
+- Browser adapters generate rules only. They do not replace VPN filtering.
+- No native messaging, silent installation, silent activation, or automatic synchronization exists.
+- Samsung does not support URL path, resource-type, or cosmetic rules in this phase.
+- Firefox import and activation are manual.
+- Diagnostics are disabled by default and never affect enforcement.
+
+### Outstanding work
+
+- Samsung validation and registration before public use.
+- Firefox extension packaging and store submission.
+- Verified integration paths for Chrome, Edge, Brave, and Vivaldi.
+- UI surfaces for exporting and importing browser rule artifacts.

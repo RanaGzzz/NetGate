@@ -2346,6 +2346,14 @@ class NetGateVpnService : VpnService() {
     }
 
     private fun handleProxyLogged(host: String, decision: ProxyFilterDecision) {
+        if (StreamingDiagnostics.enabled) {
+            StreamingDiagnostics.observeProxy(
+                host = host,
+                appPackage = decision.appPackage,
+                appName = decision.appName,
+                appAttribution = null
+            )
+        }
         if (!decision.allow) {
             blockedProxyCount.incrementAndGet()
             if (decision.isAdBlock) {
@@ -2430,6 +2438,17 @@ class NetGateVpnService : VpnService() {
                     // immediately; all other inspection results fall through to normal handling.
                     if (latestIsAdBlockerEnabled && header.protocol == TunPacketInspector.IPPROTO_TCP) {
                         val sniInspection = TlsSniInspector.inspectPacket(buffer, bytesRead)
+                        if (StreamingDiagnostics.enabled) {
+                            val srcIp = buffer.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
+                            val dstIp = buffer.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+                            val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                            StreamingDiagnostics.observeTlsSni(
+                                host = sniInspection.host,
+                                status = sniInspection.status,
+                                appPackage = owner?.primaryPackage.orEmpty(),
+                                appAttribution = owner?.attribution
+                            )
+                        }
                         if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
                             val flowKey = TlsSniInspector.flowKey(buffer, bytesRead)
                             val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
@@ -2857,6 +2876,17 @@ class NetGateVpnService : VpnService() {
                     ) {
                         if (latestIsAdBlockerEnabled) {
                             val sniInspection = TlsSniInspector.inspectPacket(buffer, bytesRead)
+                            if (StreamingDiagnostics.enabled) {
+                                val srcIp = buffer.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
+                                val dstIp = buffer.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+                                val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                                StreamingDiagnostics.observeTlsSni(
+                                    host = sniInspection.host,
+                                    status = sniInspection.status,
+                                    appPackage = owner?.primaryPackage.orEmpty(),
+                                    appAttribution = owner?.attribution
+                                )
+                            }
                             if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
                                 val flowKey = TlsSniInspector.flowKey(buffer, bytesRead)
                                 val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
@@ -2916,6 +2946,14 @@ class NetGateVpnService : VpnService() {
         val ownerPackage = owner?.primaryPackage.orEmpty()
         val ownerAttribution = owner?.attribution
         val ownerAppName = resolveAppLabel(ownerPackage)
+        if (StreamingDiagnostics.enabled) {
+            StreamingDiagnostics.observeDns(
+                domain = query.domain,
+                appPackage = ownerPackage,
+                appName = ownerAppName,
+                appAttribution = ownerAttribution
+            )
+        }
         val policyContext = PolicyContext.forFirewall(
             appPackage = ownerPackage.takeIf { it.isNotEmpty() },
             appUid = owner?.uid,
