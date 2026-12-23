@@ -27,6 +27,57 @@ Stage 1B adds the narrow host `mdp-appconf-sg.heytapdl.com` to the core shield. 
 
 The rule matches the exact host and its subdomains. It does not add the parent `heytapdl.com`, so unrelated sibling hosts under `heytapdl.com` are not blocked by this rule. Other regional variants, such as `mdp-appconf-eu.heytapdl.com`, stay covered only by the downloaded lists.
 
+## Classification
+
+Classification is metadata only. It labels a blocked rule with an `AdBlockReason`. It does not change which requests are allowed or blocked.
+
+### Core shield classification (Stage 2A.1)
+
+`AdBlockFilterEngine.CORE_DOMAIN_REASONS` is an explicit table that classifies every domain in `BUILTIN_AD_CORE_DOMAINS` as `ADS`, `TRACKER`, or `TELEMETRY`. The old substring heuristics are removed. A test checks that the table covers the full core shield exactly.
+
+Examples: `doubleclick.net` is `ADS`, `graph.facebook.com` and `analytics.twitter.com` are `TRACKER`, and `sentry.io` and `smetrics.samsung.com` are `TELEMETRY`. `ads.samsung.com` and `mdp-appconf-sg.heytapdl.com` are `ADS`. A domain not in the table falls back to `ADS`.
+
+### Filter-list categories
+
+`AdListCategory` is the typed source category: `ADS`, `TRACKER`, `TELEMETRY`, `MALWARE`, `PHISHING`, `MIXED`, and `UNKNOWN`. `AdBlockFilterEngine.LIST_CATEGORY_BY_ID` maps all 21 default lists explicitly. Free-text catalog `category` text is not parsed.
+
+| List id | Category | Fallback reason |
+| :--- | :--- | :--- |
+| `oisd_big` | `MIXED` | `ADS` |
+| `adguard_dns` | `MIXED` | `ADS` |
+| `hagezi_normal` | `MIXED` | `ADS` |
+| `hagezi_tif` | `MALWARE` | `MALWARE` |
+| `easylist_privacy` | `TRACKER` | `TRACKER` |
+| `adaway_hosts` | `ADS` | `ADS` |
+| `urlhaus_malware` | `MALWARE` | `MALWARE` |
+| `oem_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `stevenblack` | `MIXED` | `ADS` |
+| `peter_lowe` | `TRACKER` | `TRACKER` |
+| `phishing_army` | `PHISHING` | `PHISHING` |
+| `openphish` | `PHISHING` | `PHISHING` |
+| `hagezi_badware` | `MALWARE` | `MALWARE` |
+| `hagezi_dyndns` | `MALWARE` | `MALWARE` |
+| `notrack_tracker` | `TRACKER` | `TRACKER` |
+| `windows_spy_blocker` | `TELEMETRY` | `TELEMETRY` |
+| `samsung_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `xiaomi_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `huawei_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `firebog_advertising` | `ADS` | `ADS` |
+| `firebog_tracking` | `TRACKER` | `TRACKER` |
+| unknown list id | `UNKNOWN` | `ADS` |
+
+Broad lists without reliable per-domain tags (`oisd_big`, `adguard_dns`, `hagezi_normal`, `stevenblack`) are `MIXED` and keep the documented `ADS` fallback. NetGate does not invent per-domain specificity for them. `UNKNOWN` also uses the `ADS` fallback. Lists with an explicit narrow purpose retain their previous mapping; `peter_lowe` stays `TRACKER` because its metadata says `Trackers` and the previous mapping listed it as a tracker source.
+
+Before Stage 2A.1, `blockReasonForList()` matched free-text catalog categories. That made `oisd_big`, `adguard_dns`, and `hagezi_normal` resolve to `TRACKER` from the text `Ads & Trackers`, and `stevenblack` resolve to `MALWARE` from `Ads & Malware`. With the typed model, those broad lists are `MIXED` with the `ADS` fallback. Blocking behavior is unchanged.
+
+### Duplicate and conflict behavior
+
+- Core shield rules load first, then enabled lists in caller order. First-writer ownership is preserved: a duplicate domain keeps the owner and classification of the first rule that added it.
+- A list rule that is a duplicate of a core domain keeps the core classification. Between two lists, the earlier list keeps ownership.
+- The most specific rule wins over a parent rule. An exception rule wins over a block rule at the same domain.
+- User website `ALLOW`, essential passthrough, website `BLOCK`, YouTube, and per-app firewall precedence are unchanged.
+- In `AdBlockAnalyticsHub`, the first non-`NONE` category and the first non-blank filter list name for a domain are kept for the session. Later events for the same domain do not overwrite them. Per-event category counters still count each event's own category.
+
 ## Matching pipeline
 
 - Domain rules match the exact host and parent suffixes. The most specific block or exception rule wins.

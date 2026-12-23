@@ -87,6 +87,112 @@ class AdBlockAnalyticsHubTest {
     }
 
     @Test
+    fun `first established category and source are not overwritten by later events`() {
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "stable.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "AdAway Mobile Ads",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "stable.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.TRACKER,
+            filterListName = "EasyPrivacy",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "stable.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.MALWARE,
+            filterListName = "URLHaus Malware",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val summary = AdBlockAnalyticsHub.summaryFlow.value
+        val stat = summary.topBlockedDomains.single { it.domain == "stable.example.com" }
+        assertEquals(AdBlockReason.ADS, stat.blockReason)
+        assertEquals("AdAway Mobile Ads", stat.filterListName)
+        assertEquals(3L, stat.hits)
+        // Per-event category counters still count each event's own category.
+        assertEquals(1L, summary.adsBlocked)
+        assertEquals(1L, summary.trackersBlocked)
+        assertEquals(1L, summary.malwareBlocked)
+    }
+
+    @Test
+    fun `a NONE reason does not lock the domain category or source`() {
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "late.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.NONE,
+            filterListName = "",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "late.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.TRACKER,
+            filterListName = "EasyPrivacy",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "late.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.TELEMETRY,
+            filterListName = "OEM & Device Telemetry",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val stat = AdBlockAnalyticsHub.summaryFlow.value.topBlockedDomains
+            .single { it.domain == "late.example.com" }
+        assertEquals(AdBlockReason.TRACKER, stat.blockReason)
+        assertEquals("EasyPrivacy", stat.filterListName)
+    }
+
+    @Test
+    fun `first non-blank filter list name is kept for a domain`() {
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "source.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "source.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "AdAway Mobile Ads",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "source.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "AdGuard DNS Filter",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val stat = AdBlockAnalyticsHub.summaryFlow.value.topBlockedDomains
+            .single { it.domain == "source.example.com" }
+        assertEquals("AdAway Mobile Ads", stat.filterListName)
+    }
+
+    @Test
     fun `concurrent updates preserve counters`() {
         val executor = Executors.newFixedThreadPool(8)
         val latch = CountDownLatch(8)

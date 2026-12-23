@@ -45,6 +45,21 @@ data class AdRuleMatchMeta(
     val blockReason: AdBlockReason
 )
 
+/**
+ * Typed category for a filter source. Broad lists that mix several purposes are [MIXED], and
+ * sources without an explicit mapping are [UNKNOWN]. Both use the documented ADS fallback, because
+ * the sources do not provide reliable per-domain tags.
+ */
+enum class AdListCategory(val fallbackReason: AdBlockReason) {
+    ADS(AdBlockReason.ADS),
+    TRACKER(AdBlockReason.TRACKER),
+    TELEMETRY(AdBlockReason.TELEMETRY),
+    MALWARE(AdBlockReason.MALWARE),
+    PHISHING(AdBlockReason.PHISHING),
+    MIXED(AdBlockReason.ADS),
+    UNKNOWN(AdBlockReason.ADS)
+}
+
 data class AdLookupResult(
     val isBlocked: Boolean,
     val matchedRuleDomain: String = "",
@@ -155,7 +170,7 @@ class AdBlockMatcherSnapshot(
                     isBlocked = true,
                     matchedRuleDomain = candidate,
                     filterListTitle = meta?.listTitle ?: "NetGate Core Ad Shield",
-                    blockReason = meta?.blockReason ?: inferReasonFromDomain(candidate)
+                    blockReason = meta?.blockReason ?: AdBlockReason.ADS
                 )
             }
             val dotIdx = candidate.indexOf('.')
@@ -174,19 +189,6 @@ class AdBlockMatcherSnapshot(
         }
         val index = ownerListIndex[domain]?.toInt() ?: return null
         return ownerListMeta.getOrNull(index)
-    }
-
-    private fun inferReasonFromDomain(domain: String): AdBlockReason {
-        return when {
-            "telemetry" in domain || "metrics" in domain || "xiaomi" in domain ||
-                "samsung" in domain || "huawei" in domain -> AdBlockReason.TELEMETRY
-            "analytics" in domain || "mixpanel" in domain || "amplitude" in domain ||
-                "hotjar" in domain || "segment" in domain || "adjust" in domain ||
-                "appsflyer" in domain || "branch" in domain || "pixel" in domain -> AdBlockReason.TRACKER
-            "phish" in domain -> AdBlockReason.PHISHING
-            "malware" in domain -> AdBlockReason.MALWARE
-            else -> AdBlockReason.ADS
-        }
     }
 
     private fun cleanQueriedDomain(raw: String): String? {
@@ -487,24 +489,46 @@ object AdBlockFilterEngine {
         )
     )
 
-    fun blockReasonForList(listId: String, category: String = ""): AdBlockReason {
-        return when {
-            listId in setOf("phishing_army", "openphish") ||
-                category.contains("Phishing", ignoreCase = true) -> AdBlockReason.PHISHING
-            listId in setOf("urlhaus_malware", "hagezi_tif", "hagezi_badware", "hagezi_dyndns") ||
-                category.contains("Malware", ignoreCase = true) -> AdBlockReason.MALWARE
-            listId in setOf(
-                "oem_telemetry",
-                "windows_spy_blocker",
-                "samsung_telemetry",
-                "xiaomi_telemetry",
-                "huawei_telemetry"
-            ) || category.contains("Telemetry", ignoreCase = true) -> AdBlockReason.TELEMETRY
-            listId in setOf("easylist_privacy", "peter_lowe", "notrack_tracker", "firebog_tracking") ||
-                category.contains("Tracker", ignoreCase = true) -> AdBlockReason.TRACKER
-            else -> AdBlockReason.ADS
-        }
-    }
+    /**
+     * Explicit category for every default filter source. Broad sources that mix ads, trackers,
+     * telemetry and threats are [AdListCategory.MIXED] and keep the ADS fallback. Their upstream
+     * feeds do not carry reliable per-domain categories.
+     */
+    val LIST_CATEGORY_BY_ID: Map<String, AdListCategory> = mapOf(
+        "oisd_big" to AdListCategory.MIXED,
+        "adguard_dns" to AdListCategory.MIXED,
+        "hagezi_normal" to AdListCategory.MIXED,
+        "hagezi_tif" to AdListCategory.MALWARE,
+        "easylist_privacy" to AdListCategory.TRACKER,
+        "adaway_hosts" to AdListCategory.ADS,
+        "urlhaus_malware" to AdListCategory.MALWARE,
+        "oem_telemetry" to AdListCategory.TELEMETRY,
+        "stevenblack" to AdListCategory.MIXED,
+        "peter_lowe" to AdListCategory.TRACKER,
+        "phishing_army" to AdListCategory.PHISHING,
+        "openphish" to AdListCategory.PHISHING,
+        "hagezi_badware" to AdListCategory.MALWARE,
+        "hagezi_dyndns" to AdListCategory.MALWARE,
+        "notrack_tracker" to AdListCategory.TRACKER,
+        "windows_spy_blocker" to AdListCategory.TELEMETRY,
+        "samsung_telemetry" to AdListCategory.TELEMETRY,
+        "xiaomi_telemetry" to AdListCategory.TELEMETRY,
+        "huawei_telemetry" to AdListCategory.TELEMETRY,
+        "firebog_advertising" to AdListCategory.ADS,
+        "firebog_tracking" to AdListCategory.TRACKER
+    )
+
+    /** Typed category for a filter source id. Unknown ids stay [AdListCategory.UNKNOWN]. */
+    fun listCategoryFor(listId: String): AdListCategory =
+        LIST_CATEGORY_BY_ID[listId] ?: AdListCategory.UNKNOWN
+
+    /**
+     * Ad reason for a filter source. The mapping is keyed only by list id; the free-text catalog
+     * `category` string is not parsed. Unknown ids and mixed lists use the ADS fallback.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun blockReasonForList(listId: String, category: String = ""): AdBlockReason =
+        listCategoryFor(listId).fallbackReason
 
     fun enabledListIdsForProfile(
         profile: SmartProtectionProfile,
@@ -730,6 +754,182 @@ object AdBlockFilterEngine {
         "hilltopads.net",
         "clickadu.com",
         "monetag.com"
+    )
+
+    /**
+     * Explicit, auditable classification for every domain in [BUILTIN_AD_CORE_DOMAINS].
+     * No substring heuristics are used. A domain not listed here is treated as ADS fallback, and
+     * a test enforces that the table covers the full core shield exactly.
+     */
+    internal val CORE_DOMAIN_REASONS: Map<String, AdBlockReason> = mapOf(
+        // Major ad networks & SSPs
+        "doubleclick.net" to AdBlockReason.ADS,
+        "adservice.google.com" to AdBlockReason.ADS,
+        "pagead2.googlesyndication.com" to AdBlockReason.ADS,
+        "googleadservices.com" to AdBlockReason.ADS,
+        "tpc.googlesyndication.com" to AdBlockReason.ADS,
+        "ads.google.com" to AdBlockReason.ADS,
+        "afs.googlesyndication.com" to AdBlockReason.ADS,
+        "admob.com" to AdBlockReason.ADS,
+        "app-measurement.com" to AdBlockReason.TRACKER,
+        "ads.yahoo.com" to AdBlockReason.ADS,
+        "advertising.com" to AdBlockReason.ADS,
+        "adnxs.com" to AdBlockReason.ADS,
+        "adsrvr.org" to AdBlockReason.ADS,
+        "adform.net" to AdBlockReason.ADS,
+        "adroll.com" to AdBlockReason.ADS,
+        "adcolony.com" to AdBlockReason.ADS,
+        "applovin.com" to AdBlockReason.ADS,
+        "applvn.com" to AdBlockReason.ADS,
+        "vungle.com" to AdBlockReason.ADS,
+        "unityads.unity3d.com" to AdBlockReason.ADS,
+        "ironsrc.com" to AdBlockReason.ADS,
+        "inmobi.com" to AdBlockReason.ADS,
+        "chartboost.com" to AdBlockReason.ADS,
+        "mopub.com" to AdBlockReason.ADS,
+        "pubmatic.com" to AdBlockReason.ADS,
+        "rubiconproject.com" to AdBlockReason.ADS,
+        "openx.net" to AdBlockReason.ADS,
+        "criteo.com" to AdBlockReason.ADS,
+        "criteo.net" to AdBlockReason.ADS,
+        "taboola.com" to AdBlockReason.ADS,
+        "outbrain.com" to AdBlockReason.ADS,
+        "revcontent.com" to AdBlockReason.ADS,
+        "mgid.com" to AdBlockReason.ADS,
+        "smartadserver.com" to AdBlockReason.ADS,
+        "casalemedia.com" to AdBlockReason.ADS,
+        "indexww.com" to AdBlockReason.ADS,
+        "bidswitch.net" to AdBlockReason.ADS,
+        "spotxchange.com" to AdBlockReason.ADS,
+        "fyber.com" to AdBlockReason.ADS,
+        "smaato.net" to AdBlockReason.ADS,
+        "tapjoy.com" to AdBlockReason.ADS,
+        "startappservice.com" to AdBlockReason.ADS,
+        "pangle.io" to AdBlockReason.ADS,
+        "byteoversea.com" to AdBlockReason.ADS,
+        "pangolin-dsp-toutiao.com" to AdBlockReason.ADS,
+        "liftoff.io" to AdBlockReason.ADS,
+        "kargo.com" to AdBlockReason.ADS,
+        "sharethrough.com" to AdBlockReason.ADS,
+        "triplelift.com" to AdBlockReason.ADS,
+        "33across.com" to AdBlockReason.ADS,
+        "undertone.com" to AdBlockReason.ADS,
+        "yieldmo.com" to AdBlockReason.ADS,
+        "mediavine.com" to AdBlockReason.ADS,
+        "raptive.com" to AdBlockReason.ADS,
+        "cafemedia.com" to AdBlockReason.ADS,
+        "ezoic.net" to AdBlockReason.ADS,
+        "buysellads.com" to AdBlockReason.ADS,
+        "carbonads.net" to AdBlockReason.ADS,
+        // Mobile & web analytics / telemetry / attribution SDKs
+        "google-analytics.com" to AdBlockReason.TRACKER,
+        "ssl.google-analytics.com" to AdBlockReason.TRACKER,
+        "analytics.google.com" to AdBlockReason.TRACKER,
+        "firebase-settings.crashlytics.com" to AdBlockReason.TELEMETRY,
+        "crashlyticsreports-pa.googleapis.com" to AdBlockReason.TELEMETRY,
+        "adjust.com" to AdBlockReason.TRACKER,
+        "app.adjust.com" to AdBlockReason.TRACKER,
+        "appsflyer.com" to AdBlockReason.TRACKER,
+        "launches.appsflyer.com" to AdBlockReason.TRACKER,
+        "branch.io" to AdBlockReason.TRACKER,
+        "api2.branch.io" to AdBlockReason.TRACKER,
+        "kochava.com" to AdBlockReason.TRACKER,
+        "singular.net" to AdBlockReason.TRACKER,
+        "mixpanel.com" to AdBlockReason.TRACKER,
+        "api.mixpanel.com" to AdBlockReason.TRACKER,
+        "amplitude.com" to AdBlockReason.TRACKER,
+        "api.amplitude.com" to AdBlockReason.TRACKER,
+        "segment.io" to AdBlockReason.TRACKER,
+        "api.segment.io" to AdBlockReason.TRACKER,
+        "segment.com" to AdBlockReason.TRACKER,
+        "cdn.segment.com" to AdBlockReason.TRACKER,
+        "flurry.com" to AdBlockReason.TRACKER,
+        "data.flurry.com" to AdBlockReason.TRACKER,
+        "bugsnag.com" to AdBlockReason.TELEMETRY,
+        "sentry.io" to AdBlockReason.TELEMETRY,
+        "hotjar.com" to AdBlockReason.TRACKER,
+        "script.hotjar.com" to AdBlockReason.TRACKER,
+        "fullstory.com" to AdBlockReason.TRACKER,
+        "mouseflow.com" to AdBlockReason.TRACKER,
+        "crazyegg.com" to AdBlockReason.TRACKER,
+        "clarity.ms" to AdBlockReason.TRACKER,
+        "heap.io" to AdBlockReason.TRACKER,
+        "heapanalytics.com" to AdBlockReason.TRACKER,
+        "kissmetrics.com" to AdBlockReason.TRACKER,
+        "optimizely.com" to AdBlockReason.TRACKER,
+        "quantserve.com" to AdBlockReason.TRACKER,
+        "scorecardresearch.com" to AdBlockReason.TRACKER,
+        "comscore.com" to AdBlockReason.TRACKER,
+        "omtrdc.net" to AdBlockReason.TRACKER,
+        "2o7.net" to AdBlockReason.TRACKER,
+        "demdex.net" to AdBlockReason.TRACKER,
+        "bluekai.com" to AdBlockReason.TRACKER,
+        "krxd.net" to AdBlockReason.TRACKER,
+        "exelator.com" to AdBlockReason.TRACKER,
+        "eyeota.net" to AdBlockReason.TRACKER,
+        "lotame.com" to AdBlockReason.TRACKER,
+        "crwdcntrl.net" to AdBlockReason.TRACKER,
+        "rlcdn.com" to AdBlockReason.TRACKER,
+        "adsafeprotected.com" to AdBlockReason.ADS,
+        "moatads.com" to AdBlockReason.ADS,
+        "doubleverify.com" to AdBlockReason.ADS,
+        "imrworldwide.com" to AdBlockReason.ADS,
+        "chartbeat.com" to AdBlockReason.TRACKER,
+        "parsely.com" to AdBlockReason.TRACKER,
+        "newrelic.com" to AdBlockReason.TELEMETRY,
+        "bam.nr-data.net" to AdBlockReason.TELEMETRY,
+        "datadoghq.com" to AdBlockReason.TELEMETRY,
+        // Social & platform ad trackers
+        "an.facebook.com" to AdBlockReason.TRACKER,
+        "pixel.facebook.com" to AdBlockReason.TRACKER,
+        "graph.facebook.com" to AdBlockReason.TRACKER,
+        "ads.twitter.com" to AdBlockReason.ADS,
+        "analytics.twitter.com" to AdBlockReason.TRACKER,
+        "ads-api.twitter.com" to AdBlockReason.ADS,
+        "ads.linkedin.com" to AdBlockReason.ADS,
+        "px.ads.linkedin.com" to AdBlockReason.TRACKER,
+        "analytics.tiktok.com" to AdBlockReason.TRACKER,
+        "ads.tiktok.com" to AdBlockReason.ADS,
+        "log-va.tiktokv.com" to AdBlockReason.TRACKER,
+        "ads.pinterest.com" to AdBlockReason.ADS,
+        "trk.pinterest.com" to AdBlockReason.TRACKER,
+        "sc-analytics.snapchat.com" to AdBlockReason.TRACKER,
+        "tr.snapchat.com" to AdBlockReason.TRACKER,
+        "events.reddit.com" to AdBlockReason.TRACKER,
+        "alb.reddit.com" to AdBlockReason.TRACKER,
+        // OEM & OS telemetry / ad SDKs
+        "ads.samsung.com" to AdBlockReason.ADS,
+        "samsungads.com" to AdBlockReason.ADS,
+        "smetrics.samsung.com" to AdBlockReason.TELEMETRY,
+        "nmetrics.samsung.com" to AdBlockReason.TELEMETRY,
+        "mdp-appconf-sg.heytapdl.com" to AdBlockReason.ADS,
+        "data.mistat.xiaomi.com" to AdBlockReason.TELEMETRY,
+        "ad.xiaomi.com" to AdBlockReason.ADS,
+        "sdkconfig.ad.xiaomi.com" to AdBlockReason.ADS,
+        "tracking.miui.com" to AdBlockReason.TELEMETRY,
+        "metrics.icloud.com" to AdBlockReason.TELEMETRY,
+        "iadsdk.apple.com" to AdBlockReason.ADS,
+        "metrics.mzstatic.com" to AdBlockReason.TELEMETRY,
+        "telemetry.microsoft.com" to AdBlockReason.TELEMETRY,
+        "vortex.data.microsoft.com" to AdBlockReason.TELEMETRY,
+        "settings-win.data.microsoft.com" to AdBlockReason.TELEMETRY,
+        "watson.telemetry.microsoft.com" to AdBlockReason.TELEMETRY,
+        "aax-us-east.amazon-adsystem.com" to AdBlockReason.ADS,
+        "z-na.amazon-adsystem.com" to AdBlockReason.ADS,
+        "amazon-adsystem.com" to AdBlockReason.ADS,
+        "mads.amazon.com" to AdBlockReason.ADS,
+        "adtago.s3.amazonaws.com" to AdBlockReason.ADS,
+        // Adblock telemetry/popups
+        "popads.net" to AdBlockReason.ADS,
+        "popcash.net" to AdBlockReason.ADS,
+        "propellerads.com" to AdBlockReason.ADS,
+        "exoclick.com" to AdBlockReason.ADS,
+        "juicyads.com" to AdBlockReason.ADS,
+        "trafficjunky.net" to AdBlockReason.ADS,
+        "adsterra.com" to AdBlockReason.ADS,
+        "hilltopads.net" to AdBlockReason.ADS,
+        "clickadu.com" to AdBlockReason.ADS,
+        "monetag.com" to AdBlockReason.ADS
     )
 
     private val LOCAL_HOST_ENTRIES = setOf(
@@ -1051,23 +1251,23 @@ object AdBlockFilterEngine {
         val ownerMeta = ArrayList<AdRuleMatchMeta>(8)
         var rawEntriesCount = 0
 
-        val coreAdsMeta = AdRuleMatchMeta("builtin_core", "NetGate Core Ad Shield", AdBlockReason.ADS)
-        val coreTelemetryMeta = AdRuleMatchMeta("builtin_core", "NetGate Core Ad Shield", AdBlockReason.TELEMETRY)
-        val coreTrackerMeta = AdRuleMatchMeta("builtin_core", "NetGate Core Ad Shield", AdBlockReason.TRACKER)
-        ownerMeta.add(coreAdsMeta)
-        ownerMeta.add(coreTelemetryMeta)
-        ownerMeta.add(coreTrackerMeta)
-        val coreAdsIndex = 0.toByte()
-        val coreTelemetryIndex = 1.toByte()
-        val coreTrackerIndex = 2.toByte()
+        val coreMetaIndexByReason = LinkedHashMap<AdBlockReason, Byte>()
+        for (reason in listOf(
+            AdBlockReason.ADS,
+            AdBlockReason.TRACKER,
+            AdBlockReason.TELEMETRY,
+            AdBlockReason.MALWARE,
+            AdBlockReason.PHISHING
+        )) {
+            coreMetaIndexByReason[reason] = ownerMeta.size.toByte()
+            ownerMeta.add(AdRuleMatchMeta("builtin_core", "NetGate Core Ad Shield", reason))
+        }
 
+        // Core shield loads first, so it keeps first-writer ownership of any duplicate domain.
         for (coreDomain in BUILTIN_AD_CORE_DOMAINS) {
             rawEntriesCount++
-            val coreOwner = when (inferCoreDomainReason(coreDomain)) {
-                AdBlockReason.TELEMETRY -> coreTelemetryIndex
-                AdBlockReason.TRACKER -> coreTrackerIndex
-                else -> coreAdsIndex
-            }
+            val coreReason = CORE_DOMAIN_REASONS[coreDomain] ?: AdBlockReason.ADS
+            val coreOwner = coreMetaIndexByReason[coreReason] ?: coreMetaIndexByReason.getValue(AdBlockReason.ADS)
             blocked.add(coreDomain, coreOwner.toInt())
         }
         val exceptions = HashSet<String>(256)
@@ -1089,10 +1289,12 @@ object AdBlockFilterEngine {
                 truncatedListCount++
             }
 
+            // Enabled lists load in caller order. A duplicate domain that is already owned by the
+            // core shield or an earlier list keeps that first owner and its classification.
             val meta = AdRuleMatchMeta(
                 listId = list.id,
                 listTitle = list.title,
-                blockReason = blockReasonForList(list.id, list.category)
+                blockReason = blockReasonForList(list.id)
             )
             val trackOwner = ownerMeta.size < MAX_TRACKED_LISTS
             val metaIndex = if (trackOwner) ownerMeta.size.toByte() else null
@@ -1145,17 +1347,6 @@ object AdBlockFilterEngine {
             truncatedListCount = truncatedListCount
         )
         return snapshot
-    }
-
-    private fun inferCoreDomainReason(domain: String): AdBlockReason {
-        return when {
-            "telemetry" in domain || "xiaomi" in domain || "samsung" in domain ||
-                "metrics" in domain -> AdBlockReason.TELEMETRY
-            "analytics" in domain || "mixpanel" in domain || "amplitude" in domain ||
-                "hotjar" in domain || "segment" in domain || "adjust" in domain ||
-                "appsflyer" in domain || "branch" in domain || "pixel" in domain -> AdBlockReason.TRACKER
-            else -> AdBlockReason.ADS
-        }
     }
 
     fun getLastLoadedDomainsCount(context: Context, enabledLists: List<AdFilterListEntity>): Int {

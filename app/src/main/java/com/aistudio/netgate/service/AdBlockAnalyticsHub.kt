@@ -29,7 +29,9 @@ object AdBlockAnalyticsHub {
     private data class DomainCounter(
         val domain: String,
         val hits: AtomicLong = AtomicLong(0L),
-        @Volatile var reason: AdBlockReason = AdBlockReason.ADS,
+        /** First non-NONE reason seen for this domain; later events cannot overwrite it. */
+        @Volatile var reason: AdBlockReason = AdBlockReason.NONE,
+        /** First non-blank filter list name seen for this domain. */
         @Volatile var filterListName: String = ""
     )
 
@@ -107,11 +109,19 @@ object AdBlockAnalyticsHub {
                     DomainCounter(domain = cleanDomain)
                 }
                 counter.hits.incrementAndGet()
-                if (blockReason != AdBlockReason.NONE) {
-                    counter.reason = blockReason
-                }
-                if (filterListName.isNotBlank()) {
-                    counter.filterListName = filterListName
+                // Keep the first established category and source. A later event for the same
+                // domain (different list, path block, custom rule) must not silently replace it.
+                if ((counter.reason == AdBlockReason.NONE && blockReason != AdBlockReason.NONE) ||
+                    (counter.filterListName.isBlank() && filterListName.isNotBlank())
+                ) {
+                    synchronized(counter) {
+                        if (counter.reason == AdBlockReason.NONE && blockReason != AdBlockReason.NONE) {
+                            counter.reason = blockReason
+                        }
+                        if (counter.filterListName.isBlank() && filterListName.isNotBlank()) {
+                            counter.filterListName = filterListName
+                        }
+                    }
                 }
                 if (blockedDomainMap.size > 2048) {
                     trimLowestDomains()
@@ -284,7 +294,7 @@ object AdBlockAnalyticsHub {
                 TopDomainStat(
                     domain = it.domain,
                     hits = it.hits.get(),
-                    blockReason = it.reason,
+                    blockReason = if (it.reason == AdBlockReason.NONE) AdBlockReason.ADS else it.reason,
                     filterListName = it.filterListName
                 )
             }
