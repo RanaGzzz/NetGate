@@ -19,6 +19,7 @@ data class AdBlockDiagnosticEvent(
     val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
     val appPackage: String = "",
     val appName: String = "",
+    val appAttribution: com.aistudio.netgate.service.AppAttribution? = null,
     val filterListName: String = "",
     val latencyMicros: Long = 0L,
     val cnameObservation: CnameObservation = CnameObservation.unavailable("")

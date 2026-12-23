@@ -292,6 +292,9 @@ object AdBlockFilterEngine {
     private val HOSTNAME_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 
     private val cachedMatcherRef = AtomicReference<AdBlockMatcherSnapshot?>(null)
+
+    /** Read-only access to the currently published matcher snapshot, if one exists. */
+    fun currentMatcherSnapshot(): AdBlockMatcherSnapshot? = cachedMatcherRef.get()
     private val _perfStatsFlow = MutableStateFlow(AdEnginePerfStats())
     val perfStatsFlow: StateFlow<AdEnginePerfStats> = _perfStatsFlow.asStateFlow()
 

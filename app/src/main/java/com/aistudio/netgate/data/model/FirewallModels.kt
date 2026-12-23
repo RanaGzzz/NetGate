@@ -1214,6 +1214,7 @@ data class DnsQueryLogEntry(
     val fullUrl: String = "",
     val appName: String = "",
     val appPackage: String = "",
+    val appAttribution: com.aistudio.netgate.service.AppAttribution? = null,
     val filterListName: String = "",
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val hitCount: Int = 1,

@@ -182,3 +182,106 @@ Stage 2B.3 connects CNAME observations to AdBlock diagnostics and the filter log
 - The filter log displays the CNAME chain, per-link TTLs, final target, or the absence of CNAME evidence.
 - A CNAME target is displayed only as an alias observation. It is never shown as a confirmed tracker.
 - Diagnostics remain session-only and do not add persistent storage or Room migrations.
+
+## Encrypted DNS detection (Stage 2C.2)
+
+Stage 2C.2 adds conservative detection for encrypted DNS. It does not claim universal detection.
+
+- Known DoH/DoT hostnames and discovery names are detected by hostname.
+- TCP port 853 is treated as mitigated by NetGate's TCP RST handling.
+- Known encrypted-DNS names on HTTPS port 443 are reported as blocked by NetGate DNS filtering.
+- Unknown hosts on port 443 are reported as unknown; ordinary HTTPS is not treated as encrypted DNS.
+- Port 53 is reported as unsupported for encrypted DNS.
+- IP addresses are not used as proof of an encrypted-DNS provider.
+- Shared CDN or hosting IPs are not blocked indiscriminately.
+- Android Private DNS and app-level DoH can still bypass NetGate.
+
+## Direct TLS SNI inspection (Stage 2C.3)
+
+Stage 2C.3 adds conservative direct TLS SNI inspection without TLS interception.
+
+- TLS ClientHello SNI is parsed without decrypting TLS.
+- IPv4 and IPv6 single-segment ClientHello packets are supported.
+- Live VPN packet paths now invoke the inspector and send a TCP RST for blocked SNI results.
+- Missing SNI, non-TLS TCP traffic, malformed ClientHello, and incomplete packets are not blocked.
+- Fragmented, out-of-order, or reassembled TCP streams are not reconstructed in this phase; only a safely identifiable ClientHello in one TCP payload is inspected.
+- AdBlock matching and user exceptions are applied when a matcher snapshot or explicit blocked/exception sets are available.
+- Connection-state helpers are bounded and expire old flows.
+- Duplicate diagnostic events are suppressed per flow.
+- No broad IP blocking is used.
+- No TLS interception or certificate installation is performed.
+
+## App attribution (Stage 2C.4)
+
+Stage 2C.4 adds a consistent socket UID attribution model.
+
+- The actual socket UID remains the primary evidence.
+- A UID with one package is reported as EXACT.
+- A UID with multiple packages is reported as SHARED_UID without choosing one package as the owner.
+- System UIDs are reported as SYSTEM.
+- Unresolved or missing ownership is reported as UNRESOLVED or UNKNOWN.
+- Package names and app labels are preserved separately.
+- Attribution is separate from blocking and does not change AdBlock or policy decisions.
+- Metadata lookups are cached with bounded memory and invalidation.
+- Missing package metadata is not fabricated.
+
+Limitations:
+
+- Android socket ownership is only available on Android 10 and later.
+- Shared UIDs cannot be attributed to one app.
+- System-owned and unresolved traffic may have no app package.
+
+### Corrected attribution diagnostics
+
+- DNS and TLS diagnostic events carry the complete `AppAttribution` value.
+- Diagnostic records preserve attribution type, UID, package list, and labels.
+- Shared UID events retain every associated package and do not invent one owner.
+- System, unresolved, and unknown attribution remain distinguishable.
+- Attribution caching is thread-safe and retains a 256-entry maximum with a 10-second TTL.
+- PackageManager lookups happen on cache misses rather than every packet.
+- Direct resolver calls below Android Q return unresolved without calling PackageManager.
+
+## IP/endpoint fallback (Stage 2C.5)
+
+Stage 2C.5 adds bounded DNS-to-IP endpoint association for cases where domain-based DNS
+filtering cannot identify the destination.
+
+- DNS answers associate resolved IPv4 and IPv6 addresses with the queried domain.
+- Each association respects DNS TTL and expires automatically.
+- Multiple domains can be associated with one IP.
+- An IP is blocked only when all associated domains are blocked. Shared or ambiguous IPs
+  fail open, so one blocked domain on a shared CDN or hosting IP does not block that IP.
+- Allowlisted or unknown association evidence prevents blocking.
+- The cache is bounded and thread-safe.
+- Endpoint fallback is used only in the HTTPS proxy path for IP-literal destinations.
+
+Limitations:
+
+- Domains that were blocked by DNS do not produce new IP associations because no DNS
+  answer is returned.
+- Previously observed IP associations can be updated when a domain later becomes blocked.
+- Shared infrastructure IPs are intentionally not blocked.
+- Direct IP traffic without prior DNS evidence is not blocked.
+- IPv6 literals are supported, but IPv6 zone identifiers are not.
+
+### Stage 2C.5 acceptance corrections
+
+- Passive DNS observations are retained as association evidence only.
+- Passive DNS observations do not establish IP exclusivity and cannot authorize blocking.
+- `shouldBlock` now fails open for all passive DNS evidence.
+- Zero-TTL DNS records expire immediately and cannot be used.
+- Endpoint fallback no longer runs before policy evaluation, so existing allowlists,
+  essential-domain exceptions, firewall decisions, and policy precedence remain authoritative.
+- IP-literal destinations are therefore fail-open unless a future independent exclusivity
+  mechanism is added.
+
+### Stage 2C.6 compatibility notes
+
+- Shared CDN and hosting domains are not blocked merely because one hosted domain is blocked.
+- CNAME observations are diagnostic/provenance only and do not independently prove tracker identity.
+- User allowlists and essential-domain exceptions remain authoritative across DNS, TLS SNI, and proxy filtering.
+- Endpoint IP fallback remains fail-open.
+- Standard DNS, DoT on TCP 853, known DoH hostnames, ordinary HTTPS, unknown encrypted-DNS endpoints, and Android Private DNS limitations are reported with honest statuses.
+- IPv4 and IPv6 TLS ClientHello inspection fail open on incomplete, malformed, fragmented, or unsupported traffic.
+- App attribution remains diagnostic-only; shared UID traffic never receives a fabricated single-app owner.
+- Remaining bypasses include QUIC/UDP traffic, ECH/unavailable SNI, encrypted DNS on unknown endpoints, and Android Private DNS outside NetGate control.

@@ -120,6 +120,53 @@ object DnsPacketParser {
         return runCatching { extractResolvedIpsUnsafe(dnsPayload) }.getOrDefault(emptyList())
     }
 
+    /**
+     * Extracts A/AAAA addresses with their DNS TTLs. Returns an empty list for malformed or
+     * answer-less messages. TTLs are clamped to a safe range by callers.
+     */
+    fun extractResolvedIpTtls(dnsPayload: ByteArray): List<Pair<String, Long>> {
+        return runCatching { extractResolvedIpTtlsUnsafe(dnsPayload) }.getOrDefault(emptyList())
+    }
+
+    private fun extractResolvedIpTtlsUnsafe(dnsPayload: ByteArray): List<Pair<String, Long>> {
+        if (dnsPayload.size < 12) return emptyList()
+        val qdCount = ((dnsPayload[4].toInt() and 0xFF) shl 8) or (dnsPayload[5].toInt() and 0xFF)
+        val anCount = ((dnsPayload[6].toInt() and 0xFF) shl 8) or (dnsPayload[7].toInt() and 0xFF)
+        if (anCount <= 0 || anCount > 64) return emptyList()
+
+        var pos = 12
+        repeat(qdCount.coerceAtMost(8)) {
+            pos = skipDnsName(dnsPayload, pos) ?: return emptyList()
+            if (pos + 4 > dnsPayload.size) return emptyList()
+            pos += 4
+        }
+
+        val result = mutableListOf<Pair<String, Long>>()
+        repeat(anCount) {
+            pos = skipDnsName(dnsPayload, pos) ?: return result
+            if (pos + 10 > dnsPayload.size) return result
+            val rrType = ((dnsPayload[pos].toInt() and 0xFF) shl 8) or (dnsPayload[pos + 1].toInt() and 0xFF)
+            val rrClass = ((dnsPayload[pos + 2].toInt() and 0xFF) shl 8) or (dnsPayload[pos + 3].toInt() and 0xFF)
+            val ttl = ((dnsPayload[pos + 4].toLong() and 0xFF) shl 24) or
+                ((dnsPayload[pos + 5].toLong() and 0xFF) shl 16) or
+                ((dnsPayload[pos + 6].toLong() and 0xFF) shl 8) or
+                (dnsPayload[pos + 7].toLong() and 0xFF)
+            val rdLen = ((dnsPayload[pos + 8].toInt() and 0xFF) shl 8) or (dnsPayload[pos + 9].toInt() and 0xFF)
+            pos += 10
+            if (pos + rdLen > dnsPayload.size) return result
+            if (rrClass == 1 && ((rrType == DnsRecordType.A && rdLen == 4) || (rrType == DnsRecordType.AAAA && rdLen == 16))) {
+                val ip = runCatching {
+                    InetAddress.getByAddress(dnsPayload.copyOfRange(pos, pos + rdLen)).hostAddress
+                }.getOrNull()
+                if (!ip.isNullOrBlank()) {
+                    result.add(ip to ttl)
+                }
+            }
+            pos += rdLen
+        }
+        return result.distinctBy { it.first }
+    }
+
     private fun extractResolvedIpsUnsafe(dnsPayload: ByteArray): List<String> {
         if (dnsPayload.size < 12) return emptyList()
         val qdCount = ((dnsPayload[4].toInt() and 0xFF) shl 8) or (dnsPayload[5].toInt() and 0xFF)
