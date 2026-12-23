@@ -205,13 +205,17 @@ class DnsEngine(
             )
             if (cached != null) {
                 val rebound = cached
+                // Prefer a non-expired alias observation. Parsing the cached payload only
+                // reports its records; it does not refresh the alias cache or extend TTLs.
+                val aliasObservation = CnameAliasCache.get(query.domain)
+                    ?: CnameChainParser.observe(rebound, query.domain)
                 return DnsOutcome.Answered(
                     responsePacket = responder.buildDnsResponsePacket(query, rebound),
                     upstreamPayload = rebound,
                     transportLabel = "DNS cache",
                     isPassthrough = isPassthrough,
                     latencyMicros = lookupLatencyMicros,
-                    cnameObservation = CnameChainParser.observe(rebound, query.domain)
+                    cnameObservation = aliasObservation
                 )
             }
         }
@@ -238,6 +242,8 @@ class DnsEngine(
             )
         }
 
+        val cnameObservation = CnameChainParser.observe(upstreamPayload, query.domain)
+        CnameAliasCache.put(query.domain, cnameObservation)
         return DnsOutcome.Answered(
             responsePacket = responder.buildDnsResponsePacket(query, upstreamPayload),
             upstreamPayload = upstreamPayload,
@@ -245,7 +251,7 @@ class DnsEngine(
             isPassthrough = isPassthrough,
             antiPoisonTrips = upstream.antiPoisonTrips,
             latencyMicros = lookupLatencyMicros,
-            cnameObservation = CnameChainParser.observe(upstreamPayload, query.domain)
+            cnameObservation = cnameObservation
         )
     }
 }

@@ -154,3 +154,19 @@ Current visibility limitations:
 - TCP/53 is not parsed by the current DNS query parser.
 - Encrypted DNS that bypasses NetGate, Android Private DNS, and app-level DoH cannot be inspected.
 - NetGate does not add external DNS dependencies or persistent storage for CNAME observation.
+
+## CNAME alias cache (Stage 2B.2)
+
+Stage 2B.2 adds a bounded, in-memory, TTL-aware cache for observed CNAME alias chains. It is diagnostic only and does not change AdBlock enforcement, policy precedence, allowlists, exceptions, SafeSearch, AdBlock matching, firewall behavior, or DNS cache behavior.
+
+- Cache key: normalized queried host.
+- Cache value: a complete `CnameObservation` plus its expiration time.
+- Expiration uses the monotonic clock (`System.nanoTime()`).
+- The whole chain expires when its shortest link TTL expires.
+- Default capacity: 256 entries. This is intentionally smaller than the 1024-entry DNS response cache because alias observations are secondary diagnostic data.
+- Eviction: oldest entry is removed when the cache reaches capacity.
+- Reads, writes, expiration, and invalidation are synchronized.
+- Upstream responses replace older observations for the same host.
+- DNS response-cache hits may reuse a non-expired alias observation. They do not refresh the alias cache or extend link TTLs.
+- `NONE` and `UNAVAILABLE` observations are not cached.
+- The cache is not persisted and has no Room migration.
