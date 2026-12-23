@@ -89,6 +89,8 @@ Acceptance criteria:
 
 Dependencies: Phase 4 complete.
 
+Phase 5.1 status: Implemented and awaiting acceptance.
+
 Scope:
 - User-defined allow and block rules.
 - Per-app and per-domain controls.

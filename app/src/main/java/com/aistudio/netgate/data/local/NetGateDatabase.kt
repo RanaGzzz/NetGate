@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AdFilterListEntity::class,
         ConnectionEventEntity::class,
         VpnGuardProfileEntity::class,
-        AppNotificationEntity::class
+        AppNotificationEntity::class,
+        AdCustomRuleEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 abstract class NetGateDatabase : RoomDatabase() {
@@ -31,6 +32,7 @@ abstract class NetGateDatabase : RoomDatabase() {
     abstract fun connectionHistoryDao(): ConnectionHistoryDao
     abstract fun vpnGuardProfileDao(): VpnGuardProfileDao
     abstract fun appNotificationDao(): AppNotificationDao
+    abstract fun adCustomRuleDao(): AdCustomRuleDao
 
     companion object {
         @Volatile
@@ -219,6 +221,29 @@ abstract class NetGateDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ad_custom_rules` (
+                        `id` TEXT NOT NULL,
+                        `ruleType` TEXT NOT NULL,
+                        `domain` TEXT,
+                        `appPackage` TEXT,
+                        `isEnabled` INTEGER NOT NULL,
+                        `profileId` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ad_custom_rules_profileId` ON `ad_custom_rules` (`profileId`)"
+                )
+            }
+        }
+
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -273,7 +298,8 @@ abstract class NetGateDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .build()
                     .also { INSTANCE = it }

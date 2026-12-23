@@ -436,3 +436,14 @@ Persisted fields:
 - Cache integrity is evaluated from the cache file and sidecar without deleting data.
 
 Aggregate health is available through `AdFilterListHealthSummary`.
+## Custom AdBlock rules (Phase 5.1)
+
+Group 5.1 adds persistent storage for user-defined AdBlock allow and block rules. It does not change enforcement, precedence, matcher behavior, or provenance.
+
+- Rule types: `ALLOW` and `BLOCK`.
+- A rule targets a normalized domain, an app package, or both.
+- Domain input is normalized with `DomainNormalizer.normalize`.
+- Invalid domains or package names are rejected before persistence.
+- Rules are stored in the `ad_custom_rules` Room table.
+- Each rule carries a `profileId`; DAO queries support per-profile read, delete, and isolation.
+- Database version is 13. Migration 12 to 13 creates the table and its profile index.

@@ -55,6 +55,9 @@ class NetGateDatabaseMigrationTest {
     fun `migration 11 to 12`() = migrate(11, 12, NetGateDatabase.MIGRATION_11_12)
 
     @Test
+    fun `migration 12 to 13`() = migrate(12, 13, NetGateDatabase.MIGRATION_12_13)
+
+    @Test
     fun `migration 11 to 12 preserves filter list settings and defaults`() {
         val db = helper.createDatabase(TEST_DB, 11)
         db.execSQL(
@@ -95,9 +98,9 @@ class NetGateDatabaseMigrationTest {
     }
 
     @Test
-    fun `migration 1 to 12`() {
+    fun `migration 1 to 13`() {
         helper.createDatabase(TEST_DB, 1).close()
-        helper.runMigrationsAndValidate(TEST_DB, 12, true, *ALL_MIGRATIONS).close()
+        helper.runMigrationsAndValidate(TEST_DB, 13, true, *ALL_MIGRATIONS).close()
     }
 
     private fun migrate(fromVersion: Int, toVersion: Int, vararg migrations: Migration) {
@@ -119,7 +122,8 @@ class NetGateDatabaseMigrationTest {
             NetGateDatabase.MIGRATION_8_9,
             NetGateDatabase.MIGRATION_9_10,
             NetGateDatabase.MIGRATION_10_11,
-            NetGateDatabase.MIGRATION_11_12
+            NetGateDatabase.MIGRATION_11_12,
+            NetGateDatabase.MIGRATION_12_13
         )
     }
 }
