@@ -210,7 +210,8 @@ class DnsEngine(
                     upstreamPayload = rebound,
                     transportLabel = "DNS cache",
                     isPassthrough = isPassthrough,
-                    latencyMicros = lookupLatencyMicros
+                    latencyMicros = lookupLatencyMicros,
+                    cnameObservation = CnameChainParser.observe(rebound, query.domain)
                 )
             }
         }
@@ -243,7 +244,8 @@ class DnsEngine(
             transportLabel = upstream.label,
             isPassthrough = isPassthrough,
             antiPoisonTrips = upstream.antiPoisonTrips,
-            latencyMicros = lookupLatencyMicros
+            latencyMicros = lookupLatencyMicros,
+            cnameObservation = CnameChainParser.observe(upstreamPayload, query.domain)
         )
     }
 }

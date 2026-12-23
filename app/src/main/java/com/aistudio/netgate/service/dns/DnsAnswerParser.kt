@@ -55,6 +55,23 @@ object DnsAnswerParser {
     fun parse(message: ByteArray): ParsedDnsResponse? =
         runCatching { parseUnsafe(message) }.getOrNull()
 
+    /** Extracts CNAME relationships from an already parsed response. */
+    fun extractCnameLinks(parsed: ParsedDnsResponse): List<CnameLink> {
+        return parsed.answers
+            .filter { it.type == 5 }
+            .map { record ->
+                CnameLink(
+                    owner = normalizeName(record.name),
+                    target = normalizeName(record.value),
+                    ttlSeconds = record.ttlSeconds
+                )
+            }
+            .filter { it.owner.isNotEmpty() && it.target.isNotEmpty() }
+    }
+
+    private fun normalizeName(name: String): String =
+        name.trim().trimEnd('.').lowercase()
+
     private fun parseUnsafe(message: ByteArray): ParsedDnsResponse? {
         if (message.size < HEADER_BYTES) return null
 

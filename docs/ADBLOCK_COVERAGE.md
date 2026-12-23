@@ -132,3 +132,25 @@ Limitations:
 - The core shield is intentionally small. Full browser and in-app coverage comes from synced filter lists.
 - A domain-level block can affect legitimate traffic that shares the domain. Use website allow rules or filter exceptions when needed.
 - YouTube-specific blocking, Safe Search, UI behavior, and AI features are outside Stage 1B.
+
+## CNAME observation (Stage 2B.1)
+
+Stage 2B.1 adds diagnostic-only observation of CNAME records in successful DNS responses. It does not change AdBlock enforcement, policy precedence, allowlists, exceptions, SafeSearch, AdBlock matching, firewall behavior, or DNS cache behavior.
+
+What it means:
+- NetGate can observe CNAME records that are already present in a DNS response on the VPN DNS path.
+- It can report a complete alias chain, including intermediate CNAME records.
+- Each observed alias relationship keeps its own TTL.
+- Cycle detection and a bounded hop limit prevent infinite or excessive traversal.
+
+What it cannot establish:
+- A CNAME target is not proof of tracking.
+- Shared CDN, cloud, and service aliases can serve both legitimate and tracking traffic.
+- Observation is based only on DNS responses that NetGate sees and can parse.
+- Missing, malformed, truncated, empty, NXDOMAIN, NODATA, or SERVFAIL responses leave evidence unavailable.
+
+Current visibility limitations:
+- Only UDP/53 traffic handled by the NetGate VPN DNS path is observed.
+- TCP/53 is not parsed by the current DNS query parser.
+- Encrypted DNS that bypasses NetGate, Android Private DNS, and app-level DoH cannot be inspected.
+- NetGate does not add external DNS dependencies or persistent storage for CNAME observation.
