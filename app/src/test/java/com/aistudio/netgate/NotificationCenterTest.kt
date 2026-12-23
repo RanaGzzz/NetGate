@@ -356,7 +356,7 @@ class NotificationCenterTest {
             .allowMainThreadQueries()
             .build()
         openDb = db
-        assertEquals(11, db.openHelper.readableDatabase.version)
+        assertEquals(12, db.openHelper.readableDatabase.version)
 
         var now = 2_000_000L
         val repo = NotificationRepository(db.appNotificationDao(), clock = { now })

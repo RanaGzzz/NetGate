@@ -1110,7 +1110,7 @@ object AdBlockFilterEngine {
     fun cleanupOrphanedCacheTempFiles(context: Context) {
         val dir = adCacheDir(context)
         dir.listFiles()?.forEach { file ->
-            if (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp")) {
+            if (file.isFile && (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp"))) {
                 runCatching { file.delete() }
             }
         }
