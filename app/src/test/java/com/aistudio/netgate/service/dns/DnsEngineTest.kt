@@ -1,7 +1,11 @@
 package com.aistudio.netgate.service.dns
 
+import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.WebsiteFilterMode
+import com.aistudio.netgate.service.AdBlockMatcherSnapshot
+import com.aistudio.netgate.service.AdRuleMatchMeta
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
@@ -661,6 +665,39 @@ class DnsEngineTest {
             dnsCacheEnabled = false
         )
         assertTrue(outcome is DnsOutcome.Blocked)
+    }
+
+    @Test
+    fun `dns blocked outcome propagates ad provenance`() {
+        val query = parseQuery("tracker.example.test")
+        val snapshot = AdBlockMatcherSnapshot(
+            blockedDomains = setOf("tracker.example.test"),
+            exceptionDomains = emptySet(),
+            ownerListIndex = mapOf("tracker.example.test" to 0.toByte()),
+            ownerListMeta = listOf(
+                AdRuleMatchMeta("easylist_privacy", "EasyPrivacy", AdBlockReason.TRACKER)
+            )
+        )
+        val blockPolicy = NetworkPolicy(
+            adMatcherSnapshot = snapshot,
+            isAdBlockerEnabled = true
+        )
+        val outcome = DnsEngine().process(
+            query = query,
+            policy = blockPolicy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = false
+        )
+        assertTrue(outcome is DnsOutcome.Blocked)
+        outcome as DnsOutcome.Blocked
+        assertEquals(PolicyDecision.BlockCategory.AD_TRACKER, outcome.category)
+        assertEquals(AdRuleSource.FILTER_LIST, outcome.provenance.source)
+        assertEquals("easylist_privacy", outcome.provenance.sourceListId)
+        assertEquals("EasyPrivacy", outcome.provenance.sourceListTitle)
+        assertEquals("tracker.example.test", outcome.provenance.matchedRuleDomain)
+        assertEquals(AdBlockReason.TRACKER, outcome.blockReason)
     }
 
 }

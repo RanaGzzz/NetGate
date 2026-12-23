@@ -1,6 +1,7 @@
 package com.aistudio.netgate.service
 
 import com.aistudio.netgate.AppLog
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DpiBypassMode
 import java.io.BufferedInputStream
@@ -34,7 +35,8 @@ data class ProxyFilterDecision(
     val fullUrl: String = "",
     val latencyMicros: Long = 0L,
     val appPackage: String = "",
-    val appName: String = ""
+    val appName: String = "",
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
 /**

@@ -137,7 +137,8 @@ class DnsEngine(
                 responsePacket = responder.buildBlockedDnsResponsePacket(query),
                 filterListName = decision.filterListName,
                 blockReason = decision.blockReason,
-                latencyMicros = decision.lookupLatencyMicros
+                latencyMicros = decision.lookupLatencyMicros,
+                provenance = decision.provenance
             )
         }
 

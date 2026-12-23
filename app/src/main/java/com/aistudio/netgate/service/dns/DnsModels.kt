@@ -1,5 +1,6 @@
 package com.aistudio.netgate.service.dns
 
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.service.policy.PolicyDecision
@@ -103,7 +104,8 @@ sealed interface DnsOutcome {
         val responsePacket: ByteArray,
         val filterListName: String = "",
         val blockReason: AdBlockReason = AdBlockReason.NONE,
-        val latencyMicros: Long = 0L
+        val latencyMicros: Long = 0L,
+        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
     ) : DnsOutcome
 
     /** QTYPE 65 (SVCB/HTTPS) was answered with NODATA to force QUIC downgrade. */

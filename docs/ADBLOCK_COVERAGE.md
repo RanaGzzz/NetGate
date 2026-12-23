@@ -78,6 +78,38 @@ Before Stage 2A.1, `blockReasonForList()` matched free-text catalog categories. 
 - User website `ALLOW`, essential passthrough, website `BLOCK`, YouTube, and per-app firewall precedence are unchanged.
 - In `AdBlockAnalyticsHub`, the first non-`NONE` category and the first non-blank filter list name for a domain are kept for the session. Later events for the same domain do not overwrite them. Per-event category counters still count each event's own category.
 
+## Provenance (Stage 2A.2)
+
+Every blocked AdBlock decision can carry an `AdBlockProvenance` object from the shared `data.model` package. It is metadata only and never changes enforcement or precedence.
+
+Fields: `source`, `sourceListId`, `sourceListTitle`, `matchedRuleDomain`, and `ruleIdentifier`.
+
+| Source | When it is used | List fields | Rule data |
+| :--- | :--- | :--- | :--- |
+| `BUILTIN_CORE` | A rule from `BUILTIN_AD_CORE_DOMAINS` | Empty | `matchedRuleDomain` |
+| `FILTER_LIST` | A rule from an enabled downloaded list | `sourceListId` and `sourceListTitle` | `matchedRuleDomain` |
+| `CUSTOM_RULE` | Website blocklist rule or whitelist lockdown | Empty | `ruleIdentifier` (`website_block_rule` or `whitelist_lockdown`), plus `matchedRuleDomain` for a blocklist rule |
+| `URL_PATH` | A path-only ad/tracker URL rule | Empty | `ruleIdentifier = ad_tracker_url_path` |
+| `YOUTUBE_RULE` | YouTube ad domain or path rule | Empty | `ruleIdentifier` (`youtube_domain` or `youtube_path`), plus `matchedRuleDomain` for a domain rule |
+| `UNKNOWN` | A blocked domain with no owner metadata | Empty | `matchedRuleDomain` when the matched domain is known |
+
+`sourceListId` and `sourceListTitle` are reserved for actual filter lists. Core, URL/path, YouTube and custom rules do not use them.
+
+Propagation path: `AdLookupResult` -> `NetworkPolicyEngine` -> `PolicyDecision.Block` -> `ProxyFilterDecision` for HTTPS/SNI and `DnsOutcome.Blocked` for DNS -> `NetGateVpnService.recordDnsLog()` -> `DnsQueryLogEntry` and `AdBlockAnalyticsHub` (`TopDomainStat`).
+
+Rules:
+- A domain match keeps the matcher provenance. When a domain and a path both match, the domain provenance wins.
+- Duplicate domains keep first-writer ownership and provenance: core first, then enabled lists in caller order.
+- A blocked domain without owner metadata has `source = UNKNOWN`. The old display title fallback stays for compatibility, but it is not proof of a core rule.
+- Non-AdBlock blocks (app firewall, DoH canary, hotspot caps/bans, proxy refusals) keep `UNKNOWN`.
+- `AdBlockAnalyticsHub` captures `blockReason`, `filterListName` and `provenance` together from the first qualifying blocked event for a domain. Later events cannot replace any of the three. Per-event category counters still count each event.
+
+Limitations:
+- `ConnectionMonitorHub` and the Room `connection_events` table are unchanged. Persisted connection events still have only `isAdBlocked`; they do not store provenance.
+- Hotspot proxy logging behavior is unchanged, so hotspot requests do not write to the VPN filter log or analytics.
+- Lists skipped by the owner cap (over 120 tracked lists) have no owner metadata, so their domains are `UNKNOWN`.
+- URL/path and YouTube rules report a rule identifier, not the exact matched URL fragment or path.
+
 ## Matching pipeline
 
 - Domain rules match the exact host and parent suffixes. The most specific block or exception rule wins.

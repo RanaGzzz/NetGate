@@ -2,7 +2,9 @@ package com.aistudio.netgate.service
 
 import android.content.Context
 import com.aistudio.netgate.data.local.AdFilterListEntity
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +67,8 @@ data class AdLookupResult(
     val matchedRuleDomain: String = "",
     val filterListTitle: String = "",
     val blockReason: AdBlockReason = AdBlockReason.NONE,
-    val latencyMicros: Long = 0L
+    val latencyMicros: Long = 0L,
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
 data class AdEnginePerfStats(
@@ -169,8 +172,9 @@ class AdBlockMatcherSnapshot(
                 return AdLookupResult(
                     isBlocked = true,
                     matchedRuleDomain = candidate,
-                    filterListTitle = meta?.listTitle ?: "NetGate Core Ad Shield",
-                    blockReason = meta?.blockReason ?: AdBlockReason.ADS
+                    filterListTitle = meta?.listTitle ?: AdBlockFilterEngine.CORE_LIST_TITLE,
+                    blockReason = meta?.blockReason ?: AdBlockReason.ADS,
+                    provenance = buildProvenance(candidate, meta)
                 )
             }
             val dotIdx = candidate.indexOf('.')
@@ -178,6 +182,32 @@ class AdBlockMatcherSnapshot(
             candidate = candidate.substring(dotIdx + 1)
         }
         return AdLookupResult(isBlocked = false)
+    }
+
+    /**
+     * Builds rule provenance from the resolved owner metadata. A blocked domain with no owner
+     * metadata stays explicitly [AdRuleSource.UNKNOWN]; the display title fallback is kept for
+     * compatibility, but the rule is not claimed to be a core rule.
+     */
+    private fun buildProvenance(domain: String, meta: AdRuleMatchMeta?): AdBlockProvenance {
+        if (meta == null) {
+            return AdBlockProvenance(
+                source = AdRuleSource.UNKNOWN,
+                matchedRuleDomain = domain
+            )
+        }
+        if (meta.listId == AdBlockFilterEngine.CORE_LIST_ID) {
+            return AdBlockProvenance(
+                source = AdRuleSource.BUILTIN_CORE,
+                matchedRuleDomain = domain
+            )
+        }
+        return AdBlockProvenance(
+            source = AdRuleSource.FILTER_LIST,
+            sourceListId = meta.listId,
+            sourceListTitle = meta.listTitle,
+            matchedRuleDomain = domain
+        )
     }
 
     private fun resolveOwnerMeta(domain: String): AdRuleMatchMeta? {
@@ -243,6 +273,8 @@ class AdBlockMatcherSnapshot(
 
 object AdBlockFilterEngine {
 
+    internal const val CORE_LIST_ID = "builtin_core"
+    internal const val CORE_LIST_TITLE = "NetGate Core Ad Shield"
     private const val AD_CACHE_DIR = "adblock"
     private const val MAX_DOMAINS_PER_LIST = 350_000
 
@@ -1260,7 +1292,7 @@ object AdBlockFilterEngine {
             AdBlockReason.PHISHING
         )) {
             coreMetaIndexByReason[reason] = ownerMeta.size.toByte()
-            ownerMeta.add(AdRuleMatchMeta("builtin_core", "NetGate Core Ad Shield", reason))
+            ownerMeta.add(AdRuleMatchMeta(CORE_LIST_ID, CORE_LIST_TITLE, reason))
         }
 
         // Core shield loads first, so it keeps first-writer ownership of any duplicate domain.

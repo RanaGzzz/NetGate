@@ -28,6 +28,7 @@ import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.model.ActiveNetworkType
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
@@ -2348,7 +2349,8 @@ class NetGateVpnService : VpnService() {
                 } else {
                     AdBlockReason.CUSTOM_RULE
                 },
-                latencyMicros = decision.latencyMicros
+                latencyMicros = decision.latencyMicros,
+                provenance = decision.provenance
             )
         } else {
             allowedProxyCount.incrementAndGet()
@@ -2875,7 +2877,8 @@ class NetGateVpnService : VpnService() {
                                 appPackage = ownerPackage,
                                 filterListName = outcome.filterListName.ifBlank { "Custom Website Rule" },
                                 blockReason = AdBlockReason.CUSTOM_RULE,
-                                latencyMicros = outcome.latencyMicros
+                                latencyMicros = outcome.latencyMicros,
+                                provenance = outcome.provenance
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -2914,7 +2917,8 @@ class NetGateVpnService : VpnService() {
                             } else {
                                 AdBlockReason.ADS
                             },
-                            latencyMicros = outcome.latencyMicros
+                            latencyMicros = outcome.latencyMicros,
+                            provenance = outcome.provenance
                         )
                         if (latestIsDeepMonitorEnabled) {
                             ConnectionMonitorHub.recordConnection(
@@ -3161,7 +3165,8 @@ class NetGateVpnService : VpnService() {
         appPackage: String = "",
         filterListName: String = "",
         blockReason: AdBlockReason = AdBlockReason.NONE,
-        latencyMicros: Long = 0L
+        latencyMicros: Long = 0L,
+        provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
     ) {
         val hitCount = AdBlockAnalyticsHub.recordEvent(
             domain = domain,
@@ -3169,7 +3174,8 @@ class NetGateVpnService : VpnService() {
             blockReason = blockReason,
             filterListName = filterListName,
             appPackage = appPackage,
-            appName = appName
+            appName = appName,
+            provenance = provenance
         )
         val entry = DnsQueryLogEntry(
             id = dnsLogSeq.getAndIncrement(),
@@ -3183,7 +3189,8 @@ class NetGateVpnService : VpnService() {
             filterListName = filterListName,
             blockReason = blockReason,
             hitCount = hitCount,
-            latencyMicros = latencyMicros
+            latencyMicros = latencyMicros,
+            provenance = provenance
         )
         synchronized(dnsLogLock) {
             dnsLogQueue.addFirst(entry)

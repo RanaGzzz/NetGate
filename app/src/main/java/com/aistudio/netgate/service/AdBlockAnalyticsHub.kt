@@ -3,6 +3,7 @@ package com.aistudio.netgate.service
 import com.aistudio.netgate.system.CpuDiagnosticEngine
 
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.TopAppStat
@@ -29,10 +30,11 @@ object AdBlockAnalyticsHub {
     private data class DomainCounter(
         val domain: String,
         val hits: AtomicLong = AtomicLong(0L),
-        /** First non-NONE reason seen for this domain; later events cannot overwrite it. */
+        /** Reason, display title and provenance captured together from one qualifying event. */
         @Volatile var reason: AdBlockReason = AdBlockReason.NONE,
-        /** First non-blank filter list name seen for this domain. */
-        @Volatile var filterListName: String = ""
+        @Volatile var filterListName: String = "",
+        @Volatile var provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+        @Volatile var classificationEstablished: Boolean = false
     )
 
     private data class AppCounter(
@@ -67,7 +69,8 @@ object AdBlockAnalyticsHub {
         blockReason: AdBlockReason,
         filterListName: String,
         appPackage: String,
-        appName: String
+        appName: String,
+        provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
     ): Int {
         val diagnosticStart = System.nanoTime()
         CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.ADBLOCK_RECORD_EVENT)
@@ -109,17 +112,18 @@ object AdBlockAnalyticsHub {
                     DomainCounter(domain = cleanDomain)
                 }
                 counter.hits.incrementAndGet()
-                // Keep the first established category and source. A later event for the same
-                // domain (different list, path block, custom rule) must not silently replace it.
-                if ((counter.reason == AdBlockReason.NONE && blockReason != AdBlockReason.NONE) ||
-                    (counter.filterListName.isBlank() && filterListName.isNotBlank())
-                ) {
+                // Capture reason, display title and provenance atomically from the first
+                // qualifying event. A later event (different list, path block, custom rule)
+                // cannot replace any of the three.
+                val qualifies = blockReason != AdBlockReason.NONE &&
+                    (filterListName.isNotBlank() || provenance != AdBlockProvenance.UNKNOWN)
+                if (!counter.classificationEstablished && qualifies) {
                     synchronized(counter) {
-                        if (counter.reason == AdBlockReason.NONE && blockReason != AdBlockReason.NONE) {
+                        if (!counter.classificationEstablished) {
                             counter.reason = blockReason
-                        }
-                        if (counter.filterListName.isBlank() && filterListName.isNotBlank()) {
                             counter.filterListName = filterListName
+                            counter.provenance = provenance
+                            counter.classificationEstablished = true
                         }
                     }
                 }
@@ -295,7 +299,8 @@ object AdBlockAnalyticsHub {
                     domain = it.domain,
                     hits = it.hits.get(),
                     blockReason = if (it.reason == AdBlockReason.NONE) AdBlockReason.ADS else it.reason,
-                    filterListName = it.filterListName
+                    filterListName = it.filterListName,
+                    provenance = it.provenance
                 )
             }
 

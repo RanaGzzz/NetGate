@@ -37,6 +37,12 @@ data class NetworkPolicy(
         BLOCK
     }
 
+    /** Action plus the exact website rule domain that produced it. */
+    data class WebsiteRuleMatch(
+        val action: ResolvedRuleAction,
+        val matchedDomain: String
+    )
+
     /**
      * Default allow reason for device traffic. Precomputed because it is returned for most
      * requests and building it per request allocated a fresh string.
@@ -82,26 +88,37 @@ data class NetworkPolicy(
      * Walks parent domains by index instead of materializing a [Sequence], and returns before
      * touching the sets when the policy carries no website rules at all.
      */
-    fun resolveNormalizedAction(cleanDomain: String): ResolvedRuleAction? {
+    fun resolveNormalizedAction(cleanDomain: String): ResolvedRuleAction? =
+        resolveNormalizedRule(cleanDomain)?.action
+
+    /**
+     * Same walk as [resolveNormalizedAction], and also returns the rule domain that matched.
+     * Precedence is unchanged: more-specific rule wins, and on a same-domain tie ALLOW wins.
+     */
+    fun resolveNormalizedRule(cleanDomain: String): WebsiteRuleMatch? {
         if (!hasWebsiteRules) return null
         if (cleanDomain.isEmpty()) return null
         val cached = ruleActionMemo[cleanDomain]
-        if (cached != null) return cached as? ResolvedRuleAction
-        val resolved = walkNormalizedAction(cleanDomain)
+        if (cached != null) return cached as? WebsiteRuleMatch
+        val resolved = walkNormalizedRule(cleanDomain)
         if (ruleActionMemo.size >= MAX_MEMO_ENTRIES) ruleActionMemo.clear()
         ruleActionMemo[cleanDomain] = resolved ?: NoRule
         return resolved
     }
 
-    private fun walkNormalizedAction(cleanDomain: String): ResolvedRuleAction? {
+    private fun walkNormalizedRule(cleanDomain: String): WebsiteRuleMatch? {
         val end = cleanDomain.length
         var start = 0
         while (true) {
             val candidate = if (start == 0) cleanDomain else cleanDomain.substring(start, end)
             // A more-specific rule always wins because the walk starts at the full host and only
             // narrows; on the same domain an ALLOW and a BLOCK tie, and ALLOW wins.
-            if (candidate in whitelistedDomains) return ResolvedRuleAction.ALLOW
-            if (candidate in blockedDomains) return ResolvedRuleAction.BLOCK
+            if (candidate in whitelistedDomains) {
+                return WebsiteRuleMatch(ResolvedRuleAction.ALLOW, candidate)
+            }
+            if (candidate in blockedDomains) {
+                return WebsiteRuleMatch(ResolvedRuleAction.BLOCK, candidate)
+            }
             val dot = cleanDomain.indexOf('.', start)
             if (dot < 0 || dot == end - 1) return null
             start = dot + 1

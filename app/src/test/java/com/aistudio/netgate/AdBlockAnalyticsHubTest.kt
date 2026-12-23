@@ -1,6 +1,8 @@
 package com.aistudio.netgate
 
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import org.junit.After
@@ -190,6 +192,135 @@ class AdBlockAnalyticsHubTest {
         val stat = AdBlockAnalyticsHub.summaryFlow.value.topBlockedDomains
             .single { it.domain == "source.example.com" }
         assertEquals("AdAway Mobile Ads", stat.filterListName)
+    }
+
+    @Test
+    fun `reason display title and provenance are captured atomically and stay stable`() {
+        val firstProvenance = AdBlockProvenance(
+            source = AdRuleSource.FILTER_LIST,
+            sourceListId = "adaway_hosts",
+            sourceListTitle = "AdAway Mobile Ads",
+            matchedRuleDomain = "ads.example.com"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "atomic.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "AdAway Mobile Ads",
+            appPackage = "com.example.app",
+            appName = "Example",
+            provenance = firstProvenance
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "atomic.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.TRACKER,
+            filterListName = "EasyPrivacy",
+            appPackage = "com.example.app",
+            appName = "Example",
+            provenance = AdBlockProvenance(
+                source = AdRuleSource.FILTER_LIST,
+                sourceListId = "easylist_privacy",
+                sourceListTitle = "EasyPrivacy",
+                matchedRuleDomain = "atomic.example.com"
+            )
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "atomic.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "NetGate URL Path Filter",
+            appPackage = "com.example.app",
+            appName = "Example",
+            provenance = AdBlockProvenance(
+                source = AdRuleSource.URL_PATH,
+                ruleIdentifier = "ad_tracker_url_path"
+            )
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val summary = AdBlockAnalyticsHub.summaryFlow.value
+        val stat = summary.topBlockedDomains.single { it.domain == "atomic.example.com" }
+        assertEquals(AdBlockReason.ADS, stat.blockReason)
+        assertEquals("AdAway Mobile Ads", stat.filterListName)
+        assertEquals(firstProvenance, stat.provenance)
+        assertEquals(3L, stat.hits)
+        // Per-event category counters still count each event's own category.
+        assertEquals(2L, summary.adsBlocked)
+        assertEquals(1L, summary.trackersBlocked)
+    }
+
+    @Test
+    fun `non-qualifying event does not split reason title and provenance from later data`() {
+        // No category, display title or provenance: must not establish any of the three.
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "split.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        val listProvenance = AdBlockProvenance(
+            source = AdRuleSource.FILTER_LIST,
+            sourceListId = "easylist_privacy",
+            sourceListTitle = "EasyPrivacy",
+            matchedRuleDomain = "split.example.com"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "split.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.TRACKER,
+            filterListName = "EasyPrivacy",
+            appPackage = "com.example.app",
+            appName = "Example",
+            provenance = listProvenance
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val stat = AdBlockAnalyticsHub.summaryFlow.value.topBlockedDomains
+            .single { it.domain == "split.example.com" }
+        assertEquals(AdBlockReason.TRACKER, stat.blockReason)
+        assertEquals("EasyPrivacy", stat.filterListName)
+        assertEquals(listProvenance, stat.provenance)
+    }
+
+    @Test
+    fun `path rule provenance is kept when a later list event arrives`() {
+        val pathProvenance = AdBlockProvenance(
+            source = AdRuleSource.URL_PATH,
+            ruleIdentifier = "ad_tracker_url_path"
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "path.example.com",
+            status = DnsQueryStatus.BLOCKED_HTTPS,
+            blockReason = AdBlockReason.ADS,
+            filterListName = "NetGate URL Path Filter",
+            appPackage = "com.example.app",
+            appName = "Example",
+            provenance = pathProvenance
+        )
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "path.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.TRACKER,
+            filterListName = "EasyPrivacy",
+            appPackage = "com.example.app",
+            appName = "Example",
+            provenance = AdBlockProvenance(
+                source = AdRuleSource.FILTER_LIST,
+                sourceListId = "easylist_privacy",
+                sourceListTitle = "EasyPrivacy",
+                matchedRuleDomain = "path.example.com"
+            )
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val stat = AdBlockAnalyticsHub.summaryFlow.value.topBlockedDomains
+            .single { it.domain == "path.example.com" }
+        assertEquals(pathProvenance, stat.provenance)
+        assertEquals("NetGate URL Path Filter", stat.filterListName)
+        assertEquals(AdBlockReason.ADS, stat.blockReason)
     }
 
     @Test

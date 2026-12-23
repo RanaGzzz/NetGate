@@ -1169,7 +1169,8 @@ data class TopDomainStat(
     val domain: String,
     val hits: Long,
     val blockReason: AdBlockReason = AdBlockReason.ADS,
-    val filterListName: String = ""
+    val filterListName: String = "",
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
 data class TopAppStat(
@@ -1214,7 +1215,8 @@ data class DnsQueryLogEntry(
     val filterListName: String = "",
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val hitCount: Int = 1,
-    val latencyMicros: Long = 0L
+    val latencyMicros: Long = 0L,
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
 data class AdFilterListItem(
