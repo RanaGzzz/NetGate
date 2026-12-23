@@ -1,0 +1,51 @@
+# AdBlock Coverage
+
+This document describes the AdBlock sources, blocking coverage, and limits.
+
+## Filter-list catalog
+
+`AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS` defines 21 HTTPS filter sources. The balanced default enables 8 of them:
+
+| Enabled by default | Source |
+| :--- | :--- |
+| `oisd_big` | `https://big.oisd.nl/domainswild` |
+| `adguard_dns` | `https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt` |
+| `hagezi_normal` | `https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt` |
+| `hagezi_tif` | `https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt` |
+| `easylist_privacy` | `https://v.firebog.net/hosts/Easyprivacy.txt` |
+| `adaway_hosts` | `https://adaway.org/hosts.txt` |
+| `urlhaus_malware` | `https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-hosts-online.txt` |
+| `oem_telemetry` | `https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/android-tracking.txt` |
+
+The other 13 lists are available but disabled by default: `stevenblack`, `peter_lowe`, `phishing_army`, `openphish`, `hagezi_badware`, `hagezi_dyndns`, `notrack_tracker`, `windows_spy_blocker`, `samsung_telemetry`, `xiaomi_telemetry`, `huawei_telemetry`, `firebog_advertising`, and `firebog_tracking`. Their source URLs are defined in `AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS`.
+
+## Built-in core shield
+
+When AdBlock is enabled, `BUILTIN_AD_CORE_DOMAINS` loads before the downloaded lists. It covers common ad networks, mobile ad SDKs, analytics and attribution SDKs, social platform trackers, and OEM telemetry. The core shield works before any list is synced.
+
+Stage 1B adds the narrow host `mdp-appconf-sg.heytapdl.com` to the core shield. The repository analytics fixture in `app/src/test/java/com/aistudio/netgate/AdAnalyticsDashboardCardTest.kt` records this exact hostname from `com.oplus.bds` as an ad request blocked through OISD. The rule keeps the `ADS` reason used in that fixture.
+
+The rule matches the exact host and its subdomains. It does not add the parent `heytapdl.com`, so unrelated sibling hosts under `heytapdl.com` are not blocked by this rule. Other regional variants, such as `mdp-appconf-eu.heytapdl.com`, stay covered only by the downloaded lists.
+
+## Matching pipeline
+
+- Domain rules match the exact host and parent suffixes. The most specific block or exception rule wins.
+- On an exact domain tie, an exception wins over a block rule.
+- User website `ALLOW` rules and essential OS/payment/push passthrough run before AdBlock.
+- Per-app firewall rules and hotspot rules keep their existing higher precedence.
+- Filter parsing accepts hosts lines with multiple hostnames, Adblock `||domain^` rules, wildcard `*.domain` rules, URL feeds, and `@@` exceptions. Invalid lines are ignored.
+- Downloaded lists are cached as gzip files. Duplicate domains are stored once. The memory budget is 120,000 to 450,000 blocked domains based on device heap.
+
+## Coverage
+
+- DNS queries that pass through the NetGate VPN DNS path can be blocked for browsers and apps on the device. This does not require per-app code changes.
+- When the HTTPS/SNI proxy path is active, the same policy can block domains and known ad/tracker URL paths.
+- Coverage depends on enabled and synced lists. The core shield is a fallback, not a complete ad blocklist.
+
+## Limitations
+
+- NetGate does not claim Android-wide coverage for traffic that bypasses the VPN path, such as apps using their own external VPN or unhandled encrypted DNS.
+- Universal HTTPS interception, universal DoH/DoT interception, and every IPv6 transport are not covered.
+- The core shield is intentionally small. Full browser and in-app coverage comes from synced filter lists.
+- A domain-level block can affect legitimate traffic that shares the domain. Use website allow rules or filter exceptions when needed.
+- YouTube-specific blocking, Safe Search, UI behavior, and AI features are outside Stage 1B.

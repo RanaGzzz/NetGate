@@ -700,6 +700,9 @@ object AdBlockFilterEngine {
         "samsungads.com",
         "smetrics.samsung.com",
         "nmetrics.samsung.com",
+        // HeyTap/OPPO app-store configuration and ad telemetry (seen from com.oplus.bds)
+        // Narrow host from the analytics fixture; do not block the whole heytapdl.com parent.
+        "mdp-appconf-sg.heytapdl.com",
         "data.mistat.xiaomi.com",
         "ad.xiaomi.com",
         "sdkconfig.ad.xiaomi.com",
