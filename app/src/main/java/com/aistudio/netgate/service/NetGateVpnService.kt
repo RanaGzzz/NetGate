@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.aistudio.netgate.AppLog
 import com.aistudio.netgate.MainActivity
 import com.aistudio.netgate.R
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
@@ -38,6 +39,7 @@ import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.WebsiteFilterMode
@@ -114,13 +116,22 @@ import com.aistudio.netgate.service.recovery.RecoveryGovernorStore
  */
 internal fun computeAdMatcherSignature(
     isAdBlockerEnabled: Boolean,
-    adFilterLists: List<AdFilterListEntity>
+    adFilterLists: List<AdFilterListEntity>,
+    smartProtectionProfile: SmartProtectionProfile = SmartProtectionProfile.BALANCED,
+    customRules: List<AdCustomRuleEntity> = emptyList()
 ): String {
     if (!isAdBlockerEnabled) return "OFF"
-    return "ON|" + adFilterLists
+    val lists = adFilterLists
         .filter { it.isEnabled }
         .sortedBy { it.id }
         .joinToString("|") { "${it.id}:${it.lastSyncedAt}:${it.domainCount}" }
+    val rules = customRules
+        .filter { it.profileId == smartProtectionProfile.name }
+        .sortedBy { it.id }
+        .joinToString("|") {
+            "${it.id}:${it.ruleType}:${it.domain.orEmpty()}:${it.appPackage.orEmpty()}:${it.isEnabled}:${it.updatedAt}"
+        }
+    return "ON|profile=${smartProtectionProfile.name}|lists=$lists|rules=$rules"
 }
 
 data class VpnRuntimeState(
@@ -1371,9 +1382,10 @@ class NetGateVpnService : VpnService() {
                 db.appNetworkRuleDao().observeAllRules(),
                 db.websiteRuleDao().observeAllRules(),
                 db.adFilterListDao().observeAllFilterLists(),
-                preferences.preferencesFlow
-            ) { appRules, websiteRules, adFilterLists, prefs ->
-                RulesSnapshot(appRules, websiteRules, adFilterLists, prefs)
+                preferences.preferencesFlow,
+                db.adCustomRuleDao().observeAllRules()
+            ) { appRules, websiteRules, adFilterLists, prefs, customRules ->
+                RulesSnapshot(appRules, websiteRules, adFilterLists, prefs, customRules)
             }.collectLatest { snapshot ->
                 // Skip redundant processing (and the tunnel rebuild below) when the rule/preference
                 // state is identical to the last emission. Structural equality on the data class
@@ -1383,7 +1395,9 @@ class NetGateVpnService : VpnService() {
                 val prefs = snapshot.prefs
                 val desiredAdSig = computeAdMatcherSignature(
                     isAdBlockerEnabled = prefs.isAdBlockerEnabled,
-                    adFilterLists = snapshot.adFilterLists
+                    adFilterLists = snapshot.adFilterLists,
+                    smartProtectionProfile = prefs.smartProtectionProfile,
+                    customRules = snapshot.customRules
                 )
 
                 var rebuiltAdMatcher: AdBlockMatcherSnapshot? = null
@@ -1397,7 +1411,9 @@ class NetGateVpnService : VpnService() {
                         val built = withContext(Dispatchers.IO) {
                             AdBlockFilterEngine.buildMatcherSnapshot(
                                 applicationContext,
-                                snapshot.adFilterLists
+                                snapshot.adFilterLists,
+                                customRules = snapshot.customRules,
+                                activeProfileId = prefs.smartProtectionProfile.name
                             )
                         }
                         rebuiltAdMatcher = built
@@ -1500,7 +1516,8 @@ class NetGateVpnService : VpnService() {
         val appRules: List<AppNetworkRuleEntity>,
         val websiteRules: List<WebsiteRuleEntity>,
         val adFilterLists: List<AdFilterListEntity>,
-        val prefs: FirewallPreferencesState
+        val prefs: FirewallPreferencesState,
+        val customRules: List<AdCustomRuleEntity>
     )
 
     private fun registerPhysicalNetworkCallback() {

@@ -178,7 +178,7 @@ object NetworkPolicyEngine {
 
         var adLookupLatencyMicros = 0L
         if (!isWhitelisted && isAdBlockEvaluated) {
-            val adMatch = policy.adMatcherSnapshot.matchBlockedRule(domain)
+            val adMatch = policy.adMatcherSnapshot.matchBlockedRule(domain, context.appPackage)
             adLookupLatencyMicros = adMatch.latencyMicros
             val isAdDomain = adMatch.isBlocked
             val isAdPath = AdBlockFilterEngine.isAdOrTrackerUrlPath(context.pathAndQuery)

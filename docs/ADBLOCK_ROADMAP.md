@@ -91,6 +91,7 @@ Dependencies: Phase 4 complete.
 
 Phase 5.1 status: Implemented and awaiting acceptance.
 Phase 5.2 status: Implemented and awaiting acceptance.
+Phase 5.3 status: Implemented and awaiting acceptance.
 
 Scope:
 - User-defined allow and block rules.

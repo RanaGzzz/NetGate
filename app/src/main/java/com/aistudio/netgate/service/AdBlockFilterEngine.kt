@@ -1,6 +1,9 @@
 package com.aistudio.netgate.service
 
 import android.content.Context
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.AdCustomRuleType
+import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
@@ -85,6 +88,10 @@ data class AdEnginePerfStats(
 class AdBlockMatcherSnapshot(
     val blockedDomains: Set<String>,
     val exceptionDomains: Set<String>,
+    val customAllowedDomains: Set<String> = emptySet(),
+    val customBlockedDomains: Map<String, String> = emptyMap(),
+    val customAppAllowedDomains: Map<String, Set<String>> = emptyMap(),
+    val customAppBlockedDomains: Map<String, Map<String, String>> = emptyMap(),
     val domainMeta: Map<String, AdRuleMatchMeta> = emptyMap(),
     val duplicatesRemovedCount: Int = 0,
     val buildDurationMs: Long = 0L,
@@ -130,25 +137,27 @@ class AdBlockMatcherSnapshot(
         return matchBlockedRule(domain).isBlocked
     }
 
-    fun matchBlockedRule(domain: String): AdLookupResult {
+    fun matchBlockedRule(domain: String, appPackage: String? = null): AdLookupResult {
         val startNs = System.nanoTime()
         val normalized = cleanQueriedDomain(domain) ?: return AdLookupResult(isBlocked = false)
+        val normalizedApp = appPackage?.trim()?.takeIf { it.isNotEmpty() }
+        val cacheKey = if (normalizedApp == null) normalized else "$normalized|$normalizedApp"
 
-        val cached = lookupCache[normalized]
+        val cached = lookupCache[cacheKey]
         if (cached != null) {
             val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
             recordLatency(elapsedNs)
             return cached.copy(latencyMicros = elapsedNs / 1_000L)
         }
 
-        val computed = findMostSpecificMatch(normalized)
+        val computed = findMostSpecificMatch(normalized, normalizedApp)
 
         val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
         val resultWithTiming = computed.copy(latencyMicros = elapsedNs / 1_000L)
         if (lookupCache.size >= MAX_LOOKUP_CACHE_ENTRIES) {
             lookupCache.clear()
         }
-        lookupCache[normalized] = resultWithTiming
+        lookupCache[cacheKey] = resultWithTiming
         recordLatency(elapsedNs)
         return resultWithTiming
     }
@@ -163,11 +172,37 @@ class AdBlockMatcherSnapshot(
      * Walks suffixes from most specific to least specific. When a domain is both blocked and
      * excepted at the same specificity, the exception wins.
      */
-    private fun findMostSpecificMatch(normalized: String): AdLookupResult {
-        if (blockedDomains.isEmpty() && exceptionDomains.isEmpty()) return AdLookupResult(isBlocked = false)
+    private fun findMostSpecificMatch(normalized: String, appPackage: String? = null): AdLookupResult {
+        if (blockedDomains.isEmpty() && exceptionDomains.isEmpty() &&
+            customAllowedDomains.isEmpty() && customBlockedDomains.isEmpty() &&
+            customAppAllowedDomains.isEmpty() && customAppBlockedDomains.isEmpty()
+        ) {
+            return AdLookupResult(isBlocked = false)
+        }
         var candidate = normalized
         while (true) {
+            val customAllowed = candidate in customAllowedDomains ||
+                (appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true)
+            if (customAllowed) return AdLookupResult(isBlocked = false)
             if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false)
+            val customBlockedRuleId = (if (appPackage != null) {
+                customAppBlockedDomains[appPackage]?.get(candidate)
+            } else {
+                null
+            }) ?: customBlockedDomains[candidate]
+            if (customBlockedRuleId != null) {
+                return AdLookupResult(
+                    isBlocked = true,
+                    matchedRuleDomain = candidate,
+                    filterListTitle = CUSTOM_RULE_LIST_TITLE,
+                    blockReason = AdBlockReason.CUSTOM_RULE,
+                    provenance = AdBlockProvenance(
+                        source = AdRuleSource.CUSTOM_RULE,
+                        matchedRuleDomain = candidate,
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                    )
+                )
+            }
             if (candidate in blockedDomains) {
                 val meta = resolveOwnerMeta(candidate)
                 return AdLookupResult(
@@ -230,6 +265,8 @@ class AdBlockMatcherSnapshot(
 
     companion object {
         private const val MAX_LOOKUP_CACHE_ENTRIES = 4096
+        private const val CUSTOM_RULE_LIST_TITLE = "Custom AdBlock Rule"
+        private const val CUSTOM_RULE_ID_PREFIX = "custom_ad_rule:"
         val EMPTY = AdBlockMatcherSnapshot(emptySet(), emptySet())
 
         val ESSENTIAL_PASSTHROUGH_DOMAINS: Set<String> = setOf(
@@ -1318,9 +1355,11 @@ object AdBlockFilterEngine {
 
     suspend fun buildMatcherSnapshotAsync(
         context: Context,
-        enabledLists: List<AdFilterListEntity>
+        enabledLists: List<AdFilterListEntity>,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
+        activeProfileId: String? = null
     ): AdBlockMatcherSnapshot = withContext(Dispatchers.IO) {
-        buildMatcherSnapshot(context, enabledLists)
+        buildMatcherSnapshot(context, enabledLists, customRules, activeProfileId)
     }
 
     /**
@@ -1343,6 +1382,8 @@ object AdBlockFilterEngine {
     fun buildMatcherSnapshot(
         context: Context,
         enabledLists: List<AdFilterListEntity>,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
+        activeProfileId: String? = null,
         /** Test/seam override; production always uses [domainBudgetForHeap]. */
         domainBudget: Int = domainBudgetForHeap()
     ): AdBlockMatcherSnapshot {
@@ -1356,7 +1397,7 @@ object AdBlockFilterEngine {
         try {
             // Keep cachedMatcherRef pointing at the last good snapshot until the new one is fully
             // built and published at the end of buildMatcherSnapshotLocked.
-            return buildMatcherSnapshotLocked(context, enabledLists, domainBudget)
+            return buildMatcherSnapshotLocked(context, enabledLists, customRules, activeProfileId, domainBudget)
         } catch (oom: OutOfMemoryError) {
             // Keep whatever was working instead of taking the whole tunnel down.
             android.util.Log.e(
@@ -1380,6 +1421,8 @@ object AdBlockFilterEngine {
     private fun buildMatcherSnapshotLocked(
         context: Context,
         enabledLists: List<AdFilterListEntity>,
+        customRules: List<AdCustomRuleEntity>,
+        activeProfileId: String?,
         domainBudget: Int
     ): AdBlockMatcherSnapshot {
         val startMs = System.currentTimeMillis()
@@ -1473,11 +1516,48 @@ object AdBlockFilterEngine {
             }
         }
 
+        val customAllowed = HashSet<String>()
+        val customBlocked = HashMap<String, String>()
+        val customAppAllowed = HashMap<String, MutableSet<String>>()
+        val customAppBlocked = HashMap<String, MutableMap<String, String>>()
+        val effectiveCustomRules = customRules
+            .asSequence()
+            .filter { it.isEnabled }
+            .filter { activeProfileId == null || it.profileId == activeProfileId }
+            .sortedBy { it.id }
+        for (rule in effectiveCustomRules) {
+            val domain = AdCustomRuleValidator.normalizeDomain(rule.domain) ?: continue
+            val ruleId = rule.id.trim()
+            if (ruleId.isEmpty()) continue
+            val appPackage = rule.appPackage?.trim()?.takeIf { it.isNotEmpty() }
+            when (rule.ruleType) {
+                AdCustomRuleType.ALLOW -> {
+                    if (appPackage == null) {
+                        customAllowed.add(domain)
+                    } else {
+                        customAppAllowed.getOrPut(appPackage) { HashSet() }.add(domain)
+                    }
+                }
+                AdCustomRuleType.BLOCK -> {
+                    if (appPackage == null) {
+                        if (domain !in customBlocked) customBlocked[domain] = ruleId
+                    } else {
+                        val appBlocked = customAppBlocked.getOrPut(appPackage) { HashMap() }
+                        if (domain !in appBlocked) appBlocked[domain] = ruleId
+                    }
+                }
+            }
+        }
+
         val duplicatesRemoved = (rawEntriesCount - blocked.uniqueSize).coerceAtLeast(0)
         val buildDurationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
         val snapshot = AdBlockMatcherSnapshot(
             blockedDomains = blocked.build(),
             exceptionDomains = exceptions,
+            customAllowedDomains = customAllowed,
+            customBlockedDomains = customBlocked,
+            customAppAllowedDomains = customAppAllowed.mapValues { it.value.toSet() },
+            customAppBlockedDomains = customAppBlocked,
             domainMeta = emptyMap(),
             duplicatesRemovedCount = duplicatesRemoved,
             buildDurationMs = buildDurationMs,

@@ -457,3 +457,39 @@ Group 5.2 adds repository and ViewModel management for persisted custom rules.
 - Rules are stored under the active protection profile and stay isolated when the profile changes.
 - `FirewallViewModel` exposes `customAdRulesFlow` and management methods.
 - No filtering enforcement, precedence, matcher behavior, or provenance changed.
+
+## Custom AdBlock rule enforcement (Phase 5.3)
+
+Group 5.3 connects persisted custom rules to the deterministic AdBlock matcher.
+
+- Only enabled custom rules for the active smart protection profile load into the matcher.
+- Profile changes and rule edits change the matcher signature, so the matcher rebuilds.
+- Domain rules and domain-plus-app rules are enforced. App-only rules do not match the domain pipeline.
+- Invalid or disabled custom rules are ignored during matcher builds.
+
+### Custom rule precedence
+
+The existing safety order stays in place. From highest to lowest:
+
+1. Hotspot client controls, hotspot relay, per-app firewall, and DoH canary checks.
+2. Website allow rules, website block rules, and whitelist lockdown.
+3. Essential OS, payment, push, and connectivity passthrough.
+4. YouTube AdBlock rules.
+5. AdBlock matching, walking from the exact host to parent domains.
+
+At each matched domain, AdBlock resolution is:
+
+1. Custom `ALLOW` rule.
+2. Filter-list exception rule.
+3. Custom `BLOCK` rule.
+4. Built-in core or filter-list `BLOCK` rule.
+
+A more-specific domain match wins over a broader parent match. On an exact tie, custom allow wins over custom block, and an existing filter exception wins over a custom block. A custom block does not override essential passthrough or a website allow rule.
+
+### Custom rule provenance
+
+- A custom block reports `AdRuleSource.CUSTOM_RULE`.
+- `matchedRuleDomain` is the normalized matched domain.
+- `ruleIdentifier` is `custom_ad_rule:<rule-id>`.
+- `filterListName` is `Custom AdBlock Rule` and `blockReason` is `CUSTOM_RULE`.
+- No full URL, query string, or rule-free user data is added to diagnostics.
