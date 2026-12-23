@@ -1,0 +1,417 @@
+# AdBlock Coverage
+
+This document describes the AdBlock sources, blocking coverage, and limits.
+
+## Filter-list catalog
+
+`AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS` defines 21 HTTPS filter sources. The balanced default enables 8 of them:
+
+| Enabled by default | Source |
+| :--- | :--- |
+| `oisd_big` | `https://big.oisd.nl/domainswild` |
+| `adguard_dns` | `https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt` |
+| `hagezi_normal` | `https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt` |
+| `hagezi_tif` | `https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt` |
+| `easylist_privacy` | `https://v.firebog.net/hosts/Easyprivacy.txt` |
+| `adaway_hosts` | `https://adaway.org/hosts.txt` |
+| `urlhaus_malware` | `https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-hosts-online.txt` |
+| `oem_telemetry` | `https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/android-tracking.txt` |
+
+The other 13 lists are available but disabled by default: `stevenblack`, `peter_lowe`, `phishing_army`, `openphish`, `hagezi_badware`, `hagezi_dyndns`, `notrack_tracker`, `windows_spy_blocker`, `samsung_telemetry`, `xiaomi_telemetry`, `huawei_telemetry`, `firebog_advertising`, and `firebog_tracking`. Their source URLs are defined in `AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS`.
+
+## Built-in core shield
+
+When AdBlock is enabled, `BUILTIN_AD_CORE_DOMAINS` loads before the downloaded lists. It covers common ad networks, mobile ad SDKs, analytics and attribution SDKs, social platform trackers, and OEM telemetry. The core shield works before any list is synced.
+
+Stage 1B adds the narrow host `mdp-appconf-sg.heytapdl.com` to the core shield. The repository analytics fixture in `app/src/test/java/com/aistudio/netgate/AdAnalyticsDashboardCardTest.kt` records this exact hostname from `com.oplus.bds` as an ad request blocked through OISD. The rule keeps the `ADS` reason used in that fixture.
+
+The rule matches the exact host and its subdomains. It does not add the parent `heytapdl.com`, so unrelated sibling hosts under `heytapdl.com` are not blocked by this rule. Other regional variants, such as `mdp-appconf-eu.heytapdl.com`, stay covered only by the downloaded lists.
+
+## Classification
+
+Classification is metadata only. It labels a blocked rule with an `AdBlockReason`. It does not change which requests are allowed or blocked.
+
+### Core shield classification (Stage 2A.1)
+
+`AdBlockFilterEngine.CORE_DOMAIN_REASONS` is an explicit table that classifies every domain in `BUILTIN_AD_CORE_DOMAINS` as `ADS`, `TRACKER`, or `TELEMETRY`. The old substring heuristics are removed. A test checks that the table covers the full core shield exactly.
+
+Examples: `doubleclick.net` is `ADS`, `graph.facebook.com` and `analytics.twitter.com` are `TRACKER`, and `sentry.io` and `smetrics.samsung.com` are `TELEMETRY`. `ads.samsung.com` and `mdp-appconf-sg.heytapdl.com` are `ADS`. A domain not in the table falls back to `ADS`.
+
+### Filter-list categories
+
+`AdListCategory` is the typed source category: `ADS`, `TRACKER`, `TELEMETRY`, `MALWARE`, `PHISHING`, `MIXED`, and `UNKNOWN`. `AdBlockFilterEngine.LIST_CATEGORY_BY_ID` maps all 21 default lists explicitly. Free-text catalog `category` text is not parsed.
+
+| List id | Category | Fallback reason |
+| :--- | :--- | :--- |
+| `oisd_big` | `MIXED` | `ADS` |
+| `adguard_dns` | `MIXED` | `ADS` |
+| `hagezi_normal` | `MIXED` | `ADS` |
+| `hagezi_tif` | `MALWARE` | `MALWARE` |
+| `easylist_privacy` | `TRACKER` | `TRACKER` |
+| `adaway_hosts` | `ADS` | `ADS` |
+| `urlhaus_malware` | `MALWARE` | `MALWARE` |
+| `oem_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `stevenblack` | `MIXED` | `ADS` |
+| `peter_lowe` | `TRACKER` | `TRACKER` |
+| `phishing_army` | `PHISHING` | `PHISHING` |
+| `openphish` | `PHISHING` | `PHISHING` |
+| `hagezi_badware` | `MALWARE` | `MALWARE` |
+| `hagezi_dyndns` | `MALWARE` | `MALWARE` |
+| `notrack_tracker` | `TRACKER` | `TRACKER` |
+| `windows_spy_blocker` | `TELEMETRY` | `TELEMETRY` |
+| `samsung_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `xiaomi_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `huawei_telemetry` | `TELEMETRY` | `TELEMETRY` |
+| `firebog_advertising` | `ADS` | `ADS` |
+| `firebog_tracking` | `TRACKER` | `TRACKER` |
+| unknown list id | `UNKNOWN` | `ADS` |
+
+Broad lists without reliable per-domain tags (`oisd_big`, `adguard_dns`, `hagezi_normal`, `stevenblack`) are `MIXED` and keep the documented `ADS` fallback. NetGate does not invent per-domain specificity for them. `UNKNOWN` also uses the `ADS` fallback. Lists with an explicit narrow purpose retain their previous mapping; `peter_lowe` stays `TRACKER` because its metadata says `Trackers` and the previous mapping listed it as a tracker source.
+
+Before Stage 2A.1, `blockReasonForList()` matched free-text catalog categories. That made `oisd_big`, `adguard_dns`, and `hagezi_normal` resolve to `TRACKER` from the text `Ads & Trackers`, and `stevenblack` resolve to `MALWARE` from `Ads & Malware`. With the typed model, those broad lists are `MIXED` with the `ADS` fallback. Blocking behavior is unchanged.
+
+### Duplicate and conflict behavior
+
+- Core shield rules load first, then enabled lists in caller order. First-writer ownership is preserved: a duplicate domain keeps the owner and classification of the first rule that added it.
+- A list rule that is a duplicate of a core domain keeps the core classification. Between two lists, the earlier list keeps ownership.
+- The most specific rule wins over a parent rule. An exception rule wins over a block rule at the same domain.
+- User website `ALLOW`, essential passthrough, website `BLOCK`, YouTube, and per-app firewall precedence are unchanged.
+- In `AdBlockAnalyticsHub`, the first non-`NONE` category and the first non-blank filter list name for a domain are kept for the session. Later events for the same domain do not overwrite them. Per-event category counters still count each event's own category.
+
+## Provenance (Stage 2A.2)
+
+Every blocked AdBlock decision can carry an `AdBlockProvenance` object from the shared `data.model` package. It is metadata only and never changes enforcement or precedence.
+
+Fields: `source`, `sourceListId`, `sourceListTitle`, `matchedRuleDomain`, and `ruleIdentifier`.
+
+| Source | When it is used | List fields | Rule data |
+| :--- | :--- | :--- | :--- |
+| `BUILTIN_CORE` | A rule from `BUILTIN_AD_CORE_DOMAINS` | Empty | `matchedRuleDomain` |
+| `FILTER_LIST` | A rule from an enabled downloaded list | `sourceListId` and `sourceListTitle` | `matchedRuleDomain` |
+| `CUSTOM_RULE` | Website blocklist rule or whitelist lockdown | Empty | `ruleIdentifier` (`website_block_rule` or `whitelist_lockdown`), plus `matchedRuleDomain` for a blocklist rule |
+| `URL_PATH` | A path-only ad/tracker URL rule | Empty | `ruleIdentifier = ad_tracker_url_path` |
+| `YOUTUBE_RULE` | YouTube ad domain or path rule | Empty | `ruleIdentifier` (`youtube_domain` or `youtube_path`), plus `matchedRuleDomain` for a domain rule |
+| `UNKNOWN` | A blocked domain with no owner metadata | Empty | `matchedRuleDomain` when the matched domain is known |
+
+`sourceListId` and `sourceListTitle` are reserved for actual filter lists. Core, URL/path, YouTube and custom rules do not use them.
+
+Propagation path: `AdLookupResult` -> `NetworkPolicyEngine` -> `PolicyDecision.Block` -> `ProxyFilterDecision` for HTTPS/SNI and `DnsOutcome.Blocked` for DNS -> `NetGateVpnService.recordDnsLog()` -> `DnsQueryLogEntry` and `AdBlockAnalyticsHub` (`TopDomainStat`).
+
+Rules:
+- A domain match keeps the matcher provenance. When a domain and a path both match, the domain provenance wins.
+- Duplicate domains keep first-writer ownership and provenance: core first, then enabled lists in caller order.
+- A blocked domain without owner metadata has `source = UNKNOWN`. The old display title fallback stays for compatibility, but it is not proof of a core rule.
+- Non-AdBlock blocks (app firewall, DoH canary, hotspot caps/bans, proxy refusals) keep `UNKNOWN`.
+- `AdBlockAnalyticsHub` captures `blockReason`, `filterListName` and `provenance` together from the first qualifying blocked event for a domain. Later events cannot replace any of the three. Per-event category counters still count each event.
+
+Limitations:
+- `ConnectionMonitorHub` and the Room `connection_events` table are unchanged. Persisted connection events still have only `isAdBlocked`; they do not store provenance.
+- Hotspot proxy logging behavior is unchanged, so hotspot requests do not write to the VPN filter log or analytics.
+- Lists skipped by the owner cap (over 120 tracked lists) have no owner metadata, so their domains are `UNKNOWN`.
+- URL/path and YouTube rules report a rule identifier, not the exact matched URL fragment or path.
+
+## Matching pipeline
+
+- Domain rules match the exact host and parent suffixes. The most specific block or exception rule wins.
+- On an exact domain tie, an exception wins over a block rule.
+- User website `ALLOW` rules and essential OS/payment/push passthrough run before AdBlock.
+- Per-app firewall rules and hotspot rules keep their existing higher precedence.
+- Filter parsing accepts hosts lines with multiple hostnames, Adblock `||domain^` rules, wildcard `*.domain` rules, URL feeds, and `@@` exceptions. Invalid lines are ignored.
+- Downloaded lists are cached as gzip files. Duplicate domains are stored once. The memory budget is 120,000 to 450,000 blocked domains based on device heap.
+
+## Coverage
+
+- DNS queries that pass through the NetGate VPN DNS path can be blocked for browsers and apps on the device. This does not require per-app code changes.
+- When the HTTPS/SNI proxy path is active, the same policy can block domains and known ad/tracker URL paths.
+- Coverage depends on enabled and synced lists. The core shield is a fallback, not a complete ad blocklist.
+
+## Limitations
+
+- NetGate does not claim Android-wide coverage for traffic that bypasses the VPN path, such as apps using their own external VPN or unhandled encrypted DNS.
+- Universal HTTPS interception, universal DoH/DoT interception, and every IPv6 transport are not covered.
+- The core shield is intentionally small. Full browser and in-app coverage comes from synced filter lists.
+- A domain-level block can affect legitimate traffic that shares the domain. Use website allow rules or filter exceptions when needed.
+- YouTube-specific blocking, Safe Search, UI behavior, and AI features are outside Stage 1B.
+
+## CNAME observation (Stage 2B.1)
+
+Stage 2B.1 adds diagnostic-only observation of CNAME records in successful DNS responses. It does not change AdBlock enforcement, policy precedence, allowlists, exceptions, SafeSearch, AdBlock matching, firewall behavior, or DNS cache behavior.
+
+What it means:
+- NetGate can observe CNAME records that are already present in a DNS response on the VPN DNS path.
+- It can report a complete alias chain, including intermediate CNAME records.
+- Each observed alias relationship keeps its own TTL.
+- Cycle detection and a bounded hop limit prevent infinite or excessive traversal.
+
+What it cannot establish:
+- A CNAME target is not proof of tracking.
+- Shared CDN, cloud, and service aliases can serve both legitimate and tracking traffic.
+- Observation is based only on DNS responses that NetGate sees and can parse.
+- Missing, malformed, truncated, empty, NXDOMAIN, NODATA, or SERVFAIL responses leave evidence unavailable.
+
+Current visibility limitations:
+- Only UDP/53 traffic handled by the NetGate VPN DNS path is observed.
+- TCP/53 is not parsed by the current DNS query parser.
+- Encrypted DNS that bypasses NetGate, Android Private DNS, and app-level DoH cannot be inspected.
+- NetGate does not add external DNS dependencies or persistent storage for CNAME observation.
+
+## CNAME alias cache (Stage 2B.2)
+
+Stage 2B.2 adds a bounded, in-memory, TTL-aware cache for observed CNAME alias chains. It is diagnostic only and does not change AdBlock enforcement, policy precedence, allowlists, exceptions, SafeSearch, AdBlock matching, firewall behavior, or DNS cache behavior.
+
+- Cache key: normalized queried host.
+- Cache value: a complete `CnameObservation` plus its expiration time.
+- Expiration uses the monotonic clock (`System.nanoTime()`).
+- The whole chain expires when its shortest link TTL expires.
+- Default capacity: 256 entries. This is intentionally smaller than the 1024-entry DNS response cache because alias observations are secondary diagnostic data.
+- Eviction: oldest entry is removed when the cache reaches capacity.
+- Reads, writes, expiration, and invalidation are synchronized.
+- Upstream responses replace older observations for the same host.
+- DNS response-cache hits may reuse a non-expired alias observation. They do not refresh the alias cache or extend link TTLs.
+- `NONE` and `UNAVAILABLE` observations are not cached.
+- The cache is not persisted and has no Room migration.
+
+## CNAME diagnostics (Stage 2B.3)
+
+Stage 2B.3 connects CNAME observations to AdBlock diagnostics and the filter log.
+
+- `AdBlockDiagnosticEvent` and `DnsQueryLogEntry` carry a `cnameObservation`.
+- Successful DNS responses record their observed CNAME chain, including per-link TTLs.
+- Cached alias observations are reused without refreshing TTL.
+- Missing, expired, or unavailable evidence is represented as `NONE` or `UNAVAILABLE`.
+- The filter log displays the CNAME chain, per-link TTLs, final target, or the absence of CNAME evidence.
+- A CNAME target is displayed only as an alias observation. It is never shown as a confirmed tracker.
+- Diagnostics remain session-only and do not add persistent storage or Room migrations.
+
+## Encrypted DNS detection (Stage 2C.2)
+
+Stage 2C.2 adds conservative detection for encrypted DNS. It does not claim universal detection.
+
+- Known DoH/DoT hostnames and discovery names are detected by hostname.
+- TCP port 853 is treated as mitigated by NetGate's TCP RST handling.
+- Known encrypted-DNS names on HTTPS port 443 are reported as blocked by NetGate DNS filtering.
+- Unknown hosts on port 443 are reported as unknown; ordinary HTTPS is not treated as encrypted DNS.
+- Port 53 is reported as unsupported for encrypted DNS.
+- IP addresses are not used as proof of an encrypted-DNS provider.
+- Shared CDN or hosting IPs are not blocked indiscriminately.
+- Android Private DNS and app-level DoH can still bypass NetGate.
+
+## Direct TLS SNI inspection (Stage 2C.3)
+
+Stage 2C.3 adds conservative direct TLS SNI inspection without TLS interception.
+
+- TLS ClientHello SNI is parsed without decrypting TLS.
+- IPv4 and IPv6 single-segment ClientHello packets are supported.
+- Live VPN packet paths now invoke the inspector and send a TCP RST for blocked SNI results.
+- Missing SNI, non-TLS TCP traffic, malformed ClientHello, and incomplete packets are not blocked.
+- Fragmented, out-of-order, or reassembled TCP streams are not reconstructed in this phase; only a safely identifiable ClientHello in one TCP payload is inspected.
+- AdBlock matching and user exceptions are applied when a matcher snapshot or explicit blocked/exception sets are available.
+- Connection-state helpers are bounded and expire old flows.
+- Duplicate diagnostic events are suppressed per flow.
+- No broad IP blocking is used.
+- No TLS interception or certificate installation is performed.
+
+## App attribution (Stage 2C.4)
+
+Stage 2C.4 adds a consistent socket UID attribution model.
+
+- The actual socket UID remains the primary evidence.
+- A UID with one package is reported as EXACT.
+- A UID with multiple packages is reported as SHARED_UID without choosing one package as the owner.
+- System UIDs are reported as SYSTEM.
+- Unresolved or missing ownership is reported as UNRESOLVED or UNKNOWN.
+- Package names and app labels are preserved separately.
+- Attribution is separate from blocking and does not change AdBlock or policy decisions.
+- Metadata lookups are cached with bounded memory and invalidation.
+- Missing package metadata is not fabricated.
+
+Limitations:
+
+- Android socket ownership is only available on Android 10 and later.
+- Shared UIDs cannot be attributed to one app.
+- System-owned and unresolved traffic may have no app package.
+
+### Corrected attribution diagnostics
+
+- DNS and TLS diagnostic events carry the complete `AppAttribution` value.
+- Diagnostic records preserve attribution type, UID, package list, and labels.
+- Shared UID events retain every associated package and do not invent one owner.
+- System, unresolved, and unknown attribution remain distinguishable.
+- Attribution caching is thread-safe and retains a 256-entry maximum with a 10-second TTL.
+- PackageManager lookups happen on cache misses rather than every packet.
+- Direct resolver calls below Android Q return unresolved without calling PackageManager.
+
+## IP/endpoint fallback (Stage 2C.5)
+
+Stage 2C.5 adds bounded DNS-to-IP endpoint association for cases where domain-based DNS
+filtering cannot identify the destination.
+
+- DNS answers associate resolved IPv4 and IPv6 addresses with the queried domain.
+- Each association respects DNS TTL and expires automatically.
+- Multiple domains can be associated with one IP.
+- An IP is blocked only when all associated domains are blocked. Shared or ambiguous IPs
+  fail open, so one blocked domain on a shared CDN or hosting IP does not block that IP.
+- Allowlisted or unknown association evidence prevents blocking.
+- The cache is bounded and thread-safe.
+- Endpoint fallback is used only in the HTTPS proxy path for IP-literal destinations.
+
+Limitations:
+
+- Domains that were blocked by DNS do not produce new IP associations because no DNS
+  answer is returned.
+- Previously observed IP associations can be updated when a domain later becomes blocked.
+- Shared infrastructure IPs are intentionally not blocked.
+- Direct IP traffic without prior DNS evidence is not blocked.
+- IPv6 literals are supported, but IPv6 zone identifiers are not.
+
+### Stage 2C.5 acceptance corrections
+
+- Passive DNS observations are retained as association evidence only.
+- Passive DNS observations do not establish IP exclusivity and cannot authorize blocking.
+- `shouldBlock` now fails open for all passive DNS evidence.
+- Zero-TTL DNS records expire immediately and cannot be used.
+- Endpoint fallback no longer runs before policy evaluation, so existing allowlists,
+  essential-domain exceptions, firewall decisions, and policy precedence remain authoritative.
+- IP-literal destinations are therefore fail-open unless a future independent exclusivity
+  mechanism is added.
+
+### Stage 2C.6 compatibility notes
+
+- Shared CDN and hosting domains are not blocked merely because one hosted domain is blocked.
+- CNAME observations are diagnostic/provenance only and do not independently prove tracker identity.
+- User allowlists and essential-domain exceptions remain authoritative across DNS, TLS SNI, and proxy filtering.
+- Endpoint IP fallback remains fail-open.
+- Standard DNS, DoT on TCP 853, known DoH hostnames, ordinary HTTPS, unknown encrypted-DNS endpoints, and Android Private DNS limitations are reported with honest statuses.
+- IPv4 and IPv6 TLS ClientHello inspection fail open on incomplete, malformed, fragmented, or unsupported traffic.
+- App attribution remains diagnostic-only; shared UID traffic never receives a fabricated single-app owner.
+- Remaining bypasses include QUIC/UDP traffic, ECH/unavailable SNI, encrypted DNS on unknown endpoints, and Android Private DNS outside NetGate control.
+
+## Streaming diagnostics (Stage 3.2)
+
+Stage 3.2 adds privacy-conscious, detection-only streaming diagnostics. It does not change AdBlock enforcement, policy precedence, allowlists, essential-domain exceptions, firewall decisions, DNS, TLS SNI, or proxy behavior.
+
+- Classifications are candidates only: `STREAMING_CANDIDATE`, `AD_RELATED_HOST_CANDIDATE`, and `UNKNOWN`.
+- Candidate classification is based on observable evidence such as DNS, TLS SNI, proxy, or flow metadata.
+- A candidate is never treated as proof that a flow contains an advertisement.
+- Each diagnostic records the evidence source, destination host, protocol, app attribution, observation timestamp, reason, and explicit confidence/evidence-quality.
+- Missing, ambiguous, encrypted, fragmented, or unsupported evidence remains `UNKNOWN`.
+- The diagnostic state is bounded, expiring, in-memory only. It does not add persistent storage or Room migrations.
+- Full URLs, query strings, HTTP bodies, TLS payloads, personal content, and unnecessary IP information are not stored.
+- Feature control is explicit through `StreamingDiagnostics.enabled` and `StreamingDiagnosticsHub.enabled`. Disabled mode preserves existing behavior and avoids diagnostic work.
+- Endpoint association and passive DNS observations remain diagnostic-only and do not authorize blocking.
+- No broad media-CDN classification or blocking is added.
+- Known blind spots remain: QUIC/UDP, ECH or missing SNI, encrypted DNS on unknown endpoints, Android Private DNS, server-side ad insertion, and traffic that bypasses the VPN path.
+
+### Stage 3.2 live observation integration
+
+- DNS hostname observations are recorded from `NetGateVpnService.handleDnsQuery` when diagnostics are enabled.
+- Supported TCP TLS SNI observations are recorded from both VPN packet read loops in `NetGateVpnService` when diagnostics are enabled.
+- Proxy hostname observations are recorded from `NetGateVpnService.handleProxyLogged` when diagnostics are enabled.
+- Flow metadata is only recorded when an observation explicitly provides it; unavailable metadata stays `UNKNOWN`.
+- Disabled mode avoids classification and diagnostic recording.
+- Streaming diagnostics remain detection-only and do not alter DNS, TLS, proxy, firewall, policy, or AdBlock decisions.
+
+## Shared browser rule architecture (Phase 3.4)
+
+Phase 3.4 adds a versioned shared rule contract and compiler for optional
+browser integrations. It does not change DNS, TLS, proxy, firewall, or AdBlock
+enforcement.
+
+- `SharedBrowserRule` normalizes existing rule meaning, source identity,
+  allow/exception semantics, essential-service protection, and provenance.
+- `BrowserRuleCompiler` converts shared rules to browser-specific formats.
+- Unsupported rules are reported instead of being broadened.
+- Samsung Internet supports domain and exception rules in this phase.
+- Firefox Android also supports URL path and resource-type conditions.
+- `BrowserAdapter` defines capability reporting, rule delivery, update, and
+  rollback boundaries.
+- See `docs/BROWSER_RULE_ARCHITECTURE.md` for the architecture details.
+
+## Browser diagnostics foundation (Phase 3.5)
+
+Phase 3.5 adds a privacy-conscious diagnostic foundation for future browser
+integrations. No browser integration is implemented in this phase.
+
+- `BrowserDiagnosticEvent` supports `BLOCKED`, `ALLOWED`, `UNSUPPORTED`, and
+  `ERROR`.
+- Events retain browser identity, adapter version, hostname, resource type,
+  reason, rule ID, list identity, provenance, and explicit unsupported/error
+  explanations.
+- `BrowserDiagnosticsHub` is bounded, expiring, thread-safe, and disabled by
+  default.
+- Only normalized hostnames are stored. Full URLs and request metadata are not.
+- Diagnostics never affect VPN, DNS, TLS, proxy, firewall, or AdBlock
+  decisions.
+
+## Samsung Internet adapter (Phase 3.6)
+
+Phase 3.6 adds a Samsung Internet adapter. It does not change VPN, DNS, TLS,
+proxy, firewall, or AdBlock enforcement.
+
+- `SamsungBrowserAdapter` reuses shared browser rules and provenance.
+- Samsung output uses Adblock Plus filter syntax.
+- Samsung supports domain and exception rules in this phase.
+- URL path, resource-type, and cosmetic rules are unsupported and reported.
+- Rule updates are validated before publication.
+- Invalid updates preserve the last known good generated rules.
+- Rollback restores a previously generated rule set.
+- Samsung requires its own validation and registration process.
+- Browser activation remains a manual user step.
+
+## Firefox for Android adapter (Phase 3.7)
+
+Phase 3.7 adds a Firefox for Android adapter. It does not change VPN, DNS,
+TLS, proxy, firewall, or AdBlock enforcement.
+
+- `FirefoxBrowserAdapter` reuses shared browser rules and provenance.
+- Firefox supports domain, URL path, and resource-type conditions in this
+  phase.
+- Allow, exception, and essential-service rules remain allow rules.
+- Unsupported rules are reported explicitly.
+- Rule artifacts are validated before publication.
+- Invalid updates preserve the last known good generated rules.
+- Rollback restores a previously generated rule set.
+- Firefox Android uses event-page WebExtensions and manual rule import.
+- Native messaging is not available.
+- Firefox 128.0 or later is required for the MV3 event-page extension.
+- The extension requires `webRequest`, `webRequestBlocking`, `storage`, and
+  `<all_urls>`.
+- Rules are imported manually through the extension options page.
+- Imported rules are validated before storage; failed imports keep existing
+  rules.
+
+## Phase 3.8 cross-browser validation
+
+### Capability matrix
+
+| Browser | Integration type | Supported rules | Activation |
+| :--- | :--- | :--- | :--- |
+| Samsung Internet | Adapter plus Adblock Plus export | Domain and exception rules | Manual in Samsung Internet settings |
+| Firefox Android | Event-page WebExtension | Domain, URL path, and resource-type rules | Manual extension install and JSON import |
+| Chrome Android | VPN-level filtering only | No direct browser rule integration | Not applicable |
+| Edge Android | VPN-level filtering only | No verified direct integration | Not applicable |
+| Brave | VPN-level filtering only | No verified direct integration | Not applicable |
+| Vivaldi | VPN-level filtering only | No verified direct integration | Not applicable |
+
+### Validation evidence
+
+- Shared rule identity, provenance, allow/exception/essential precedence, and unsupported reporting are covered by `BrowserRuleCompilerTest`.
+- Samsung behavior is covered by `SamsungBrowserAdapterTest`.
+- Firefox behavior is covered by `FirefoxBrowserAdapterTest` and `FirefoxBrowserExtensionTest`.
+- Browser diagnostics defaults, bounds, expiry, and privacy behavior are covered by `BrowserDiagnosticsTest`.
+- Focused unit tests, `:app:compileDebugKotlin`, and `:app:lintDebug` passed.
+
+### Limitations
+
+- Browser adapters generate rules only. They do not replace VPN filtering.
+- No native messaging, silent installation, silent activation, or automatic synchronization exists.
+- Samsung does not support URL path, resource-type, or cosmetic rules in this phase.
+- Firefox import and activation are manual.
+- Diagnostics are disabled by default and never affect enforcement.
+
+### Outstanding work
+
+- Samsung validation and registration before public use.
+- Firefox extension packaging and store submission.
+- Verified integration paths for Chrome, Edge, Brave, and Vivaldi.
+- UI surfaces for exporting and importing browser rule artifacts.

@@ -1,6 +1,8 @@
 package com.aistudio.netgate.service.policy
 
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockFilterEngine
@@ -88,7 +90,8 @@ object NetworkPolicyEngine {
 
         // 5. Specificity-aware Website Rule Resolution & Filter Mode
         // `domain` is already normalized, so the rule walk does not normalize it again.
-        val websiteAction = policy.resolveNormalizedAction(domain)
+        val websiteRule = policy.resolveNormalizedRule(domain)
+        val websiteAction = websiteRule?.action
         val isWhitelisted = websiteAction == NetworkPolicy.ResolvedRuleAction.ALLOW
 
         if (!isWhitelisted && policy.websiteFilterMode != WebsiteFilterMode.OFF) {
@@ -109,12 +112,25 @@ object NetworkPolicyEngine {
                 } else {
                     PolicyDecision.BlockCategory.WEBSITE_BLOCKLIST
                 }
+                val provenance = if (policy.websiteFilterMode == WebsiteFilterMode.WHITELIST_ONLY) {
+                    AdBlockProvenance(
+                        source = AdRuleSource.CUSTOM_RULE,
+                        ruleIdentifier = "whitelist_lockdown"
+                    )
+                } else {
+                    AdBlockProvenance(
+                        source = AdRuleSource.CUSTOM_RULE,
+                        matchedRuleDomain = websiteRule?.matchedDomain.orEmpty(),
+                        ruleIdentifier = "website_block_rule"
+                    )
+                }
                 return PolicyDecision.Block(
                     reason = reason,
                     isAdBlock = false,
                     category = category,
                     filterListName = "Custom Website Rule",
-                    blockReason = AdBlockReason.CUSTOM_RULE
+                    blockReason = AdBlockReason.CUSTOM_RULE,
+                    provenance = provenance
                 )
             }
         }
@@ -137,12 +153,18 @@ object NetworkPolicyEngine {
             val isYtPath = AdBlockFilterEngine.isYoutubeAdUrlPath(context.pathAndQuery)
             if (isYtDomain || isYtPath) {
                 val reason = if (context.isHotspot) "Hotspot YouTube Ad Block" else "YouTube Ad Blocker"
+                val provenance = AdBlockProvenance(
+                    source = AdRuleSource.YOUTUBE_RULE,
+                    matchedRuleDomain = if (isYtDomain) domain else "",
+                    ruleIdentifier = if (isYtDomain) "youtube_domain" else "youtube_path"
+                )
                 return PolicyDecision.Block(
                     reason = reason,
                     isAdBlock = true,
                     category = PolicyDecision.BlockCategory.YOUTUBE_AD,
                     filterListName = "YouTube Ad Blocker",
-                    blockReason = AdBlockReason.ADS
+                    blockReason = AdBlockReason.ADS,
+                    provenance = provenance
                 )
             }
         }
@@ -177,13 +199,24 @@ object NetworkPolicyEngine {
                 } else {
                     AdBlockReason.ADS
                 }
+                // Domain matches keep the matcher provenance. A path-only match is marked as a
+                // URL/path rule; when both match, the domain rule wins and stays deterministic.
+                val provenance = if (isAdDomain) {
+                    adMatch.provenance
+                } else {
+                    AdBlockProvenance(
+                        source = AdRuleSource.URL_PATH,
+                        ruleIdentifier = "ad_tracker_url_path"
+                    )
+                }
                 return PolicyDecision.Block(
                     reason = reason,
                     isAdBlock = true,
                     category = PolicyDecision.BlockCategory.AD_TRACKER,
                     filterListName = listName,
                     blockReason = resolvedReason,
-                    lookupLatencyMicros = adLookupLatencyMicros
+                    lookupLatencyMicros = adLookupLatencyMicros,
+                    provenance = provenance
                 )
             }
         }

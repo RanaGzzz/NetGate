@@ -1,5 +1,7 @@
 package com.aistudio.netgate.data.model
 
+import com.aistudio.netgate.service.dns.CnameObservation
+
 enum class ActiveNetworkType {
     WIFI,
     MOBILE_DATA,
@@ -1169,7 +1171,8 @@ data class TopDomainStat(
     val domain: String,
     val hits: Long,
     val blockReason: AdBlockReason = AdBlockReason.ADS,
-    val filterListName: String = ""
+    val filterListName: String = "",
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
 data class TopAppStat(
@@ -1211,10 +1214,13 @@ data class DnsQueryLogEntry(
     val fullUrl: String = "",
     val appName: String = "",
     val appPackage: String = "",
+    val appAttribution: com.aistudio.netgate.service.AppAttribution? = null,
     val filterListName: String = "",
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val hitCount: Int = 1,
-    val latencyMicros: Long = 0L
+    val latencyMicros: Long = 0L,
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+    val cnameObservation: CnameObservation = CnameObservation.unavailable("")
 )
 
 data class AdFilterListItem(

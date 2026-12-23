@@ -131,6 +131,29 @@ object DnsPacketFilter {
         return DomainNormalizer.matchesRule(queriedDomain, ruleDomain)
     }
 
+    fun isEncryptedDnsEndpoint(domain: String?): Boolean =
+        EncryptedDnsDetector.isKnownEncryptedDnsHost(domain)
+
+    fun isEncryptedDnsPort(port: Int, host: String? = null): Boolean =
+        EncryptedDnsDetector.isEncryptedDnsPort(port, host)
+
+    fun inspectTlsSniPacket(packet: ByteArray, length: Int): TlsSniInspection =
+        TlsSniInspector.inspectPacket(packet, length)
+
+    fun inspectTlsSniPacket(
+        packet: ByteArray,
+        length: Int,
+        blockedDomains: Set<String>,
+        exceptionDomains: Set<String> = emptySet()
+    ): TlsSniInspection =
+        TlsSniInspector.inspectPacket(packet, length, blockedDomains = blockedDomains, exceptionDomains = exceptionDomains)
+
+    fun extractTlsSniHostname(packet: ByteArray, length: Int): String? =
+        TlsSniInspector.extractSni(packet, length)
+
+    fun detectEncryptedDns(host: String?, port: Int, protocol: String = "TCP"): EncryptedDnsDetection =
+        EncryptedDnsDetector.detect(host, port, protocol)
+
     fun isInternalBypassCanary(domain: String): Boolean {
         val normalized = DomainNormalizer.normalizeHost(domain)
         if (normalized.isEmpty()) return false
@@ -204,6 +227,10 @@ object DnsPacketFilter {
 
     fun extractResolvedIpsFromDnsResponse(dnsPayload: ByteArray): List<String> {
         return DnsPacketParser.extractResolvedIpsFromDnsResponse(dnsPayload)
+    }
+
+    fun extractResolvedIpTtls(dnsPayload: ByteArray): List<Pair<String, Long>> {
+        return DnsPacketParser.extractResolvedIpTtls(dnsPayload)
     }
 
     fun ipBytesToInetAddress(ip: ByteArray): InetAddress? {

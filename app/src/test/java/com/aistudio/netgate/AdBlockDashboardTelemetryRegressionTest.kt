@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.data.local.AdvancedPreferences
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.service.AdBlockAnalyticsHub
@@ -95,7 +96,11 @@ class AdBlockDashboardTelemetryRegressionTest {
             String::class.java,
             String::class.java,
             AdBlockReason::class.java,
-            Long::class.javaPrimitiveType
+            Long::class.javaPrimitiveType,
+            AdBlockProvenance::class.java,
+            com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java,
+            com.aistudio.netgate.service.dns.CnameObservation::class.java,
+            com.aistudio.netgate.service.AppAttribution::class.java
         )
         record.isAccessible = true
         record.invoke(
@@ -108,7 +113,14 @@ class AdBlockDashboardTelemetryRegressionTest {
             "com.example.app",
             "Test",
             AdBlockReason.ADS,
-            0L
+            0L,
+            AdBlockProvenance(
+                source = com.aistudio.netgate.data.model.AdRuleSource.BUILTIN_CORE,
+                matchedRuleDomain = domain
+            ),
+            com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
+            com.aistudio.netgate.service.dns.CnameObservation.unavailable(""),
+            null
         )
     }
 

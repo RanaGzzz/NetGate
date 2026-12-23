@@ -1,5 +1,6 @@
 package com.aistudio.netgate.service.policy
 
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.service.ProxyFilterDecision
 
@@ -34,7 +35,8 @@ sealed interface PolicyDecision {
         val category: BlockCategory = BlockCategory.GENERIC,
         val filterListName: String = "",
         val blockReason: AdBlockReason = AdBlockReason.NONE,
-        val lookupLatencyMicros: Long = 0L
+        val lookupLatencyMicros: Long = 0L,
+        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
     ) : PolicyDecision {
         override val isAllowed: Boolean get() = false
     }
@@ -65,7 +67,8 @@ sealed interface PolicyDecision {
                 isAdBlock = isAdBlock,
                 filterListName = filterListName,
                 blockReason = blockReason,
-                latencyMicros = lookupLatencyMicros
+                latencyMicros = lookupLatencyMicros,
+                provenance = provenance
             )
         }
     }

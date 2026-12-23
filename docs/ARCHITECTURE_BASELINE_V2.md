@@ -214,7 +214,7 @@ Defaults are applied in `preferencesFlow` with safe coercion: ports `1024..65535
 
 ### 5.4 Build-time / non-DB stores
 
-- Ad-list cache files: `filesDir/<ad cache dir>/<listId>` written by `AdBlockFilterEngine.downloadAndCacheFilterList`, parsed into an in-memory `AdBlockMatcherSnapshot` (guarded by a static `cachedMatcherRef`).
+- Ad-list cache files: `filesDir/<ad cache dir>/<listId>.hosts.gz` written by `AdBlockFilterEngine.downloadAndCacheFilterList`. A cache write goes to a temp file and replaces the old cache only after the full write succeeds, so a failed write keeps the previous valid cache. Cache files are parsed into an in-memory `AdBlockMatcherSnapshot` guarded by a static `cachedMatcherRef`; concurrent or failed matcher builds keep the last good snapshot published.
 - `BuildConfig` via the Secrets plugin reading `.env` / `.env.example` (no secrets currently required).
 
 ---

@@ -1,5 +1,6 @@
 package com.aistudio.netgate.service.dns
 
+import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.service.policy.PolicyDecision
@@ -103,7 +104,8 @@ sealed interface DnsOutcome {
         val responsePacket: ByteArray,
         val filterListName: String = "",
         val blockReason: AdBlockReason = AdBlockReason.NONE,
-        val latencyMicros: Long = 0L
+        val latencyMicros: Long = 0L,
+        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
     ) : DnsOutcome
 
     /** QTYPE 65 (SVCB/HTTPS) was answered with NODATA to force QUIC downgrade. */
@@ -127,11 +129,56 @@ sealed interface DnsOutcome {
         val transportLabel: String,
         val isPassthrough: Boolean,
         val antiPoisonTrips: Int = 0,
-        val latencyMicros: Long = 0L
+        val latencyMicros: Long = 0L,
+        val cnameObservation: CnameObservation = CnameObservation.unavailable("")
     ) : DnsOutcome
 
     /** No transport produced an answer; nothing is written back (original behaviour). */
     data object Dropped : DnsOutcome
+}
+
+/** Diagnostic state for one observed DNS CNAME chain. */
+enum class CnameObservationStatus {
+    OBSERVED,
+    NONE,
+    UNAVAILABLE
+}
+
+/** One CNAME relationship observed in a DNS answer section. */
+data class CnameLink(
+    val owner: String,
+    val target: String,
+    val ttlSeconds: Long
+)
+
+/** Diagnostic-only observation of a CNAME chain. It does not imply tracking or enforcement. */
+data class CnameObservation(
+    val queriedHost: String,
+    val status: CnameObservationStatus,
+    val links: List<CnameLink> = emptyList(),
+    val chain: List<String> = emptyList(),
+    val finalTarget: String? = null,
+    val hasCycle: Boolean = false,
+    val truncatedByHopLimit: Boolean = false,
+    val observedAtMs: Long = 0L
+) {
+    companion object {
+        fun unavailable(queriedHost: String = ""): CnameObservation =
+            CnameObservation(
+                queriedHost = queriedHost.trim().trimEnd('.').lowercase(),
+                status = CnameObservationStatus.UNAVAILABLE
+            )
+
+        fun none(queriedHost: String = ""): CnameObservation {
+            val host = queriedHost.trim().trimEnd('.').lowercase()
+            return CnameObservation(
+                queriedHost = host,
+                status = CnameObservationStatus.NONE,
+                chain = listOf(host),
+                finalTarget = host
+            )
+        }
+    }
 }
 
 /** DNS record types relevant to the pipeline. */

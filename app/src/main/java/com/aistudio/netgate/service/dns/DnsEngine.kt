@@ -137,7 +137,8 @@ class DnsEngine(
                 responsePacket = responder.buildBlockedDnsResponsePacket(query),
                 filterListName = decision.filterListName,
                 blockReason = decision.blockReason,
-                latencyMicros = decision.lookupLatencyMicros
+                latencyMicros = decision.lookupLatencyMicros,
+                provenance = decision.provenance
             )
         }
 
@@ -204,12 +205,17 @@ class DnsEngine(
             )
             if (cached != null) {
                 val rebound = cached
+                // Prefer a non-expired alias observation. Parsing the cached payload only
+                // reports its records; it does not refresh the alias cache or extend TTLs.
+                val aliasObservation = CnameAliasCache.get(query.domain)
+                    ?: CnameChainParser.observe(rebound, query.domain)
                 return DnsOutcome.Answered(
                     responsePacket = responder.buildDnsResponsePacket(query, rebound),
                     upstreamPayload = rebound,
                     transportLabel = "DNS cache",
                     isPassthrough = isPassthrough,
-                    latencyMicros = lookupLatencyMicros
+                    latencyMicros = lookupLatencyMicros,
+                    cnameObservation = aliasObservation
                 )
             }
         }
@@ -236,13 +242,16 @@ class DnsEngine(
             )
         }
 
+        val cnameObservation = CnameChainParser.observe(upstreamPayload, query.domain)
+        CnameAliasCache.put(query.domain, cnameObservation)
         return DnsOutcome.Answered(
             responsePacket = responder.buildDnsResponsePacket(query, upstreamPayload),
             upstreamPayload = upstreamPayload,
             transportLabel = upstream.label,
             isPassthrough = isPassthrough,
             antiPoisonTrips = upstream.antiPoisonTrips,
-            latencyMicros = lookupLatencyMicros
+            latencyMicros = lookupLatencyMicros,
+            cnameObservation = cnameObservation
         )
     }
 }
