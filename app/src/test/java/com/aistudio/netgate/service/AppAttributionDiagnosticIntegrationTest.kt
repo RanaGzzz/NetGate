@@ -149,7 +149,6 @@ class AppAttributionDiagnosticIntegrationTest {
         assertEquals(AppAttributionType.SYSTEM, event.appAttribution?.type)
         assertEquals(listOf("android"), event.appAttribution?.packages)
     }
-}
 
     /**
      * The full VPN read loop is not practical to drive in these unit tests. These tests exercise the
@@ -335,3 +334,5 @@ class AppAttributionDiagnosticIntegrationTest {
         assertEquals(emptyList<String>(), event.appAttribution?.packages)
         assertEquals(emptyMap<String, String>(), event.appAttribution?.labels)
     }
+
+}

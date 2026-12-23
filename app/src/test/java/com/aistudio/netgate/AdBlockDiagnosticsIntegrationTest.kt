@@ -57,7 +57,8 @@ class AdBlockDiagnosticsIntegrationTest {
                 Long::class.javaPrimitiveType,
                 AdBlockProvenance::class.java,
                 AdBlockDiagnosticOrigin::class.java,
-                CnameObservation::class.java
+                CnameObservation::class.java,
+                com.aistudio.netgate.service.AppAttribution::class.java
             )
             record.isAccessible = true
             record.invoke(
@@ -73,7 +74,8 @@ class AdBlockDiagnosticsIntegrationTest {
                 5L,
                 provenance,
                 AdBlockDiagnosticOrigin.DNS,
-                CnameObservation.unavailable("")
+                CnameObservation.unavailable(""),
+                null
             )
 
             val diagnostics = AdBlockDiagnosticsHub.snapshot()

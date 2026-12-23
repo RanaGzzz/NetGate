@@ -333,7 +333,9 @@ class AdBlockProvenanceTest {
                 AdBlockReason::class.java,
                 Long::class.javaPrimitiveType,
                 AdBlockProvenance::class.java,
-                com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java
+                com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java,
+                com.aistudio.netgate.service.dns.CnameObservation::class.java,
+                com.aistudio.netgate.service.AppAttribution::class.java
             )
             record.isAccessible = true
             record.invoke(
@@ -348,7 +350,9 @@ class AdBlockProvenanceTest {
                 AdBlockReason.ADS,
                 0L,
                 provenance,
-                com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS
+                com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
+                com.aistudio.netgate.service.dns.CnameObservation.unavailable(""),
+                null
             )
 
             val lockField = NetGateVpnService::class.java.getDeclaredField("dnsLogLock")
