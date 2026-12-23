@@ -122,11 +122,7 @@ class AdBlockMatcherSnapshot(
             return cached.copy(latencyMicros = elapsedNs / 1_000L)
         }
 
-        val computed = if (matchesNormalizedOrParent(normalized, exceptionDomains)) {
-            AdLookupResult(isBlocked = false)
-        } else {
-            findBlockedMatch(normalized)
-        }
+        val computed = findMostSpecificMatch(normalized)
 
         val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
         val resultWithTiming = computed.copy(latencyMicros = elapsedNs / 1_000L)
@@ -144,10 +140,15 @@ class AdBlockMatcherSnapshot(
         AdBlockFilterEngine.reportLookupLatencyMicros((totalLatencyNanos.get() / count) / 1_000L)
     }
 
-    private fun findBlockedMatch(normalized: String): AdLookupResult {
-        if (blockedDomains.isEmpty()) return AdLookupResult(isBlocked = false)
+    /**
+     * Walks suffixes from most specific to least specific. When a domain is both blocked and
+     * excepted at the same specificity, the exception wins.
+     */
+    private fun findMostSpecificMatch(normalized: String): AdLookupResult {
+        if (blockedDomains.isEmpty() && exceptionDomains.isEmpty()) return AdLookupResult(isBlocked = false)
         var candidate = normalized
         while (true) {
+            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false)
             if (candidate in blockedDomains) {
                 val meta = resolveOwnerMeta(candidate)
                 return AdLookupResult(
@@ -186,18 +187,6 @@ class AdBlockMatcherSnapshot(
             "malware" in domain -> AdBlockReason.MALWARE
             else -> AdBlockReason.ADS
         }
-    }
-
-    private fun matchesNormalizedOrParent(normalized: String, targetSet: Set<String>): Boolean {
-        if (targetSet.isEmpty()) return false
-        var candidate = normalized
-        while (true) {
-            if (candidate in targetSet) return true
-            val dotIdx = candidate.indexOf('.')
-            if (dotIdx < 0 || dotIdx == candidate.lastIndex) break
-            candidate = candidate.substring(dotIdx + 1)
-        }
-        return false
     }
 
     private fun cleanQueriedDomain(raw: String): String? {
@@ -264,7 +253,7 @@ object AdBlockFilterEngine {
     @Volatile
     private var lastLatencyPublishAtMs = 0L
 
-    private val buildLock = java.util.concurrent.locks.ReentrantLock()
+    internal val buildLock = java.util.concurrent.locks.ReentrantLock()
     private val IPV4_LITERAL_REGEX = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$")
     private val HOSTNAME_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 
@@ -755,19 +744,25 @@ object AdBlockFilterEngine {
         "0.0.0.0"
     )
 
-    fun parseFilterLine(rawLine: String): ParsedFilterRule? {
+    fun parseFilterLine(rawLine: String): ParsedFilterRule? = parseFilterRules(rawLine).firstOrNull()
+
+    /**
+     * Parses a filter line into every valid rule it contains. Hosts-file lines can list more
+     * than one hostname after the IP address, and each valid hostname becomes its own rule.
+     */
+    fun parseFilterRules(rawLine: String): List<ParsedFilterRule> {
         var line = rawLine.trim()
-        if (line.isEmpty()) return null
-        if (line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) return null
+        if (line.isEmpty()) return emptyList()
+        if (line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) return emptyList()
         // Skip Adblock cosmetic/HTML rules
-        if ("##" in line || "#@#" in line || "#?#" in line || "$$" in line) return null
+        if ("##" in line || "#@#" in line || "#?#" in line || "$$" in line) return emptyList()
 
         // Strip inline comments
         val hashCommentIdx = line.indexOf(" #")
         if (hashCommentIdx >= 0) {
             line = line.substring(0, hashCommentIdx).trim()
         }
-        if (line.isEmpty()) return null
+        if (line.isEmpty()) return emptyList()
 
         var isException = false
         if (line.startsWith("@@")) {
@@ -782,7 +777,7 @@ object AdBlockFilterEngine {
             if (caretIdx >= 0) {
                 val modifier = line.substring(caretIdx + 1)
                 // Skip path-specific rules like ||example.com/ads.js except pure host rules
-                if (modifier.isNotEmpty() && !modifier.startsWith("$")) return null
+                if (modifier.isNotEmpty() && !modifier.startsWith("$")) return emptyList()
                 line = line.substring(0, caretIdx)
             } else {
                 val dollarIdx = line.indexOf('$')
@@ -790,40 +785,46 @@ object AdBlockFilterEngine {
                     line = line.substring(0, dollarIdx)
                 }
             }
-            if ('/' in line || '*' in line) return null
-            val domain = validateNormalizedDomain(line) ?: return null
-            return ParsedFilterRule(domain = domain, isException = isException)
+            if ('/' in line || '*' in line) return emptyList()
+            val domain = validateNormalizedDomain(line) ?: return emptyList()
+            return listOf(ParsedFilterRule(domain = domain, isException = isException))
         }
 
         // Wildcard domains format (e.g. OISD domainswild "*.doubleclick.net")
         if (line.startsWith("*.")) {
-            val domain = validateNormalizedDomain(line.removePrefix("*.")) ?: return null
-            return ParsedFilterRule(domain = domain, isException = isException)
+            val domain = validateNormalizedDomain(line.removePrefix("*.")) ?: return emptyList()
+            return listOf(ParsedFilterRule(domain = domain, isException = isException))
         }
 
         // Full URL feeds (e.g. OpenPhish feed lines "https://bad.site/login")
         if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) {
             val host = runCatching { URL(line).host }.getOrNull().orEmpty()
-            val domain = validateNormalizedDomain(host) ?: return null
-            return ParsedFilterRule(domain = domain, isException = isException)
+            val domain = validateNormalizedDomain(host) ?: return emptyList()
+            return listOf(ParsedFilterRule(domain = domain, isException = isException))
         }
 
         // Standard hosts file format: "0.0.0.0 example.com" or "127.0.0.1 example.com"
         val parts = line.split(Regex("\\s+"))
-        val candidate = when {
-            parts.size >= 2 && (
+        if (parts.size >= 2 && (
                 parts[0] == "0.0.0.0" ||
                     parts[0] == "127.0.0.1" ||
                     parts[0] == "::" ||
                     parts[0] == "::0" ||
                     parts[0] == "::1"
-                ) -> parts[1].removePrefix("*.")
-            parts.size == 1 -> parts[0].removePrefix("*.")
-            else -> return null
+                )
+        ) {
+            val rules = ArrayList<ParsedFilterRule>(parts.size - 1)
+            for (index in 1 until parts.size) {
+                val domain = validateNormalizedDomain(parts[index].removePrefix("*.")) ?: continue
+                rules.add(ParsedFilterRule(domain = domain, isException = isException))
+            }
+            return rules
         }
-
-        val domain = validateNormalizedDomain(candidate) ?: return null
-        return ParsedFilterRule(domain = domain, isException = isException)
+        if (parts.size == 1) {
+            val domain = validateNormalizedDomain(parts[0].removePrefix("*.")) ?: return emptyList()
+            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+        }
+        return emptyList()
     }
 
     private fun validateNormalizedDomain(raw: String): String? {
@@ -879,26 +880,53 @@ object AdBlockFilterEngine {
     ): File {
         val cacheFile = getCacheFile(context, listId)
         val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
-        GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
-            for (ex in exceptionDomains) {
-                writer.write("@@")
-                writer.write(ex)
-                writer.newLine()
+        try {
+            GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
+                for (ex in exceptionDomains) {
+                    writer.write("@@")
+                    writer.write(ex)
+                    writer.newLine()
+                }
+                for (domain in blockedDomains) {
+                    writer.write(domain)
+                    writer.newLine()
+                }
             }
-            for (domain in blockedDomains) {
-                writer.write(domain)
-                writer.newLine()
-            }
+            replaceCacheFile(tempFile, cacheFile)
+        } catch (failure: Throwable) {
+            // Never leave a half-written temp file behind, and keep any previous cache file.
+            runCatching { tempFile.delete() }
+            throw failure
         }
-        if (cacheFile.exists()) {
-            cacheFile.delete()
-        }
-        tempFile.renameTo(cacheFile)
         val legacy = getLegacyCacheFile(context, listId)
         if (legacy.exists()) {
             runCatching { legacy.delete() }
         }
         return cacheFile
+    }
+
+    /**
+     * Replaces [cacheFile] with [tempFile] without deleting the old cache first. On Android,
+     * renameTo replaces an existing file atomically in the same directory. On platforms where
+     * renameTo cannot replace an existing target, the old file is moved aside and restored if the
+     * new file cannot be put in place.
+     */
+    private fun replaceCacheFile(tempFile: File, cacheFile: File) {
+        if (tempFile.renameTo(cacheFile)) return
+        if (!cacheFile.exists()) {
+            throw java.io.IOException("Could not move cache file into place: ${cacheFile.name}")
+        }
+        val backup = File(cacheFile.parentFile, "${cacheFile.name}.bak")
+        if (backup.exists()) runCatching { backup.delete() }
+        if (!cacheFile.renameTo(backup)) {
+            throw java.io.IOException("Could not replace cache file: ${cacheFile.name}")
+        }
+        if (tempFile.renameTo(cacheFile)) {
+            runCatching { backup.delete() }
+            return
+        }
+        backup.renameTo(cacheFile)
+        throw java.io.IOException("Could not replace cache file: ${cacheFile.name}")
     }
 
     fun downloadAndCacheFilterList(context: Context, list: AdFilterListEntity): Result<Int> {
@@ -925,8 +953,7 @@ object AdBlockFilterEngine {
             BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8), 16_384).use { reader ->
                 var line: String? = reader.readLine()
                 while (line != null) {
-                    val parsed = parseFilterLine(line)
-                    if (parsed != null) {
+                    for (parsed in parseFilterRules(line)) {
                         if (parsed.isException) {
                             exceptions.add(parsed.domain)
                         } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
@@ -980,19 +1007,27 @@ object AdBlockFilterEngine {
         val previous = cachedMatcherRef.get()
         if (!buildLock.tryLock()) {
             // Never allow two matcher builds at once: the second copy doubles peak memory, which is
-            // what turned rapid filter syncs / profile switches into crashes.
+            // what turned rapid filter syncs / profile switches into crashes. Readers keep using
+            // the last good snapshot while the other build runs.
             return previous ?: AdBlockMatcherSnapshot.EMPTY
         }
         try {
-            cachedMatcherRef.set(null)
+            // Keep cachedMatcherRef pointing at the last good snapshot until the new one is fully
+            // built and published at the end of buildMatcherSnapshotLocked.
             return buildMatcherSnapshotLocked(context, enabledLists, domainBudget)
         } catch (oom: OutOfMemoryError) {
             // Keep whatever was working instead of taking the whole tunnel down.
-            cachedMatcherRef.set(previous)
             android.util.Log.e(
                 "AdBlockFilterEngine",
                 "Matcher build ran out of memory; keeping the previous ruleset",
                 oom
+            )
+            return previous ?: AdBlockMatcherSnapshot.EMPTY
+        } catch (failure: Exception) {
+            android.util.Log.e(
+                "AdBlockFilterEngine",
+                "Matcher build failed; keeping the previous ruleset",
+                failure
             )
             return previous ?: AdBlockMatcherSnapshot.EMPTY
         } finally {
@@ -1046,9 +1081,9 @@ object AdBlockFilterEngine {
                 else -> null
             } ?: continue
 
-            if (blocked.uniqueSize >= budget) {
+            val listStartedFull = blocked.uniqueSize >= budget
+            if (listStartedFull) {
                 truncatedListCount++
-                continue
             }
 
             val meta = AdRuleMatchMeta(
@@ -1070,13 +1105,15 @@ object AdBlockFilterEngine {
                     for (raw in lines) {
                         val line = raw.trim()
                         if (line.isEmpty()) continue
-                        if (line.startsWith("@@")) {
-                            val ex = line.removePrefix("@@")
-                            if (ex.isNotEmpty()) exceptions.add(ex)
-                        } else {
-                            rawEntriesCount++
-                            if (blocked.uniqueSize >= budget) break
-                            blocked.add(line, metaIndex?.toInt() ?: HashedDomainSet.NO_OWNER)
+                        // Validate and normalize cached rules. Keep reading after the blocked-domain
+                        // budget is full so exception rules still load.
+                        for (parsed in parseFilterRules(line)) {
+                            if (parsed.isException) {
+                                exceptions.add(parsed.domain)
+                            } else if (blocked.uniqueSize < budget) {
+                                rawEntriesCount++
+                                blocked.add(parsed.domain, metaIndex?.toInt() ?: HashedDomainSet.NO_OWNER)
+                            }
                         }
                     }
                 }

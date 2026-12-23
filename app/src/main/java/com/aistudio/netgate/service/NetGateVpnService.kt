@@ -102,6 +102,22 @@ import com.aistudio.netgate.service.backup.RecoveryBlockStore
 import com.aistudio.netgate.service.recovery.RecoveryGovernor
 import com.aistudio.netgate.service.recovery.RecoveryGovernorStore
 
+/**
+ * Signature of the AdBlock matcher inputs. The matcher is OFF whenever AdBlock is off, even if
+ * YouTube AdBlock is on. Turning AdBlock on later therefore always changes the signature and
+ * triggers a rebuild.
+ */
+internal fun computeAdMatcherSignature(
+    isAdBlockerEnabled: Boolean,
+    adFilterLists: List<AdFilterListEntity>
+): String {
+    if (!isAdBlockerEnabled) return "OFF"
+    return "ON|" + adFilterLists
+        .filter { it.isEnabled }
+        .sortedBy { it.id }
+        .joinToString("|") { "${it.id}:${it.lastSyncedAt}:${it.domainCount}" }
+}
+
 data class VpnRuntimeState(
     val isServiceRunning: Boolean = false,
     val isTunnelActive: Boolean = false,
@@ -1359,14 +1375,10 @@ class NetGateVpnService : VpnService() {
                 if (snapshot == lastRulesStateSnapshot) return@collectLatest
 
                 val prefs = snapshot.prefs
-                val desiredAdSig = if (!prefs.isAdBlockerEnabled && !prefs.isYoutubeAdBlockEnabled) {
-                    "OFF"
-                } else {
-                    snapshot.adFilterLists
-                        .filter { it.isEnabled }
-                        .sortedBy { it.id }
-                        .joinToString("|") { "${it.id}:${it.lastSyncedAt}:${it.domainCount}" }
-                }
+                val desiredAdSig = computeAdMatcherSignature(
+                    isAdBlockerEnabled = prefs.isAdBlockerEnabled,
+                    adFilterLists = snapshot.adFilterLists
+                )
 
                 var rebuiltAdMatcher: AdBlockMatcherSnapshot? = null
                 var rebuiltAdCount = 0
