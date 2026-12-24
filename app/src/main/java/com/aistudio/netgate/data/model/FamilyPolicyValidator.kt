@@ -1,5 +1,7 @@
 package com.aistudio.netgate.data.model
 
+import com.aistudio.netgate.service.AdBlockFilterEngine
+import com.aistudio.netgate.service.AdListCategory
 import com.aistudio.netgate.service.policy.DomainNormalizer
 
 /**
@@ -80,6 +82,12 @@ object FamilyPolicyValidator {
         }
         if (invalidListId != null) {
             return failure("Invalid adult-content filter list ID: $invalidListId")
+        }
+        val nonAdultListId = policy.adultContentFiltering.filterListIds.firstOrNull {
+            AdBlockFilterEngine.listCategoryFor(it) != AdListCategory.ADULT
+        }
+        if (nonAdultListId != null) {
+            return failure("Adult-content filter list is not an Adult-category source: $nonAdultListId")
         }
 
         val selectable = FamilyProviderRegistry.selectableProviderIds()

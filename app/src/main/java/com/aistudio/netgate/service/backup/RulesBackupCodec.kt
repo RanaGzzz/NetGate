@@ -5,6 +5,14 @@ import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.AdFilterListItem
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
+import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.AdultContentFilteringConfig
+import com.aistudio.netgate.data.model.FamilyPolicyExceptions
+import com.aistudio.netgate.data.model.FamilyPolicyValidator
+import com.aistudio.netgate.data.model.FamilyProtectionPolicy
+import com.aistudio.netgate.data.model.SafeSearchMode
+import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.WebsiteRuleItem
 import com.aistudio.netgate.service.DnsPacketFilter
@@ -16,7 +24,9 @@ data class AdBlockBackupPayload(
     val rules: List<WebsiteRuleEntity>,
     val enabledFilterIds: Set<String>,
     /** Null means the legacy backup had no customRules section and existing rules must stay. */
-    val customRules: List<AdCustomRuleEntity>? = null
+    val customRules: List<AdCustomRuleEntity>? = null,
+    /** Null means the legacy backup had no familyPolicies section and existing policies must stay. */
+    val familyPolicies: List<FamilyProtectionPolicy>? = null
 )
 
 /**
@@ -119,6 +129,7 @@ object RulesBackupCodec {
         filterLists: List<AdFilterListItem>,
         profile: SmartProtectionProfile,
         customRules: List<AdCustomRuleEntity> = emptyList(),
+        familyPolicies: List<FamilyProtectionPolicy> = emptyList(),
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val root = JSONObject()
@@ -145,6 +156,7 @@ object RulesBackupCodec {
         }
         root.put("enabledFilterIds", enabledIds)
         root.put("customRules", encodeCustomRulesArray(customRules))
+        root.put("familyPolicies", encodeFamilyPoliciesArray(familyPolicies))
         return root.toString(2)
     }
 
@@ -247,6 +259,62 @@ object RulesBackupCodec {
         return asLong
     }
 
+    fun encodeFamilyPoliciesArray(policies: List<FamilyProtectionPolicy>): JSONArray {
+        val array = JSONArray()
+        for (policy in policies) {
+            array.put(
+                JSONObject()
+                    .put("profileId", policy.profileId)
+                    .put("schemaVersion", policy.schemaVersion)
+                    .put("policyVersion", policy.policyVersion)
+                    .put("safeSearchEnabled", policy.safeSearchEnabled)
+                    .put("safeSearchMode", policy.safeSearchMode.name)
+                    .put("youtubeRestrictionMode", policy.youtubeRestrictionMode.name)
+                    .put("adultContentFilteringEnabled", policy.adultContentFiltering.isEnabled)
+                    .put("adultContentFilteringMode", policy.adultContentFiltering.mode.name)
+                    .put("adultContentFilterListIds", FamilyPolicyMapper.encodeSet(policy.adultContentFiltering.filterListIds))
+                    .put("enabledProviderIds", FamilyPolicyMapper.encodeSet(policy.enabledProviderIds))
+                    .put("excludedProviderIds", FamilyPolicyMapper.encodeSet(policy.exceptions.excludedProviderIds))
+                    .put("exceptionDomains", FamilyPolicyMapper.encodeSet(policy.exceptions.allowedDomains))
+            )
+        }
+        return array
+    }
+
+    fun decodeFamilyPoliciesArray(array: JSONArray): List<FamilyProtectionPolicy> {
+        val byProfile = LinkedHashMap<String, FamilyProtectionPolicy>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i)
+                ?: throw IllegalArgumentException("Invalid family policy entry")
+            val profileId = obj.requiredStringField("profileId")
+            require(SmartProtectionProfile.entries.any { it.name == profileId }) {
+                "Unknown family policy profile: $profileId"
+            }
+            val policy = FamilyProtectionPolicy(
+                profileId = profileId,
+                schemaVersion = if (obj.has("schemaVersion")) obj.getInt("schemaVersion") else FamilyProtectionPolicy.CURRENT_SCHEMA_VERSION,
+                policyVersion = if (obj.has("policyVersion")) obj.getInt("policyVersion") else 1,
+                safeSearchEnabled = obj.optBoolean("safeSearchEnabled", false),
+                safeSearchMode = SafeSearchMode.valueOf(obj.optString("safeSearchMode", "OFF")),
+                youtubeRestrictionMode = YouTubeRestrictedMode.valueOf(obj.optString("youtubeRestrictionMode", "OFF")),
+                adultContentFiltering = AdultContentFilteringConfig(
+                    isEnabled = obj.optBoolean("adultContentFilteringEnabled", false),
+                    mode = AdultContentFilterMode.valueOf(obj.optString("adultContentFilteringMode", "OFF")),
+                    filterListIds = FamilyPolicyMapper.decodeSet(obj.optString("adultContentFilterListIds", ""))
+                ),
+                enabledProviderIds = FamilyPolicyMapper.decodeSet(obj.optString("enabledProviderIds", "")),
+                exceptions = FamilyPolicyExceptions(
+                    excludedProviderIds = FamilyPolicyMapper.decodeSet(obj.optString("excludedProviderIds", "")),
+                    allowedDomains = FamilyPolicyMapper.decodeSet(obj.optString("exceptionDomains", ""))
+                )
+            )
+            FamilyPolicyValidator.validate(policy).getOrThrow()
+            require(profileId !in byProfile) { "Duplicate family policy profile: $profileId" }
+            byProfile[profileId] = policy
+        }
+        return byProfile.values.toList()
+    }
+
     fun decodeBackupJson(rawJson: String): Result<AdBlockBackupPayload> = runCatching {
         val root = JSONObject(rawJson.trim())
         val profileName = root.optString("profile", SmartProtectionProfile.BALANCED.name)
@@ -288,11 +356,20 @@ object RulesBackupCodec {
             null
         }
 
+        val familyPolicies = if (root.has("familyPolicies")) {
+            val familyArr = root.optJSONArray("familyPolicies")
+                ?: throw IllegalArgumentException("Invalid familyPolicies section")
+            decodeFamilyPoliciesArray(familyArr)
+        } else {
+            null
+        }
+
         AdBlockBackupPayload(
             profile = profile,
             rules = parsedRules,
             enabledFilterIds = enabledIds,
-            customRules = customRules
+            customRules = customRules,
+            familyPolicies = familyPolicies
         )
     }
 }

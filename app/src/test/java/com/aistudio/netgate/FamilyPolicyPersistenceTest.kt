@@ -64,7 +64,7 @@ class FamilyPolicyPersistenceTest {
                 adultContentFiltering = AdultContentFilteringConfig(
                     isEnabled = true,
                     mode = AdultContentFilterMode.FILTER,
-                    filterListIds = setOf("adult_list")
+                    filterListIds = setOf("netapi_adult_strict")
                 ),
                 enabledProviderIds = setOf(
                     FamilyProviderRegistry.GOOGLE_SEARCH_ID,
@@ -87,7 +87,7 @@ class FamilyPolicyPersistenceTest {
 
         val entity = dao.getPolicy(SmartProtectionProfile.FAMILY_SAFE.name)
         assertEquals(2, entity?.policyVersion)
-        assertEquals("adult_list", entity?.adultContentFilterListIdsCsv)
+        assertEquals("netapi_adult_strict", entity?.adultContentFilterListIdsCsv)
     }
 
     @Test

@@ -4,7 +4,7 @@ This document describes the AdBlock sources, blocking coverage, and limits.
 
 ## Filter-list catalog
 
-`AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS` defines 21 HTTPS filter sources. The balanced default enables 8 of them:
+`AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS` defines 22 HTTPS filter sources. The balanced default enables 8 of them:
 
 | Enabled by default | Source |
 | :--- | :--- |
@@ -17,7 +17,7 @@ This document describes the AdBlock sources, blocking coverage, and limits.
 | `urlhaus_malware` | `https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-hosts-online.txt` |
 | `oem_telemetry` | `https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/android-tracking.txt` |
 
-The other 13 lists are available but disabled by default: `stevenblack`, `peter_lowe`, `phishing_army`, `openphish`, `hagezi_badware`, `hagezi_dyndns`, `notrack_tracker`, `windows_spy_blocker`, `samsung_telemetry`, `xiaomi_telemetry`, `huawei_telemetry`, `firebog_advertising`, and `firebog_tracking`. Their source URLs are defined in `AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS`.
+The other 14 lists are available but disabled by default: `stevenblack`, `peter_lowe`, `phishing_army`, `openphish`, `hagezi_badware`, `hagezi_dyndns`, `notrack_tracker`, `windows_spy_blocker`, `samsung_telemetry`, `xiaomi_telemetry`, `huawei_telemetry`, `firebog_advertising`, `firebog_tracking`, and `netapi_adult_strict`. Their source URLs are defined in `AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS`.
 
 ## Built-in core shield
 
@@ -39,7 +39,7 @@ Examples: `doubleclick.net` is `ADS`, `graph.facebook.com` and `analytics.twitte
 
 ### Filter-list categories
 
-`AdListCategory` is the typed source category: `ADS`, `TRACKER`, `TELEMETRY`, `MALWARE`, `PHISHING`, `MIXED`, and `UNKNOWN`. `AdBlockFilterEngine.LIST_CATEGORY_BY_ID` maps all 21 default lists explicitly. Free-text catalog `category` text is not parsed.
+`AdListCategory` is the typed source category: `ADS`, `TRACKER`, `TELEMETRY`, `MALWARE`, `PHISHING`, `ADULT`, `MIXED`, and `UNKNOWN`. `AdBlockFilterEngine.LIST_CATEGORY_BY_ID` maps all 21 default lists explicitly. Free-text catalog `category` text is not parsed.
 
 | List id | Category | Fallback reason |
 | :--- | :--- | :--- |
@@ -64,6 +64,7 @@ Examples: `doubleclick.net` is `ADS`, `graph.facebook.com` and `analytics.twitte
 | `huawei_telemetry` | `TELEMETRY` | `TELEMETRY` |
 | `firebog_advertising` | `ADS` | `ADS` |
 | `firebog_tracking` | `TRACKER` | `TRACKER` |
+| `netapi_adult_strict` | `ADULT` | `ADS` |
 | unknown list id | `UNKNOWN` | `ADS` |
 
 Broad lists without reliable per-domain tags (`oisd_big`, `adguard_dns`, `hagezi_normal`, `stevenblack`) are `MIXED` and keep the documented `ADS` fallback. NetGate does not invent per-domain specificity for them. `UNKNOWN` also uses the `ADS` fallback. Lists with an explicit narrow purpose retain their previous mapping; `peter_lowe` stays `TRACKER` because its metadata says `Trackers` and the previous mapping listed it as a tracker source.
@@ -688,3 +689,74 @@ States distinguish `POLICY_SELECTED`, `REWRITE_ATTEMPTED`, `REWRITE_CONFIRMED`, 
 - `FamilySafeRewriteResolverTest`: verified mappings, YouTube moderate/strict/off, profile switching, exceptions, excluded/best-effort/unsupported providers, website-allow and essential-passthrough precedence, proxy target-host reuse, and hotspot filter toggle.
 - `DnsEngineTest`: confirmed DNS rewrite metadata and lifecycle diagnostics, strict YouTube alias, DNS failure fallback, exception/allow/block precedence, and regional/best-effort non-rewrite cases.
 - `ExampleRobolectricTest`, `NetworkPolicyEngineTest`, `FamilyPolicyResolverTest`, and `FamilyProviderRegistryTest` remain green with the updated legacy mapping expectations.
+
+## Adult-content domain filtering (Phase 6.5)
+
+Group 6.5 connects the active profile's resolved family adult-content setting to the existing filter-list matcher and deterministic policy pipeline. It does not add hostname heuristics, automatic classification, passive-DNS/CNAME/IP guessing, AI classification, new TLS/SNI or browser behavior, or a new proxy architecture.
+
+### Policy integration
+
+- The active `ResolvedFamilyPolicy.adultContentFiltering` controls enforcement.
+- `OFF` mode disables adult filtering without changing existing AdBlock, website, firewall, or Safe Search behavior.
+- `FILTER` mode requires `isEnabled = true` and at least one validated filter-list ID. The resolved policy already turns the mode off when no list is selected.
+- Profile isolation stays with the existing stable profile ID: the service resolves only the active profile's stored policy or default and passes it in `NetworkPolicy.familyPolicy`.
+- Switching profiles changes `familyPolicy` and therefore adult filtering. Stored rows from another profile are ignored by the resolver.
+- When adult filtering is active, the VPN and hotspot policy wiring builds filter-list matcher evidence even if the global AdBlock preference is off. Existing AdBlock behavior is unchanged when adult filtering is off.
+
+### Filtering behavior
+
+- Adult filtering runs in the existing `NetworkPolicyEngine` pipeline after website rules, firewall, DoH canary, YouTube Ad Blocker, and Ad/Tracker evaluation. Existing decisions keep their established precedence and provenance.
+- A domain blocks only when the existing matcher returns a blocked rule owned by one of the explicitly selected adult filter-list IDs.
+- Core shield, custom rules, URL-path rules, and rules owned by unselected lists do not become adult blocks. The matcher's existing provenance supplies the matching rule domain, list ID, and list title.
+- Only rule evidence already loaded in the existing filter-list matcher is used. There are no broad hostname heuristics, automatic list classification, passive DNS checks, CNAME observations, IP fallback checks, or AI guesses.
+- A domain owned by another loaded list keeps that list's existing ownership and provenance. Existing Ad/Tracker behavior is not changed.
+
+### Exceptions and precedence
+
+- Website `ALLOW` rules continue to skip ad/tracker and adult filtering.
+- Essential-service passthrough continues to return before adult filtering.
+- Validated family-policy exception domains skip adult filtering for the host and its subdomains.
+- Filter-list `@@` exceptions and custom ALLOW rules (including app-specific custom ALLOW) keep precedence through the existing matcher.
+- With AdBlock enabled, custom BLOCK rules continue to produce the existing `CUSTOM_RULE` decision and provenance before adult filtering is considered.
+- Missing mode, missing selected lists, an empty matcher, or missing selected-list evidence fails open. A DNS failure on another path does not create an adult block.
+
+### Enforcement paths
+
+- The existing deterministic `NetworkPolicyEngine` pipeline is shared by DNS and the existing proxy/hotspot paths. Adult filtering adds no proxy-only path.
+- DNS blocks carry `PolicyDecision.BlockCategory.ADULT_CONTENT` and the selected filter list's provenance through `DnsEngine` and the DNS log.
+- Proxy and hotspot requests use the same shared policy decision when their existing path evaluates a hostname and matcher evidence is available. There is no new proxy inspection, TLS interception, or header injection.
+
+### Diagnostics
+
+`AdultContentFilterDiagnosticsHub` keeps a bounded in-memory policy state and event list (200 events, 24-hour age limit).
+
+- Policy state reports active profile ID, mode, enabled state, and sorted selected list IDs.
+- Events distinguish `POLICY_ENABLED`, `MATCHER_AVAILABLE`, `RULE_MATCHED`, and `BLOCK_ENFORCED`, plus `EXCEPTION_ALLOWED`, `MATCHER_UNAVAILABLE`, and `LIST_EVIDENCE_UNAVAILABLE`.
+- Matching events report the normalized source hostname, matched rule domain, list ID/title, and provenance source. Booleans separate matcher availability, rule matching, and actual block enforcement.
+- Events never record full URLs, query strings, search terms, page content, or the request path/query.
+
+### Limitations
+
+- Adult filtering blocks only domains in explicitly selected filter-list IDs. It does not contain a bundled adult list or classify lists automatically. Selecting an unrelated list applies that list's rules as the intended adult selection.
+- Evidence must be loaded in the existing matcher. Disabled, uncached, empty, or unavailable selected lists fail open.
+- The existing matcher stores one winning owner per domain. If another loaded list owns the same domain first, existing Ad/Tracker behavior and that list's provenance stay in effect.
+- Filtering applies only where the existing policy pipeline sees a hostname. IP literals, encrypted/out-of-path DNS, proxy-bypassed traffic, and browser-only paths are not covered.
+- No AI classification or enforcement is used.
+
+### Focused tests
+
+- `AdultContentFilterEvaluatorTest`: OFF/FILTER modes, profile switching and isolation, selected versus unselected lists, family and filter-list exceptions, website allow rules, essential-service passthrough, custom ALLOW/BLOCK precedence, missing matcher/list evidence fail-open behavior, provenance, and privacy-safe diagnostics.
+- `DnsEngineTest`: adult block outcome through the DNS pipeline with `ADULT_CONTENT` category and filter-list provenance.
+- Existing `NetworkPolicyEngineTest`, `AdBlockProvenanceTest`, `AdBlockClassificationTest`, `FamilyPolicyResolverTest`, and `FamilyPolicyValidatorTest` remain green.
+
+## Adult-content secondary index (Phase 6.5 correction)
+
+- Source: NetAPI Adult Strict, catalog ID `netapi_adult_strict`, category `ADULT`.
+- Source URL: `https://netapi.com/api2/netapi-adult-strict-adblock.txt`
+- Adblock format: `||domain^`, one rule per domain, with `! Last modified` metadata.
+- License: CC BY 4.0. Attribution and an active source link are required: `https://netapi.com/list-of-adult-websites/`.
+- The list is disabled by default and is excluded from balanced/default profiles.
+- Domains load into the separate `adultBlockedDomains` index and its own owner metadata. They do not enter the primary `blockedDomains` set merely because the list is downloaded.
+- The primary matcher, ownership, exceptions, and Group 5 provenance stay unchanged.
+- The shared memory/domain budget covers both indexes. A truncated or failed adult load sets `adultTruncatedListCount`, clears `adultLoadComplete`, and makes adult evidence unavailable so filtering fails open.
+- `FamilyPolicyValidator` accepts only catalog IDs whose `AdListCategory` is `ADULT`.

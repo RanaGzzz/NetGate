@@ -2,6 +2,8 @@ package com.aistudio.netgate.service.dns
 
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.FamilyPolicyExceptions
 import com.aistudio.netgate.data.model.FamilyPolicyOverrides
@@ -907,6 +909,50 @@ class DnsEngineTest {
         assertEquals("EasyPrivacy", outcome.provenance.sourceListTitle)
         assertEquals("tracker.example.test", outcome.provenance.matchedRuleDomain)
         assertEquals(AdBlockReason.TRACKER, outcome.blockReason)
+    }
+
+    @Test
+    fun `dns adult filter blocks selected list with adult category and provenance`() {
+        val query = parseQuery("adult.example.test")
+        val snapshot = AdBlockMatcherSnapshot(
+            blockedDomains = emptySet(),
+            exceptionDomains = emptySet(),
+            adultBlockedDomains = setOf("adult.example.test"),
+            adultOwnerListIndex = mapOf("adult.example.test" to 0.toByte()),
+            adultOwnerListMeta = listOf(
+                AdRuleMatchMeta("netapi_adult_strict", "Adult List", AdBlockReason.ADS)
+            ),
+            adultLoadComplete = true
+        )
+        val familyPolicy = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                adultContentFiltering = AdultContentFilteringConfig(
+                    isEnabled = true,
+                    mode = AdultContentFilterMode.FILTER,
+                    filterListIds = setOf("netapi_adult_strict")
+                )
+            )
+        ).getOrThrow()
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = snapshot,
+            isAdBlockerEnabled = false,
+            familyPolicy = familyPolicy
+        )
+        val outcome = DnsEngine().process(
+            query = query,
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = false
+        )
+        assertTrue(outcome is DnsOutcome.Blocked)
+        outcome as DnsOutcome.Blocked
+        assertEquals(PolicyDecision.BlockCategory.ADULT_CONTENT, outcome.category)
+        assertEquals(AdRuleSource.FILTER_LIST, outcome.provenance.source)
+        assertEquals("netapi_adult_strict", outcome.provenance.sourceListId)
+        assertEquals("adult.example.test", outcome.provenance.matchedRuleDomain)
     }
 
 }

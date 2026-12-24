@@ -97,6 +97,7 @@ internal class ProductionRecoveryDependencies(
                     websiteRules = database.websiteRuleDao().getAllRulesOnce(),
                     adFilterLists = database.adFilterListDao().getAllFilterListsOnce(),
                     customRules = database.adCustomRuleDao().getAllRulesOnce(),
+                    familyPolicies = database.familyPolicyDao().getAllPoliciesOnce(),
                     preferences = preferencesProvider(appContext).exportRawSnapshot(),
                     timers = database.appTimerDao().getAllTimersOnce(),
                     vpnProfiles = database.vpnGuardProfileDao().getAllProfilesOnce(),
@@ -134,6 +135,12 @@ internal class ProductionRecoveryDependencies(
                             database.adCustomRuleDao().upsertRules(snapshot.customRules)
                         }
                     }
+                    if (snapshot.includesFamilyPolicies) {
+                        database.familyPolicyDao().clearAllPolicies()
+                        snapshot.familyPolicies.forEach { policy ->
+                            database.familyPolicyDao().upsertPolicy(policy)
+                        }
+                    }
                     if (snapshot.includesExtendedStores) {
                         database.appTimerDao().clearAllTimers()
                         if (snapshot.timers.isNotEmpty()) {
@@ -165,6 +172,12 @@ internal class ProductionRecoveryDependencies(
                     val restoredCustom = database.adCustomRuleDao().getAllRulesOnce()
                     require(restoredCustom.sortedBy { it.id } == snapshot.customRules.sortedBy { it.id }) {
                         "Custom AdBlock rule restore verification failed"
+                    }
+                }
+                if (snapshot.includesFamilyPolicies) {
+                    val restoredFamily = database.familyPolicyDao().getAllPoliciesOnce()
+                    require(restoredFamily.sortedBy { it.profileId } == snapshot.familyPolicies.sortedBy { it.profileId }) {
+                        "Family protection policy restore verification failed"
                     }
                 }
                 if (snapshot.includesExtendedStores) {

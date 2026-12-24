@@ -30,6 +30,7 @@ import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
 import com.aistudio.netgate.data.model.FamilyPolicyExceptions
+import com.aistudio.netgate.data.model.FamilyPolicyOverrides
 import com.aistudio.netgate.data.model.FamilyPolicyResolver
 import com.aistudio.netgate.data.model.FamilyPolicyValidator
 import com.aistudio.netgate.data.model.FamilyProtectionPolicy
@@ -372,10 +373,16 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
+    private val _customAdRuleOperation = MutableStateFlow<CustomAdRuleOperation?>(null)
+    val customAdRuleOperation: StateFlow<CustomAdRuleOperation?> = _customAdRuleOperation.asStateFlow()
+    fun clearCustomAdRuleOperation() { _customAdRuleOperation.value = null }
     private val familyPolicyStateFlow = MutableStateFlow(FamilyProtectionUiState())
     val familyProtectionState: StateFlow<FamilyProtectionUiState> = familyPolicyStateFlow.asStateFlow()
     @Volatile
     private var activeFamilyProfileId: String = SmartProtectionProfile.BALANCED.name
+    private var hasObservedFamilyProfile: Boolean = false
+    private var previousFamilyProfileId: String? = null
+    private var legacyCompatibilityApplied: Boolean = false
     val vpnServiceRunningFlow: StateFlow<Boolean> = NetGateVpnService.runtimeState
         .map { it.isServiceRunning }
         .distinctUntilChanged()
@@ -682,13 +689,45 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private fun observeFamilyProtection() {
         viewModelScope.launch {
             repository.preferencesFlow
-                .map { it.smartProtectionProfile }
-                .distinctUntilChanged()
-                .onEach { profile -> activeFamilyProfileId = profile.name }
-                .flatMapLatest { profile ->
+                .distinctUntilChanged { old, new ->
+                    old.smartProtectionProfile == new.smartProtectionProfile
+                }
+                .onEach { prefs ->
+                    previousFamilyProfileId = if (hasObservedFamilyProfile) activeFamilyProfileId else null
+                    activeFamilyProfileId = prefs.smartProtectionProfile.name
+                    hasObservedFamilyProfile = true
+                }
+                .flatMapLatest { prefs ->
+                    val profile = prefs.smartProtectionProfile
                     familyPolicyRepository.observePolicy(profile.name)
                         .map { stored ->
-                            profile.name to Result.success(stored)
+                            val legacyActive = prefs.isSafeSearchEnabled ||
+                                prefs.youtubeRestrictedMode != YouTubeRestrictedMode.OFF
+                            val applyCompatibility = stored == null && !legacyCompatibilityApplied &&
+                                (previousFamilyProfileId == null || previousFamilyProfileId == profile.name) &&
+                                legacyActive
+                            val overrides = if (applyCompatibility) {
+                                legacyCompatibilityApplied = true
+                                FamilyPolicyOverrides(
+                                    safeSearchMode = if (prefs.isSafeSearchEnabled) SafeSearchMode.STRICT else null,
+                                    youtubeRestrictionMode = if (prefs.youtubeRestrictedMode != YouTubeRestrictedMode.OFF) {
+                                        prefs.youtubeRestrictedMode
+                                    } else {
+                                        null
+                                    }
+                                )
+                            } else {
+                                FamilyPolicyOverrides()
+                            }
+                            val resolved = FamilyPolicyResolver.resolveForProfile(profile.name, stored, overrides)
+                            if (applyCompatibility && resolved.isSuccess) {
+                                familyPolicyRepository.savePolicy(resolved.getOrThrow().effectivePolicy)
+                                    .onSuccess {
+                                        preferences.setSafeSearchEnabled(false)
+                                        preferences.setYoutubeRestrictedMode(YouTubeRestrictedMode.OFF)
+                                    }
+                            }
+                            profile.name to Result.success(stored to resolved)
                         }
                         .catch { error ->
                             if (error is CancellationException) throw error
@@ -698,32 +737,32 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 .collect { (profileId, result) ->
                     if (profileId != activeFamilyProfileId) return@collect
                     val current = familyPolicyStateFlow.value
-                    result.onSuccess { stored ->
-                        FamilyPolicyResolver.resolveForProfile(profileId, stored)
-                            .onSuccess { resolved ->
-                                val keepDraft = current.activeProfileId == profileId
-                                familyPolicyStateFlow.value = current.copy(
-                                    activeProfileId = profileId,
-                                    resolvedPolicy = resolved,
-                                    draftPolicy = if (keepDraft) current.draftPolicy else null,
-                                    isLoading = false,
-                                    isSaving = false,
-                                    errorMessage = null
-                                )
-                            }
-                            .onFailure { error ->
-                                val fallback = FamilyPolicyResolver
-                                    .resolveForProfile(profileId, null)
-                                    .getOrNull()
-                                familyPolicyStateFlow.value = FamilyProtectionUiState(
-                                    activeProfileId = profileId,
-                                    resolvedPolicy = fallback,
-                                    draftPolicy = null,
-                                    isLoading = false,
-                                    isSaving = false,
-                                    errorMessage = error.message ?: "Unable to resolve family policy"
-                                )
-                            }
+                    result.onSuccess { pair ->
+                        val (_, resolvedResult) = pair as Pair<FamilyProtectionPolicy?, Result<ResolvedFamilyPolicy>>
+                        resolvedResult.onSuccess { resolved ->
+                            val keepDraft = current.activeProfileId == profileId
+                            familyPolicyStateFlow.value = current.copy(
+                                activeProfileId = profileId,
+                                resolvedPolicy = resolved,
+                                draftPolicy = if (keepDraft) current.draftPolicy else null,
+                                isLoading = false,
+                                isSaving = false,
+                                errorMessage = null
+                            )
+                        }
+                        resolvedResult.onFailure { error ->
+                            val fallback = FamilyPolicyResolver
+                                .resolveForProfile(profileId, null)
+                                .getOrNull()
+                            familyPolicyStateFlow.value = FamilyProtectionUiState(
+                                activeProfileId = profileId,
+                                resolvedPolicy = fallback,
+                                draftPolicy = null,
+                                isLoading = false,
+                                isSaving = false,
+                                errorMessage = error.message ?: "Unable to resolve family policy"
+                            )
+                        }
                     }.onFailure { error ->
                         val fallback = FamilyPolicyResolver
                             .resolveForProfile(profileId, null)
@@ -2754,10 +2793,16 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.addCustomAdRule(ruleType, domain, appPackage, profileId)
                 .onSuccess { rule ->
-                    _snackbarMessages.tryEmit("Added custom ${rule.ruleType.lowercase()} rule")
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = true,
+                        message = "Added custom ${rule.ruleType.lowercase()} rule"
+                    )
                 }
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(err.message ?: "Enter a valid custom rule")
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = false,
+                        message = err.message ?: "Enter a valid custom rule"
+                    )
                 }
         }
     }
@@ -2765,8 +2810,17 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun updateCustomAdRule(rule: AdCustomRuleEntity) {
         viewModelScope.launch {
             repository.updateCustomAdRule(rule)
+                .onSuccess {
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = true,
+                        message = "Updated custom rule"
+                    )
+                }
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(err.message ?: "Unable to update custom rule")
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = false,
+                        message = err.message ?: "Unable to update custom rule"
+                    )
                 }
         }
     }
@@ -2775,7 +2829,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.setCustomAdRuleEnabled(id, enabled)
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(err.message ?: "Unable to update custom rule")
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = false,
+                        message = err.message ?: "Unable to update custom rule"
+                    )
                 }
         }
     }
@@ -2783,9 +2840,17 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun deleteCustomAdRule(id: String) {
         viewModelScope.launch {
             repository.deleteCustomAdRule(id)
-                .onSuccess { _snackbarMessages.tryEmit("Removed custom rule") }
+                .onSuccess {
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = true,
+                        message = "Removed custom rule"
+                    )
+                }
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(err.message ?: "Unable to remove custom rule")
+                    _customAdRuleOperation.value = CustomAdRuleOperation(
+                        success = false,
+                        message = err.message ?: "Unable to remove custom rule"
+                    )
                 }
         }
     }
@@ -3257,6 +3322,22 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     fun discardFamilyPolicyDraft() {
         val current = familyPolicyStateFlow.value
         familyPolicyStateFlow.value = current.copy(draftPolicy = null, errorMessage = null)
+    }
+
+    private fun migrateLegacyFamilyPolicy(
+        profileId: String,
+        prefs: FirewallPreferencesState
+    ): FamilyProtectionPolicy? {
+        val base = FamilyPolicyValidator.defaultPolicy(profileId).getOrNull() ?: return null
+        return base.copy(
+            safeSearchEnabled = if (prefs.isSafeSearchEnabled) true else base.safeSearchEnabled,
+            safeSearchMode = if (prefs.isSafeSearchEnabled) SafeSearchMode.STRICT else base.safeSearchMode,
+            youtubeRestrictionMode = if (prefs.youtubeRestrictedMode != YouTubeRestrictedMode.OFF) {
+                prefs.youtubeRestrictedMode
+            } else {
+                base.youtubeRestrictionMode
+            }
+        )
     }
 
     fun saveFamilyPolicy() {

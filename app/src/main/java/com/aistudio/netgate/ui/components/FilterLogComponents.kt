@@ -368,6 +368,59 @@ fun FilterLogEntryCard(
                                 )
                             }
 
+                            val decisionLabel = when {
+                                isBlocked -> "Blocked"
+                                entry.status == DnsQueryStatus.SAFE_REWRITE -> "Rewritten"
+                                entry.status == DnsQueryStatus.PASSTHROUGH -> "Passed through"
+                                else -> "Allowed"
+                            }
+                            Text(
+                                text = "Decision: $decisionLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_decision_${entry.id}")
+                            )
+                            Text(
+                                text = "Matched host: ${entry.domain}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Precedence: $sourceLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "App attribution: ${entry.appAttribution?.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Unknown"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_app_attribution_${entry.id}")
+                            )
+                            val evidenceLabel = when {
+                                isBlocked && entry.provenance.source != AdRuleSource.UNKNOWN && (
+                                    entry.provenance.matchedRuleDomain.isNotBlank() ||
+                                        entry.provenance.ruleIdentifier.isNotBlank() ||
+                                        entry.filterListName.isNotBlank()
+                                ) -> "Confirmed enforcement decision"
+                                isBlocked -> "Confirmed block with incomplete provenance"
+                                entry.status == DnsQueryStatus.SAFE_REWRITE || entry.status == DnsQueryStatus.PASSTHROUGH -> "Diagnostic observation"
+                                entry.cnameObservation.status == CnameObservationStatus.OBSERVED -> "Inferred candidate (CNAME)"
+                                else -> "Unknown or unavailable evidence"
+                            }
+                            Text(
+                                text = "Evidence: $evidenceLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_evidence_${entry.id}")
+                            )
+                            if (entry.provenance.source == AdRuleSource.UNKNOWN || entry.filterListName.isBlank() && entry.provenance.sourceListTitle.isBlank()) {
+                                Text(
+                                    text = "Limitation: provenance is unavailable for this entry.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
                             val diagnosticDecision = if (isBlocked) {
                                 AdBlockDiagnosticDecision.BLOCKED
                             } else if (entry.status == DnsQueryStatus.SAFE_REWRITE) {

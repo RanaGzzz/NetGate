@@ -1,6 +1,6 @@
 # NetGate AdBlock Roadmap
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-24
 **Scope:** AdBlock only. Firewall and VPN work remain separate.
 
 ## Authority and status rules
@@ -81,10 +81,12 @@ Acceptance criteria:
 
 ### Phase 4 — Advanced filter list manager
 
-Phase 4.1 status: Implemented and awaiting acceptance.
-Phase 4.2 status: Implemented and awaiting acceptance.
-Phase 4.3 status: Implemented and awaiting acceptance.
-Phase 4.4 status: Implemented and awaiting acceptance.
+Phase 4.1 status: Complete (accepted).
+Phase 4.2 status: Complete (accepted).
+Phase 4.3 status: Complete (accepted).
+Phase 4.4 status: Complete (accepted).
+
+Status: Complete (accepted).
 
 Dependencies: Phase 1 complete.
 
@@ -104,9 +106,14 @@ Acceptance criteria:
 ### Phase 6 — Safe Search and family protection
 
 Phase 6.1 status: Complete. Research and architecture approved.
-Phase 6.2 status: Implemented and awaiting acceptance.
-Phase 6.3 status: Implemented and awaiting acceptance.
-Phase 6.4 status: Implemented and awaiting acceptance.
+Phase 6.2 status: Complete (accepted).
+Phase 6.3 status: Complete (accepted).
+Phase 6.4 status: Complete (accepted).
+Phase 6.5 status: Complete (accepted).
+Phase 6.6 status: Complete (accepted).
+Phase 6.7 status: Complete (accepted).
+
+Status: Complete (accepted).
 
 Dependencies: Phase 5 complete.
 
@@ -115,11 +122,13 @@ Completed groups:
 - Group 6.2: Typed family policy model, versioned provider capability registry, validation, profile-scoped Room persistence, migration 13 to 14, focused tests, and documentation.
 - Group 6.3: Deterministic profile-aware policy resolver, provider capability and exception conflict handling, profile-switch isolation, ViewModel state and save operations, focused tests, and documentation.
 - Group 6.4: Safe Search and YouTube restriction integration on DNS and existing proxy target-host paths, verified provider mappings, exception and precedence handling, rewrite diagnostics, focused tests, and documentation.
+- Group 6.5: Adult-content domain filtering from resolved family policy with selected filter-list IDs, exception and precedence handling, fail-open behavior, provenance diagnostics, focused tests, and documentation.
+- Group 6.5 correction: isolated NetAPI Adult Strict secondary index, catalog ID `netapi_adult_strict`, `ADULT` category, catalog validation, family UI card, shared memory budget accounting, and attribution.
+- Group 6.6: Family Protection UI consolidation, custom AdBlock rules UI, backup and recovery transparency, analytics dashboard, chart interaction, and history transparency (accepted).
+- Group 6.7: Final Phase 6 validation and closure-readiness review (accepted). Deferred physical-device, Samsung Internet, and Firefox real-browser validation remains under Phase 10.
 
 Remaining scope:
-- Adult-content domain filtering integration.
-- Diagnostics, backup, and recovery integration for family policies.
-- Final Phase 6 validation and acceptance review.
+- None. Phase 6 is closed. Deferred physical-device, Samsung Internet, and Firefox real-browser validation remains under Phase 10.
 
 Acceptance criteria:
 - Safe Search and family rules respect existing allow and exception precedence.

@@ -9,11 +9,14 @@ import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.AppTimerEntity
 import com.aistudio.netgate.data.local.FirewallPreferences
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
+import com.aistudio.netgate.data.repository.FamilyPolicyRepository
 import androidx.room.withTransaction
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.VpnGuardProfileEntity
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
+import com.aistudio.netgate.data.model.FamilyProtectionPolicy
 import com.aistudio.netgate.data.model.VpnGuardProviderType
 import com.aistudio.netgate.data.model.VpnGuardRoutingMode
 import com.aistudio.netgate.service.AppTimerScheduler
@@ -65,6 +68,7 @@ object EncryptedBackupManager {
         val timers: Int = 0,
         val filterLists: Int = 0,
         val vpnProfiles: Int = 0,
+        val familyPolicies: Int = 0,
         val settings: Int = 0,
         val advancedSettings: Int = 0
     )
@@ -77,7 +81,8 @@ object EncryptedBackupManager {
         val customRules: List<AdCustomRuleEntity>?,
         val timers: List<AppTimerEntity>?,
         val filterLists: List<AdFilterListEntity>?,
-        val vpnProfiles: List<VpnGuardProfileEntity>?
+        val vpnProfiles: List<VpnGuardProfileEntity>?,
+        val familyPolicies: List<FamilyProtectionPolicy>?
     )
 
     private fun parseBackup(root: JSONObject): ParsedBackup {
@@ -165,6 +170,10 @@ object EncryptedBackupManager {
             }
         }
 
+        val familyPolicies = root.requireArraySection("familyPolicies")?.let { array ->
+            RulesBackupCodec.decodeFamilyPoliciesArray(array)
+        }
+
         val vpnProfiles = root.requireArraySection("vpnProfiles")?.let { array ->
             ArrayList<VpnGuardProfileEntity>(array.length()).apply {
                 for (i in 0 until array.length()) {
@@ -208,7 +217,8 @@ object EncryptedBackupManager {
             customRules = customRules,
             timers = timers,
             filterLists = filterLists,
-            vpnProfiles = vpnProfiles
+            vpnProfiles = vpnProfiles,
+            familyPolicies = familyPolicies
         )
     }
 
@@ -384,6 +394,14 @@ object EncryptedBackupManager {
                     RulesBackupCodec.encodeCustomRulesArray(db.adCustomRuleDao().getAllRulesOnce())
                 )
                 root.put(
+                    "familyPolicies",
+                    RulesBackupCodec.encodeFamilyPoliciesArray(
+                        db.familyPolicyDao().getAllPoliciesOnce().map { entity ->
+                            FamilyPolicyMapper.fromEntity(entity).getOrThrow()
+                        }
+                    )
+                )
+                root.put(
                     "timers",
                     JSONArray().apply {
                         db.appTimerDao().getAllTimersOnce().forEach { timer ->
@@ -480,6 +498,7 @@ object EncryptedBackupManager {
                     timers = parsed.timers?.size ?: 0,
                     filterLists = parsed.filterLists?.size ?: 0,
                     vpnProfiles = parsed.vpnProfiles?.size ?: 0,
+                    familyPolicies = parsed.familyPolicies?.size ?: 0,
                     settings = parsed.settings?.size ?: 0,
                     advancedSettings = parsed.advancedSettings?.size ?: 0
                 )
@@ -517,6 +536,12 @@ object EncryptedBackupManager {
                 db.adCustomRuleDao().clearAllRules()
                 if (rules.isNotEmpty()) {
                     db.adCustomRuleDao().upsertRules(rules)
+                }
+            }
+            parsed.familyPolicies?.let { policies ->
+                db.familyPolicyDao().clearAllPolicies()
+                policies.forEach { policy ->
+                    FamilyPolicyRepository(db.familyPolicyDao()).savePolicy(policy)
                 }
             }
             parsed.timers?.let { timers ->
@@ -601,6 +626,14 @@ object EncryptedBackupManager {
             val actual = db.vpnGuardProfileDao().getAllProfilesOnce().associateBy { it.id }
             require(actual == expected.associateBy { it.id }) {
                 "VPN profile import verification failed"
+            }
+        }
+        parsed.familyPolicies?.let { expected ->
+            val actual = db.familyPolicyDao().getAllPoliciesOnce().map { entity ->
+                FamilyPolicyMapper.fromEntity(entity).getOrThrow()
+            }.associateBy { it.profileId }
+            require(actual == expected.associateBy { it.profileId }) {
+                "Family protection policy import verification failed"
             }
         }
     }

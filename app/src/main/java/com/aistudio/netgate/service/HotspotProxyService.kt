@@ -21,6 +21,7 @@ import com.aistudio.netgate.data.local.FamilyPolicyMapper
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
+import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.FamilyPolicyResolver
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.AppDestination
@@ -143,7 +144,24 @@ class HotspotProxyService : Service() {
                     return@collectLatest
                 }
 
-                val sig = if (!prefs.hotspotApplyNetGateFilters || !prefs.isAdBlockerEnabled) {
+                val activeProfileId = prefs.smartProtectionProfile.name
+                val storedFamilyPolicy = snapshot.familyPolicies
+                    .firstOrNull { it.profileId == activeProfileId }
+                    ?.let { FamilyPolicyMapper.fromEntity(it).getOrNull() }
+                val resolvedFamilyPolicy = FamilyPolicyResolver
+                    .resolveForProfile(activeProfileId, storedFamilyPolicy)
+                    .getOrElse {
+                        FamilyPolicyResolver.resolveForProfile(activeProfileId, null).getOrNull()
+                    }
+                val adultFilterActive = prefs.hotspotApplyNetGateFilters &&
+                    resolvedFamilyPolicy?.adultContentFiltering?.let { config ->
+                        config.isEnabled &&
+                            config.mode == AdultContentFilterMode.FILTER &&
+                            config.filterListIds.isNotEmpty()
+                    } == true
+                val sig = if (!prefs.hotspotApplyNetGateFilters ||
+                    (!prefs.isAdBlockerEnabled && !adultFilterActive)
+                ) {
                     "OFF"
                 } else {
                     computeAdMatcherSignature(
@@ -168,16 +186,6 @@ class HotspotProxyService : Service() {
                         }
                     }
                 }
-
-                val activeProfileId = prefs.smartProtectionProfile.name
-                val storedFamilyPolicy = snapshot.familyPolicies
-                    .firstOrNull { it.profileId == activeProfileId }
-                    ?.let { FamilyPolicyMapper.fromEntity(it).getOrNull() }
-                val resolvedFamilyPolicy = FamilyPolicyResolver
-                    .resolveForProfile(activeProfileId, storedFamilyPolicy)
-                    .getOrElse {
-                        FamilyPolicyResolver.resolveForProfile(activeProfileId, null).getOrNull()
-                    }
 
                 HotspotProxyManager.updateFilterPolicies(
                     prefs = prefs,

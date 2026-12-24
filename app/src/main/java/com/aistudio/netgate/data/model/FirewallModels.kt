@@ -1192,7 +1192,9 @@ data class AdAnalyticsSummary(
     val telemetryBlocked: Long = 0L,
     val customRuleBlocked: Long = 0L,
     val topBlockedDomains: List<TopDomainStat> = emptyList(),
-    val topApps: List<TopAppStat> = emptyList()
+    val topApps: List<TopAppStat> = emptyList(),
+    val requestTimestamps: List<Long> = emptyList(),
+    val blockedTimestamps: List<Long> = emptyList()
 )
 
 enum class DnsQueryStatus(val label: String) {

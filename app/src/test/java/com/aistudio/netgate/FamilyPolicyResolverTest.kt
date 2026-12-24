@@ -81,7 +81,7 @@ class FamilyPolicyResolverTest {
             adultContentFiltering = AdultContentFilteringConfig(
                 isEnabled = false,
                 mode = AdultContentFilterMode.FILTER,
-                filterListIds = setOf("adult_list")
+                filterListIds = setOf("netapi_adult_strict")
             ),
             enabledProviderIds = setOf(
                 FamilyProviderRegistry.GOOGLE_SEARCH_ID,

@@ -46,6 +46,7 @@ sealed interface PolicyDecision {
         WEBSITE_BLOCKLIST,
         WHITELIST_LOCKDOWN,
         AD_TRACKER,
+        ADULT_CONTENT,
         YOUTUBE_AD,
         APP_FIREWALL,
         DOH_BYPASS_CANARY,

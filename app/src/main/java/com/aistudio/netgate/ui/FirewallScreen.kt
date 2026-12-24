@@ -222,6 +222,8 @@ fun FirewallScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val customAdRules by viewModel.customAdRulesFlow.collectAsStateWithLifecycle()
+    val customAdRuleOperation by viewModel.customAdRuleOperation.collectAsStateWithLifecycle()
     val vpnGuardRuntimeState by VpnGuardManager.runtimeState.collectAsStateWithLifecycle()
     val advancedPreferences by viewModel.advancedPreferences.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
@@ -1071,7 +1073,22 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                         onExportWebsiteRules = viewModel::exportWebsiteRulesText,
                                         onExportBackupJson = viewModel::exportAdBlockBackupJson,
                                         onRestoreBackupJson = viewModel::restoreAdBlockBackupJson,
-                                        onNotifyCopied = viewModel::notifyFilterLogAction
+                                        onNotifyCopied = viewModel::notifyFilterLogAction,
+                                        familyProtectionState = uiState.familyProtectionState,
+                                        onSetFamilySafeSearchMode = viewModel::setFamilySafeSearchMode,
+                                        onSetFamilyYoutubeRestrictionMode = viewModel::setFamilyYoutubeRestrictionMode,
+                                        onSetFamilyAdultContentFiltering = viewModel::setFamilyAdultContentFiltering,
+                                        onSetFamilyEnabledProviders = viewModel::setFamilyEnabledProviders,
+                                        onSetFamilyPolicyExceptions = viewModel::setFamilyPolicyExceptions,
+                                        onDiscardFamilyPolicyDraft = viewModel::discardFamilyPolicyDraft,
+                                        onSaveFamilyPolicy = viewModel::saveFamilyPolicy,
+                                        customAdRules = customAdRules,
+                                        customAdRuleOperation = customAdRuleOperation,
+                                        onAddCustomAdRule = viewModel::addCustomAdRule,
+                                        onUpdateCustomAdRule = viewModel::updateCustomAdRule,
+                                        onToggleCustomAdRule = viewModel::toggleCustomAdRuleEnabled,
+                                        onDeleteCustomAdRule = viewModel::deleteCustomAdRule,
+                                        onClearCustomAdRuleOperation = viewModel::clearCustomAdRuleOperation
                                     )
                                 }
 

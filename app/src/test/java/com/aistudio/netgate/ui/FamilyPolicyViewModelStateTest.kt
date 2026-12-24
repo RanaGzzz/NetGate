@@ -53,6 +53,8 @@ class FamilyPolicyViewModelStateTest {
         runBlocking { AdvancedPreferences(app).setAutoCheckUpdates(false) }
         runBlocking {
             FirewallPreferences(app).setSmartProtectionProfile(SmartProtectionProfile.BALANCED)
+            FirewallPreferences(app).setSafeSearchEnabled(false)
+            FirewallPreferences(app).setYoutubeRestrictedMode(YouTubeRestrictedMode.OFF)
         }
         db = NetGateDatabase.getInstance(app)
         runBlocking { db.familyPolicyDao().clearAllPolicies() }
@@ -137,7 +139,7 @@ class FamilyPolicyViewModelStateTest {
             AdultContentFilteringConfig(
                 isEnabled = false,
                 mode = AdultContentFilterMode.FILTER,
-                filterListIds = setOf("adult_list")
+                filterListIds = setOf("netapi_adult_strict")
             )
         )
         vm.setFamilyEnabledProviders(

@@ -1,6 +1,8 @@
 package com.aistudio.netgate.service.backup
 
 import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.FamilyPolicyEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.AppTimerEntity
@@ -33,7 +35,8 @@ data class SettingsRecoverySnapshot(
     val timers: List<AppTimerEntity> = emptyList(),
     val vpnProfiles: List<VpnGuardProfileEntity> = emptyList(),
     val advancedPreferences: Map<String, String>? = null,
-    val customRules: List<AdCustomRuleEntity> = emptyList()
+    val customRules: List<AdCustomRuleEntity> = emptyList(),
+    val familyPolicies: List<FamilyPolicyEntity> = emptyList()
 ) {
     /**
      * True when this snapshot describes every store a backup import can change.
@@ -45,6 +48,10 @@ data class SettingsRecoverySnapshot(
     /** Schema 3 snapshots include custom AdBlock rules; older snapshots leave them untouched. */
     val includesCustomRules: Boolean
         get() = schemaVersion >= 3
+
+    /** Schema 4 snapshots include Family Protection policies; older snapshots leave them untouched. */
+    val includesFamilyPolicies: Boolean
+        get() = schemaVersion >= 4
 }
 
 /**
@@ -56,7 +63,7 @@ data class SettingsRecoverySnapshot(
 object SettingsRecoverySnapshotCodec {
 
     const val FORMAT = "netgate_settings_recovery"
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 4
     const val MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024
 
     fun encode(snapshot: SettingsRecoverySnapshot): String {
@@ -112,6 +119,7 @@ object SettingsRecoverySnapshotCodec {
         root.put("websiteRules", websiteArr)
 
         root.put("customRules", RulesBackupCodec.encodeCustomRulesArray(snapshot.customRules))
+        root.put("familyPolicies", encodeFamilyPolicies(snapshot.familyPolicies))
 
         val seenFilterIds = HashSet<String>()
         val listArr = JSONArray()
@@ -334,6 +342,11 @@ object SettingsRecoverySnapshotCodec {
         } else {
             emptyList()
         }
+        val familyPolicies = if (version >= 4) {
+            decodeFamilyPolicies(root)
+        } else {
+            emptyList()
+        }
 
         SettingsRecoverySnapshot(
             schemaVersion = version,
@@ -345,8 +358,70 @@ object SettingsRecoverySnapshotCodec {
             timers = timers,
             vpnProfiles = vpnProfiles,
             advancedPreferences = advancedPreferences,
-            customRules = customRules
+            customRules = customRules,
+            familyPolicies = familyPolicies
         )
+    }
+
+    private fun encodeFamilyPolicies(policies: List<FamilyPolicyEntity>): JSONArray {
+        val arr = JSONArray()
+        val seen = HashSet<String>()
+        for (policy in policies) {
+            require(policy.profileId.isNotBlank()) { "Family policy profile id is blank" }
+            require(policy.profileId !in seen) { "Duplicate family policy: ${policy.profileId}" }
+            seen += policy.profileId
+            arr.put(
+                JSONObject()
+                    .put("profileId", policy.profileId)
+                    .put("schemaVersion", policy.schemaVersion)
+                    .put("policyVersion", policy.policyVersion)
+                    .put("safeSearchEnabled", policy.safeSearchEnabled)
+                    .put("safeSearchMode", policy.safeSearchMode)
+                    .put("youtubeRestrictionMode", policy.youtubeRestrictionMode)
+                    .put("adultContentFilteringEnabled", policy.adultContentFilteringEnabled)
+                    .put("adultContentFilteringMode", policy.adultContentFilteringMode)
+                    .put("adultContentFilterListIdsCsv", policy.adultContentFilterListIdsCsv)
+                    .put("enabledProviderIdsCsv", policy.enabledProviderIdsCsv)
+                    .put("excludedProviderIdsCsv", policy.excludedProviderIdsCsv)
+                    .put("exceptionDomainsCsv", policy.exceptionDomainsCsv)
+                    .put("createdAt", policy.createdAt)
+                    .put("updatedAt", policy.updatedAt)
+            )
+        }
+        return arr
+    }
+
+    private fun decodeFamilyPolicies(root: JSONObject): List<FamilyPolicyEntity> {
+        val arr = root.getJSONArray("familyPolicies")
+        val seen = HashSet<String>()
+        val policies = ArrayList<FamilyPolicyEntity>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val profileId = obj.getString("profileId").trim()
+            require(profileId.isNotBlank()) { "Family policy profile id is blank" }
+            require(profileId !in seen) { "Duplicate family policy: $profileId" }
+            seen += profileId
+            val entity = FamilyPolicyEntity(
+                profileId = profileId,
+                schemaVersion = obj.getInt("schemaVersion"),
+                policyVersion = obj.getInt("policyVersion"),
+                safeSearchEnabled = obj.getBoolean("safeSearchEnabled"),
+                safeSearchMode = obj.getString("safeSearchMode"),
+                youtubeRestrictionMode = obj.getString("youtubeRestrictionMode"),
+                adultContentFilteringEnabled = obj.getBoolean("adultContentFilteringEnabled"),
+                adultContentFilteringMode = obj.getString("adultContentFilteringMode"),
+                adultContentFilterListIdsCsv = obj.getString("adultContentFilterListIdsCsv"),
+                enabledProviderIdsCsv = obj.getString("enabledProviderIdsCsv"),
+                excludedProviderIdsCsv = obj.getString("excludedProviderIdsCsv"),
+                exceptionDomainsCsv = obj.getString("exceptionDomainsCsv"),
+                createdAt = obj.getLong("createdAt"),
+                updatedAt = obj.getLong("updatedAt")
+            )
+            FamilyPolicyMapper.fromEntity(entity).getOrThrow()
+            require(entity.createdAt >= 0L && entity.updatedAt >= 0L)
+            policies += entity
+        }
+        return policies
     }
 
     private fun decodeTimers(root: JSONObject): List<AppTimerEntity> {

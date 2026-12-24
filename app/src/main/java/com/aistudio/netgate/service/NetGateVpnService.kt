@@ -31,6 +31,7 @@ import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.model.ActiveNetworkType
+import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
 import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
@@ -1406,23 +1407,27 @@ class NetGateVpnService : VpnService() {
                 if (snapshot == lastRulesStateSnapshot) return@collectLatest
 
                 val prefs = snapshot.prefs
-                val desiredAdSig = computeAdMatcherSignature(
-                    isAdBlockerEnabled = prefs.isAdBlockerEnabled,
-                    adFilterLists = snapshot.adFilterLists,
-                    smartProtectionProfile = prefs.smartProtectionProfile,
-                    customRules = snapshot.customRules
-                )
-
                 val resolvedFamilyPolicy = resolveFamilyPolicyForActiveProfile(
                     prefs.smartProtectionProfile,
                     snapshot.familyPolicies
+                )
+                val adultFilterActive = resolvedFamilyPolicy?.adultContentFiltering?.let { config ->
+                    config.isEnabled &&
+                        config.mode == AdultContentFilterMode.FILTER &&
+                        config.filterListIds.isNotEmpty()
+                } == true
+                val desiredAdSig = computeAdMatcherSignature(
+                    isAdBlockerEnabled = prefs.isAdBlockerEnabled || adultFilterActive,
+                    adFilterLists = snapshot.adFilterLists,
+                    smartProtectionProfile = prefs.smartProtectionProfile,
+                    customRules = snapshot.customRules
                 )
 
                 var rebuiltAdMatcher: AdBlockMatcherSnapshot? = null
                 var rebuiltAdCount = 0
                 val adMatcherChanged = desiredAdSig != lastAdMatcherSignature
                 if (adMatcherChanged) {
-                    if (!prefs.isAdBlockerEnabled) {
+                    if (!prefs.isAdBlockerEnabled && !adultFilterActive) {
                         rebuiltAdMatcher = AdBlockMatcherSnapshot.EMPTY
                         rebuiltAdCount = 0
                     } else {
@@ -1494,7 +1499,9 @@ class NetGateVpnService : VpnService() {
                         snapshot.adFilterLists.joinToString(",") { "${it.id}:${it.isEnabled}:${it.lastSyncedAt}" },
                         resolvedFamilyPolicy?.let {
                             "${it.profileId}:${it.safeSearchMode}:${it.youtubeRestrictionMode}:" +
-                                "${it.activeProviderIds.sorted()}:${it.allowedExceptionDomains.sorted()}"
+                                "${it.activeProviderIds.sorted()}:${it.allowedExceptionDomains.sorted()}:" +
+                                "${it.adultContentFiltering.mode}:${it.adultContentFiltering.isEnabled}:" +
+                                "${it.adultContentFiltering.filterListIds.sorted()}"
                         } ?: "none"
                     ).joinToString("|")
                     if (lastDnsCacheSignature != null && lastDnsCacheSignature != dnsCacheSignature) {
@@ -3166,7 +3173,8 @@ appAttribution = ownerAttribution,
                         // Internal bypass canary dropped silently
                     }
                     PolicyDecision.BlockCategory.YOUTUBE_AD,
-                    PolicyDecision.BlockCategory.AD_TRACKER -> {
+                    PolicyDecision.BlockCategory.AD_TRACKER,
+                    PolicyDecision.BlockCategory.ADULT_CONTENT -> {
                         blockedDnsCount.incrementAndGet()
                         blockedAdsCount.incrementAndGet()
                         scheduleFlushLifetimeAds()

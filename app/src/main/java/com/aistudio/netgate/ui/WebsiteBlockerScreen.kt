@@ -2,6 +2,7 @@ package com.aistudio.netgate.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
@@ -13,6 +14,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdFilterListItem
+import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
@@ -89,7 +92,8 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 
 enum class AdBlockerTab(val label: String) {
     DASHBOARD("Dashboard"),
-    ADVANCED("Advanced")
+    ADVANCED("Advanced"),
+    ANALYTICS("Analytics")
 }
 
 @Suppress("UNUSED_PARAMETER")
@@ -110,6 +114,22 @@ fun WebsiteBlockerContent(
     onToggleAdBlocker: (Boolean) -> Unit,
     onToggleAdFilterList: (String, Boolean) -> Unit,
     onSyncAdFilterLists: () -> Unit,
+    familyProtectionState: FamilyProtectionUiState = FamilyProtectionUiState(),
+    customAdRules: List<com.aistudio.netgate.data.local.AdCustomRuleEntity> = emptyList(),
+    customAdRuleOperation: CustomAdRuleOperation? = null,
+    onAddCustomAdRule: (String, String?, String?) -> Unit = { _, _, _ -> },
+    onUpdateCustomAdRule: (com.aistudio.netgate.data.local.AdCustomRuleEntity) -> Unit = {},
+    onToggleCustomAdRule: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteCustomAdRule: (String) -> Unit = {},
+    onClearCustomAdRuleOperation: () -> Unit = {},
+    onSetFamilySafeSearchMode: (com.aistudio.netgate.data.model.SafeSearchMode) -> Unit = {},
+    onSetFamilyYoutubeRestrictionMode: (YouTubeRestrictedMode) -> Unit = {},
+    onSetFamilyAdultContentFiltering: (AdultContentFilteringConfig) -> Unit = {},
+    onSetFamilyEnabledProviders: (Set<String>) -> Unit = {},
+    onSetFamilyPolicyExceptions: (com.aistudio.netgate.data.model.FamilyPolicyExceptions) -> Unit = {},
+    onDiscardFamilyPolicyDraft: () -> Unit = {},
+    onSaveFamilyPolicy: () -> Unit = {},
+    onToggleYoutubeAdBlock: (Boolean) -> Unit = {},
     onToggleEssentialPassthrough: (Boolean) -> Unit,
     onToggleUseDohUpstream: (Boolean) -> Unit,
     onToggleHttpsProxy: (Boolean) -> Unit,
@@ -117,7 +137,6 @@ fun WebsiteBlockerContent(
     onToggleProxyStripTracking: (Boolean) -> Unit,
     onToggleSafeSearch: (Boolean) -> Unit,
     onSelectYoutubeMode: (YouTubeRestrictedMode) -> Unit,
-    onToggleYoutubeAdBlock: (Boolean) -> Unit,
     onSelectSniPreset: (SniProxyPreset) -> Unit,
     onSaveCustomSniProxy: (host: String, port: Int) -> Unit,
     onSelectDpiMode: (DpiBypassMode) -> Unit,
@@ -148,6 +167,7 @@ fun WebsiteBlockerContent(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = selectedTab != AdBlockerTab.DASHBOARD) {
         selectedTab = AdBlockerTab.DASHBOARD
@@ -230,14 +250,9 @@ fun WebsiteBlockerContent(
                                             showUpstreamAndPassthroughInHero = false
                                         )
                                     }
-                                    item(key = "safesearch_youtube_card") {
-                                        SafeSearchAndYoutubeCard(
-                                            state = state,
-                                            isFirewallActive = isFirewallActive,
-                                            onToggleSafeSearch = onToggleSafeSearch,
-                                            onSelectYoutubeMode = onSelectYoutubeMode,
-                                            onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
-                                            onRequestEnableFirewall = onRequestEnableFirewall
+                                    item(key = "family_protection_summary_card") {
+                                        FamilyProtectionSummaryCard(
+                                            familyState = familyProtectionState
                                         )
                                     }
                                     item(key = "ad_upstream_passthrough_card") {
@@ -247,6 +262,42 @@ fun WebsiteBlockerContent(
                                             isEssentialPassthroughEnabled = state.isEssentialPassthroughEnabled,
                                             onToggleUseDohUpstream = onToggleUseDohUpstream,
                                             onToggleEssentialPassthrough = onToggleEssentialPassthrough
+                                        )
+                                    }
+                                    item(key = "dashboard_filter_lists_toggle") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { filterListsExpanded = !filterListsExpanded },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Filter Lists",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Icon(
+                                                imageVector = ImageVector.vectorResource(
+                                                    id = if (filterListsExpanded) IconsaxR.drawable.twotone_arrow_up else IconsaxR.drawable.twotone_arrow_down
+                                                ),
+                                                contentDescription = if (filterListsExpanded) "Collapse filter lists" else "Expand filter lists",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (filterListsExpanded) {
+                                        item(key = "dashboard_ad_lists_header") {
+                                            AdListsHeaderRow(
+                                                enabledCount = state.adFilterLists.count { it.isEnabled },
+                                                onSyncAll = onSyncAdFilterLists
+                                            )
+                                        }
+                                        adFilterSectionItems(
+                                            adFilterLists = state.adFilterLists,
+                                            onToggleAdFilterList = onToggleAdFilterList,
+                                            onOpenAddCustomFilterDialog = { isAddFilterDialogOpen = true },
+                                            onDeleteCustomAdFilterList = onDeleteCustomAdFilterList
                                         )
                                     }
                                 }
@@ -261,13 +312,6 @@ fun WebsiteBlockerContent(
                                         SmartProtectionProfileCard(
                                             currentProfile = state.smartProtectionProfile,
                                             onSelectProfile = onSelectSmartProtectionProfile
-                                        )
-                                    }
-                                    item(key = "ad_analytics_dashboard_card") {
-                                        AdAnalyticsDashboardCard(
-                                            analytics = state.analytics,
-                                            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
-                                            loadIcon = loadIcon
                                         )
                                     }
                                 }
@@ -300,14 +344,9 @@ fun WebsiteBlockerContent(
                                             showUpstreamAndPassthroughInHero = false
                                         )
                                     }
-                                    item(key = "safesearch_youtube_card") {
-                                        SafeSearchAndYoutubeCard(
-                                            state = state,
-                                            isFirewallActive = isFirewallActive,
-                                            onToggleSafeSearch = onToggleSafeSearch,
-                                            onSelectYoutubeMode = onSelectYoutubeMode,
-                                            onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
-                                            onRequestEnableFirewall = onRequestEnableFirewall
+                                    item(key = "family_protection_summary_card") {
+                                        FamilyProtectionSummaryCard(
+                                            familyState = familyProtectionState
                                         )
                                     }
                                     item(key = "ad_upstream_passthrough_card") {
@@ -325,11 +364,40 @@ fun WebsiteBlockerContent(
                                             onSelectProfile = onSelectSmartProtectionProfile
                                         )
                                     }
-                                    item(key = "ad_analytics_dashboard_card") {
-                                        AdAnalyticsDashboardCard(
-                                            analytics = state.analytics,
-                                            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
-                                            loadIcon = loadIcon
+                                    item(key = "dashboard_filter_lists_toggle") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { filterListsExpanded = !filterListsExpanded },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Filter Lists",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Icon(
+                                                imageVector = ImageVector.vectorResource(
+                                                    id = if (filterListsExpanded) IconsaxR.drawable.twotone_arrow_up else IconsaxR.drawable.twotone_arrow_down
+                                                ),
+                                                contentDescription = if (filterListsExpanded) "Collapse filter lists" else "Expand filter lists",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (filterListsExpanded) {
+                                        item(key = "dashboard_ad_lists_header") {
+                                            AdListsHeaderRow(
+                                                enabledCount = state.adFilterLists.count { it.isEnabled },
+                                                onSyncAll = onSyncAdFilterLists
+                                            )
+                                        }
+                                        adFilterSectionItems(
+                                            adFilterLists = state.adFilterLists,
+                                            onToggleAdFilterList = onToggleAdFilterList,
+                                            onOpenAddCustomFilterDialog = { isAddFilterDialogOpen = true },
+                                            onDeleteCustomAdFilterList = onDeleteCustomAdFilterList
                                         )
                                     }
                                 }
@@ -353,18 +421,76 @@ fun WebsiteBlockerContent(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                item(key = "ad_lists_header") {
-                                    AdListsHeaderRow(
-                                        enabledCount = state.adFilterLists.count { it.isEnabled },
-                                        onSyncAll = onSyncAdFilterLists
+                                item(key = "family_protection_card") {
+                                    FamilyProtectionCard(
+                                        familyState = familyProtectionState,
+                                        adultLists = state.adFilterLists.filter { it.category == "Adult" },
+                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                        onSetSafeSearchMode = onSetFamilySafeSearchMode,
+                                        onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
+                                        onSetAdultConfig = onSetFamilyAdultContentFiltering,
+                                        onToggleProvider = { id, enabled ->
+                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                            val ids = current?.enabledProviderIds ?: emptySet()
+                                            onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
+                                        },
+                                        onToggleExcludedProvider = { id, excluded ->
+                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                            val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
+                                            onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
+                                        },
+                                        onSetExceptionDomains = { domains ->
+                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                            onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
+                                        },
+                                        onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+                                        onSyncAdFilterLists = onSyncAdFilterLists,
+                                        onSave = onSaveFamilyPolicy,
+                                        onDiscard = onDiscardFamilyPolicyDraft
                                     )
                                 }
-                                adFilterSectionItems(
-                                    adFilterLists = state.adFilterLists,
-                                    onToggleAdFilterList = onToggleAdFilterList,
-                                    onOpenAddCustomFilterDialog = { isAddFilterDialogOpen = true },
-                                    onDeleteCustomAdFilterList = onDeleteCustomAdFilterList
-                                )
+                                item(key = "custom_ad_rules_card") {
+                                    CustomAdRulesCard(
+                                        rules = customAdRules,
+                                        activeProfileId = familyProtectionState.activeProfileId,
+                                        operation = customAdRuleOperation,
+                                        onAdd = { ruleType, domain, appPackage ->
+                                            onAddCustomAdRule(ruleType, domain, appPackage)
+                                        },
+                                        onUpdate = onUpdateCustomAdRule,
+                                        onToggle = onToggleCustomAdRule,
+                                        onDelete = onDeleteCustomAdRule,
+                                        onClearOperation = onClearCustomAdRuleOperation
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    AdBlockerTab.ANALYTICS -> {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 760.dp)
+                                    .align(Alignment.TopCenter)
+                                    .testTag("ad_blocker_analytics_list"),
+                                contentPadding = PaddingValues(
+                                    start = sidePadding,
+                                    end = sidePadding,
+                                    top = 8.dp,
+                                    bottom = listBottomPadding
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                item(key = "ad_analytics_dashboard_card") {
+                                    AdAnalyticsDashboardCard(
+                                        analytics = state.analytics,
+                                        isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
+                                        loadIcon = loadIcon
+                                    )
+                                }
                             }
                         }
                     }
@@ -395,6 +521,7 @@ private fun AdBlockerTopPillTabs(
         val (activeIcon, inactiveIcon) = when (tab) {
             AdBlockerTab.DASHBOARD -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
             AdBlockerTab.ADVANCED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting)
+            AdBlockerTab.ANALYTICS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart)
         }
         GlassTabItem(
             label = tab.label,

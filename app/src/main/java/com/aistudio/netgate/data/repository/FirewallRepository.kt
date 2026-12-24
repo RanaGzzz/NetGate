@@ -22,6 +22,8 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.aistudio.netgate.data.local.AdCustomRuleDao
 import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
+import com.aistudio.netgate.data.repository.FamilyPolicyRepository
 import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.data.local.AdFilterListDao
 import com.aistudio.netgate.data.local.AdFilterListEntity
@@ -303,7 +305,10 @@ class FirewallRepository(
             websiteRules = websiteRuleDao.getAllRulesOnce(),
             adFilterLists = adFilterListDao.getAllFilterListsOnce(),
             preferences = preferences.exportSettingsSnapshot(),
-            customRules = adCustomRuleDao.getAllRulesOnce()
+            customRules = adCustomRuleDao.getAllRulesOnce(),
+            familyPolicies = resolvedDatabase.familyPolicyDao().getAllPoliciesOnce().map { entity ->
+                FamilyPolicyMapper.fromEntity(entity).getOrThrow()
+            }
         )
     }
 
@@ -333,6 +338,12 @@ class FirewallRepository(
                                 adCustomRuleDao.clearAllRules()
                                 if (customRules.isNotEmpty()) {
                                     adCustomRuleDao.upsertRules(customRules)
+                                }
+                            }
+                            payload.familyPolicies?.let { policies ->
+                                resolvedDatabase.familyPolicyDao().clearAllPolicies()
+                                policies.forEach { policy ->
+                                    FamilyPolicyRepository(resolvedDatabase.familyPolicyDao()).savePolicy(policy)
                                 }
                             }
                         }
@@ -373,6 +384,12 @@ class FirewallRepository(
             val actualCustomRules = adCustomRuleDao.getAllRulesOnce().associateBy { it.id }
             require(actualCustomRules == expectedCustomRules.associateBy { it.id }) {
                 "Custom AdBlock rule import verification failed"
+            }
+        }
+        payload.familyPolicies?.let { expectedPolicies ->
+            val actualPolicies = resolvedDatabase.familyPolicyDao().getAllPoliciesOnce().associateBy { it.profileId }
+            require(actualPolicies == expectedPolicies.associateBy { it.profileId }) {
+                "Family protection policy import verification failed"
             }
         }
         val expectedPreferences = payload.preferences.filterKeys {
@@ -823,7 +840,10 @@ class FirewallRepository(
             rules = rules,
             filterLists = lists,
             profile = profile,
-            customRules = adCustomRuleDao.getAllRulesOnce()
+            customRules = adCustomRuleDao.getAllRulesOnce(),
+            familyPolicies = resolvedDatabase.familyPolicyDao().getAllPoliciesOnce().map { entity ->
+                FamilyPolicyMapper.fromEntity(entity).getOrThrow()
+            }
         )
     }
 
@@ -856,6 +876,12 @@ class FirewallRepository(
                     adCustomRuleDao.clearAllRules()
                     if (customRules.isNotEmpty()) {
                         adCustomRuleDao.upsertRules(customRules)
+                    }
+                }
+                payload.familyPolicies?.let { policies ->
+                    resolvedDatabase.familyPolicyDao().clearAllPolicies()
+                    policies.forEach { policy ->
+                        FamilyPolicyRepository(resolvedDatabase.familyPolicyDao()).savePolicy(policy)
                     }
                 }
             }

@@ -57,7 +57,7 @@ class FamilyPolicyValidatorTest {
             base.copy(adultContentFiltering = AdultContentFilteringConfig(
                 isEnabled = true,
                 mode = AdultContentFilterMode.OFF,
-                filterListIds = setOf("adult_list")
+                filterListIds = setOf("netapi_adult_strict")
             ))
         ).isFailure)
         assertTrue(FamilyPolicyValidator.validate(
@@ -101,7 +101,7 @@ class FamilyPolicyValidatorTest {
             adultContentFiltering = AdultContentFilteringConfig(
                 isEnabled = true,
                 mode = AdultContentFilterMode.FILTER,
-                filterListIds = setOf("family_list", "adult_list")
+                filterListIds = setOf("netapi_adult_strict")
             ),
             enabledProviderIds = setOf(
                 FamilyProviderRegistry.BING_ID,
@@ -114,7 +114,7 @@ class FamilyPolicyValidatorTest {
             )
         )
         val validated = FamilyPolicyValidator.validate(policy).getOrThrow()
-        assertEquals(listOf("adult_list", "family_list"),
+        assertEquals(listOf("netapi_adult_strict"),
             validated.adultContentFiltering.filterListIds.toList())
         assertEquals(listOf("bing", "brave_search", "google_search"),
             validated.enabledProviderIds.toList())
@@ -136,7 +136,7 @@ class FamilyPolicyValidatorTest {
                 adultContentFiltering = AdultContentFilteringConfig(
                     isEnabled = true,
                     mode = AdultContentFilterMode.FILTER,
-                    filterListIds = setOf("z_list", "a_list")
+                    filterListIds = setOf("netapi_adult_strict")
                 ),
                 enabledProviderIds = setOf(
                     FamilyProviderRegistry.YOUTUBE_ID,
@@ -152,7 +152,7 @@ class FamilyPolicyValidatorTest {
         val entity = FamilyPolicyMapper.toEntity(policy, createdAt = 100L, updatedAt = 200L)
         val restored = FamilyPolicyMapper.fromEntity(entity).getOrThrow()
         assertEquals(policy, restored)
-        assertEquals("a_list,z_list", entity.adultContentFilterListIdsCsv)
+        assertEquals("netapi_adult_strict", entity.adultContentFilterListIdsCsv)
         assertEquals("google_search,youtube", entity.enabledProviderIdsCsv)
         assertEquals("bing", entity.excludedProviderIdsCsv)
         assertEquals("safe.example.com", entity.exceptionDomainsCsv)

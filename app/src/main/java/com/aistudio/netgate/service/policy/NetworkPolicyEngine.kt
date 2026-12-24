@@ -3,6 +3,7 @@ package com.aistudio.netgate.service.policy
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockFilterEngine
@@ -30,13 +31,15 @@ object NetworkPolicyEngine {
      * 6. Essential OS & service passthrough (FCM, Payment Gateways, Captive Portals)
      * 7. YouTube Ad Blocker (domain + URL path)
      * 8. Ad & Tracker Blocker (hosts/adblock list domains + tracking URL paths)
-     * 9. Default Allow (with context-specific reason)
+     * 9. Family Adult-Content Filter (only selected filter lists; existing rules keep precedence)
+     * 10. Default Allow (with context-specific reason)
      */
     fun evaluate(
         rawDomain: String,
         context: PolicyContext,
         policy: NetworkPolicy
     ): PolicyDecision {
+        AdultContentFilterDiagnosticsHub.updatePolicy(policy.familyPolicy)
         val domain = DomainNormalizer.normalizeHost(rawDomain)
         if (domain.isEmpty()) {
             return PolicyDecision.Allow(reason = "Empty Host")
@@ -221,7 +224,16 @@ object NetworkPolicyEngine {
             }
         }
 
-        // 10. Default Allow
+        // 10. Family Adult-Content Filter
+        // Runs after existing website, firewall, YouTube, and Ad/Tracker rules so Group 5
+        // precedence and provenance stay unchanged. It only adds a block on an allowed path.
+        if (!isWhitelisted) {
+            val adultResult = AdultContentFilterEvaluator.evaluate(domain, context, policy)
+            recordAdultFilterDiagnostics(adultResult, context)
+            adultResult.blockDecision?.let { return it }
+        }
+
+        // 11. Default Allow
         val defaultReason = if (context.isHotspot) {
             "Hotspot Proxy Allowed"
         } else {
@@ -234,6 +246,92 @@ object NetworkPolicyEngine {
             isPassthrough = false,
             lookupLatencyMicros = adLookupLatencyMicros
         )
+    }
+
+    private fun recordAdultFilterDiagnostics(
+        result: AdultContentFilterResult,
+        context: PolicyContext
+    ) {
+        if (result.outcome == AdultFilterOutcome.DISABLED) return
+        val path = context.protocol
+        fun record(
+            state: AdultFilterDiagnosticState,
+            reason: String,
+            matcherAvailable: Boolean,
+            ruleMatched: Boolean = false,
+            blockEnforced: Boolean = false,
+            includeMatch: Boolean = false
+        ) {
+            AdultContentFilterDiagnosticsHub.record(
+                profileId = result.profileId,
+                mode = AdultContentFilterMode.FILTER,
+                selectedListIds = result.selectedListIds,
+                sourceHostname = result.sourceHostname,
+                state = state,
+                reason = reason,
+                path = path,
+                matchedRuleDomain = if (includeMatch) result.matchedRuleDomain else "",
+                sourceListId = if (includeMatch) result.sourceListId else "",
+                sourceListTitle = if (includeMatch) result.sourceListTitle else "",
+                provenanceSource = if (includeMatch) result.provenance.source else null,
+                matcherAvailable = matcherAvailable,
+                ruleMatched = ruleMatched,
+                blockEnforced = blockEnforced
+            )
+        }
+        when (result.outcome) {
+            AdultFilterOutcome.DISABLED -> Unit
+            AdultFilterOutcome.EXCEPTION_ALLOWED -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.EXCEPTION_ALLOWED, result.reason, matcherAvailable = false)
+            }
+            AdultFilterOutcome.MATCHER_UNAVAILABLE -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.MATCHER_UNAVAILABLE, result.reason, matcherAvailable = false)
+            }
+            AdultFilterOutcome.LIST_EVIDENCE_UNAVAILABLE -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.MATCHER_AVAILABLE, "Filter-list matcher is available", matcherAvailable = true)
+                record(AdultFilterDiagnosticState.LIST_EVIDENCE_UNAVAILABLE, result.reason, matcherAvailable = true)
+            }
+            AdultFilterOutcome.BLOCK -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.MATCHER_AVAILABLE, "Filter-list matcher is available", matcherAvailable = true)
+                record(
+                    AdultFilterDiagnosticState.RULE_MATCHED,
+                    result.reason,
+                    matcherAvailable = true,
+                    ruleMatched = true,
+                    includeMatch = true
+                )
+                record(
+                    AdultFilterDiagnosticState.BLOCK_ENFORCED,
+                    "Adult-content block returned by policy pipeline",
+                    matcherAvailable = true,
+                    ruleMatched = true,
+                    blockEnforced = true,
+                    includeMatch = true
+                )
+            }
+            AdultFilterOutcome.NO_RULE_MATCH,
+            AdultFilterOutcome.RULE_NOT_SELECTED -> Unit
+        }
     }
 
     /**

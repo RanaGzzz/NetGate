@@ -17,6 +17,9 @@ interface FamilyPolicyDao {
     @Query("SELECT * FROM family_protection_policies WHERE profileId = :profileId LIMIT 1")
     suspend fun getPolicy(profileId: String): FamilyPolicyEntity?
 
+    @Query("SELECT * FROM family_protection_policies")
+    suspend fun getAllPoliciesOnce(): List<FamilyPolicyEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPolicy(policy: FamilyPolicyEntity)
 
