@@ -153,6 +153,46 @@ Acceptance criteria:
 - No full URLs, query strings, headers, bodies, cookies, or browsing history are persisted.
 - Focused tests, compile, and lint pass.
 
+### Phase 7.5 — Unified Diagnostic Dashboard & Cross-Source Overview
+
+Status: Pending (scope approved).
+
+Dependencies: Phase 7.4 complete.
+
+Placement: Existing AdBlock Analytics tab. No fourth tab, new top-level destination, or duplicate analytics destination.
+
+Objective:
+- Provide a consolidated, read-only overview of diagnostic activity across existing AdBlock evidence sources.
+
+Scope:
+- Diagnostic collection and source availability overview.
+- Evidence category summary using `DiagnosticEvidenceClassifier`.
+- Source status for AdBlock, family rewrite, adult content, streaming, browser, and CNAME.
+- Recent bounded diagnostic activity.
+- Cross-source correlation using existing Phase 7.4 models and engine.
+- Clear distinction between confirmed enforcement, observed behavior, inferred candidates, unknown or unavailable, and unsupported evidence.
+- Privacy-conscious empty and unavailable states.
+
+Architecture boundaries:
+- Reuse existing diagnostic hubs and retention policies.
+- Do not create duplicate event collection, storage, caches, or correlation logic.
+- Do not persist diagnostic history.
+- Do not fabricate telemetry or enforcement counts.
+- Do not change filtering, policy decisions, DNS, proxy, SNI, browser, or network behavior.
+- Keep existing Analytics charts and metrics intact.
+- Keep filter-log details and the correlation sheet as the detailed investigation surfaces.
+
+Acceptance criteria:
+- All summaries use actual existing diagnostic data.
+- Evidence categories come from the shared classifier.
+- Correlation reuses Phase 7.4.
+- Disabled, unavailable, unsupported, and empty sources remain distinct.
+- No inferred enforcement counts or fabricated events.
+- Data remains bounded, expiring, and in-memory.
+- Existing enforcement and network behavior is unchanged.
+- UI is accessible and consistent with the existing compact AdBlock design.
+- Focused tests, compile, and lint pass.
+
 ### Phase 8 — Advanced protection
 
 Dependencies: Phase 7 complete.

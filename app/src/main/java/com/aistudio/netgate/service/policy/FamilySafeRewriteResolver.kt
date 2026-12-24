@@ -50,6 +50,9 @@ object FamilyRewriteDiagnosticsHub {
     const val MAX_EVENTS = 200
     const val MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
+    @Volatile
+    var enabled: Boolean = true
+
     private val idCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private val lock = Any()
     private val events = ArrayDeque<FamilyRewriteDiagnosticEvent>(MAX_EVENTS)
@@ -64,6 +67,14 @@ object FamilyRewriteDiagnosticsHub {
         reason: String,
         path: String = "DNS"
     ): FamilyRewriteDiagnosticEvent {
+        if (!enabled) {
+            return FamilyRewriteDiagnosticEvent(
+                state = state,
+                reason = reason,
+                sourceHostname = sourceHostname,
+                path = path
+            )
+        }
         val event = FamilyRewriteDiagnosticEvent(
             id = idCounter.incrementAndGet(),
             providerId = providerId,

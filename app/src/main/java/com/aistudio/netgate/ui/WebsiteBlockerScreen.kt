@@ -71,6 +71,7 @@ import com.aistudio.netgate.data.model.TempAllowDuration
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.ui.components.AdAnalyticsDashboardCard
+import com.aistudio.netgate.ui.components.AdBlockDiagnosticOverviewCard
 import com.aistudio.netgate.ui.components.AdBlockerHeroCard
 import com.aistudio.netgate.ui.components.AdFilterListRow
 import com.aistudio.netgate.ui.components.AdUpstreamAndPassthroughCard
@@ -490,6 +491,9 @@ fun WebsiteBlockerContent(
                                         isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
                                         loadIcon = loadIcon
                                     )
+                                }
+                                item(key = "ad_block_diagnostic_overview_card") {
+                                    AdBlockDiagnosticOverviewCard()
                                 }
                             }
                         }

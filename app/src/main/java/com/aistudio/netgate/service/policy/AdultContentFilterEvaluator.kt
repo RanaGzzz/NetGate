@@ -59,6 +59,9 @@ object AdultContentFilterDiagnosticsHub {
     const val MAX_EVENTS = 200
     const val MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
+    @Volatile
+    var enabled: Boolean = true
+
     private val idCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private val lock = Any()
     private val events = ArrayDeque<AdultContentFilterDiagnosticEvent>(MAX_EVENTS)
@@ -97,6 +100,13 @@ object AdultContentFilterDiagnosticsHub {
         ruleMatched: Boolean = false,
         blockEnforced: Boolean = false
     ): AdultContentFilterDiagnosticEvent {
+        if (!enabled) {
+            return AdultContentFilterDiagnosticEvent(
+                state = state,
+                reason = reason,
+                sourceHostname = sourceHostname
+            )
+        }
         val event = AdultContentFilterDiagnosticEvent(
             id = idCounter.incrementAndGet(),
             profileId = profileId,

@@ -11,6 +11,9 @@ object AdBlockDiagnosticsHub {
     const val MAX_EVENTS = 200
     const val MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
+    @Volatile
+    var enabled: Boolean = true
+
     private val idCounter = AtomicLong(0L)
     private val lock = Any()
     private val events = ArrayDeque<AdBlockDiagnosticEvent>(MAX_EVENTS)
@@ -18,6 +21,7 @@ object AdBlockDiagnosticsHub {
     val eventsFlow: StateFlow<List<AdBlockDiagnosticEvent>> = _eventsFlow.asStateFlow()
 
     fun recordEvent(event: AdBlockDiagnosticEvent): AdBlockDiagnosticEvent {
+        if (!enabled) return event
         val normalized = if (event.id > 0L) event else event.copy(id = idCounter.incrementAndGet())
         val now = System.currentTimeMillis()
         synchronized(lock) {

@@ -66,6 +66,8 @@ class AdBlockDiagnosticUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("filter_log_provenance_source_42").assertIsDisplayed()
         composeRule.onNodeWithTag("filter_log_provenance_completeness_42").assertIsDisplayed()
+        composeRule.onNodeWithTag("filter_log_evidence_category_42").assertIsDisplayed()
+        composeRule.onNodeWithTag("filter_log_explanation_42").assertIsDisplayed()
         composeRule.onNodeWithText("Source: Downloaded filter list").assertIsDisplayed()
     }
 
