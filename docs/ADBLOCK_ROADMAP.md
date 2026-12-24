@@ -105,15 +105,16 @@ Acceptance criteria:
 
 Phase 6.1 status: Complete. Research and architecture approved.
 Phase 6.2 status: Implemented and awaiting acceptance.
+Phase 6.3 status: Implemented and awaiting acceptance.
 
 Dependencies: Phase 5 complete.
 
 Completed groups:
 - Group 6.1: Rootless family protection architecture, provider capability matrix, risks, and acceptance criteria.
 - Group 6.2: Typed family policy model, versioned provider capability registry, validation, profile-scoped Room persistence, migration 13 to 14, focused tests, and documentation.
+- Group 6.3: Deterministic profile-aware policy resolver, provider capability and exception conflict handling, profile-switch isolation, ViewModel state and save operations, focused tests, and documentation.
 
 Remaining scope:
-- Profile-aware policy resolution and user controls.
 - Safe Search and YouTube restriction integration.
 - Adult-content domain filtering integration.
 - Diagnostics, backup, and recovery integration for family policies.

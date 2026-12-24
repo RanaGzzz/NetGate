@@ -580,3 +580,56 @@ Registry validation checks unique IDs, positive version numbers, metadata presen
 - Existing Safe Search, YouTube, essential-service, website-allow, and AdBlock precedence are unchanged.
 - No AI decision path is added.
 - No backup or UI changes are included.
+
+
+## Family policy resolution and user controls (Phase 6.3)
+
+Group 6.3 adds a deterministic resolver and ViewModel state for family protection policies. It does not change DNS, proxy, matcher, precedence, provenance, UI, SNI/TLS, or browser behavior.
+
+### Resolver behavior
+
+`FamilyPolicyResolver.resolveForProfile(profileId, storedPolicy, overrides)` resolves one policy for one stable profile ID.
+
+- A stored row is used only when its `profileId` matches the active profile ID. A mismatched row is ignored and the profile default is used.
+- A missing row uses the established `FamilyPolicyValidator` profile default.
+- A stored row that fails validation uses the profile default.
+- Explicit `FamilyPolicyOverrides` can set Safe Search mode, YouTube restriction mode, adult-content filtering, enabled providers, and exceptions.
+- The result is an immutable `ResolvedFamilyPolicy` with `effectivePolicy`, resolved modes, active rewrite targets, best-effort provider IDs, excluded providers, normalized exception domains, and ordered `FamilyPolicyDecision` reasons.
+
+Resolution order is fixed: stored policy, defaults, overrides, provider and exception conflict cleanup, registry capability checks, and target derivation.
+
+### Provider and conflict handling
+
+- Only `SUPPORTED` and `BEST_EFFORT` providers with a validated mapping can become active rewrite targets.
+- `BEST_EFFORT` providers are listed in `bestEffortProviderIds` and each target carries `isBestEffort = true`.
+- Detection-only, unsupported, unknown, unmapped, and excluded providers are dropped with explicit decision reasons.
+- When a provider is both enabled and excluded, the exclusion wins.
+- Exception domains normalize through `DomainNormalizer.normalize`; invalid domains are dropped with a decision reason.
+- Adult-content filtering stays off when no filter list is selected.
+- Safe Search or YouTube restriction resolves to `OFF` when no active provider mapping exists.
+- Best-effort providers stay explicitly identified and are never shown as guaranteed coverage.
+
+### Profile switching isolation
+
+- The ViewModel observes the active `SmartProtectionProfile` and resolves only that profile ID.
+- Profile changes cancel the previous observation and ignore results tagged with a stale profile ID.
+- Draft policy state is discarded when the active profile changes.
+- Missing rows resolve to that profile's established defaults.
+- A repository read failure on switch falls back to the new profile's defaults and reports an error. Stale data from the previous profile is not shown.
+
+### ViewModel state and operations
+
+- `FirewallViewModel` exposes `familyProtectionState` and includes it in `FirewallUiState`.
+- State contains the active profile ID, resolved policy, draft policy, loading/saving flags, and error message.
+- Draft operations: `setFamilySafeSearchMode`, `setFamilyYoutubeRestrictionMode`, `setFamilyAdultContentFiltering`, `setFamilyEnabledProviders`, `setFamilyPolicyExceptions`, and `discardFamilyPolicyDraft`.
+- `saveFamilyPolicy()` saves the draft; `saveFamilyPolicy(policy)` saves an explicit policy for the active profile only.
+- A failed save keeps the existing resolved and draft state and reports the error.
+- A policy for another profile is rejected without changing state.
+- No UI is added or redesigned in this group.
+
+### Boundaries
+
+- No family policy is enforced in this group.
+- Existing Safe Search, YouTube, essential-service, website-allow, and AdBlock precedence are unchanged.
+- Existing profile defaults, migration 13 to 14 data, and stored policies are unchanged.
+- No AI decision path is added.

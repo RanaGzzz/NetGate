@@ -26,7 +26,15 @@ import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdCustomRuleType
+import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 import com.aistudio.netgate.data.model.AdvancedPreferencesState
+import com.aistudio.netgate.data.model.FamilyPolicyExceptions
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
+import com.aistudio.netgate.data.model.FamilyPolicyValidator
+import com.aistudio.netgate.data.model.FamilyProtectionPolicy
+import com.aistudio.netgate.data.model.ResolvedFamilyPolicy
+import com.aistudio.netgate.data.model.SafeSearchMode
 import com.aistudio.netgate.data.model.BackupUiState
 import com.aistudio.netgate.data.model.HotspotFilterProfile
 import com.aistudio.netgate.data.model.SplitTunnelPreset
@@ -103,6 +111,7 @@ import com.aistudio.netgate.data.network.selectFastestSuccessfulResolver
 import com.aistudio.netgate.data.network.SpeedTestPhase
 import com.aistudio.netgate.data.network.SpeedTestRunner
 import com.aistudio.netgate.data.network.SpeedTestState
+import com.aistudio.netgate.data.repository.FamilyPolicyRepository
 import com.aistudio.netgate.data.repository.FirewallRepository
 import com.aistudio.netgate.security.SecurityEventLog
 import com.aistudio.netgate.security.SettingsImportValidator
@@ -163,6 +172,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -257,6 +269,15 @@ data class WebsiteBlockerUiState(
     val skippedFilterListCount: Int = 0
 )
 
+data class FamilyProtectionUiState(
+    val activeProfileId: String = SmartProtectionProfile.BALANCED.name,
+    val resolvedPolicy: ResolvedFamilyPolicy? = null,
+    val draftPolicy: FamilyProtectionPolicy? = null,
+    val isLoading: Boolean = true,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null
+)
+
 data class FirewallUiState(
     val currentDestination: AppDestination = AppDestination.FIREWALL,
     val isLoading: Boolean = true,
@@ -281,6 +302,7 @@ data class FirewallUiState(
     val speedTestState: SpeedTestState = SpeedTestState(),
     val dataUsageState: DataUsageUiState = DataUsageUiState(),
     val websiteBlockerState: WebsiteBlockerUiState = WebsiteBlockerUiState(),
+    val familyProtectionState: FamilyProtectionUiState = FamilyProtectionUiState(),
     val liveTelemetry: LiveNetworkTelemetry = LiveNetworkTelemetry(),
     val hotspotProxyState: HotspotProxyRuntimeState = HotspotProxyRuntimeState(),
     val wifiIdleStatus: WifiIdleStatus = WifiIdleStatus(),
@@ -325,6 +347,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     private val database = NetGateDatabase.getInstance(application)
     private val preferences = FirewallPreferences(application)
+    internal var familyPolicyRepository = FamilyPolicyRepository(database.familyPolicyDao())
     private val repository = FirewallRepository(
         context = application,
         ruleDao = database.appNetworkRuleDao(),
@@ -349,6 +372,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
+    private val familyPolicyStateFlow = MutableStateFlow(FamilyProtectionUiState())
+    val familyProtectionState: StateFlow<FamilyProtectionUiState> = familyPolicyStateFlow.asStateFlow()
+    @Volatile
+    private var activeFamilyProfileId: String = SmartProtectionProfile.BALANCED.name
     val vpnServiceRunningFlow: StateFlow<Boolean> = NetGateVpnService.runtimeState
         .map { it.isServiceRunning }
         .distinctUntilChanged()
@@ -586,6 +613,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             }
         }
         observeActiveTimerTicker()
+        observeFamilyProtection()
         observeTemporaryWebsiteRuleExpiry()
         initHotspotAndWifiObservers()
         viewModelScope.launch {
@@ -647,6 +675,69 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     _snackbarMessages.tryEmit("Temporary domain allow expired ($removed rule${if (removed == 1) "" else "s"})")
                 }
             }
+        }
+    }
+
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun observeFamilyProtection() {
+        viewModelScope.launch {
+            repository.preferencesFlow
+                .map { it.smartProtectionProfile }
+                .distinctUntilChanged()
+                .onEach { profile -> activeFamilyProfileId = profile.name }
+                .flatMapLatest { profile ->
+                    familyPolicyRepository.observePolicy(profile.name)
+                        .map { stored ->
+                            profile.name to Result.success(stored)
+                        }
+                        .catch { error ->
+                            if (error is CancellationException) throw error
+                            emit(profile.name to Result.failure(error))
+                        }
+                }
+                .collect { (profileId, result) ->
+                    if (profileId != activeFamilyProfileId) return@collect
+                    val current = familyPolicyStateFlow.value
+                    result.onSuccess { stored ->
+                        FamilyPolicyResolver.resolveForProfile(profileId, stored)
+                            .onSuccess { resolved ->
+                                val keepDraft = current.activeProfileId == profileId
+                                familyPolicyStateFlow.value = current.copy(
+                                    activeProfileId = profileId,
+                                    resolvedPolicy = resolved,
+                                    draftPolicy = if (keepDraft) current.draftPolicy else null,
+                                    isLoading = false,
+                                    isSaving = false,
+                                    errorMessage = null
+                                )
+                            }
+                            .onFailure { error ->
+                                val fallback = FamilyPolicyResolver
+                                    .resolveForProfile(profileId, null)
+                                    .getOrNull()
+                                familyPolicyStateFlow.value = FamilyProtectionUiState(
+                                    activeProfileId = profileId,
+                                    resolvedPolicy = fallback,
+                                    draftPolicy = null,
+                                    isLoading = false,
+                                    isSaving = false,
+                                    errorMessage = error.message ?: "Unable to resolve family policy"
+                                )
+                            }
+                    }.onFailure { error ->
+                        val fallback = FamilyPolicyResolver
+                            .resolveForProfile(profileId, null)
+                            .getOrNull()
+                        familyPolicyStateFlow.value = FamilyProtectionUiState(
+                            activeProfileId = profileId,
+                            resolvedPolicy = fallback,
+                            draftPolicy = null,
+                            isLoading = false,
+                            isSaving = false,
+                            errorMessage = error.message ?: "Unable to load family policy"
+                        )
+                    }
+                }
         }
     }
 
@@ -1226,9 +1317,19 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             currentDestinationFlow,
             usageStateFlow,
             websiteAndAdRepoFlow,
-            combine(hotspotAndIdleFlow, vpnGuardUiFlow) { hi, vg -> hi to vg }
-        ) { dest, usage, webAndAd, (hi, vpnGuard) ->
-            TailSnapshot(dest, usage, webAndAd, hi.first, hi.second, vpnGuard)
+            combine(familyPolicyStateFlow, hotspotAndIdleFlow, vpnGuardUiFlow) { family, hi, vg ->
+                Triple(family, hi, vg)
+            }
+        ) { dest, usage, webAndAd, (familyPolicy, hi, vpnGuard) ->
+            TailSnapshot(
+                destination = dest,
+                dataUsage = usage,
+                webAndAd = webAndAd,
+                hotspotProxyState = hi.first,
+                wifiIdleStatus = hi.second,
+                vpnGuardState = vpnGuard,
+                familyProtectionState = familyPolicy
+            )
         }
     ) { base, interaction, connDetails, sheets, tail ->
         val destination = tail.destination
@@ -1338,6 +1439,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             speedTestState = sheets.speedTestState,
             dataUsageState = dataUsage,
             websiteBlockerState = websiteState,
+            familyProtectionState = tail.familyProtectionState,
             hotspotProxyState = hotspotState,
             wifiIdleStatus = idleStatus,
             vpnGuardState = vpnGuardState,
@@ -3101,6 +3203,126 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun updateFamilyPolicyDraft(
+        transform: (FamilyProtectionPolicy) -> FamilyProtectionPolicy
+    ) {
+        val profileId = activeFamilyProfileId
+        val current = familyPolicyStateFlow.value
+        val draft = current.draftPolicy
+        val resolved = current.resolvedPolicy
+        val base = when {
+            current.activeProfileId == profileId && draft != null -> draft
+            current.activeProfileId == profileId && resolved != null -> resolved.effectivePolicy
+            else -> FamilyPolicyValidator.defaultPolicy(profileId).getOrNull() ?: return
+        }
+        val updated = transform(base.copy(profileId = profileId))
+        familyPolicyStateFlow.value = current.copy(
+            activeProfileId = profileId,
+            draftPolicy = updated,
+            errorMessage = null
+        )
+    }
+
+    fun setFamilySafeSearchMode(mode: SafeSearchMode) {
+        updateFamilyPolicyDraft {
+            it.copy(
+                safeSearchEnabled = mode != SafeSearchMode.OFF,
+                safeSearchMode = mode
+            )
+        }
+    }
+
+    fun setFamilyYoutubeRestrictionMode(mode: YouTubeRestrictedMode) {
+        updateFamilyPolicyDraft { it.copy(youtubeRestrictionMode = mode) }
+    }
+
+    fun setFamilyAdultContentFiltering(config: AdultContentFilteringConfig) {
+        updateFamilyPolicyDraft {
+            it.copy(
+                adultContentFiltering = config.copy(
+                    isEnabled = config.mode != AdultContentFilterMode.OFF
+                )
+            )
+        }
+    }
+
+    fun setFamilyEnabledProviders(providerIds: Set<String>) {
+        updateFamilyPolicyDraft { it.copy(enabledProviderIds = providerIds.toSortedSet()) }
+    }
+
+    fun setFamilyPolicyExceptions(exceptions: FamilyPolicyExceptions) {
+        updateFamilyPolicyDraft { it.copy(exceptions = exceptions) }
+    }
+
+    fun discardFamilyPolicyDraft() {
+        val current = familyPolicyStateFlow.value
+        familyPolicyStateFlow.value = current.copy(draftPolicy = null, errorMessage = null)
+    }
+
+    fun saveFamilyPolicy() {
+        val draft = familyPolicyStateFlow.value.draftPolicy
+        if (draft == null) {
+            _snackbarMessages.tryEmit("No family policy changes to save")
+            return
+        }
+        saveFamilyPolicy(draft)
+    }
+
+    fun saveFamilyPolicy(policy: FamilyProtectionPolicy) {
+        viewModelScope.launch {
+            val activeProfile = activeFamilyProfileId
+            if (policy.profileId != activeProfile) {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(
+                        errorMessage = "Policy profile does not match the active profile"
+                    )
+                }
+                _snackbarMessages.tryEmit("Family policy profile does not match the active profile")
+                return@launch
+            }
+            val before = familyPolicyStateFlow.value
+            if (before.activeProfileId == activeProfile) {
+                familyPolicyStateFlow.value = before.copy(
+                    isSaving = true,
+                    errorMessage = null
+                )
+            }
+            val outcome = try {
+                familyPolicyRepository.savePolicy(policy)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            if (activeFamilyProfileId != activeProfile) return@launch
+            outcome.onSuccess { saved ->
+                val resolved = FamilyPolicyResolver
+                    .resolveForProfile(activeProfile, saved)
+                    .getOrNull()
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(
+                        resolvedPolicy = resolved ?: latest.resolvedPolicy,
+                        draftPolicy = null,
+                        isSaving = false,
+                        errorMessage = null
+                    )
+                }
+                _snackbarMessages.tryEmit("Family policy saved for $activeProfile")
+            }.onFailure { error ->
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(
+                        isSaving = false,
+                        errorMessage = error.message ?: "Unable to save family policy"
+                    )
+                }
+                _snackbarMessages.tryEmit(error.message ?: "Unable to save family policy")
+            }
+        }
+    }
+
     fun allowDomainTemporarily(rawDomain: String, duration: TempAllowDuration) {
         viewModelScope.launch {
             val expiresAt = System.currentTimeMillis() + duration.durationMillis
@@ -4035,7 +4257,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val webAndAd: WebAndAdSnapshot,
         val hotspotProxyState: HotspotProxyRuntimeState,
         val wifiIdleStatus: WifiIdleStatus,
-        val vpnGuardState: VpnGuardUiState
+        val vpnGuardState: VpnGuardUiState,
+        val familyProtectionState: FamilyProtectionUiState
     )
 
     private data class SiteControlsSnapshot(
