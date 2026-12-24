@@ -547,9 +547,9 @@ Default policies keep Safe Search and YouTube restriction off. The `FAMILY_SAFE`
 | Provider ID | Capability | Source hosts | Alias | Documentation state |
 | :--- | :--- | :--- | :--- | :--- |
 | `google_search` | `SUPPORTED` | `google.com`, `www.google.com` | `forcesafesearch.google.com` | Documented |
-| `bing` | `SUPPORTED` | `bing.com`, `www.bing.com` | `strict.bing.com` | Documented |
-| `duckduckgo` | `SUPPORTED` | Existing DuckDuckGo search hosts | `safe.duckduckgo.com` | Documented |
-| `youtube` | `SUPPORTED` | Existing YouTube restriction hosts | `restrictmoderate.youtube.com`, `restrict.youtube.com` | Documented |
+| `bing` | `SUPPORTED` | `bing.com`, `www.bing.com`, `edgeservices.bing.com` | `strict.bing.com` | Documented |
+| `duckduckgo` | `SUPPORTED` | `duckduckgo.com`, `www.duckduckgo.com`, `start.duckduckgo.com`, `html.duckduckgo.com` | `safe.duckduckgo.com` | Documented |
+| `youtube` | `SUPPORTED` | `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtubei.googleapis.com`, `youtube.googleapis.com`, `youtube-nocookie.com`, `www.youtube-nocookie.com` | `restrictmoderate.youtube.com`, `restrict.youtube.com` | Documented |
 | `brave_search` | `BEST_EFFORT` | `search.brave.com` | `safesearch.brave.com` | Not documented as stable |
 | `yandex` | `BEST_EFFORT` | Existing Yandex search hosts | `familysearch.yandex.com` | Not documented as stable |
 | `pixabay` | `BEST_EFFORT` | `pixabay.com`, `www.pixabay.com` | `safesearch.pixabay.com` | Not documented as stable |
@@ -633,3 +633,58 @@ Resolution order is fixed: stored policy, defaults, overrides, provider and exce
 - Existing Safe Search, YouTube, essential-service, website-allow, and AdBlock precedence are unchanged.
 - Existing profile defaults, migration 13 to 14 data, and stored policies are unchanged.
 - No AI decision path is added.
+
+## Safe Search and YouTube restriction integration (Phase 6.4)
+
+Group 6.4 connects the active profile's `ResolvedFamilyPolicy` to the existing DNS Safe Search and YouTube rewrite path and reuses the existing proxy target-host rewrite. It does not add TLS interception, header injection, a new proxy architecture, AI-controlled enforcement, SNI/TLS expansion, browser integration, or changes to Group 5 custom-rule precedence or provenance.
+
+### Verified provider mappings
+
+Provider documentation was checked on 2026-12-24. Only explicit source hosts from the registry are rewritten.
+
+| Provider | Verified source hosts | Target alias | Documentation |
+| :--- | :--- | :--- | :--- |
+| `google_search` | `google.com`, `www.google.com` | `forcesafesearch.google.com` | `support.google.com/websearch/answer/186669` |
+| `bing` | `bing.com`, `www.bing.com`, `edgeservices.bing.com` | `strict.bing.com` | `support.microsoft.com/en-us/bing/blocking-explicit-content-with-safesearch` |
+| `duckduckgo` | `duckduckgo.com`, `www.duckduckgo.com`, `start.duckduckgo.com`, `html.duckduckgo.com` | `safe.duckduckgo.com` | `duckduckgo.com/duckduckgo-help-pages/features/safe-search` |
+| `youtube` (moderate) | `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtubei.googleapis.com`, `youtube.googleapis.com`, `youtube-nocookie.com`, `www.youtube-nocookie.com` | `restrictmoderate.youtube.com` | `support.google.com/a/answer/6214622` |
+| `youtube` (strict) | Same explicit YouTube host list | `restrict.youtube.com` | `support.google.com/a/answer/6214622` |
+
+- Regional Google domains are not in the explicit source list, so they are not rewritten. `google.co.uk` is not rewritten.
+- YouTube hosts outside the explicit list, such as `s.ytimg.com`, `youtu.be`, broad `googleapis.com`, and `youtubeeducation.com`, are not rewritten.
+- `brave_search`, `yandex`, and `pixabay` remain `BEST_EFFORT` and inactive for enforcement. They cannot rewrite in the family policy path or the legacy `DnsPacketFilter` mapping.
+- Detection-only and unsupported providers never rewrite.
+
+### Enforcement paths
+
+- **DNS path (confirmed):** `NetGateVpnService` resolves the active profile's stored or default policy and passes it in `NetworkPolicy`. `DnsEngine` evaluates the family policy through `NetworkPolicyEngine.evaluateSafeRewrite`. `FamilySafeRewriteResolver` selects a verified target. The existing DNS alias query and answer-rebinding path builds a response for the original question and reports `REWRITE_CONFIRMED` only after that answer is built.
+- **Proxy path (attempted):** `NetGateVpnService.resolveProxyTargetHost` and `HotspotProxyManager.resolveTargetHostForHotspot` reuse the same target alias in `NetworkPolicyEngine.evaluateSafeRewrite`. This path reports `POLICY_SELECTED` and `REWRITE_ATTEMPTED` only. It does not claim confirmed remote content behavior. Hotspot rewrites stay disabled when `hotspotApplyNetGateFilters` is off.
+- **Service wiring:** `NetGateVpnService.observeRules` and `HotspotProxyService.observePolicies` include `FamilyPolicyDao` observations, resolve the active profile ID, and update the policy snapshot. Preference-only updates preserve the existing family policy.
+- **Legacy compatibility:** `NetworkPolicy.familyPolicy == null` keeps the previous preference-flag path, now limited to the same verified provider mappings and labels.
+
+### Precedence and exceptions
+
+- Website `ALLOW` rules and essential-service passthrough keep precedence and skip rewrites.
+- Website `BLOCK`, firewall, and canary decisions still run before Safe Search or YouTube rewrite selection.
+- Validated family exception domains skip rewriting for the matching host or its subdomains.
+- Excluded or unselected providers never rewrite. The active profile's resolved policy controls mode and provider selection, so profile switching changes rewrite behavior.
+
+### Diagnostics
+
+`FamilyRewriteDiagnosticsHub` is bounded in memory (200 events, 24-hour age limit). Events record provider ID and name, selected mode, normalized source hostname, alias, decision reason, state, path, and timestamp. Search terms, full URLs, query strings, and page content are never recorded.
+
+States distinguish `POLICY_SELECTED`, `REWRITE_ATTEMPTED`, `REWRITE_CONFIRMED`, and `REWRITE_FAILED_FALLBACK`, plus explicit skip states: `PROVIDER_UNSUPPORTED`, `PROVIDER_BEST_EFFORT_INACTIVE`, `PROVIDER_EXCLUDED_OR_NOT_SELECTED`, `EXCEPTION_ALLOWED`, `RULE_ALLOWED`, and `ESSENTIAL_PASSTHROUGH`. DNS outcomes also carry provider, selected mode, source hostname, and reason metadata.
+
+### Limitations
+
+- Enforcement covers only DNS queries that pass through NetGate's DNS path and proxy connections that use NetGate's proxy path. Traffic outside those paths is not covered.
+- DNS aliases cannot guarantee restriction if a client or app uses its own encrypted DNS, bypasses NetGate, or uses unsupported hosts, IP literals, or cached answers.
+- Proxy enforcement is limited to target-host rewrite where the current proxy path supports it. There is no TLS interception, header injection, or content inspection.
+- YouTube restriction is not universal. It is limited to the documented host list and the configured moderate or strict alias.
+- Best-effort providers stay inactive until independently verified.
+
+### Focused tests
+
+- `FamilySafeRewriteResolverTest`: verified mappings, YouTube moderate/strict/off, profile switching, exceptions, excluded/best-effort/unsupported providers, website-allow and essential-passthrough precedence, proxy target-host reuse, and hotspot filter toggle.
+- `DnsEngineTest`: confirmed DNS rewrite metadata and lifecycle diagnostics, strict YouTube alias, DNS failure fallback, exception/allow/block precedence, and regional/best-effort non-rewrite cases.
+- `ExampleRobolectricTest`, `NetworkPolicyEngineTest`, `FamilyPolicyResolverTest`, and `FamilyProviderRegistryTest` remain green with the updated legacy mapping expectations.

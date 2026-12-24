@@ -3,12 +3,20 @@ package com.aistudio.netgate.service.dns
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.DnsTransportMode
+import com.aistudio.netgate.data.model.FamilyPolicyExceptions
+import com.aistudio.netgate.data.model.FamilyPolicyOverrides
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
+import com.aistudio.netgate.data.model.FamilyProviderRegistry
+import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.WebsiteFilterMode
+import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockMatcherSnapshot
 import com.aistudio.netgate.service.AdRuleMatchMeta
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -360,6 +368,207 @@ class DnsEngineTest {
             dns.copyOfRange(12, query.questionEndOffset)
         )
         assertArrayEquals(aRecord, dns.copyOfRange(dns.size - 4, dns.size))
+    }
+
+    private fun familySafePolicy(
+        overrides: FamilyPolicyOverrides = FamilyPolicyOverrides()
+    ): NetworkPolicy = NetworkPolicy(
+        familyPolicy = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.FAMILY_SAFE.name,
+            storedPolicy = null,
+            overrides = overrides
+        ).getOrThrow()
+    )
+
+    @Test
+    fun `family policy safe rewrite records confirmed metadata and lifecycle diagnostics`() {
+        FamilyRewriteDiagnosticsHub.clear()
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ -> answerFor(payload, aRecord) }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+
+        val outcome = engine.process(
+            query = parseQuery("www.google.com"),
+            policy = familySafePolicy(),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.SafeRewrite)
+        outcome as DnsOutcome.SafeRewrite
+        assertEquals("forcesafesearch.google.com", outcome.aliasDomain)
+        assertEquals("SafeSearch Google", outcome.label)
+        assertEquals("google_search", outcome.providerId)
+        assertEquals("Google Search", outcome.providerName)
+        assertEquals("Safe Search STRICT", outcome.selectedMode)
+        assertEquals("www.google.com", outcome.sourceHostname)
+        assertTrue(outcome.decisionReason.isNotBlank())
+
+        val events = FamilyRewriteDiagnosticsHub.snapshot()
+            .filter { it.sourceHostname == "www.google.com" && it.path == "DNS" }
+        assertEquals(
+            listOf(
+                FamilyRewriteDiagnosticState.POLICY_SELECTED,
+                FamilyRewriteDiagnosticState.REWRITE_ATTEMPTED,
+                FamilyRewriteDiagnosticState.REWRITE_CONFIRMED
+            ),
+            events.map { it.state }
+        )
+        assertEquals("google_search", events.last().providerId)
+        assertEquals("forcesafesearch.google.com", events.last().aliasDomain)
+        assertTrue(events.all { !it.sourceHostname.contains("/") && !it.sourceHostname.contains("?") })
+    }
+
+    @Test
+    fun `family policy youtube strict rewrite uses verified alias`() {
+        FamilyRewriteDiagnosticsHub.clear()
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ -> answerFor(payload, aRecord) }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+
+        val outcome = engine.process(
+            query = parseQuery("youtubei.googleapis.com"),
+            policy = familySafePolicy(
+                FamilyPolicyOverrides(youtubeRestrictionMode = YouTubeRestrictedMode.STRICT)
+            ),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.SafeRewrite)
+        outcome as DnsOutcome.SafeRewrite
+        assertEquals("restrict.youtube.com", outcome.aliasDomain)
+        assertEquals("YouTube Strict (Kids Safe)", outcome.label)
+        assertEquals("youtube", outcome.providerId)
+        assertEquals("YouTube STRICT", outcome.selectedMode)
+    }
+
+    @Test
+    fun `family policy rewrite falls back when alias resolution fails`() {
+        FamilyRewriteDiagnosticsHub.clear()
+        val doh = FakeDohClient()
+        doh.responder = { _, _ -> null }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+
+        val outcome = engine.process(
+            query = parseQuery("www.google.com"),
+            policy = familySafePolicy(),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertFalse(outcome is DnsOutcome.SafeRewrite)
+        val states = FamilyRewriteDiagnosticsHub.snapshot()
+            .filter { it.sourceHostname == "www.google.com" }
+            .map { it.state }
+        assertTrue(states.contains(FamilyRewriteDiagnosticState.POLICY_SELECTED))
+        assertTrue(states.contains(FamilyRewriteDiagnosticState.REWRITE_ATTEMPTED))
+        assertEquals(FamilyRewriteDiagnosticState.REWRITE_FAILED_FALLBACK, states.last())
+    }
+
+    @Test
+    fun `family policy rewrite respects exception website allow and website block precedence`() {
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ -> answerFor(payload, aRecord) }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+
+        FamilyRewriteDiagnosticsHub.clear()
+        val exceptedPolicy = familySafePolicy(
+            FamilyPolicyOverrides(
+                exceptions = FamilyPolicyExceptions(allowedDomains = setOf("google.com"))
+            )
+        )
+        val exceptedOutcome = engine.process(
+            query = parseQuery("www.google.com"),
+            policy = exceptedPolicy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+        assertFalse(exceptedOutcome is DnsOutcome.SafeRewrite)
+        assertTrue(
+            FamilyRewriteDiagnosticsHub.snapshot().any {
+                it.sourceHostname == "www.google.com" &&
+                    it.state == FamilyRewriteDiagnosticState.EXCEPTION_ALLOWED
+            }
+        )
+
+        FamilyRewriteDiagnosticsHub.clear()
+        val allowedPolicy = familySafePolicy().copy(whitelistedDomains = setOf("google.com"))
+        val allowedOutcome = engine.process(
+            query = parseQuery("www.google.com"),
+            policy = allowedPolicy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+        assertFalse(allowedOutcome is DnsOutcome.SafeRewrite)
+        assertTrue(
+            FamilyRewriteDiagnosticsHub.snapshot().any {
+                it.sourceHostname == "www.google.com" &&
+                    it.state == FamilyRewriteDiagnosticState.RULE_ALLOWED
+            }
+        )
+
+        val blockedPolicy = familySafePolicy().copy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            blockedDomains = setOf("google.com")
+        )
+        val blockedOutcome = engine.process(
+            query = parseQuery("www.google.com"),
+            policy = blockedPolicy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+        assertTrue(blockedOutcome is DnsOutcome.Blocked)
+    }
+
+    @Test
+    fun `family policy does not rewrite regional or best effort hosts`() {
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ -> answerFor(payload, aRecord) }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+        val policy = familySafePolicy(
+            FamilyPolicyOverrides(
+                enabledProviderIds = FamilyProviderRegistry.DEFAULT_ENABLED_PROVIDER_IDS +
+                    FamilyProviderRegistry.BRAVE_SEARCH_ID,
+                exceptions = FamilyPolicyExceptions(
+                    excludedProviderIds = setOf(FamilyProviderRegistry.YANDEX_ID)
+                )
+            )
+        )
+
+        val regional = engine.process(
+            query = parseQuery("www.google.co.uk"),
+            policy = familySafePolicy(),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+        assertFalse(regional is DnsOutcome.SafeRewrite)
+
+        val brave = engine.process(
+            query = parseQuery("search.brave.com"),
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+        assertFalse(brave is DnsOutcome.SafeRewrite)
     }
 
     // ---- Pipeline policy ----------------------------------------------------------------

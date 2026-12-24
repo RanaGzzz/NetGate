@@ -253,6 +253,80 @@ object NetworkPolicyEngine {
     fun isAppBlocked(policy: NetworkPolicy, appUid: Int?, appPackage: String?): Boolean =
         isAppBlocked(policy, appUid, listOfNotNull(appPackage))
 
+    sealed interface SafeRewriteEvaluation {
+        data class Selected(
+            val result: com.aistudio.netgate.service.SafeRewriteResult
+        ) : SafeRewriteEvaluation
+
+        data class Skipped(
+            val resolution: FamilyRewriteResolution.NoRewrite
+        ) : SafeRewriteEvaluation
+
+        data object None : SafeRewriteEvaluation
+    }
+
+    /**
+     * Evaluates SafeSearch or YouTube restricted mode alias selection for [rawHost].
+     *
+     * When the policy has a resolved family policy, only verified mappings from that policy are
+     * used. Otherwise the legacy preference flags keep the previous behavior.
+     */
+    fun evaluateSafeRewrite(
+        rawHost: String,
+        context: PolicyContext,
+        policy: NetworkPolicy,
+        isWhitelisted: Boolean? = null,
+        isPassthrough: Boolean? = null
+    ): SafeRewriteEvaluation {
+        if (context.isHotspot && !policy.hotspotApplyNetGateFilters) {
+            return SafeRewriteEvaluation.None
+        }
+        val clean = DomainNormalizer.normalizeHost(rawHost)
+        if (clean.isEmpty()) return SafeRewriteEvaluation.None
+        val whitelisted = isWhitelisted ?: policy.isExplicitlyWhitelistedNormalized(clean)
+        val passthrough = isPassthrough ?: (
+            policy.isEssentialPassthroughEnabled &&
+                policy.adMatcherSnapshot.isEssentialPassthrough(clean)
+            )
+        val familyPolicy = policy.familyPolicy
+        if (familyPolicy != null) {
+            return when (val resolution = FamilySafeRewriteResolver.resolve(
+                rawHost = clean,
+                familyPolicy = familyPolicy,
+                isWhitelisted = whitelisted,
+                essentialPassthrough = passthrough
+            )) {
+                is FamilyRewriteResolution.Rewrite -> {
+                    val match = resolution.match
+                    SafeRewriteEvaluation.Selected(
+                        com.aistudio.netgate.service.SafeRewriteResult(
+                            aliasDomain = match.aliasDomain,
+                            label = match.label,
+                            providerId = match.providerId,
+                            providerName = match.providerName,
+                            selectedMode = match.selectedMode,
+                            sourceHostname = match.sourceHostname,
+                            decisionReason = match.decisionReason
+                        )
+                    )
+                }
+                is FamilyRewriteResolution.NoRewrite -> SafeRewriteEvaluation.Skipped(resolution)
+                FamilyRewriteResolution.None -> SafeRewriteEvaluation.None
+            }
+        }
+        if (whitelisted || passthrough) return SafeRewriteEvaluation.None
+        // With both modes off no alias can apply.
+        if (!policy.isSafeSearchEnabled && policy.youtubeRestrictedMode == YouTubeRestrictedMode.OFF) {
+            return SafeRewriteEvaluation.None
+        }
+        val legacy = DnsPacketFilter.resolveSafeSearchAlias(
+            domain = clean,
+            safeSearchEnabled = policy.isSafeSearchEnabled,
+            youtubeRestrictedMode = policy.youtubeRestrictedMode
+        ) ?: return SafeRewriteEvaluation.None
+        return SafeRewriteEvaluation.Selected(legacy)
+    }
+
     /**
      * Resolves SafeSearch or YouTube restricted mode alias for [rawHost] if configured.
      * Returns the [com.aistudio.netgate.service.SafeRewriteResult] metadata or null if no alias applies or host is whitelisted.
@@ -264,25 +338,11 @@ object NetworkPolicyEngine {
         rawHost: String,
         context: PolicyContext,
         policy: NetworkPolicy,
-        isWhitelisted: Boolean? = null
+        isWhitelisted: Boolean? = null,
+        isPassthrough: Boolean? = null
     ): com.aistudio.netgate.service.SafeRewriteResult? {
-        if (context.isHotspot && !policy.hotspotApplyNetGateFilters) {
-            return null
-        }
-        // With both modes off no alias can apply, so skip normalizing and reading the rule sets
-        // for the common case.
-        if (!policy.isSafeSearchEnabled && policy.youtubeRestrictedMode == YouTubeRestrictedMode.OFF) {
-            return null
-        }
-        val clean = DomainNormalizer.normalizeHost(rawHost)
-        if (clean.isEmpty()) return null
-        val whitelisted = isWhitelisted ?: policy.isExplicitlyWhitelistedNormalized(clean)
-        if (whitelisted) return null
-        return DnsPacketFilter.resolveSafeSearchAlias(
-            domain = clean,
-            safeSearchEnabled = policy.isSafeSearchEnabled,
-            youtubeRestrictedMode = policy.youtubeRestrictedMode
-        )
+        return (evaluateSafeRewrite(rawHost, context, policy, isWhitelisted, isPassthrough) as?
+            SafeRewriteEvaluation.Selected)?.result
     }
 
     /**

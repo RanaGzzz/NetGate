@@ -2905,7 +2905,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             val firewallOn = uiState.value.preferences.isFirewallEnabled
             val msg = when {
                 !enabled -> "SafeSearch enforcement turned off"
-                firewallOn -> "SafeSearch active for Google, Bing, DuckDuckGo & Brave"
+                firewallOn -> "SafeSearch active for Google, Bing & DuckDuckGo"
                 else -> "SafeSearch enabled — activate NetGate Firewall to enforce"
             }
             _snackbarMessages.tryEmit(msg)

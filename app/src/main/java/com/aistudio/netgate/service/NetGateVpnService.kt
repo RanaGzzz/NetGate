@@ -25,6 +25,8 @@ import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
+import com.aistudio.netgate.data.local.FamilyPolicyEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
@@ -38,7 +40,10 @@ import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.ResolvedFamilyPolicy
+import com.aistudio.netgate.data.model.SafeSearchMode
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.UpstreamDnsServer
@@ -53,6 +58,8 @@ import com.aistudio.netgate.service.dns.DnsResolutionContextCache
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.dns.DnsSingleFlightStats
 import com.aistudio.netgate.service.dns.DnsSocketPolicy
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
@@ -1378,14 +1385,20 @@ class NetGateVpnService : VpnService() {
                         }
                 }
             }
-            combine(
+            val baseSnapshotFlow = combine(
                 db.appNetworkRuleDao().observeAllRules(),
                 db.websiteRuleDao().observeAllRules(),
                 db.adFilterListDao().observeAllFilterLists(),
                 preferences.preferencesFlow,
                 db.adCustomRuleDao().observeAllRules()
             ) { appRules, websiteRules, adFilterLists, prefs, customRules ->
-                RulesSnapshot(appRules, websiteRules, adFilterLists, prefs, customRules)
+                RulesSnapshot(appRules, websiteRules, adFilterLists, prefs, customRules, emptyList())
+            }
+            combine(
+                baseSnapshotFlow,
+                db.familyPolicyDao().observeAllPolicies()
+            ) { base, familyPolicies ->
+                base.copy(familyPolicies = familyPolicies)
             }.collectLatest { snapshot ->
                 // Skip redundant processing (and the tunnel rebuild below) when the rule/preference
                 // state is identical to the last emission. Structural equality on the data class
@@ -1398,6 +1411,11 @@ class NetGateVpnService : VpnService() {
                     adFilterLists = snapshot.adFilterLists,
                     smartProtectionProfile = prefs.smartProtectionProfile,
                     customRules = snapshot.customRules
+                )
+
+                val resolvedFamilyPolicy = resolveFamilyPolicyForActiveProfile(
+                    prefs.smartProtectionProfile,
+                    snapshot.familyPolicies
                 )
 
                 var rebuiltAdMatcher: AdBlockMatcherSnapshot? = null
@@ -1436,8 +1454,9 @@ class NetGateVpnService : VpnService() {
                     latestIsHttpsProxyEnabled = prefs.isHttpsProxyEnabled
                     latestHttpsProxyPort = prefs.httpsProxyPort.coerceIn(1024, 65535)
                     latestStripTrackingParams = prefs.isProxyStripTrackingParams
-                    latestIsSafeSearchEnabled = prefs.isSafeSearchEnabled
-                    latestYoutubeRestrictedMode = prefs.youtubeRestrictedMode
+                    latestIsSafeSearchEnabled = resolvedFamilyPolicy?.safeSearchMode == SafeSearchMode.STRICT
+                    latestYoutubeRestrictedMode = resolvedFamilyPolicy?.youtubeRestrictionMode
+                        ?: YouTubeRestrictedMode.OFF
                     latestIsYoutubeAdBlockEnabled = prefs.isYoutubeAdBlockEnabled
                     latestSniProxyPreset = prefs.sniProxyPreset
                     latestCustomSniProxyHost = prefs.customSniProxyHost.trim()
@@ -1472,7 +1491,11 @@ class NetGateVpnService : VpnService() {
                         prefs.antiDnsPoisonEnabled.toString(),
                         snapshot.appRules.size.toString(),
                         snapshot.websiteRules.joinToString(",") { "${it.domain}:${it.ruleType}:${it.isEnabled}" },
-                        snapshot.adFilterLists.joinToString(",") { "${it.id}:${it.isEnabled}:${it.lastSyncedAt}" }
+                        snapshot.adFilterLists.joinToString(",") { "${it.id}:${it.isEnabled}:${it.lastSyncedAt}" },
+                        resolvedFamilyPolicy?.let {
+                            "${it.profileId}:${it.safeSearchMode}:${it.youtubeRestrictionMode}:" +
+                                "${it.activeProviderIds.sorted()}:${it.allowedExceptionDomains.sorted()}"
+                        } ?: "none"
                     ).joinToString("|")
                     if (lastDnsCacheSignature != null && lastDnsCacheSignature != dnsCacheSignature) {
                         DnsResponseCache.clear()
@@ -1494,6 +1517,7 @@ class NetGateVpnService : VpnService() {
                             adMatcher = latestAdMatcherSnapshot,
                             blockedUids = latestBlockedUids,
                             blockedPackages = latestBlockedPackages,
+                            familyPolicy = resolvedFamilyPolicy,
                             nowMillis = System.currentTimeMillis()
                         )
                     )
@@ -1517,8 +1541,22 @@ class NetGateVpnService : VpnService() {
         val websiteRules: List<WebsiteRuleEntity>,
         val adFilterLists: List<AdFilterListEntity>,
         val prefs: FirewallPreferencesState,
-        val customRules: List<AdCustomRuleEntity>
+        val customRules: List<AdCustomRuleEntity>,
+        val familyPolicies: List<FamilyPolicyEntity>
     )
+
+    private fun resolveFamilyPolicyForActiveProfile(
+        profile: SmartProtectionProfile,
+        policies: List<FamilyPolicyEntity>
+    ): ResolvedFamilyPolicy? {
+        val profileId = profile.name
+        val stored = policies
+            .firstOrNull { it.profileId == profileId }
+            ?.let { FamilyPolicyMapper.fromEntity(it).getOrNull() }
+        return FamilyPolicyResolver.resolveForProfile(profileId, stored).getOrElse {
+            FamilyPolicyResolver.resolveForProfile(profileId, null).getOrNull()
+        }
+    }
 
     private fun registerPhysicalNetworkCallback() {
         if (networkCallbackRegistered) return
@@ -2281,11 +2319,54 @@ class NetGateVpnService : VpnService() {
     }
 
     private fun resolveProxyTargetHost(host: String): String {
-        return NetworkPolicyEngine.resolveTargetHost(
+        val context = PolicyContext.forFirewall(protocol = "HTTPS")
+        return when (val evaluation = NetworkPolicyEngine.evaluateSafeRewrite(
             rawHost = host,
-            context = PolicyContext.forFirewall(protocol = "HTTPS"),
+            context = context,
             policy = policyRef.get()
-        )
+        )) {
+            is NetworkPolicyEngine.SafeRewriteEvaluation.Selected -> {
+                val result = evaluation.result
+                FamilyRewriteDiagnosticsHub.record(
+                    providerId = result.providerId.ifBlank { null },
+                    providerName = result.providerName.ifBlank { null },
+                    selectedMode = result.selectedMode.ifBlank { "OFF" },
+                    sourceHostname = result.sourceHostname.ifBlank { host },
+                    aliasDomain = result.aliasDomain,
+                    state = FamilyRewriteDiagnosticState.POLICY_SELECTED,
+                    reason = result.decisionReason.ifBlank { "Policy selected rewrite alias" },
+                    path = "PROXY"
+                )
+                FamilyRewriteDiagnosticsHub.record(
+                    providerId = result.providerId.ifBlank { null },
+                    providerName = result.providerName.ifBlank { null },
+                    selectedMode = result.selectedMode.ifBlank { "OFF" },
+                    sourceHostname = result.sourceHostname.ifBlank { host },
+                    aliasDomain = result.aliasDomain,
+                    state = FamilyRewriteDiagnosticState.REWRITE_ATTEMPTED,
+                    reason = "Proxy elected alias target host; remote content is not confirmed",
+                    path = "PROXY"
+                )
+                result.aliasDomain
+            }
+            is NetworkPolicyEngine.SafeRewriteEvaluation.Skipped -> {
+                val skipped = evaluation.resolution
+                if (skipped.state != null) {
+                    FamilyRewriteDiagnosticsHub.record(
+                        providerId = skipped.providerId,
+                        providerName = skipped.providerName,
+                        selectedMode = skipped.selectedMode,
+                        sourceHostname = skipped.sourceHostname,
+                        aliasDomain = null,
+                        state = skipped.state,
+                        reason = skipped.reason,
+                        path = "PROXY"
+                    )
+                }
+                host
+            }
+            NetworkPolicyEngine.SafeRewriteEvaluation.None -> host
+        }
     }
 
     private fun resolveProxyTargetAddresses(host: String): List<InetAddress> {
@@ -3151,7 +3232,12 @@ appAttribution = ownerAttribution,
                 recordDnsLog(
                     domain = query.domain,
                     status = DnsQueryStatus.SAFE_REWRITE,
-                    reason = "${outcome.label} (${outcome.aliasDomain})",
+                    reason = buildString {
+                        append("${outcome.label} (${outcome.aliasDomain})")
+                        if (outcome.providerName.isNotBlank()) append(" • provider=${outcome.providerName}")
+                        if (outcome.selectedMode.isNotBlank()) append(" • mode=${outcome.selectedMode}")
+                        if (outcome.decisionReason.isNotBlank()) append(" • ${outcome.decisionReason}")
+                    },
                     appName = ownerAppName,
                     appPackage = ownerPackage,
 appAttribution = ownerAttribution,

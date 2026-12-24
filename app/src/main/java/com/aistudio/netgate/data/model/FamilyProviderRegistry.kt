@@ -65,7 +65,7 @@ object FamilyProviderRegistry {
         YOUTUBE_ID
     )
 
-    private val REVIEW_DATE = "2026-12-23"
+    private val REVIEW_DATE = "2026-12-24"
 
     val definitions: List<FamilyProviderDefinition> = listOf(
         FamilyProviderDefinition(
@@ -80,8 +80,9 @@ object FamilyProviderRegistry {
                 sourceReference = "https://support.google.com/websearch/answer/186669",
                 reviewedOn = REVIEW_DATE,
                 isDocumented = true,
-                notes = "Google documents mapping Google search domains to forcesafesearch.google.com. " +
-                    "Regional Google domains are matched separately by the current DNS policy."
+                notes = "Google documents mapping google.com and country domains to " +
+                    "forcesafesearch.google.com. Phase 6.4 rewrites only the explicitly enumerated " +
+                    "hosts google.com and www.google.com."
             )
         ),
         FamilyProviderDefinition(
@@ -89,14 +90,16 @@ object FamilyProviderRegistry {
             displayName = "Bing",
             category = FamilyProviderCategory.SEARCH,
             capability = FamilyProviderCapability.SUPPORTED,
-            sourceHosts = listOf("bing.com", "www.bing.com"),
+            sourceHosts = listOf("bing.com", "www.bing.com", "edgeservices.bing.com"),
             searchAlias = "strict.bing.com",
             mappingVersion = 1,
             validation = FamilyProviderValidationMetadata(
                 sourceReference = "https://support.microsoft.com/en-us/bing/blocking-explicit-content-with-safesearch",
                 reviewedOn = REVIEW_DATE,
                 isDocumented = true,
-                notes = "Microsoft documents mapping bing.com to strict.bing.com for strict network SafeSearch."
+                notes = "Microsoft documents mapping bing.com and edgeservices.bing.com to " +
+                    "strict.bing.com for strict network SafeSearch. www.bing.com is kept from the " +
+                    "existing NetGate host list."
             )
         ),
         FamilyProviderDefinition(
@@ -117,7 +120,7 @@ object FamilyProviderRegistry {
                 reviewedOn = REVIEW_DATE,
                 isDocumented = true,
                 notes = "DuckDuckGo documents mapping duckduckgo.com to safe.duckduckgo.com. " +
-                    "The source host list matches the existing NetGate mapping."
+                    "The explicit source host list keeps the existing NetGate search hosts."
             )
         ),
         FamilyProviderDefinition(
@@ -131,6 +134,7 @@ object FamilyProviderRegistry {
                 "m.youtube.com",
                 "youtubei.googleapis.com",
                 "youtube.googleapis.com",
+                "youtube-nocookie.com",
                 "www.youtube-nocookie.com"
             ),
             youtubeAliases = mapOf(
@@ -142,7 +146,9 @@ object FamilyProviderRegistry {
                 sourceReference = "https://support.google.com/a/answer/6214622",
                 reviewedOn = REVIEW_DATE,
                 isDocumented = true,
-                notes = "Google documents DNS CNAME restrictions for YouTube hostnames. " +
+                notes = "Google documents DNS CNAME restrictions for youtube.com, m.youtube.com, " +
+                    "youtubei.googleapis.com, youtube.googleapis.com, and youtube-nocookie.com. " +
+                    "www.youtube.com and www.youtube-nocookie.com stay in the explicit NetGate host list. " +
                     "Coverage depends on the DNS path and is not universal."
             )
         ),

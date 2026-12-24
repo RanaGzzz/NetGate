@@ -18,6 +18,9 @@ import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotFilterProfile
 import com.aistudio.netgate.data.model.HotspotKidsGuard
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
+import com.aistudio.netgate.data.model.ResolvedFamilyPolicy
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.proxy.ProxyConfiguration
 import com.aistudio.netgate.service.proxy.ProxyCoordinator
 import com.aistudio.netgate.service.proxy.ProxyRole
@@ -102,6 +105,7 @@ object HotspotProxyManager {
         val prefs: FirewallPreferencesState = FirewallPreferencesState(),
         val websiteRules: List<WebsiteRuleEntity> = emptyList(),
         val adMatcher: AdBlockMatcherSnapshot = AdBlockMatcherSnapshot.EMPTY,
+        val familyPolicy: ResolvedFamilyPolicy? = null,
         val policy: com.aistudio.netgate.service.policy.NetworkPolicy = com.aistudio.netgate.service.policy.NetworkPolicy.EMPTY
     )
 
@@ -155,7 +159,8 @@ object HotspotProxyManager {
     fun updateFilterPolicies(
         prefs: FirewallPreferencesState,
         websiteRules: List<WebsiteRuleEntity>,
-        adMatcher: AdBlockMatcherSnapshot
+        adMatcher: AdBlockMatcherSnapshot,
+        familyPolicy: ResolvedFamilyPolicy? = null
     ) {
         synchronized(policyLock) {
             policyBundle.set(
@@ -163,10 +168,12 @@ object HotspotProxyManager {
                     prefs = prefs,
                     websiteRules = websiteRules,
                     adMatcher = adMatcher,
+                    familyPolicy = familyPolicy,
                     policy = com.aistudio.netgate.service.policy.NetworkPolicy.fromPreferencesAndRules(
                         prefs = prefs,
                         websiteRules = websiteRules,
-                        adMatcher = adMatcher
+                        adMatcher = adMatcher,
+                        familyPolicy = familyPolicy
                     )
                 )
             )
@@ -182,10 +189,12 @@ object HotspotProxyManager {
                     prefs = prefs,
                     websiteRules = prev.websiteRules,
                     adMatcher = prev.adMatcher,
+                    familyPolicy = prev.familyPolicy,
                     policy = com.aistudio.netgate.service.policy.NetworkPolicy.fromPreferencesAndRules(
                         prefs = prefs,
                         websiteRules = prev.websiteRules,
-                        adMatcher = prev.adMatcher
+                        adMatcher = prev.adMatcher,
+                        familyPolicy = prev.familyPolicy
                     )
                 )
             )
@@ -395,11 +404,54 @@ object HotspotProxyManager {
 
     private fun resolveTargetHostForHotspot(host: String): String {
         val context = com.aistudio.netgate.service.policy.PolicyContext.forHotspot(clientIp = "")
-        return com.aistudio.netgate.service.policy.NetworkPolicyEngine.resolveTargetHost(
+        val policy = policyBundle.get().policy
+        return when (val evaluation = com.aistudio.netgate.service.policy.NetworkPolicyEngine.evaluateSafeRewrite(
             rawHost = host,
             context = context,
-            policy = policyBundle.get().policy
-        )
+            policy = policy
+        )) {
+            is com.aistudio.netgate.service.policy.NetworkPolicyEngine.SafeRewriteEvaluation.Selected -> {
+                val result = evaluation.result
+                FamilyRewriteDiagnosticsHub.record(
+                    providerId = result.providerId.ifBlank { null },
+                    providerName = result.providerName.ifBlank { null },
+                    selectedMode = result.selectedMode.ifBlank { "OFF" },
+                    sourceHostname = result.sourceHostname.ifBlank { host },
+                    aliasDomain = result.aliasDomain,
+                    state = FamilyRewriteDiagnosticState.POLICY_SELECTED,
+                    reason = result.decisionReason.ifBlank { "Policy selected rewrite alias" },
+                    path = "HOTSPOT_PROXY"
+                )
+                FamilyRewriteDiagnosticsHub.record(
+                    providerId = result.providerId.ifBlank { null },
+                    providerName = result.providerName.ifBlank { null },
+                    selectedMode = result.selectedMode.ifBlank { "OFF" },
+                    sourceHostname = result.sourceHostname.ifBlank { host },
+                    aliasDomain = result.aliasDomain,
+                    state = FamilyRewriteDiagnosticState.REWRITE_ATTEMPTED,
+                    reason = "Hotspot proxy elected alias target host",
+                    path = "HOTSPOT_PROXY"
+                )
+                result.aliasDomain
+            }
+            is com.aistudio.netgate.service.policy.NetworkPolicyEngine.SafeRewriteEvaluation.Skipped -> {
+                val skipped = evaluation.resolution
+                if (skipped.state != null) {
+                    FamilyRewriteDiagnosticsHub.record(
+                        providerId = skipped.providerId,
+                        providerName = skipped.providerName,
+                        selectedMode = skipped.selectedMode,
+                        sourceHostname = skipped.sourceHostname,
+                        aliasDomain = null,
+                        state = skipped.state,
+                        reason = skipped.reason,
+                        path = "HOTSPOT_PROXY"
+                    )
+                }
+                host
+            }
+            com.aistudio.netgate.service.policy.NetworkPolicyEngine.SafeRewriteEvaluation.None -> host
+        }
     }
 
     private fun provideUpstreamProxy(): Pair<String, Int>? {

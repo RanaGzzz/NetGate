@@ -29,7 +29,12 @@ data class ParsedDnsQuery(
  */
 data class SafeRewriteResult(
     val aliasDomain: String,
-    val label: String
+    val label: String,
+    val providerId: String = "",
+    val providerName: String = "",
+    val selectedMode: String = "",
+    val sourceHostname: String = "",
+    val decisionReason: String = ""
 )
 
 /**
@@ -119,7 +124,12 @@ sealed interface DnsOutcome {
         val label: String,
         val aliasDomain: String,
         val antiPoisonTrips: Int = 0,
-        val latencyMicros: Long = 0L
+        val latencyMicros: Long = 0L,
+        val providerId: String = "",
+        val providerName: String = "",
+        val selectedMode: String = "",
+        val sourceHostname: String = "",
+        val decisionReason: String = ""
     ) : DnsOutcome
 
     /** Query was resolved upstream and [responsePacket] carries the upstream answer. */

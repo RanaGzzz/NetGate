@@ -16,9 +16,12 @@ import com.aistudio.netgate.R
 import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AdvancedPreferences
+import com.aistudio.netgate.data.local.FamilyPolicyEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
@@ -43,7 +46,8 @@ private data class HotspotPolicySnapshot(
     val prefs: FirewallPreferencesState,
     val websiteRules: List<WebsiteRuleEntity>,
     val adLists: List<AdFilterListEntity>,
-    val customRules: List<AdCustomRuleEntity>
+    val customRules: List<AdCustomRuleEntity>,
+    val familyPolicies: List<FamilyPolicyEntity>
 )
 
 class HotspotProxyService : Service() {
@@ -125,9 +129,10 @@ class HotspotProxyService : Service() {
                 preferences.preferencesFlow,
                 db.websiteRuleDao().observeAllRules(),
                 db.adFilterListDao().observeAllFilterLists(),
-                db.adCustomRuleDao().observeAllRules()
-            ) { prefs, websiteRules, adLists, customRules ->
-                HotspotPolicySnapshot(prefs, websiteRules, adLists, customRules)
+                db.adCustomRuleDao().observeAllRules(),
+                db.familyPolicyDao().observeAllPolicies()
+            ) { prefs, websiteRules, adLists, customRules, familyPolicies ->
+                HotspotPolicySnapshot(prefs, websiteRules, adLists, customRules, familyPolicies)
             }.collectLatest { snapshot ->
                 val prefs = snapshot.prefs
                 val websiteRules = snapshot.websiteRules
@@ -164,10 +169,21 @@ class HotspotProxyService : Service() {
                     }
                 }
 
+                val activeProfileId = prefs.smartProtectionProfile.name
+                val storedFamilyPolicy = snapshot.familyPolicies
+                    .firstOrNull { it.profileId == activeProfileId }
+                    ?.let { FamilyPolicyMapper.fromEntity(it).getOrNull() }
+                val resolvedFamilyPolicy = FamilyPolicyResolver
+                    .resolveForProfile(activeProfileId, storedFamilyPolicy)
+                    .getOrElse {
+                        FamilyPolicyResolver.resolveForProfile(activeProfileId, null).getOrNull()
+                    }
+
                 HotspotProxyManager.updateFilterPolicies(
                     prefs = prefs,
                     websiteRules = websiteRules,
-                    adMatcher = cachedMatcher
+                    adMatcher = cachedMatcher,
+                    familyPolicy = resolvedFamilyPolicy
                 )
                 val started = HotspotProxyManager.startOrUpdate(applicationContext, prefs)
                 if (!started) {

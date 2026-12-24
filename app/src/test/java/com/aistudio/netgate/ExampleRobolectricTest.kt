@@ -661,12 +661,21 @@ class ExampleRobolectricTest {
         assertNull(disabled)
 
         val googleSafe = DnsPacketFilter.resolveSafeSearchAlias(
-            domain = "www.google.co.uk",
+            domain = "www.google.com",
             safeSearchEnabled = true,
             youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
         )
         assertNotNull(googleSafe)
         assertEquals("forcesafesearch.google.com", googleSafe!!.aliasDomain)
+
+        // Regional Google hosts are not explicitly enumerated, so they are not rewritten.
+        assertNull(
+            DnsPacketFilter.resolveSafeSearchAlias(
+                domain = "www.google.co.uk",
+                safeSearchEnabled = true,
+                youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
+            )
+        )
 
         val bingSafe = DnsPacketFilter.resolveSafeSearchAlias(
             domain = "www.bing.com",
@@ -682,12 +691,14 @@ class ExampleRobolectricTest {
         )
         assertEquals("safe.duckduckgo.com", ddgSafe!!.aliasDomain)
 
-        val braveSafe = DnsPacketFilter.resolveSafeSearchAlias(
-            domain = "search.brave.com",
-            safeSearchEnabled = true,
-            youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
+        // Best-effort mappings stay inactive until independently verified.
+        assertNull(
+            DnsPacketFilter.resolveSafeSearchAlias(
+                domain = "search.brave.com",
+                safeSearchEnabled = true,
+                youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
+            )
         )
-        assertEquals("safesearch.brave.com", braveSafe!!.aliasDomain)
 
         assertNull(
             DnsPacketFilter.resolveSafeSearchAlias(
