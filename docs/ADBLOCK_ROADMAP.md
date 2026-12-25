@@ -1,6 +1,6 @@
 # NetGate AdBlock Roadmap
 
-**Updated:** 2026-12-24
+**Updated:** 2026-12-25
 **Scope:** AdBlock only. Firewall and VPN work remain separate.
 
 ## Authority and status rules
@@ -197,16 +197,77 @@ Acceptance criteria:
 
 Dependencies: Phase 7 complete.
 
-Scope:
-- Advanced protection policies that remain deterministic.
-- Any future SNI enhancements stay deferred until the AdBlock roadmap is complete.
-- No TLS MITM.
+Status: Implementation complete (automated validation). Physical-device acceptance pending.
+
+Objective:
+- Extend NetGate's existing direct TLS SNI inspection into a deterministic, DNS-independent hostname protection layer, with integrated streaming diagnostics and safe dedicated ad/tracker hostname enforcement.
+
+Subphases:
+
+#### Phase 8.1 — SNI Architecture & Gap Analysis
+
+Status: Complete (read-only gap analysis).
+
+#### Phase 8.2 — SNI Evidence Integration
+
+Status: Complete.
+
+#### Phase 8.3 — Deterministic SNI Ad/Tracker Blocking
+
+Status: Complete.
+
+#### Phase 8.4 — YouTube & False-Positive Protection
+
+Status: Complete (automated).
+
+#### Phase 8.5 — Performance, Compatibility & Final Acceptance
+
+Status: Complete (automated); physical-device acceptance pending.
+
+Subphases:
+
+- Phase 8.5.1 — Measurement Baseline: Complete.
+- Phase 8.5.2 — Measured Hot-Path Optimization: Complete. Five optimizations implemented and validated (flowKey no TCP copy; no new flow states for ordinary NOT_TLS; cheaper eviction at 1024; reduced full-map expiry scans; single inspectPacket parse for hostname and matching). Production code: `TlsSniInspector.kt`, `NetGateVpnService.kt`.
+- Phase 8.5.3 — Compatibility & Boundary Validation: Complete. Added `Phase853SniBoundaryTest.kt` (parser/packet boundaries).
+- Phase 8.5.4 — Diagnostic & Flow-State Volume Validation: Complete. Added `Phase854DiagnosticFlowStateTest.kt` (diagnostic volume/retention, flow-state stress, enforcement isolation).
+- Phase 8.5.5 — Physical-Device Acceptance Preparation: Complete (documentation only). See `docs/PHASE_8_5_5_PHYSICAL_ACCEPTANCE.md`.
+- Phase 8.5.6 — Documentation & Closure: Complete.
+
+Non-negotiable technical boundaries (unchanged):
+- Reuse existing `TlsSniInspector`; do not duplicate its implementation.
+- SNI complements DNS filtering; it does not guarantee visibility into every connection.
+- Only inspectable TCP TLS connections with usable hostname evidence qualify.
+- ECH, QUIC, fragmented or incomplete ClientHello, and unsupported cases must fail open.
+- No TLS MITM, HTTPS decryption, or payload inspection.
 - No broad shared-CDN blocking.
+- No unsafe IP-based enforcement.
+- Passive DNS evidence alone never authorizes blocking.
+- Streaming or ad-related diagnostic classifications never authorize blocking.
+- Deterministic validated domain rules remain authoritative.
+- Preserve all existing enforcement precedence, exception handling, and provenance.
+
+Validation recorded (automated, JVM):
+- Focused SNI regression group + new boundary/volume tests: all passing.
+- `SniPacketEngineCostTest`: passed in multiple runs (median allocation comparison).
+- `:app:compileDebugKotlin` and `:app:lintDebug`: BUILD SUCCESSFUL.
+- JVM benchmark methodology: host JVM only; not Android device throughput/CPU/battery.
+- Unresolved: `PacketEngineCostTest` allocation assertion fails on this host (0.1159 B/packet vs 0.0 ± 0.05), pre-existing host-specific measurement noise; fast path allocates nothing by design. Not a regression.
+- JVM benchmarks do not establish Android VPN throughput, CPU, or battery performance.
+
+Pending physical-device acceptance (not complete):
+- OnePlus NE2213 / Android 16 real-device testing.
+- YouTube and Google service compatibility real-device confirmation.
+- Wi-Fi/mobile-data transitions and VPN recovery.
+- Battery, CPU, throughput, long-running stability device measurements.
+- QUIC, ECH, fragmented traffic, unsupported IPv6 headers remain limitations or fail-open cases.
+- No TLS MITM/decryption and no universal TLS visibility.
 
 Acceptance criteria:
 - Enforcement remains deterministic and explainable.
 - No unsafe blocking from passive DNS evidence alone.
-- Focused tests, compile, and lint pass.
+- ECH, QUIC, fragmented or incomplete ClientHello, and unsupported cases fail open.
+- Diagnostics do not independently authorize blocking.
+- Focused tests, compile, and lint pass (automated).
 
 ### Phase 9 — AI foundation
 

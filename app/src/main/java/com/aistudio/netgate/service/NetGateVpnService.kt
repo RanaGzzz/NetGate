@@ -2542,11 +2542,27 @@ class NetGateVpnService : VpnService() {
                     // Direct TLS SNI filtering for captured TCP traffic. Blocked hostnames are reset
                     // immediately; all other inspection results fall through to normal handling.
                     if (latestIsAdBlockerEnabled && header.protocol == TunPacketInspector.IPPROTO_TCP) {
-                        val sniInspection = TlsSniInspector.inspectPacket(buffer, bytesRead)
-                        if (StreamingDiagnostics.enabled) {
+                        val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
+                        val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
+                        val extractedHost = baseInspection.host
+                        val owner = if (StreamingDiagnostics.enabled || !extractedHost.isNullOrBlank()) {
                             val srcIp = buffer.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
                             val dstIp = buffer.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-                            val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                            resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                        } else {
+                            null
+                        }
+                        val appPackage = if (extractedHost != null && owner?.attribution?.type == AppAttributionType.EXACT) {
+                            owner.primaryPackage
+                        } else {
+                            null
+                        }
+                        val sniInspection = TlsSniInspector.completeInspection(
+                            parsed = baseInspection,
+                            snapshot = snapshot,
+                            appPackage = appPackage
+                        )
+                        if (StreamingDiagnostics.enabled) {
                             StreamingDiagnostics.observeTlsSni(
                                 host = sniInspection.host,
                                 status = sniInspection.status,
@@ -2554,8 +2570,13 @@ class NetGateVpnService : VpnService() {
                                 appAttribution = owner?.attribution
                             )
                         }
+                        val flowKey = TlsSniInspector.flowKey(buffer, bytesRead, header)
+                        val shouldRecordDiagnostic = flowKey == null ||
+                            TlsSniInspector.tryEmitSniDiagnostic(flowKey, sniInspection)
+                        if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                            recordSniDiagnostic(sniInspection, owner)
+                        }
                         if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
-                            val flowKey = TlsSniInspector.flowKey(buffer, bytesRead)
                             val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
                             if (shouldRecord) {
                                 recordInterceptedAppPacket(
@@ -2565,13 +2586,16 @@ class NetGateVpnService : VpnService() {
                                     domainOrHost = sniInspection.host,
                                     resolveOwner = true
                                 )
-                            }
-                            val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
-                            if (rstPacket != null) {
-                                output.write(rstPacket)
+                                val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
+                                if (rstPacket != null) {
+                                    output.write(rstPacket)
+                                }
                             }
                             continue
                         }
+                        // Subsequent packets (for example TCP ACKs) of a confirmed blocked flow
+                        // are dropped silently so they do not generate more resets or records.
+                        if (flowKey != null && TlsSniInspector.isConfirmedBlockedFlow(flowKey)) continue
                     }
 
                     val action = PerAppFirewallEngine.classifySinkholePacket(header.protocol, header.dstPort)
@@ -2980,11 +3004,27 @@ class NetGateVpnService : VpnService() {
                         header.protocol == TunPacketInspector.IPPROTO_TCP
                     ) {
                         if (latestIsAdBlockerEnabled) {
-                            val sniInspection = TlsSniInspector.inspectPacket(buffer, bytesRead)
-                            if (StreamingDiagnostics.enabled) {
+                            val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
+                            val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
+                            val extractedHost = baseInspection.host
+                            val owner = if (StreamingDiagnostics.enabled || !extractedHost.isNullOrBlank()) {
                                 val srcIp = buffer.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
                                 val dstIp = buffer.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-                                val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                                resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                            } else {
+                                null
+                            }
+                            val appPackage = if (extractedHost != null && owner?.attribution?.type == AppAttributionType.EXACT) {
+                                owner.primaryPackage
+                            } else {
+                                null
+                            }
+                            val sniInspection = TlsSniInspector.completeInspection(
+                                parsed = baseInspection,
+                                snapshot = snapshot,
+                                appPackage = appPackage
+                            )
+                            if (StreamingDiagnostics.enabled) {
                                 StreamingDiagnostics.observeTlsSni(
                                     host = sniInspection.host,
                                     status = sniInspection.status,
@@ -2992,8 +3032,13 @@ class NetGateVpnService : VpnService() {
                                     appAttribution = owner?.attribution
                                 )
                             }
+                            val flowKey = TlsSniInspector.flowKey(buffer, bytesRead, header)
+                            val shouldRecordDiagnostic = flowKey == null ||
+                                TlsSniInspector.tryEmitSniDiagnostic(flowKey, sniInspection)
+                            if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                                recordSniDiagnostic(sniInspection, owner)
+                            }
                             if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
-                                val flowKey = TlsSniInspector.flowKey(buffer, bytesRead)
                                 val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
                                 if (shouldRecord) {
                                     recordInterceptedAppPacket(
@@ -3003,8 +3048,16 @@ class NetGateVpnService : VpnService() {
                                         domainOrHost = sniInspection.host,
                                         resolveOwner = false
                                     )
+                                    val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
+                                    if (rstPacket != null) {
+                                        output.write(rstPacket)
+                                    }
                                 }
+                                continue
                             }
+                            // Subsequent packets (for example TCP ACKs) of a confirmed blocked flow
+                            // are dropped silently so they do not generate more resets.
+                            if (flowKey != null && TlsSniInspector.isConfirmedBlockedFlow(flowKey)) continue
                         }
                         // Send immediate TCP RST to DoH (443) / DoT (853) connections on routed resolver IPs
                         // so Chrome & Firefox instantly fall back to NetGate's filtered DNS.
@@ -3439,6 +3492,51 @@ appAttribution = ownerAttribution,
                 recentBlockedQueue.removeLast()
             }
         }
+    }
+
+    private fun shouldRecordSniDiagnostic(inspection: TlsSniInspection): Boolean {
+        return when (inspection.status) {
+            TlsSniInspectionStatus.NOT_TLS -> false
+            else -> true
+        }
+    }
+
+    private fun recordSniDiagnostic(inspection: TlsSniInspection, owner: PacketOwner?) {
+        val host = inspection.host?.trim()?.trimEnd('.')?.lowercase().orEmpty()
+        val exactPackage = if (owner?.attribution?.type == AppAttributionType.EXACT) {
+            owner.primaryPackage.orEmpty()
+        } else {
+            ""
+        }
+        val appName = if (exactPackage.isNotBlank()) {
+            AppAttributionResolver.resolveLabel(applicationContext, exactPackage)
+        } else {
+            ""
+        }
+        val explicitAllow = inspection.allowReason.isNotBlank() &&
+            inspection.allowReason != "No matching rule"
+        val decision = when {
+            inspection.status == TlsSniInspectionStatus.BLOCKED -> AdBlockDiagnosticDecision.BLOCKED
+            explicitAllow -> AdBlockDiagnosticDecision.ALLOWED
+            else -> AdBlockDiagnosticDecision.PASSTHROUGH
+        }
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = 0L,
+                timestampMs = System.currentTimeMillis(),
+                origin = AdBlockDiagnosticOrigin.TLS_SNI,
+                domain = host,
+                decision = decision,
+                appName = appName,
+                blockReason = inspection.blockReason,
+                provenance = inspection.provenance,
+                appPackage = exactPackage,
+                appAttribution = owner?.attribution,
+                filterListName = inspection.filterListName,
+                latencyMicros = inspection.latencyMicros,
+                tlsSniStatus = inspection.status
+            )
+        )
     }
 
     private fun recordDnsLog(

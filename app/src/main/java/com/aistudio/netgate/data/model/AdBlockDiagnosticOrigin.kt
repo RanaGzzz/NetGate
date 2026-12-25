@@ -4,5 +4,6 @@ enum class AdBlockDiagnosticOrigin {
     DNS,
     HTTPS_PROXY,
     POLICY,
-    APP_FIREWALL
+    APP_FIREWALL,
+    TLS_SNI
 }

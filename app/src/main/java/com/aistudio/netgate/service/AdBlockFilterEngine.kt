@@ -73,7 +73,8 @@ data class AdLookupResult(
     val filterListTitle: String = "",
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val latencyMicros: Long = 0L,
-    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+    val allowReason: String = ""
 )
 
 data class AdEnginePerfStats(
@@ -282,14 +283,14 @@ class AdBlockMatcherSnapshot(
             customAllowedDomains.isEmpty() && customBlockedDomains.isEmpty() &&
             customAppAllowedDomains.isEmpty() && customAppBlockedDomains.isEmpty()
         ) {
-            return AdLookupResult(isBlocked = false)
+            return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
         }
         var candidate = normalized
         while (true) {
             val customAllowed = candidate in customAllowedDomains ||
                 (appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true)
-            if (customAllowed) return AdLookupResult(isBlocked = false)
-            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false)
+            if (customAllowed) return AdLookupResult(isBlocked = false, allowReason = "Custom allow rule")
+            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false, allowReason = "Filter exception")
             val customBlockedRuleId = (if (appPackage != null) {
                 customAppBlockedDomains[appPackage]?.get(candidate)
             } else {
@@ -322,7 +323,7 @@ class AdBlockMatcherSnapshot(
             if (dotIdx < 0 || dotIdx == candidate.lastIndex) break
             candidate = candidate.substring(dotIdx + 1)
         }
-        return AdLookupResult(isBlocked = false)
+        return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
     }
 
     /**

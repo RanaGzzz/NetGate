@@ -1,5 +1,6 @@
 package com.aistudio.netgate.data.model
 
+import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.dns.CnameObservation
 
 /**
@@ -22,7 +23,8 @@ data class AdBlockDiagnosticEvent(
     val appAttribution: com.aistudio.netgate.service.AppAttribution? = null,
     val filterListName: String = "",
     val latencyMicros: Long = 0L,
-    val cnameObservation: CnameObservation = CnameObservation.unavailable("")
+    val cnameObservation: CnameObservation = CnameObservation.unavailable(""),
+    val tlsSniStatus: TlsSniInspectionStatus? = null
 ) {
     val completeness: AdBlockDiagnosticCompleteness
         get() = AdBlockDiagnosticCompleteness.classify(

@@ -12,10 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
 import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
+import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
+import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DiagnosticEvidenceCategory
 import com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
+import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.BrowserDiagnosticsHub
 import com.aistudio.netgate.service.DiagnosticCorrelationEngine
 import com.aistudio.netgate.service.StreamingDiagnosticsHub
@@ -32,6 +36,19 @@ fun AdBlockDiagnosticOverviewCard(
     val adultEvents = AdultContentFilterDiagnosticsHub.snapshot()
     val streamingEvents = StreamingDiagnosticsHub.snapshot()
     val browserEvents = BrowserDiagnosticsHub.snapshot()
+    val sniEvents = adEvents.filter { it.origin == AdBlockDiagnosticOrigin.TLS_SNI }
+    val sniInspectionCount = sniEvents.size
+    val sniHostnamesExtracted = sniEvents.count { it.domain.isNotBlank() }
+    val sniDeterministicMatches = sniEvents.count { it.blockReason != AdBlockReason.NONE || it.provenance.matchedRuleDomain.isNotBlank() }
+    val sniConfirmedBlocks = sniEvents.count { it.decision == AdBlockDiagnosticDecision.BLOCKED }
+    val sniExplicitAllows = sniEvents.count { it.decision == AdBlockDiagnosticDecision.ALLOWED }
+    val sniNonMatches = sniEvents.count { it.decision == AdBlockDiagnosticDecision.PASSTHROUGH && it.domain.isNotBlank() }
+    val sniFailOpenCount = sniEvents.count {
+        it.tlsSniStatus == TlsSniInspectionStatus.NO_SNI ||
+            it.tlsSniStatus == TlsSniInspectionStatus.INCOMPLETE ||
+            it.tlsSniStatus == TlsSniInspectionStatus.UNSUPPORTED ||
+            it.tlsSniStatus == TlsSniInspectionStatus.NOT_TLS
+    }
 
     val allEvents = adEvents + familyEvents + adultEvents + streamingEvents + browserEvents
     val categoryCounts = DiagnosticEvidenceCategory.values().associateWith { category ->
@@ -90,6 +107,72 @@ fun AdBlockDiagnosticOverviewCard(
             SourceAvailabilityRow("Streaming", StreamingDiagnosticsHub.enabled, streamingEvents.size)
             SourceAvailabilityRow("Browser", BrowserDiagnosticsHub.enabled, browserEvents.size)
             SourceAvailabilityRow("CNAME (embedded)", true, cnameObservedCount)
+
+            Text(
+                text = "Direct SNI Protection",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.testTag("direct_sni_protection_section")
+            )
+            SourceAvailabilityRow("Direct SNI", true, sniInspectionCount)
+            Text(
+                text = "Inspection activity: $sniInspectionCount",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_inspection_activity")
+            )
+            Text(
+                text = "Hostnames extracted: $sniHostnamesExtracted",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_hostnames_extracted")
+            )
+            Text(
+                text = "Deterministic matches: $sniDeterministicMatches",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_deterministic_matches")
+            )
+            Text(
+                text = "Confirmed NetGate blocks: $sniConfirmedBlocks",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_confirmed_blocks")
+            )
+            Text(
+                text = "Explicit allows: $sniExplicitAllows",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_explicit_allows")
+            )
+            Text(
+                text = "Non-matches: $sniNonMatches",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_non_matches")
+            )
+            Text(
+                text = "Allows and non-matches: ${sniExplicitAllows + sniNonMatches}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_allows_nonmatches")
+            )
+            Text(
+                text = "Fail-open and unsupported: $sniFailOpenCount",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("direct_sni_fail_open")
+            )
+            Text(
+                text = "Direct TLS SNI applies only to inspectable TCP TLS ClientHello traffic.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("direct_sni_disclosure")
+            )
+            Column(
+                modifier = Modifier.testTag("direct_sni_recent_events"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                sniEvents.takeLast(5).forEach { event ->
+                    Text(
+                        text = "${event.domain.ifBlank { "unknown" }} - ${event.decision.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("direct_sni_event_${event.id}")
+                    )
+                }
+            }
 
             Text(
                 text = "Evidence categories",
