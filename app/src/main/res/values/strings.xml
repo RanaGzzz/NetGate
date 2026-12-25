@@ -180,6 +180,14 @@
     <string name="diagnostics_share_button">Share diagnostics</string>
     <string name="diagnostics_chooser_title">Share diagnostics report</string>
     <string name="diagnostics_export_failed">Unable to write diagnostics file</string>
+    <string name="diagnostics_export_button">Export diagnostics</string>
+    <string name="diagnostics_export_in_progress">Exporting diagnostics…</string>
+    <string name="diagnostics_export_success">Diagnostics exported</string>
+    <string name="diagnostics_export_created">Export created</string>
+    <string name="diagnostics_export_empty">No diagnostic events available to export</string>
+    <string name="diagnostics_export_too_large">Export exceeds the 5 MB limit</string>
+    <string name="diagnostics_export_profile_detailed">Include detailed diagnostic fields</string>
+    <string name="diagnostics_export_profile_note">Detailed fields may include more diagnostic details and still redact unsafe fields.</string>
     <string name="appusage_today">%1$s today</string>
     <string name="selftest_schedule_title">Weekly self-test</string>
     <string name="selftest_schedule_summary">Runs when charging on Wi-Fi</string>
