@@ -44,7 +44,8 @@ import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 
 private enum class ToolsTab(val label: String, val testTag: String, val hint: String) {
     TOOLS("Tools", "tools_tab_tools", "Run diagnostics on demand. Results stay on this device."),
-    DISCOVERY("Discovery", "tools_tab_discovery", "Inspect and reach devices on your local network.")
+    DISCOVERY("Discovery", "tools_tab_discovery", "Inspect and reach devices on your local network."),
+    DIAGNOSTICS("Diagnostics", "tools_tab_diagnostics", "Centralized diagnostic evidence.")
 }
 
 /**
@@ -54,7 +55,7 @@ private enum class ToolsTab(val label: String, val testTag: String, val hint: St
  * (or cancelling a running probe) leaves the tunnel untouched.
  */
 @Composable
-fun ToolsContent(modifier: Modifier = Modifier) {
+fun ToolsContent(modifier: Modifier = Modifier, onOpenFeature: (com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource) -> Unit = {}) {
     var selectedTab by rememberSaveable { mutableStateOf(ToolsTab.TOOLS) }
     val bottomPadding = rememberBottomNavClearancePadding()
     val reducedMotion = LocalReducedMotion.current
@@ -149,6 +150,13 @@ fun ToolsContent(modifier: Modifier = Modifier) {
                         AnimatedVisibility(visible = cardVisibility[3].value, enter = cardEnter) {
                             BufferbloatCard(viewModel = bufferbloatViewModel)
                         }
+                    }
+
+                    ToolsTab.DIAGNOSTICS -> {
+                        DiagnosticsContent(
+                            modifier = Modifier.fillMaxSize(),
+                            onOpenFeature = onOpenFeature
+                        )
                     }
                 }
             }

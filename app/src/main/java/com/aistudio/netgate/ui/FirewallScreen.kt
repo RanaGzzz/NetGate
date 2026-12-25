@@ -1303,7 +1303,20 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                 }
 
                                 AppDestination.TOOLS -> {
-                                    ToolsContent(modifier = Modifier.fillMaxSize())
+                                    ToolsContent(
+                                        modifier = Modifier.fillMaxSize(),
+                                        onOpenFeature = { source ->
+                                            when (source) {
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.ADBLOCK -> selectAppDestination(AppDestination.WEBSITES)
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.DNS -> selectAppDestination(AppDestination.DNS)
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.FIREWALL -> selectAppDestination(AppDestination.FIREWALL)
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.SNI -> selectSniDpi()
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.VPN -> selectAppDestination(AppDestination.VPN_GUARD)
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.DPI -> selectSniDpi()
+                                                com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource.HOTSPOT -> selectAppDestination(AppDestination.HOTSPOT)
+                                            }
+                                        }
+                                    )
                                 }
 
                                 AppDestination.FIREWALL -> {
