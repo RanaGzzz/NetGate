@@ -438,9 +438,18 @@ fun WebsiteBlockerContent(
                                 item(key = "protection_coverage_matrix_card") {
                                     ProtectionCoverageMatrixCard(
                                         familyState = familyProtectionState,
+                                        isFirewallActive = isFirewallActive,
                                         isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
                                         enabledCustomRuleCount = customAdRules.count { it.isEnabled }
                                     )
+                                }
+                                item(key = "advanced_filter_lists_entry") {
+                                    OutlinedButton(
+                                        onClick = { selectedTab = AdBlockerTab.DASHBOARD },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Manage Filter Lists on Dashboard")
+                                    }
                                 }
                                 item(key = "family_protection_card") {
                                     FamilyProtectionCard(
@@ -919,6 +928,7 @@ private fun FilterListsToggleCard(
 @Composable
 private fun ProtectionCoverageMatrixCard(
     familyState: FamilyProtectionUiState,
+    isFirewallActive: Boolean,
     isYoutubeAdBlockEnabled: Boolean,
     enabledCustomRuleCount: Int,
     modifier: Modifier = Modifier
@@ -938,7 +948,8 @@ private fun ProtectionCoverageMatrixCard(
         CoverageLayer("adult", "Adult Lists", adultActive, BlockedRed),
         CoverageLayer("custom", "Custom", customActive, EmeraldPrimary)
     )
-    val activeCount = layers.count { it.active }
+    val configuredCount = layers.count { it.active }
+    val enforcedCount = if (isFirewallActive) configuredCount else 0
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
@@ -982,10 +993,21 @@ private fun ProtectionCoverageMatrixCard(
             }
             StackedCoverageBar(layers = layers)
             Text(
-                text = "$activeCount of ${layers.size} Policy Layers Active",
+                text = "$enforcedCount of ${layers.size} Policy Layers Enforced",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = if (activeCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (enforcedCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (!isFirewallActive) {
+                Text(
+                    text = if (configuredCount > 0) {
+                        "Configured only. Firewall is inactive, so enforcement is unavailable."
+                    } else {
+                        "Firewall is inactive. Configure layers above; enforcement starts when the firewall runs."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

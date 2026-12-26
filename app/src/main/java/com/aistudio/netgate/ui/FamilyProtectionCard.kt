@@ -146,10 +146,26 @@ fun FamilyProtectionCard(
                 }
             }
 
+            if (familyState.isLoading) {
+                Text(
+                    text = "Loading family protection...",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
             if (familyState.errorMessage != null) {
                 Text(
                     text = familyState.errorMessage,
                     color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            if (providers.isEmpty()) {
+                Text(
+                    text = "No supported providers are available.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
             }

@@ -40,6 +40,7 @@ import com.aistudio.netgate.service.ProxyFilterDecision
 import com.aistudio.netgate.ui.SniDpiContent
 import com.aistudio.netgate.ui.WebsiteBlockerContent
 import com.aistudio.netgate.ui.WebsiteBlockerUiState
+import com.aistudio.netgate.ui.FamilyProtectionUiState
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.ui.components.DpiBypassShieldCard
 import com.aistudio.netgate.ui.components.DpiNetworkGuardsCard
@@ -1162,6 +1163,66 @@ class DpiBypassTest {
         composeRule.waitForIdle()
         assertTrue(quicBlocked)
         composeRule.onNodeWithText("1/3 ON").performScrollTo().assertIsDisplayed()
+    }
+
+
+    @Test
+    fun `adblock advanced shows unavailable coverage when firewall is inactive`() {
+        composeRule.setContent {
+            NetGateTheme {
+                WebsiteBlockerContent(
+                    state = WebsiteBlockerUiState(isAdBlockerEnabled = true),
+                    allManagedApps = emptyList(),
+                    isFirewallActive = false,
+                    connectionDetails = ConnectionDetails(),
+                    loadIcon = { null },
+                    onSelectFilterMode = {},
+                    onAddWebsiteRule = { _, _ -> },
+                    onToggleWebsiteRuleEnabled = { _, _ -> },
+                    onDeleteWebsiteRule = {},
+                    onClearWebsiteRules = {},
+                    onToggleBypassApp = {},
+                    onClearBypassApps = {},
+                    onToggleAdBlocker = {},
+                    onToggleAdFilterList = { _, _ -> },
+                    onSyncAdFilterLists = {},
+                    onToggleEssentialPassthrough = {},
+                    onToggleUseDohUpstream = {},
+                    onToggleHttpsProxy = {},
+                    onSelectProxyPort = {},
+                    onToggleProxyStripTracking = {},
+                    onToggleSafeSearch = {},
+                    onSelectYoutubeMode = {},
+                    onToggleYoutubeAdBlock = {},
+                    onSelectSniPreset = {},
+                    onSaveCustomSniProxy = { _, _ -> },
+                    onSelectDpiMode = {},
+                    onSelectDpiChunkSize = {},
+                    onToggleDpiIdleKeepAlive = {},
+                    onToggleBlockQuic = {},
+                    onToggleAntiDnsPoison = {},
+                    onSelectDnsTransportMode = {},
+                    onFlushDpiCache = {},
+                    onAddCustomAdFilterList = { _, _, _ -> },
+                    onDeleteCustomAdFilterList = {},
+                    onCopiedProxyEndpoint = {},
+                    onClearDnsLogs = {},
+                    onRequestEnableFirewall = {},
+                    onOpenDnsProtection = {},
+                    familyProtectionState = FamilyProtectionUiState(isLoading = true)
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("ad_blocker_tab_advanced").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("Firewall is inactive. Configure layers above; enforcement starts when the firewall runs."))
+        composeRule.onNodeWithText("Firewall is inactive. Configure layers above; enforcement starts when the firewall runs.").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("Loading family protection..."))
+        composeRule.onNodeWithText("Loading family protection...").assertIsDisplayed()
     }
 
 }
