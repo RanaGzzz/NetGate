@@ -435,27 +435,91 @@ fun WebsiteBlockerContent(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                item(key = "protection_coverage_matrix_card") {
-                                    ProtectionCoverageMatrixCard(
-                                        familyState = familyProtectionState,
-                                        isFirewallActive = isFirewallActive,
-                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
-                                        enabledCustomRuleCount = customAdRules.count { it.isEnabled }
-                                    )
-                                }
-                                item(key = "advanced_filter_lists_entry") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        OutlinedButton(
-                                            onClick = { selectedTab = AdBlockerTab.DASHBOARD },
-                                            modifier = Modifier.fillMaxWidth()
+                                if (isWide) {
+                                    item(key = "advanced_top_bento") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Text("Manage Filter Lists")
+                                            Box(modifier = Modifier.weight(1.1f)) {
+                                                ProtectionCoverageMatrixCard(
+                                                    familyState = familyProtectionState,
+                                                    isFirewallActive = isFirewallActive,
+                                                    isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                                    enabledCustomRuleCount = customAdRules.count { it.isEnabled }
+                                                )
+                                            }
+                                            Box(modifier = Modifier.weight(0.9f)) {
+                                                FrostedSurface(
+                                                    shape = RoundedCornerShape(20.dp),
+                                                    borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Filter Lists",
+                                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = if (state.isSyncingAdLists) {
+                                                                "Refreshing filter lists..."
+                                                            } else if (state.adFilterLists.isEmpty()) {
+                                                                "No filter lists available."
+                                                            } else if (!isFirewallActive) {
+                                                                "Configured only. Firewall is inactive."
+                                                            } else {
+                                                                "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled"
+                                                            },
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        if (state.skippedFilterListCount > 0) {
+                                                            Text(
+                                                                text = "${state.skippedFilterListCount} list(s) skipped due to memory limits.",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.error
+                                                            )
+                                                        }
+                                                        OutlinedButton(
+                                                            onClick = { selectedTab = AdBlockerTab.DASHBOARD },
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Text("Manage Filter Lists")
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                        Text(
-                                            text = "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                } else {
+                                    item(key = "protection_coverage_matrix_card") {
+                                        ProtectionCoverageMatrixCard(
+                                            familyState = familyProtectionState,
+                                            isFirewallActive = isFirewallActive,
+                                            isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                            enabledCustomRuleCount = customAdRules.count { it.isEnabled }
                                         )
+                                    }
+                                    item(key = "advanced_filter_lists_entry") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            OutlinedButton(
+                                                onClick = { selectedTab = AdBlockerTab.DASHBOARD },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text("Manage Filter Lists")
+                                            }
+                                            Text(
+                                                text = "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                                 item(key = "family_protection_card") {
