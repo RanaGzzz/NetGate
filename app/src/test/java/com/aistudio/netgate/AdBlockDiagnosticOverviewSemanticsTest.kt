@@ -94,9 +94,11 @@ class AdBlockDiagnosticOverviewSemanticsTest {
         composeRule.onNodeWithTag("diagnostic_overview_header").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("direct_sni_confirmed_blocks").assertIsDisplayed()
+        composeRule.onNodeWithTag("direct_sni_blocked_decisions").assertIsDisplayed()
         composeRule.onNodeWithTag("diagnostic_overview_source_scope").assertIsDisplayed()
         composeRule.onNodeWithTag("diagnostic_overview_evidence_scope").assertIsDisplayed()
         composeRule.onNodeWithText("Blocked decisions: 1").assertIsDisplayed()
     }
+
+
 }

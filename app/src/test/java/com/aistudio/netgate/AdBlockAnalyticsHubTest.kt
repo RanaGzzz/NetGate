@@ -352,4 +352,41 @@ class AdBlockAnalyticsHubTest {
         assertEquals(8_000L, AdBlockAnalyticsHub.summaryFlow.value.totalRequests)
         assertEquals(8_000L, AdBlockAnalyticsHub.summaryFlow.value.totalBlockedRequests)
     }
+
+
+    @Test
+    fun `NONE reason is not remapped to ads for top domains`() {
+        AdBlockAnalyticsHub.recordEvent(
+            domain = "none.example.com",
+            status = DnsQueryStatus.BLOCKED_AD,
+            blockReason = AdBlockReason.NONE,
+            filterListName = "",
+            appPackage = "com.example.app",
+            appName = "Example"
+        )
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val stat = AdBlockAnalyticsHub.summaryFlow.value.topBlockedDomains
+            .single { it.domain == "none.example.com" }
+        assertEquals(AdBlockReason.NONE, stat.blockReason)
+    }
+
+    @Test
+    fun `timestamp queues are capped while totals keep growing`() {
+        repeat(AdBlockAnalyticsHub.MAX_TIMESTAMPS + 1) {
+            AdBlockAnalyticsHub.recordEvent(
+                domain = "cap$it.example.com",
+                status = DnsQueryStatus.BLOCKED_AD,
+                blockReason = AdBlockReason.ADS,
+                filterListName = "Test",
+                appPackage = "com.example.app",
+                appName = "Example"
+            )
+        }
+        AdBlockAnalyticsHub.flushSnapshot()
+
+        val summary = AdBlockAnalyticsHub.summaryFlow.value
+        assertEquals(AdBlockAnalyticsHub.MAX_TIMESTAMPS + 1L, summary.totalRequests)
+        assertEquals(AdBlockAnalyticsHub.MAX_TIMESTAMPS, summary.requestTimestamps.size)
+    }
 }

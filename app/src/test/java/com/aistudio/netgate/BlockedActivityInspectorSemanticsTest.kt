@@ -86,4 +86,87 @@ class BlockedActivityInspectorSemanticsTest {
         composeRule.onNodeWithText("Unknown").assertIsDisplayed()
         composeRule.onNodeWithText("com.example.unknown (attribution unavailable)").assertIsDisplayed()
     }
+
+
+    @Test
+    fun `inspector shows filter list metadata when provenance is missing`() {
+        val analytics = AdAnalyticsSummary(
+            topBlockedDomains = listOf(
+                TopDomainStat(
+                    domain = "ads.example.test",
+                    hits = 3L,
+                    blockReason = AdBlockReason.ADS,
+                    filterListName = "EasyList",
+                    provenance = AdBlockProvenance.UNKNOWN
+                )
+            )
+        )
+
+        composeRule.setContent {
+            NetGateTheme(themeMode = ThemeMode.DARK, themeStyle = NetGateThemeStyle.NETGATE_DEFAULT) {
+                BlockedActivityInspectorView(
+                    analytics = analytics,
+                    isThreatShieldActive = true,
+                    loadIcon = null,
+                    onCollapse = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("EasyList").assertIsDisplayed()
+    }
+
+    @Test
+    fun `inspector keeps total and blocked app counts distinct`() {
+        val analytics = AdAnalyticsSummary(
+            topApps = listOf(
+                TopAppStat(
+                    appPackage = "com.example.app",
+                    appName = "Example",
+                    totalRequests = 10L,
+                    blockedRequests = 4L
+                )
+            )
+        )
+
+        composeRule.setContent {
+            NetGateTheme(themeMode = ThemeMode.DARK, themeStyle = NetGateThemeStyle.NETGATE_DEFAULT) {
+                BlockedActivityInspectorView(
+                    analytics = analytics,
+                    isThreatShieldActive = true,
+                    loadIcon = null,
+                    onCollapse = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Example").assertIsDisplayed()
+        composeRule.onNodeWithText("40% blocked").assertIsDisplayed()
+    }
+
+    @Test
+    fun `inspector renders no app rows when app list is empty`() {
+        val analytics = AdAnalyticsSummary(
+            topBlockedDomains = listOf(
+                TopDomainStat(
+                    domain = "ads.example.test",
+                    hits = 3L,
+                    blockReason = AdBlockReason.ADS
+                )
+            )
+        )
+
+        composeRule.setContent {
+            NetGateTheme(themeMode = ThemeMode.DARK, themeStyle = NetGateThemeStyle.NETGATE_DEFAULT) {
+                BlockedActivityInspectorView(
+                    analytics = analytics,
+                    isThreatShieldActive = true,
+                    loadIcon = null,
+                    onCollapse = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("TOP APPS BY REQUESTS (TOP 0)").assertDoesNotExist()
+    }
 }

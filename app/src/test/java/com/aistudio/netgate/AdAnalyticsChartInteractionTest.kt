@@ -83,7 +83,7 @@ class AdAnalyticsChartInteractionTest {
                 AdAnalyticsDashboardCard(analytics = analytics)
             }
         }
-        composeRule.onNodeWithText("30 Days (session)").performClick()
-        composeRule.onNodeWithText("Available session history only: 1 of 30 days.").assertIsDisplayed()
+        composeRule.onNodeWithText("Up to 30 days (session)").performClick()
+        composeRule.onNodeWithText("Available session span: 1 of 30 days.").assertIsDisplayed()
     }
 }

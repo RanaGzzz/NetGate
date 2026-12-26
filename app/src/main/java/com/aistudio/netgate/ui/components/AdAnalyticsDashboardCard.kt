@@ -68,6 +68,7 @@ import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.TopAppStat
 import com.aistudio.netgate.data.model.UsageTimeRange
 import com.aistudio.netgate.data.model.TopDomainStat
+import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.ui.theme.AuroraCoralBlocked
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
@@ -408,7 +409,7 @@ fun AdAnalyticsDashboardCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SegmentedPillSelector(
-                    options = UsageTimeRange.entries.map { "${it.label} (session)" },
+                    options = UsageTimeRange.entries.map { "Up to ${it.label.lowercase()} (session)" },
                     selectedIndex = UsageTimeRange.entries.indexOf(selectedRange).coerceAtLeast(0),
                     onSelect = { index ->
                         selectedRange = UsageTimeRange.entries[index]
@@ -463,9 +464,19 @@ fun AdAnalyticsDashboardCard(
 
                     if (hasTimeSeries && buckets.availableDays < selectedRange.days) {
                         Text(
-                            text = "Available session history only: ${buckets.availableDays} of ${selectedRange.days} days.",
+                            text = "Available session span: ${buckets.availableDays} of ${selectedRange.days} days.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (analytics.requestTimestamps.size >= AdBlockAnalyticsHub.MAX_TIMESTAMPS ||
+                        analytics.blockedTimestamps.size >= AdBlockAnalyticsHub.MAX_TIMESTAMPS
+                    ) {
+                        Text(
+                            text = "Chart history is truncated at ${AdBlockAnalyticsHub.MAX_TIMESTAMPS} retained events; totals may be larger.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("ad_analytics_chart_truncation")
                         )
                     }
 
@@ -1120,7 +1131,8 @@ internal fun TopBlockedDomainBarRow(
         AdBlockReason.TRACKER -> reqAccent
         AdBlockReason.MALWARE -> WarningAmber
         AdBlockReason.TELEMETRY -> DataAccent
-        AdBlockReason.ADS, AdBlockReason.PHISHING, AdBlockReason.CUSTOM_RULE, AdBlockReason.NONE -> accent
+        AdBlockReason.ADS, AdBlockReason.PHISHING, AdBlockReason.CUSTOM_RULE -> accent
+        AdBlockReason.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Column(
@@ -1150,7 +1162,11 @@ internal fun TopBlockedDomainBarRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = dashboardProvenanceLabel(stat.provenance),
+                    text = if (stat.provenance == AdBlockProvenance.UNKNOWN && stat.filterListName.isNotBlank()) {
+                        stat.filterListName
+                    } else {
+                        dashboardProvenanceLabel(stat.provenance)
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

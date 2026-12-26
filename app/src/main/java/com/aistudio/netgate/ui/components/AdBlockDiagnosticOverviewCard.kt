@@ -298,7 +298,7 @@ fun AdBlockDiagnosticOverviewCard(
                         isDark = isDark,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("direct_sni_confirmed_blocks")
+                            .testTag("direct_sni_blocked_decisions")
                     )
                 }
                 Row(
@@ -465,7 +465,11 @@ fun AdBlockDiagnosticOverviewCard(
                             )
                         }
                         Text(
-                            text = "TLS/SNI: unavailable (no caller-supplied observation)",
+                            text = if (sniEvents.isNotEmpty()) {
+                                "TLS/SNI observations: ${sniEvents.size}; blocked decisions: $sniConfirmedBlocks"
+                            } else {
+                                "TLS/SNI: unavailable (no observations)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("diagnostic_overview_tls_status")
