@@ -32,6 +32,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import android.os.Looper
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -128,9 +130,21 @@ class DiagnosticsEvidenceViewModelTest {
 
     @Test
     fun initialStateIsLoading() {
-        val vm = DiagnosticsEvidenceViewModel(snapshotBuilder = { emptySnapshot() })
-        assertTrue(vm.state.value.isLoading)
-        assertFalse(vm.state.value.hasData)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val vm = DiagnosticsEvidenceViewModel(snapshotBuilder = {
+            started.countDown()
+            assertTrue(release.await(10, TimeUnit.SECONDS))
+            emptySnapshot()
+        })
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            assertTrue(vm.state.value.isLoading)
+            assertFalse(vm.state.value.hasData)
+        } finally {
+            release.countDown()
+        }
+        assertTrue(waitFor { vm.state.value.hasData })
     }
 
     @Test
