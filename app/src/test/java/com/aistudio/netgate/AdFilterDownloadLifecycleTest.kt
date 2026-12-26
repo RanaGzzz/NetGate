@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -626,5 +627,209 @@ class AdFilterDownloadLifecycleTest {
             AdBlockFilterEngine.sha256File(AdBlockFilterEngine.getCacheFile(context, id)),
             hash
         )
+    }
+
+    @Test
+    fun conditionalRefreshSendsValidatorsAndPreservesCacheOn304() {
+        val id = id("cond304")
+        val firstServer = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(
+                socket,
+                headers = mapOf(
+                    "Content-Type" to "text/plain",
+                    "ETag" to "\"abc\"",
+                    "Last-Modified" to "Wed, 01 Jan 2025 00:00:00 GMT"
+                ),
+                body = "ad.example.com\n".toByteArray()
+            )
+            socket.close()
+        }
+        val first = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(firstServer))) }
+        assertTrue(first.isSuccess)
+        val cacheBefore = AdBlockFilterEngine.getCacheFile(context, id).readBytes()
+        val hashBefore = AdBlockFilterEngine.getCacheHashFile(context, id).readText()
+
+        val captured = mutableListOf<Map<String, String>>()
+        val secondServer = startServer { socket ->
+            captured += readRequestHeaders(socket.getInputStream())
+            writeResponse(
+                socket,
+                status = "304 Not Modified",
+                headers = mapOf(
+                    "Content-Type" to "text/plain",
+                    "ETag" to "\"abc\"",
+                    "Last-Modified" to "Wed, 01 Jan 2025 00:00:00 GMT"
+                ),
+                body = ByteArray(0)
+            )
+            socket.close()
+        }
+        val second = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(secondServer))) }
+        assertTrue(second.isSuccess)
+        assertArrayEquals(cacheBefore, AdBlockFilterEngine.getCacheFile(context, id).readBytes())
+        assertEquals(hashBefore, AdBlockFilterEngine.getCacheHashFile(context, id).readText())
+        assertEquals("\"abc\"", captured.last()["if-none-match"])
+        assertTrue(captured.last().containsKey("if-modified-since"))
+    }
+
+    @Test
+    fun downloadWithoutValidatorsIsUnconditionalAndRemovesMetadata() {
+        val id = id("nometadata")
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(socket, body = "ad.example.com\n".toByteArray())
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server))) }
+        assertTrue(result.isSuccess)
+        assertFalse(AdBlockFilterEngine.getValidatorMetadataFile(context, id).exists())
+    }
+
+    @Test
+    fun malformedMetadataCausesUnconditionalRequest() {
+        val id = id("badmeta")
+        AdBlockFilterEngine.writeCompressedCache(context, id, listOf("old.example.com"))
+        AdBlockFilterEngine.getValidatorMetadataFile(context, id).writeText("etag=\"old\"\nsha256=notahash\n")
+
+        val captured = mutableListOf<Map<String, String>>()
+        val server = startServer { socket ->
+            captured += readRequestHeaders(socket.getInputStream())
+            writeResponse(
+                socket,
+                headers = mapOf("Content-Type" to "text/plain", "ETag" to "\"new\""),
+                body = "new.example.com\n".toByteArray()
+            )
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server))) }
+        assertTrue(result.isSuccess)
+        assertFalse(captured.last().containsKey("if-none-match"))
+    }
+
+    @Test
+    fun httpErrorPreservesCacheHashAndMetadata() {
+        val id = id("httperror")
+        val firstServer = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(
+                socket,
+                headers = mapOf("Content-Type" to "text/plain", "ETag" to "\"abc\""),
+                body = "ad.example.com\n".toByteArray()
+            )
+            socket.close()
+        }
+        assertTrue(runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(firstServer))) }.isSuccess)
+        val cacheBefore = AdBlockFilterEngine.getCacheFile(context, id).readBytes()
+        val hashBefore = AdBlockFilterEngine.getCacheHashFile(context, id).readText()
+        val metaBefore = AdBlockFilterEngine.getValidatorMetadataFile(context, id).readText()
+
+        val errorServer = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(socket, status = "500 Internal Server Error", body = ByteArray(0))
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(errorServer))) }
+        assertTrue(result.isFailure)
+        assertArrayEquals(cacheBefore, AdBlockFilterEngine.getCacheFile(context, id).readBytes())
+        assertEquals(hashBefore, AdBlockFilterEngine.getCacheHashFile(context, id).readText())
+        assertEquals(metaBefore, AdBlockFilterEngine.getValidatorMetadataFile(context, id).readText())
+    }
+
+    @Test
+    fun redirectWithinLimitSucceeds() {
+        val id = id("redirectok")
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            val output = socket.getOutputStream()
+            // First request redirects, second serves content.
+            if (capturedRedirectCount.getAndIncrement() == 0) {
+                output.write("HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            } else {
+                output.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 15\r\nConnection: close\r\n\r\n".toByteArray())
+                output.write("ad.example.com\n".toByteArray())
+            }
+            output.flush()
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server))) }
+        assertTrue(result.isSuccess)
+    }
+
+    private val capturedRedirectCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Test
+    fun tooManyRedirectsFailSafely() {
+        val id = id("redirectloop")
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            val output = socket.getOutputStream()
+            output.write("HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            output.flush()
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server))) }
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun downgradeRedirectIsRejected() {
+        val id = id("downgrade")
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            val output = socket.getOutputStream()
+            output.write("HTTP/1.1 302 Found\r\nLocation: http://example.com/list.txt\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            output.flush()
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server))) }
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun retryAfterInvalid304RecoversOnce() {
+        val id = id("retry304")
+        // Metadata exists but cache is missing, so 304 must retry unconditionally.
+        AdBlockFilterEngine.writeCompressedCache(context, id, listOf("old.example.com"))
+        val metadataHash = AdBlockFilterEngine.sha256File(AdBlockFilterEngine.getCacheFile(context, id))
+        AdBlockFilterEngine.getValidatorMetadataFile(context, id).outputStream().use { out ->
+            val p = java.util.Properties()
+            p.setProperty("etag", "\"old\"")
+            p.setProperty("sha256", metadataHash)
+            p.store(out, null)
+        }
+        AdBlockFilterEngine.getCacheFile(context, id).delete()
+
+        val requests = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            val count = requests.getAndIncrement()
+            val output = socket.getOutputStream()
+            if (count == 0) {
+                output.write("HTTP/1.1 304 Not Modified\r\nETag: \"old\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            } else {
+                output.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nETag: \"new\"\r\nContent-Length: 16\r\nConnection: close\r\n\r\n".toByteArray())
+                output.write("new.example.com\n".toByteArray())
+            }
+            output.flush()
+            socket.close()
+        }
+        val result = runBlocking { AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server))) }
+        assertTrue(result.isSuccess)
+        assertEquals(2, requests.get())
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, id))
+    }
+
+    private fun readRequestHeaders(input: java.io.InputStream): Map<String, String> {
+        val reader = java.io.BufferedReader(java.io.InputStreamReader(input))
+        reader.readLine()
+        val headers = linkedMapOf<String, String>()
+        var line = reader.readLine()
+        while (!line.isNullOrEmpty()) {
+            val idx = line.indexOf(':')
+            if (idx >= 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+            line = reader.readLine()
+        }
+        return headers
     }
 }

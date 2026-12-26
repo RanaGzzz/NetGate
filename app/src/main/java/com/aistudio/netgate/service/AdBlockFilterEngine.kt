@@ -1334,6 +1334,85 @@ object AdBlockFilterEngine {
         return File(adCacheDir(context), "$listId.hosts.gz.sha256")
     }
 
+    fun getValidatorMetadataFile(context: Context, listId: String): File {
+        return File(adCacheDir(context), "$listId.hosts.gz.meta")
+    }
+
+    internal data class ValidatorMetadata(
+        val etag: String?,
+        val lastModified: String?,
+        val cacheSha256: String
+    )
+
+    internal fun readValidatorMetadata(context: Context, listId: String): ValidatorMetadata? {
+        val file = getValidatorMetadataFile(context, listId)
+        if (!file.exists() || !file.canRead()) return null
+        return runCatching {
+            val props = java.util.Properties()
+            file.inputStream().use { props.load(it) }
+            val sha = props.getProperty("sha256")?.trim().orEmpty()
+            if (sha.length != 64 || sha.any { it !in "0123456789abcdefABCDEF" }) return null
+            val etag = props.getProperty("etag")?.trim()?.takeIf { it.isNotEmpty() }
+            val lastModified = props.getProperty("lastModified")?.trim()?.takeIf { it.isNotEmpty() }
+            if (etag == null && lastModified == null) return null
+            ValidatorMetadata(etag, lastModified, sha.lowercase(java.util.Locale.ROOT))
+        }.getOrNull()
+    }
+
+    internal fun writeValidatorMetadata(
+        context: Context,
+        listId: String,
+        etag: String?,
+        lastModified: String?,
+        cacheFile: File
+    ) {
+        val metaFile = getValidatorMetadataFile(context, listId)
+        val tempFile = File(metaFile.parentFile, "${metaFile.name}.tmp")
+        try {
+            if (!cacheFile.exists() || !cacheFile.canRead()) {
+                deleteValidatorMetadata(context, listId)
+                return
+            }
+            val sha = sha256File(cacheFile)
+            val props = java.util.Properties()
+            if (!etag.isNullOrBlank()) props.setProperty("etag", etag.trim())
+            if (!lastModified.isNullOrBlank()) props.setProperty("lastModified", lastModified.trim())
+            props.setProperty("sha256", sha)
+            tempFile.outputStream().use { props.store(it, "NetGate filter validator metadata") }
+            if (!tempFile.renameTo(metaFile)) {
+                runCatching { metaFile.delete() }
+                if (!tempFile.renameTo(metaFile)) {
+                    runCatching { tempFile.delete() }
+                    deleteValidatorMetadata(context, listId)
+                }
+            }
+        } catch (e: Exception) {
+            runCatching { tempFile.delete() }
+            deleteValidatorMetadata(context, listId)
+        }
+    }
+
+    internal fun deleteValidatorMetadata(context: Context, listId: String) {
+        runCatching { getValidatorMetadataFile(context, listId).delete() }
+        runCatching { File(adCacheDir(context), "$listId.hosts.gz.meta.tmp").delete() }
+    }
+
+    private fun countCachedDomains(context: Context, listId: String): Int {
+        val file = getCacheFile(context, listId)
+        if (!file.exists() || !file.canRead()) return 0
+        return runCatching {
+            var count = 0
+            GZIPInputStream(FileInputStream(file)).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    val trimmed = line.trim()
+                    if (trimmed.isEmpty() || trimmed.startsWith("@@")) continue
+                    count++
+                }
+            }
+            count
+        }.getOrDefault(0)
+    }
+
     fun sha256File(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
@@ -1410,6 +1489,7 @@ object AdBlockFilterEngine {
         if (!valid) {
             runCatching { cacheFile.delete() }
             runCatching { getCacheHashFile(context, listId).delete() }
+            deleteValidatorMetadata(context, listId)
             return false
         }
 
@@ -1420,6 +1500,7 @@ object AdBlockFilterEngine {
             if (expected.isBlank() || actual.isBlank() || expected != actual) {
                 runCatching { cacheFile.delete() }
                 runCatching { hashFile.delete() }
+                deleteValidatorMetadata(context, listId)
                 return false
             }
         }
@@ -1429,6 +1510,7 @@ object AdBlockFilterEngine {
     fun deleteCacheFiles(context: Context, listId: String) {
         runCatching { getCacheFile(context, listId).delete() }
         runCatching { getLegacyCacheFile(context, listId).delete() }
+        deleteValidatorMetadata(context, listId)
     }
 
     fun getCompressedCacheBytes(context: Context, lists: List<AdFilterListEntity>): Long {
@@ -1457,6 +1539,7 @@ object AdBlockFilterEngine {
         writeLock.lock()
         try {
             cleanupOrphanedCacheTempFiles(context)
+            deleteValidatorMetadata(context, listId)
             val cacheFile = getCacheFile(context, listId)
             val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
             val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
@@ -1594,6 +1677,8 @@ object AdBlockFilterEngine {
         throw java.io.IOException("Could not replace cache file: ${cacheFile.name}")
     }
 
+    private const val MAX_FILTER_REDIRECTS = 5
+
     suspend fun downloadAndCacheFilterList(
         context: Context,
         list: AdFilterListEntity,
@@ -1624,101 +1709,201 @@ object AdBlockFilterEngine {
                 if (!job.isActive) {
                     throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
                 }
-                val url = URL(list.sourceUrl)
-                if (url.protocol != "https" && !isLoopbackHost(url.host)) {
-                    return@runInterruptible Result.failure(
-                        IllegalArgumentException("${list.title}: HTTPS source URL is required")
-                    )
-                }
-                val opened = (url.openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 12_000
-                    readTimeout = 20_000
-                    useCaches = false
-                    setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
-                    setRequestProperty("Accept", "text/plain,*/*")
-                    setRequestProperty("Accept-Encoding", "gzip")
-                }
-                if (!closer.attach(opened)) {
-                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
-                }
 
-                val statusCode = opened.responseCode
-                if (statusCode !in 200..299) {
-                    return@runInterruptible Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
-                }
+                val metadata = readValidatorMetadata(context, list.id)
+                val cacheValid = validateCachedList(context, list.id)
+                val metadataUsable = metadata != null && cacheValid && metadata.cacheSha256 == runCatching { sha256File(getCacheFile(context, list.id)) }.getOrNull()
+                var conditional = metadataUsable && (metadata?.etag != null || metadata?.lastModified != null)
+                var attemptUnconditionalAfter304 = false
 
-                val contentType = opened.contentType
-                if (!isAcceptableFilterContentType(contentType)) {
-                    return@runInterruptible Result.failure(
-                        IllegalStateException("${list.title}: unsupported content type ${contentType ?: "<none>"}")
-                    )
-                }
+                while (true) {
+                    if (!job.isActive) {
+                        throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    }
 
-                val declaredLength = opened.contentLengthLong
-                if (declaredLength in 1..Long.MAX_VALUE && declaredLength > limit) {
-                    return@runInterruptible Result.failure(
-                        IllegalStateException("${list.title}: response too large (${declaredLength} bytes)")
-                    )
-                }
+                    var currentUrl = URL(list.sourceUrl)
+                    var redirectCount = 0
+                    var connection: java.net.HttpURLConnection? = null
+                    var statusCode = 0
 
-                cleanupOrphanedCacheTempFiles(context)
-                val blocked = LinkedHashSet<String>(8192)
-                val exceptions = LinkedHashSet<String>(512)
+                    while (true) {
+                        if (!job.isActive) {
+                            throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                        }
+                        if (currentUrl.protocol != "https" && !isLoopbackHost(currentUrl.host)) {
+                            return@runInterruptible Result.failure(
+                                IllegalArgumentException("${list.title}: HTTPS source URL is required")
+                            )
+                        }
 
-                val rawInput = opened.inputStream
-                if (!closer.attachStream(rawInput)) {
-                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
-                }
-                val rawCounting = CountingInputStream(rawInput, limit)
-                val contentEncoding = opened.contentEncoding
-                    ?.split(',')
-                    ?.map { it.trim().lowercase(java.util.Locale.ROOT) }
-                    .orEmpty()
-                val gzipEncoded = contentEncoding.any { it == "gzip" || it == "x-gzip" }
-                val parsedCounting = if (gzipEncoded) {
-                    CountingInputStream(GZIPInputStream(rawCounting), limit)
-                } else {
-                    rawCounting
-                }
-
-                BufferedReader(InputStreamReader(parsedCounting, Charsets.UTF_8), 16_384).use { reader ->
-                    var line: String? = reader.readLine()
-                    while (line != null) {
-                        for (parsed in parseFilterRules(line)) {
-                            if (parsed.isException) {
-                                exceptions.add(parsed.domain)
-                            } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
-                                blocked.add(parsed.domain)
+                        val opened = (currentUrl.openConnection() as java.net.HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            requestMethod = "GET"
+                            connectTimeout = 12_000
+                            readTimeout = 20_000
+                            useCaches = false
+                            setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
+                            setRequestProperty("Accept", "text/plain,*/*")
+                            setRequestProperty("Accept-Encoding", "gzip")
+                            if (redirectCount == 0 && conditional && !attemptUnconditionalAfter304) {
+                                metadata?.etag?.let { setRequestProperty("If-None-Match", it) }
+                                metadata?.lastModified?.let { setRequestProperty("If-Modified-Since", it) }
                             }
                         }
-                        line = reader.readLine()
+                        if (!closer.attach(opened)) {
+                            throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                        }
+                        runCatching { connection?.disconnect() }
+                        connection = opened
+
+                        statusCode = opened.responseCode
+                        if (statusCode in 300..399 && statusCode != 304) {
+                            val location = opened.getHeaderField("Location")
+                            opened.disconnect()
+                            if (location.isNullOrBlank()) {
+                                return@runInterruptible Result.failure(
+                                    IllegalStateException("${list.title}: redirect without location")
+                                )
+                            }
+                            val nextUrl = URL(currentUrl, location)
+                            if (nextUrl.protocol != "https" && !isLoopbackHost(nextUrl.host)) {
+                                return@runInterruptible Result.failure(
+                                    IllegalArgumentException("${list.title}: redirect must use HTTPS")
+                                )
+                            }
+                            if (currentUrl.protocol == "https" && nextUrl.protocol != "https" && !isLoopbackHost(nextUrl.host)) {
+                                return@runInterruptible Result.failure(
+                                    IllegalArgumentException("${list.title}: HTTPS downgrade is not allowed")
+                                )
+                            }
+                            redirectCount++
+                            if (redirectCount > MAX_FILTER_REDIRECTS) {
+                                return@runInterruptible Result.failure(
+                                    IllegalStateException("${list.title}: too many redirects")
+                                )
+                            }
+                            currentUrl = nextUrl
+                            continue
+                        }
+                        break
                     }
-                }
 
-                if (parsedCounting.bytesRead == 0L) {
-                    return@runInterruptible Result.failure(
-                        IllegalStateException("${list.title}: empty response")
-                    )
-                }
-                if (declaredLength >= 0 && rawCounting.bytesRead != declaredLength) {
-                    return@runInterruptible Result.failure(
-                        IllegalStateException("${list.title}: incomplete response")
-                    )
-                }
+                    if (statusCode == 304) {
+                        runCatching { connection?.disconnect() }
+                        if (cacheValid && metadataUsable) {
+                            val count = countCachedDomains(context, list.id)
+                            return@runInterruptible Result.success(count)
+                        }
+                        if (!attemptUnconditionalAfter304) {
+                            attemptUnconditionalAfter304 = true
+                            conditional = false
+                            continue
+                        }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: 304 without valid cache")
+                        )
+                    }
 
-                if (blocked.isEmpty()) {
-                    return@runInterruptible Result.failure(
-                        IllegalStateException("${list.title}: empty or invalid filter content")
-                    )
-                }
+                    if (statusCode !in 200..299) {
+                        runCatching { connection?.disconnect() }
+                        return@runInterruptible Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
+                    }
 
-                if (!job.isActive) {
-                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    val opened = connection!!
+                    val contentType = opened.contentType
+                    if (!isAcceptableFilterContentType(contentType)) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: unsupported content type ${contentType ?: "<none>"}")
+                        )
+                    }
+
+                    val declaredLength = opened.contentLengthLong
+                    if (declaredLength in 1..Long.MAX_VALUE && declaredLength > limit) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: response too large (${declaredLength} bytes)")
+                        )
+                    }
+
+                    cleanupOrphanedCacheTempFiles(context)
+                    val blocked = LinkedHashSet<String>(8192)
+                    val exceptions = LinkedHashSet<String>(512)
+
+                    val rawInput = opened.inputStream
+                    if (!closer.attachStream(rawInput)) {
+                        throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    }
+                    val rawCounting = CountingInputStream(rawInput, limit)
+                    val contentEncoding = opened.contentEncoding
+                        ?.split(',')
+                        ?.map { it.trim().lowercase(java.util.Locale.ROOT) }
+                        .orEmpty()
+                    val gzipEncoded = contentEncoding.any { it == "gzip" || it == "x-gzip" }
+                    val parsedCounting = if (gzipEncoded) {
+                        CountingInputStream(GZIPInputStream(rawCounting), limit)
+                    } else {
+                        rawCounting
+                    }
+
+                    BufferedReader(InputStreamReader(parsedCounting, Charsets.UTF_8), 16_384).use { reader ->
+                        var line: String? = reader.readLine()
+                        while (line != null) {
+                            for (parsed in parseFilterRules(line)) {
+                                if (parsed.isException) {
+                                    exceptions.add(parsed.domain)
+                                } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
+                                    blocked.add(parsed.domain)
+                                }
+                            }
+                            line = reader.readLine()
+                        }
+                    }
+
+                    if (parsedCounting.bytesRead == 0L) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: empty response")
+                        )
+                    }
+                    if (declaredLength >= 0 && rawCounting.bytesRead != declaredLength) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: incomplete response")
+                        )
+                    }
+
+                    if (blocked.isEmpty()) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: empty or invalid filter content")
+                        )
+                    }
+
+                    if (!job.isActive) {
+                        throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    }
+                    writeCompressedCache(context, list.id, blocked, exceptions) { !job.isActive }
+
+                    val newEtag = opened.getHeaderField("ETag")
+                    val newLastModified = opened.getHeaderField("Last-Modified")
+                    if (newEtag.isNullOrBlank() && newLastModified.isNullOrBlank()) {
+                        deleteValidatorMetadata(context, list.id)
+                    } else {
+                        writeValidatorMetadata(
+                            context,
+                            list.id,
+                            newEtag?.trim(),
+                            newLastModified?.trim(),
+                            getCacheFile(context, list.id)
+                        )
+                    }
+
+                    runCatching { opened.disconnect() }
+                    // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
+                    return@runInterruptible Result.success(blocked.size)
                 }
-                writeCompressedCache(context, list.id, blocked, exceptions) { !job.isActive }
-                // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
-                Result.success(blocked.size)
+                throw IllegalStateException("${list.title}: download did not complete")
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
