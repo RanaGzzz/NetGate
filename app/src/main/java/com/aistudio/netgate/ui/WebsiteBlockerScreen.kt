@@ -444,11 +444,18 @@ fun WebsiteBlockerContent(
                                     )
                                 }
                                 item(key = "advanced_filter_lists_entry") {
-                                    OutlinedButton(
-                                        onClick = { selectedTab = AdBlockerTab.DASHBOARD },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Manage Filter Lists on Dashboard")
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        OutlinedButton(
+                                            onClick = { selectedTab = AdBlockerTab.DASHBOARD },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Manage Filter Lists")
+                                        }
+                                        Text(
+                                            text = "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                                 item(key = "family_protection_card") {
@@ -970,7 +977,7 @@ private fun ProtectionCoverageMatrixCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Protection Coverage Matrix",
+                    text = "Protection Status",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -992,8 +999,8 @@ private fun ProtectionCoverageMatrixCard(
                 }
             }
             StackedCoverageBar(layers = layers)
-            Text(
-                text = "$enforcedCount of ${layers.size} Policy Layers Enforced",
+                            Text(
+                    text = "$enforcedCount of ${layers.size} layers enforced",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = if (enforcedCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )

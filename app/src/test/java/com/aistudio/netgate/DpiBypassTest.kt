@@ -423,8 +423,8 @@ class DpiBypassTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ad_blocker_advanced_list").assertIsDisplayed()
         composeRule.onNodeWithTag("ad_blocker_advanced_list")
-            .performScrollToNode(hasText("Custom AdBlock Rules"))
-        composeRule.onNodeWithText("Custom AdBlock Rules").assertIsDisplayed()
+            .performScrollToNode(hasText("Custom Blocking Rules"))
+        composeRule.onNodeWithText("Custom Blocking Rules").assertIsDisplayed()
     }
 
     @Test
@@ -1223,6 +1223,64 @@ class DpiBypassTest {
         composeRule.onNodeWithTag("ad_blocker_advanced_list")
             .performScrollToNode(hasText("Loading family protection..."))
         composeRule.onNodeWithText("Loading family protection...").assertIsDisplayed()
+    }
+
+
+    @Test
+    fun `adblock advanced shows custom empty state and filter list entry`() {
+        composeRule.setContent {
+            NetGateTheme {
+                WebsiteBlockerContent(
+                    state = WebsiteBlockerUiState(),
+                    allManagedApps = emptyList(),
+                    isFirewallActive = true,
+                    connectionDetails = ConnectionDetails(),
+                    loadIcon = { null },
+                    onSelectFilterMode = {},
+                    onAddWebsiteRule = { _, _ -> },
+                    onToggleWebsiteRuleEnabled = { _, _ -> },
+                    onDeleteWebsiteRule = {},
+                    onClearWebsiteRules = {},
+                    onToggleBypassApp = {},
+                    onClearBypassApps = {},
+                    onToggleAdBlocker = {},
+                    onToggleAdFilterList = { _, _ -> },
+                    onSyncAdFilterLists = {},
+                    onToggleEssentialPassthrough = {},
+                    onToggleUseDohUpstream = {},
+                    onToggleHttpsProxy = {},
+                    onSelectProxyPort = {},
+                    onToggleProxyStripTracking = {},
+                    onToggleSafeSearch = {},
+                    onSelectYoutubeMode = {},
+                    onToggleYoutubeAdBlock = {},
+                    onSelectSniPreset = {},
+                    onSaveCustomSniProxy = { _, _ -> },
+                    onSelectDpiMode = {},
+                    onSelectDpiChunkSize = {},
+                    onToggleDpiIdleKeepAlive = {},
+                    onToggleBlockQuic = {},
+                    onToggleAntiDnsPoison = {},
+                    onSelectDnsTransportMode = {},
+                    onFlushDpiCache = {},
+                    onAddCustomAdFilterList = { _, _, _ -> },
+                    onDeleteCustomAdFilterList = {},
+                    onCopiedProxyEndpoint = {},
+                    onClearDnsLogs = {},
+                    onRequestEnableFirewall = {},
+                    onOpenDnsProtection = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("ad_blocker_tab_advanced").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("No custom rules yet. Add a domain rule to customize your protection."))
+        composeRule.onNodeWithText("No custom rules yet. Add a domain rule to customize your protection.").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("Manage Filter Lists"))
+        composeRule.onNodeWithText("Manage Filter Lists").assertIsDisplayed()
     }
 
 }

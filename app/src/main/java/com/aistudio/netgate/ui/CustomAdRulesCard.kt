@@ -118,7 +118,7 @@ fun CustomAdRulesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Custom AdBlock Rules",
+                    text = "Custom Blocking Rules",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -192,6 +192,12 @@ fun CustomAdRulesCard(
                 }
             }
 
+            Text(
+                text = "Create exceptions and custom domain blocking rules.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (operation?.message != null) {
                 Text(
                     text = operation.message,
@@ -202,7 +208,7 @@ fun CustomAdRulesCard(
 
             if (rules.isEmpty()) {
                 Text(
-                    text = "No custom rules for profile $activeProfileId.",
+                    text = "No custom rules yet. Add a domain rule to customize your protection.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)

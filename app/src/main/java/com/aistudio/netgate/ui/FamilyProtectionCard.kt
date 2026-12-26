@@ -146,6 +146,12 @@ fun FamilyProtectionCard(
                 }
             }
 
+            Text(
+                text = "Configure family-focused filtering and exceptions.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (familyState.isLoading) {
                 Text(
                     text = "Loading family protection...",
@@ -279,7 +285,7 @@ fun FamilyProtectionCard(
             // Single-row Supported Providers with compact Excluded toggle chip (matches mockup)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Supported Providers",
+                    text = "Available Providers",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface
                 )
