@@ -10,9 +10,13 @@ import com.aistudio.netgate.data.repository.FirewallRepository
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -102,6 +106,61 @@ class AdFilterCatalogTest {
         assertTrue(lists.values.all { it.isEnabled })
         assertTrue(lists["netapi_adult_strict"]!!.isEnabled)
         assertEquals(SmartProtectionProfile.MAXIMUM_PROTECTION, preferences.preferencesFlow.first().smartProtectionProfile)
+    }
+
+    @Test
+    fun disablingListRemovesItFromSnapshot() = runTest {
+        repository.ensureDefaultAdFilterListsSeeded()
+        AdBlockFilterEngine.writeCompressedCache(context, "oisd_big", listOf("toggle-ad.example.com"))
+        repository.warmAdBlockMatcherAsync()
+        val before = AdBlockFilterEngine.currentMatcherSnapshot()
+        assertNotNull(before)
+        assertTrue(before!!.isBlockedByAdFilter("toggle-ad.example.com"))
+
+        repository.toggleAdFilterList("oisd_big", false)
+
+        val after = AdBlockFilterEngine.currentMatcherSnapshot()
+        assertNotNull(after)
+        assertFalse(after!!.isBlockedByAdFilter("toggle-ad.example.com"))
+    }
+
+    @Test
+    fun reenablingListIncludesItInSnapshot() = runTest {
+        repository.ensureDefaultAdFilterListsSeeded()
+        repository.toggleAdFilterList("oisd_big", false)
+        AdBlockFilterEngine.writeCompressedCache(context, "oisd_big", listOf("reenable-ad.example.com"))
+        repository.toggleAdFilterList("oisd_big", true)
+
+        val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
+        assertNotNull(snapshot)
+        assertTrue(snapshot!!.isBlockedByAdFilter("reenable-ad.example.com"))
+    }
+
+    @Test
+    fun toggleUnderBuildLockRetainsPreviousSnapshot() = runTest {
+        repository.ensureDefaultAdFilterListsSeeded()
+        AdBlockFilterEngine.writeCompressedCache(context, "oisd_big", listOf("lock-ad.example.com"))
+        repository.warmAdBlockMatcherAsync()
+        val before = AdBlockFilterEngine.currentMatcherSnapshot()
+        assertNotNull(before)
+
+        val lockHeld = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = Thread {
+            AdBlockFilterEngine.buildLock.lock()
+            lockHeld.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            AdBlockFilterEngine.buildLock.unlock()
+        }
+        holder.start()
+        assertTrue(lockHeld.await(10, TimeUnit.SECONDS))
+        try {
+            repository.toggleAdFilterList("oisd_big", false)
+            assertSame(before, AdBlockFilterEngine.currentMatcherSnapshot())
+        } finally {
+            release.countDown()
+            holder.join(10_000)
+        }
     }
 
     @Test

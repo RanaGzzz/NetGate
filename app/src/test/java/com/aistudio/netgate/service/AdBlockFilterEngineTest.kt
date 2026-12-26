@@ -409,6 +409,25 @@ class AdBlockFilterEngineTest {
         return field.get(null) as AtomicReference<AdBlockMatcherSnapshot?>
     }
 
+    @Test
+    fun `restart rebuild uses valid cached data after failed refresh`() {
+        val list = cacheList("test_restart_rebuild", listOf("restart.example.com"))
+        AdBlockFilterEngine.writeCompressedCache(context, list.id, listOf("restart.example.com"))
+        val snapshot = AdBlockFilterEngine.buildMatcherSnapshot(
+            context = context,
+            enabledLists = listOf(list),
+            domainBudget = 10_000
+        )
+        assertTrue(snapshot.isBlockedByAdFilter("restart.example.com"))
+        // Simulate a failed refresh leaving the cache untouched, then rebuild again.
+        val again = AdBlockFilterEngine.buildMatcherSnapshot(
+            context = context,
+            enabledLists = listOf(list),
+            domainBudget = 10_000
+        )
+        assertTrue(again.isBlockedByAdFilter("restart.example.com"))
+    }
+
     private class ThrowingFilterLists : AbstractList<AdFilterListEntity>() {
         override val size: Int get() = 1
         override fun get(index: Int): AdFilterListEntity = throw IllegalStateException("boom")

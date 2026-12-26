@@ -957,7 +957,18 @@ class FirewallRepository(
     }
 
     suspend fun toggleAdFilterList(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val existing = adFilterListDao.getAllFilterListsOnce().firstOrNull { it.id == id }
+            ?: return@withContext
+        if (existing.isEnabled == enabled) return@withContext
         adFilterListDao.setListEnabled(id, enabled)
+        val updatedLists = adFilterListDao.getAllFilterListsOnce()
+        val profile = preferences.preferencesFlow.first().smartProtectionProfile.name
+        AdBlockFilterEngine.buildMatcherSnapshot(
+            context,
+            updatedLists,
+            adCustomRuleDao.getRulesForProfileOnce(profile),
+            profile
+        )
     }
 
     suspend fun addCustomAdFilterList(

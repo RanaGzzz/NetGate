@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertArrayEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -165,6 +166,36 @@ class AdFilterListRefreshManagerTest {
         assertTrue(!error.contains("secret.example.com"))
         assertTrue(!error.contains("10.0.0.1"))
         assertTrue(error.length <= 200)
+    }
+
+    @Test
+    fun failedRefreshPreservesPreviousCacheAndSyncTimestamp() = runTest {
+        val id = "oisd_big"
+        val successManager = AdFilterListRefreshManager(
+            dao = dao,
+            download = { _ -> Result.success(42) },
+            connectivityAvailable = { true },
+            sleeper = { }
+        )
+        assertTrue(successManager.refresh(id).isSuccess)
+        val before = dao.getAllFilterListsOnce().first { it.id == id }
+        AdBlockFilterEngine.writeCompressedCache(context, id, listOf("preserved.example.com"))
+        val cacheBefore = AdBlockFilterEngine.getCacheFile(context, id).readBytes()
+        val hashBefore = AdBlockFilterEngine.getCacheHashFile(context, id).readText()
+
+        val failManager = AdFilterListRefreshManager(
+            dao = dao,
+            download = { Result.failure(IOException("boom")) },
+            connectivityAvailable = { true },
+            sleeper = { },
+            maxRetries = 0
+        )
+        assertTrue(failManager.refresh(id).isFailure)
+
+        val after = dao.getAllFilterListsOnce().first { it.id == id }
+        assertEquals(before.lastSyncedAt, after.lastSyncedAt)
+        assertArrayEquals(cacheBefore, AdBlockFilterEngine.getCacheFile(context, id).readBytes())
+        assertEquals(hashBefore, AdBlockFilterEngine.getCacheHashFile(context, id).readText())
     }
 
     @Test
