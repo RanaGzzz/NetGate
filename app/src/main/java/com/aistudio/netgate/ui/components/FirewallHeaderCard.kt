@@ -715,6 +715,25 @@ fun FirewallHeaderCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val appliedModeText = if (!resolvedTunnelActive) {
+                            stringResource(R.string.applied_firewall_mode_not_established)
+                        } else when (resolvedTunnelMode) {
+                            FirewallTunnelMode.PER_APP_SINKHOLE -> stringResource(R.string.applied_firewall_mode_sinkhole)
+                            FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER -> stringResource(R.string.applied_firewall_mode_hybrid)
+                            FirewallTunnelMode.GLOBAL_WIFI_LOCK -> stringResource(R.string.applied_firewall_mode_wifi_lock)
+                            FirewallTunnelMode.KILL_SWITCH -> stringResource(R.string.applied_firewall_mode_kill_switch)
+                            FirewallTunnelMode.DISABLED -> stringResource(R.string.applied_firewall_mode_disabled)
+                            null -> stringResource(R.string.applied_firewall_mode_unavailable)
+                        }
+                        Text(
+                            text = "${stringResource(R.string.applied_firewall_mode_label)}: $appliedModeText",
+                            modifier = Modifier.testTag("applied_tunnel_mode"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 

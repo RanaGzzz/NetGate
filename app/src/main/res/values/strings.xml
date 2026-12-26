@@ -95,6 +95,14 @@
     <string name="firewall_header_paused_title">Firewall Paused</string>
     <string name="firewall_header_kill_switch_title">Kill Switch Active</string>
     <string name="firewall_header_kill_switch_subtitle">Traffic blocked while the tunnel recovers</string>
+    <string name="applied_firewall_mode_label">Applied mode</string>
+    <string name="applied_firewall_mode_sinkhole">Route-level per-app (sinkhole)</string>
+    <string name="applied_firewall_mode_hybrid">Hybrid DNS + app filter</string>
+    <string name="applied_firewall_mode_wifi_lock">Global Wi-Fi lock</string>
+    <string name="applied_firewall_mode_kill_switch">Kill switch</string>
+    <string name="applied_firewall_mode_disabled">Disabled</string>
+    <string name="applied_firewall_mode_not_established">Not established</string>
+    <string name="applied_firewall_mode_unavailable">Unavailable</string>
     <string name="firewall_header_kill_switch_subtitle_enabled">Firewall enabled • traffic blocked while the tunnel recovers</string>
     <string name="firewall_header_enable_hint">Enable to enforce rules</string>
     <string name="firewall_header_not_protected">Your device is not protected</string>
