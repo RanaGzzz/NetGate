@@ -142,7 +142,8 @@ object HotspotProxyManager {
 
     private const val HOTSPOT_NEIGHBORS_CACHE_MS = 3_500L
 
-    private val alertScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alertJob = SupervisorJob()
+    private val alertScope = CoroutineScope(alertJob + Dispatchers.IO)
     private val alertedPendingIps = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     @Volatile
@@ -308,6 +309,7 @@ object HotspotProxyManager {
 
     private fun stopLocked() {
         ProxyCoordinator.instance.stop(ProxyRole.HOTSPOT)
+        alertJob.children.forEach { it.cancel() }
     }
 
     fun resetClientStats(clientIp: String) {

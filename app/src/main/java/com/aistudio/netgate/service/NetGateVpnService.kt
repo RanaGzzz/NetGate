@@ -661,6 +661,7 @@ class NetGateVpnService : VpnService() {
         proxyAddressCache.clear()
         DpiBypassEngine.clearAutopilotCache()
         AdBlockFilterEngine.closeDohConnections()
+        TlsSniInspector.clearFlowStates()
     }
 
     override fun onCreate() {
@@ -1240,6 +1241,8 @@ class NetGateVpnService : VpnService() {
             DpiTelemetry.onServiceStopped()
         }
         closeVpnInterface()
+        // SNI flow state belongs to this TUN session; clear it after packet processing stopped.
+        TlsSniInspector.clearFlowStates()
         // Socket ownership belongs to this session; nothing may survive a restart.
         synchronized(flowOwnerCacheLock) {
             flowOwnerCache.clear()
@@ -4075,6 +4078,7 @@ appAttribution = ownerAttribution,
                 drainJob = null
                 stopProxyServerLocked()
                 closeVpnInterface()
+                TlsSniInspector.clearFlowStates()
                 activeTunnelSignature = null
                 teardownStarted = true
             }
