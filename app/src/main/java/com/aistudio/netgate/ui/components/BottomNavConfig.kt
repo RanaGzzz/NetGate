@@ -156,16 +156,22 @@ object BottomNavConfigManager {
     private val _configFlow = MutableStateFlow(BottomNavConfig())
     val configFlow: StateFlow<BottomNavConfig> = _configFlow.asStateFlow()
 
+    @Volatile
     private var isInitialized = false
 
     internal fun reinitForTesting(context: Context) {
-        isInitialized = false
+        synchronized(this) {
+            isInitialized = false
+        }
         init(context)
     }
 
     fun init(context: Context) {
         if (isInitialized) return
-        isInitialized = true
+        synchronized(this) {
+            if (isInitialized) return
+            isInitialized = true
+        }
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         val height = runCatching {

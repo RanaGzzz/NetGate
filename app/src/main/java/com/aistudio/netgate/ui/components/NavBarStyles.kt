@@ -86,7 +86,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.model.BlurEngineStyle
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
@@ -96,6 +98,15 @@ import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismLightViolet
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
+import com.aistudio.netgate.ui.theme.QuantumPrismViolet
 import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.ui.theme.glassGlow
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
@@ -116,6 +127,8 @@ private data class NavIndicatorPalette(
 
 @Composable
 private fun rememberNavIndicatorPalette(blur: GlassBlurStyle): NavIndicatorPalette {
+    val isQuantumPrismTheme = LocalRawThemeStyle.current.isQuantumPrism
+    val effectivePriority = LocalEffectivePerformancePriority.current
     val tertiaryMorphColor = MaterialTheme.colorScheme.tertiary
     val surfaceBg = MaterialTheme.colorScheme.background
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -130,7 +143,29 @@ private fun rememberNavIndicatorPalette(blur: GlassBlurStyle): NavIndicatorPalet
     val glowIntensity: Float
 
     when (blur.blurStyle) {
-        BlurEngineStyle.LIQUID_GLASS -> {
+        BlurEngineStyle.LIQUID_GLASS -> if (isQuantumPrismTheme) {
+            val qpCyan = if (blur.isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+            val qpBlue = if (blur.isDark) QuantumPrismGlacierBlue else QuantumPrismLightGlacierBlue
+            val qpViolet = if (blur.isDark) QuantumPrismViolet else QuantumPrismLightViolet
+            val qpBase = if (blur.isDark) QuantumPrismMidnightInk else Color.White
+            orbTopTint = lerp(qpBase, qpCyan, if (blur.isDark) 0.18f else 0.12f)
+                .copy(alpha = (if (blur.isDark) 0.72f else 0.86f) * orbStrength)
+            orbMidTint = lerp(qpBase, qpBlue, if (blur.isDark) 0.12f else 0.08f)
+                .copy(alpha = (if (blur.isDark) 0.64f else 0.76f) * orbStrength)
+            orbBottomTint = lerp(qpBase, qpViolet, if (blur.isDark) 0.09f else 0.05f)
+                .copy(alpha = (if (blur.isDark) 0.58f else 0.70f) * orbStrength)
+            borderBrush = Brush.verticalGradient(
+                colors = listOf(
+                    qpCyan.copy(alpha = if (blur.isDark) 0.38f else 0.34f),
+                    qpBlue.copy(alpha = if (blur.isDark) 0.18f else 0.16f),
+                    qpViolet.copy(alpha = if (blur.isDark) 0.22f else 0.18f)
+                )
+            )
+            borderWidth = 0.85.dp
+            useGlow = effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
+                !blur.isReducedMotion
+            glowIntensity = if (blur.isDark) 0.24f else 0.14f
+        } else {
             orbTopTint = lerp(blur.accentColor, Color.White, if (blur.isDark) 0.34f else 0.45f)
                 .copy(alpha = (if (blur.isDark) 0.32f else 0.38f) * orbStrength)
             orbMidTint = blur.accentColor
@@ -262,6 +297,7 @@ private fun NavOrbBackgroundBox(
     glowEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isQuantumPrismTheme = LocalRawThemeStyle.current.isQuantumPrism
     Box(
         modifier = modifier
             .then(
@@ -278,7 +314,11 @@ private fun NavOrbBackgroundBox(
                         enabled = true,
                         shape = shape,
                         intensity = palette.glowIntensity,
-                        blurRadius = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) 12.dp else 7.dp
+                        blurRadius = when {
+                            isQuantumPrismTheme -> 8.dp
+                            blur.blurStyle == BlurEngineStyle.LIQUID_GLASS -> 12.dp
+                            else -> 7.dp
+                        }
                     )
                 } else {
                     Modifier
@@ -349,6 +389,7 @@ internal fun GlassEdgeDockNavBar(
     val navConfig = LocalBottomNavConfig.current
     val effectivePriority = LocalEffectivePerformancePriority.current
     val isAuroraTheme = LocalRawThemeStyle.current.isAuroraBubble
+    val isQuantumPrismTheme = LocalRawThemeStyle.current.isQuantumPrism
     val navHaptics = LocalNetGateHaptics.current
     val density = LocalDensity.current
 
@@ -490,30 +531,70 @@ internal fun GlassEdgeDockNavBar(
                     }
                 ) {
                     Box(modifier = Modifier.width(contentWidth)) {
+                        val qpNavCyan = if (blur.isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+                        val qpNavInactive = if (blur.isDark) {
+                            QuantumPrismDarkInkSecondary.copy(alpha = 0.72f)
+                        } else {
+                            QuantumPrismLightInkSecondary.copy(alpha = 0.74f)
+                        }
                         if (indicatorAlpha > 0.01f) {
-                            val pillShape = RoundedCornerShape(14.dp)
-                            NavOrbBackgroundBox(
-                                blur = blur,
-                                palette = palette,
-                                isAuroraTheme = isAuroraTheme,
-                                shape = pillShape,
-                                glowEnabled = !isDimmed && hasSelection,
-                                modifier = Modifier
-                                    .offset(x = indicatorOffset + 2.dp)
-                                    .size(width = (tabWidth - 4.dp).coerceAtLeast(36.dp), height = barHeight)
-                                    .align(Alignment.CenterStart)
-                                    .graphicsLayer { alpha = indicatorAlpha }
-                            )
-                            val topBarWidth = (tabWidth * 0.44f).coerceIn(18.dp, 30.dp)
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = indicatorOffset + (tabWidth - topBarWidth) / 2f)
-                                    .align(Alignment.TopStart)
-                                    .size(width = topBarWidth, height = 3.dp)
-                                    .graphicsLayer { alpha = indicatorAlpha }
-                                    .clip(CircleShape)
-                                    .background(blur.accentColor)
-                            )
+                            if (isQuantumPrismTheme) {
+                                val washWidth = (tabWidth - 4.dp).coerceAtLeast(40.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = indicatorOffset + (tabWidth - washWidth) / 2f)
+                                        .size(width = washWidth, height = barHeight)
+                                        .align(Alignment.CenterStart)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                        .drawBehind {
+                                            drawRect(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        qpNavCyan.copy(alpha = if (blur.isDark) 0.14f else 0.10f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width / 2f, size.height * 0.62f),
+                                                    radius = size.maxDimension * 0.68f
+                                                )
+                                            )
+                                        }
+                                )
+                                val barWidth = 24.dp
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = indicatorOffset + (tabWidth - barWidth) / 2f)
+                                        .align(Alignment.BottomStart)
+                                        .padding(bottom = 1.dp)
+                                        .size(width = barWidth, height = 2.5.dp)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                        .clip(CircleShape)
+                                        .background(qpNavCyan)
+                                )
+                            } else {
+                                val pillShape = RoundedCornerShape(14.dp)
+                                NavOrbBackgroundBox(
+                                    blur = blur,
+                                    palette = palette,
+                                    isAuroraTheme = isAuroraTheme,
+                                    shape = pillShape,
+                                    glowEnabled = !isDimmed && hasSelection,
+                                    modifier = Modifier
+                                        .offset(x = indicatorOffset + 2.dp)
+                                        .size(width = (tabWidth - 4.dp).coerceAtLeast(36.dp), height = barHeight)
+                                        .align(Alignment.CenterStart)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                )
+                                val topBarWidth = (tabWidth * 0.44f).coerceIn(18.dp, 30.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = indicatorOffset + (tabWidth - topBarWidth) / 2f)
+                                        .align(Alignment.TopStart)
+                                        .size(width = topBarWidth, height = 3.dp)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                        .clip(CircleShape)
+                                        .background(blur.accentColor)
+                                )
+                            }
                         }
 
                         val selectedSecondaryTint = twoToneNavSecondaryColor(
@@ -539,17 +620,32 @@ internal fun GlassEdgeDockNavBar(
                             items.forEachIndexed { index, item ->
                                 val isSelected = !isDimmed && hasSelection && index == clampedSelected
                                 val contentTint by animateColorAsState(
-                                    targetValue = if (isSelected) palette.activeContentColor else blur.inactiveContentColor,
+                                    targetValue = when {
+                                        isQuantumPrismTheme && isSelected -> qpNavCyan
+                                        isQuantumPrismTheme -> qpNavInactive
+                                        isSelected -> palette.activeContentColor
+                                        else -> blur.inactiveContentColor
+                                    },
                                     animationSpec = colorSpec,
                                     label = "edgeDockContentTint"
                                 )
                                 val iconPrimaryTint by animateColorAsState(
-                                    targetValue = if (isSelected) blur.accentColor else blur.inactiveContentColor,
+                                    targetValue = when {
+                                        isQuantumPrismTheme && isSelected -> qpNavCyan
+                                        isQuantumPrismTheme -> qpNavInactive
+                                        isSelected -> blur.accentColor
+                                        else -> blur.inactiveContentColor
+                                    },
                                     animationSpec = colorSpec,
                                     label = "edgeDockIconTint"
                                 )
                                 val secondaryTint by animateColorAsState(
-                                    targetValue = if (isSelected) selectedSecondaryTint else unselectedSecondaryTint,
+                                    targetValue = when {
+                                        isQuantumPrismTheme && isSelected -> qpNavCyan.copy(alpha = 0.62f)
+                                        isQuantumPrismTheme -> qpNavInactive.copy(alpha = 0.50f)
+                                        isSelected -> selectedSecondaryTint
+                                        else -> unselectedSecondaryTint
+                                    },
                                     animationSpec = colorSpec,
                                     label = "edgeDockSecTint"
                                 )
@@ -936,6 +1032,8 @@ internal fun GlassSplitActionNavBar(
             }
 
             // Detached Quick-Action VPN / Primary Orb
+            val isQuantumPrismSplit = LocalRawThemeStyle.current.isQuantumPrism
+            val splitPriority = LocalEffectivePerformancePriority.current
             GlassContainerSurface(
                 blur = blur,
                 shape = CircleShape,
@@ -950,13 +1048,20 @@ internal fun GlassSplitActionNavBar(
                                 strokeWidth = if (isSplitOrbSelected) 1.8.dp else 1.2.dp,
                                 glowEnabled = isSplitOrbSelected
                             )
-                        } else if (!isDimmed && isSplitOrbSelected && blur.isBlurActive) {
+                        } else if (!isDimmed && isSplitOrbSelected && blur.isBlurActive &&
+                            (!isQuantumPrismSplit ||
+                                (splitPriority != VisualPerformancePriority.BATTERY_EFFICIENCY && !blur.isReducedMotion))
+                        ) {
                             Modifier.glassGlow(
                                 color = blur.accentColor,
                                 enabled = true,
                                 shape = CircleShape,
-                                intensity = 0.85f,
-                                blurRadius = 12.dp
+                                intensity = if (isQuantumPrismSplit) {
+                                    if (blur.isDark) 0.45f else 0.26f
+                                } else {
+                                    0.85f
+                                },
+                                blurRadius = if (isQuantumPrismSplit) 8.dp else 12.dp
                             )
                         } else {
                             Modifier
@@ -1481,6 +1586,8 @@ private fun GlowingVerticalEdgeHandle(
         )
     )
 
+    val isQuantumPrismHandle = LocalRawThemeStyle.current.isQuantumPrism
+    val handlePriority = LocalEffectivePerformancePriority.current
     Box(
         contentAlignment = handleAlignment,
         modifier = modifier
@@ -1526,6 +1633,15 @@ private fun GlowingVerticalEdgeHandle(
                             strokeWidth = 1.5.dp,
                             glowEnabled = true
                         )
+                    } else if (isQuantumPrismHandle) {
+                        Modifier.glassGlow(
+                            color = blur.accentColor,
+                            enabled = !blur.isReducedMotion &&
+                                handlePriority != VisualPerformancePriority.BATTERY_EFFICIENCY,
+                            shape = CircleShape,
+                            intensity = if (blur.isDark) 0.48f else 0.28f,
+                            blurRadius = 8.dp
+                        )
                     } else {
                         Modifier.glassGlow(
                             color = blur.accentColor,
@@ -1540,7 +1656,12 @@ private fun GlowingVerticalEdgeHandle(
                 .background(brush = pillBrush, shape = CircleShape)
                 .border(
                     width = 0.9.dp,
-                    color = Color.White.copy(alpha = if (blur.isDark) 0.55f else 0.85f),
+                    color = if (isQuantumPrismHandle) {
+                        (if (blur.isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan)
+                            .copy(alpha = if (blur.isDark) 0.55f else 0.45f)
+                    } else {
+                        Color.White.copy(alpha = if (blur.isDark) 0.55f else 0.85f)
+                    },
                     shape = CircleShape
                 )
         )

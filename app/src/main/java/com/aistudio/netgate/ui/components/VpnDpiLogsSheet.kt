@@ -2,6 +2,7 @@ package com.aistudio.netgate.ui.components
 
 import com.aistudio.netgate.R
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,8 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,12 +25,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -48,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
@@ -73,6 +74,7 @@ import com.aistudio.netgate.service.VpnRuntimeState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import kotlinx.coroutines.launch
@@ -98,6 +100,7 @@ fun VpnDpiLogsSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
@@ -179,6 +182,7 @@ fun VpnDpiLogsSheet(
         }
     }
     var autoScrollEnabled by remember { mutableStateOf(true) }
+    var hasCompletedInitialLiveScroll by remember(selectedTab) { mutableStateOf(false) }
 
     LaunchedEffect(isLiveAtBottom, liveListState.isScrollInProgress) {
         if (liveListState.isScrollInProgress && !isLiveAtBottom) {
@@ -190,7 +194,12 @@ fun VpnDpiLogsSheet(
 
     LaunchedEffect(selectedTab, filteredAppLogs.size, autoScrollEnabled) {
         if (selectedTab == LogStreamTab.LIVE_APP && autoScrollEnabled && filteredAppLogs.isNotEmpty()) {
-            liveListState.animateScrollToItem(filteredAppLogs.lastIndex)
+            if (!hasCompletedInitialLiveScroll) {
+                liveListState.scrollToItem(filteredAppLogs.lastIndex)
+                hasCompletedInitialLiveScroll = true
+            } else {
+                liveListState.animateScrollToItem(filteredAppLogs.lastIndex)
+            }
         }
     }
 
@@ -203,72 +212,67 @@ fun VpnDpiLogsSheet(
         dragHandle = null,
         modifier = Modifier.testTag("vpn_dpi_logs_sheet")
     ) {
-        FrostedSheetContainer {
+        FrostedSheetContainer(accentColor = WifiAccent) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 12.dp, bottom = 24.dp)
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 24.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 12.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
-                )
+                FrostedSheetDragHandle(sheetState = sheetState)
 
-                // Header + non-overlapping aligned actions
+                // Clean Header: Glowing Terminal Orb + Non-truncated Title + Circular Frosted Actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        IconsaxTwoToneIcon(
-                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
-                            contentDescription = null,
-                iconSize = 24.dp,
-                            primaryColor = MaterialTheme.colorScheme.primary, secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                            modifier = Modifier.size(24.dp)
+                    LiquidGlassIconOrb(
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
+                        contentDescription = null,
+                        accent = WifiAccent,
+                        size = 42.dp,
+                        iconSize = 21.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Diagnostics Logs",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = TextAutoSize.StepBased(
+                                minFontSize = 15.sp,
+                                maxFontSize = 20.sp,
+                                stepSize = 0.5.sp
+                            )
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Diagnostics & Logs",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "$activeVisibleCount of $activeTotalCount • Live stream",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "$activeVisibleCount of $activeTotalCount • Live stream",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
+                        LiquidGlassCircleActionButton(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
+                            contentDescription = "Copy logs",
+                            enabled = activeVisibleCount > 0,
+                            accent = WifiAccent,
                             onClick = {
                                 val formatted = if (selectedTab == LogStreamTab.LIVE_APP) {
                                     AppLogCollector.formatForExport(filteredAppLogs)
                                 } else {
                                     formatLogEntriesForClipboard(filteredLogs)
                                 }
-                                // Version, device and build details travel with the pasted log so a
-                                // crash report is actionable without asking for them separately.
                                 val reportText = buildString {
                                     appendLine(AppLogCollector.deviceAndAppMetadata())
                                     appendLine(formatted)
@@ -276,22 +280,13 @@ fun VpnDpiLogsSheet(
                                 copyToClipboard(context, "NetGate Diagnostics Logs", reportText)
                                 onCopyLogs("Copied $activeVisibleCount log entries")
                             },
+                            modifier = Modifier.testTag("vpn_dpi_logs_copy_button")
+                        )
+                        LiquidGlassCircleActionButton(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_share),
+                            contentDescription = "Share or export logs",
                             enabled = activeVisibleCount > 0,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("vpn_dpi_logs_copy_button")
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
-                                contentDescription = "Copy logs",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Copy", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                        IconButton(
+                            accent = MaterialTheme.colorScheme.onSurface,
                             onClick = {
                                 val rawExportText = if (selectedTab == LogStreamTab.LIVE_APP) {
                                     AppLogCollector.formatForExport(filteredAppLogs)
@@ -331,28 +326,16 @@ fun VpnDpiLogsSheet(
                                     onCopyLogs("Unable to write log file")
                                 }
                             },
-                            enabled = activeVisibleCount > 0,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("logs_export_button")
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_share),
-                                contentDescription = "Share or export logs"
-                            )
-                        }
-                        IconButton(
-                            onClick = onClearLogs,
+                            modifier = Modifier.testTag("logs_export_button")
+                        )
+                        LiquidGlassCircleActionButton(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
+                            contentDescription = "Clear logs",
                             enabled = logs.isNotEmpty() || appLogs.isNotEmpty(),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("vpn_dpi_logs_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
-                                contentDescription = "Clear logs"
-                            )
-                        }
+                            accent = BlockedRed,
+                            onClick = onClearLogs,
+                            modifier = Modifier.testTag("vpn_dpi_logs_clear_button")
+                        )
                     }
                 }
 
@@ -389,21 +372,23 @@ fun VpnDpiLogsSheet(
                     items = streamTabItems,
                     selectedIndex = streamTabs.indexOf(selectedTab).coerceAtLeast(0),
                     onSelect = { index -> selectedTab = streamTabs[index] },
-                    variant = GlassTabVariant.CHIP
+                    variant = GlassTabVariant.TOP_SEGMENTED
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Compact Live Runtime Snapshot Strip
+                // Compact Single-Line Runtime Telemetry Strip
                 FrostedSurface(
                     shape = RoundedCornerShape(16.dp),
+                    borderAccent = WifiAccent.copy(alpha = 0.25f),
+                    pressFeedback = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val guardAccent = when (vpnGuardRuntimeState.connectionState) {
                             VpnGuardConnectionState.CONNECTED -> EmeraldPrimary
@@ -422,8 +407,12 @@ fun VpnDpiLogsSheet(
                         }
                         MiniStatusPill(
                             label = "VPN Guard",
-                            value = vpnGuardRuntimeState.connectionState.name.lowercase()
-                                .replaceFirstChar { it.uppercase() },
+                            value = if (vpnGuardRuntimeState.connectionState == VpnGuardConnectionState.DISCONNECTED) {
+                                "Off"
+                            } else {
+                                vpnGuardRuntimeState.connectionState.name.lowercase()
+                                    .replaceFirstChar { it.uppercase() }
+                            },
                             accent = guardAccent,
                             modifier = Modifier.weight(1f)
                         )
@@ -431,36 +420,47 @@ fun VpnDpiLogsSheet(
                             label = "DPI Mode",
                             value = "${vpnRuntimeState.dpiBypassMode.title} (${vpnRuntimeState.dpiBypassedConnectionsCount})",
                             accent = dpiAccent,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.15f)
                         )
                         MiniStatusPill(
-                            label = "Firewall TUN",
+                            label = "TUN",
                             value = if (vpnRuntimeState.isServiceRunning) "Running" else "Idle",
                             accent = fwAccent,
-                            modifier = Modifier.weight(1f)
+                            showDot = vpnRuntimeState.isServiceRunning,
+                            modifier = Modifier.weight(0.9f)
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Search Input
+                // Frosted Search Bar
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.72f),
+                    border = BorderStroke(
+                        1.dp,
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDark) 0.24f else 0.85f),
+                                WifiAccent.copy(alpha = 0.20f)
+                            )
+                        )
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconsaxTwoToneIcon(
                             imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal),
                             contentDescription = null,
-                iconSize = 18.dp,
-                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            iconSize = 18.dp,
+                            primaryColor = WifiAccent,
+                            secondaryColor = WifiAccent.copy(alpha = 0.45f),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -485,7 +485,7 @@ fun VpnDpiLogsSheet(
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                cursorBrush = SolidColor(WifiAccent),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("vpn_dpi_log_search_input")
@@ -509,9 +509,9 @@ fun VpnDpiLogsSheet(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 if (selectedTab == LogStreamTab.LIVE_APP) {
-                    // Level Filters
+                    // Single horizontal scrollable pill row for Levels
                     val levelOptions: List<AppLogLevel?> = listOf(null) + AppLogLevel.entries
-                    GlassChipFlowGroup(
+                    GlassTabs(
                         items = levelOptions.map { level ->
                             if (level == null) {
                                 GlassTabItem(
@@ -526,11 +526,13 @@ fun VpnDpiLogsSheet(
                                 )
                             }
                         },
-                        selectedIndex = levelOptions.indexOf(selectedLevel).takeIf { it >= 0 },
+                        selectedIndex = levelOptions.indexOf(selectedLevel).coerceAtLeast(0),
                         onSelect = { index ->
                             val picked = levelOptions[index]
                             selectedLevel = if (picked == null || selectedLevel == picked) null else picked
                         },
+                        variant = GlassTabVariant.CHIP,
+                        minScrollableTabWidth = 74.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -557,7 +559,7 @@ fun VpnDpiLogsSheet(
                                 selectedTag = if (picked == null || selectedTag == picked) null else picked
                             },
                             variant = GlassTabVariant.CHIP,
-                            minScrollableTabWidth = 72.dp,
+                            minScrollableTabWidth = 70.dp,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -583,7 +585,7 @@ fun VpnDpiLogsSheet(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 if (selectedTab == LogStreamTab.LIVE_APP) {
                     if (filteredAppLogs.isEmpty()) {
@@ -599,11 +601,11 @@ fun VpnDpiLogsSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 400.dp)
+                                .heightIn(max = 420.dp)
                         ) {
                             LazyColumn(
                                 state = liveListState,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("vpn_dpi_logs_list")
@@ -616,45 +618,21 @@ fun VpnDpiLogsSheet(
                                 visible = !autoScrollEnabled && filteredAppLogs.size > 4,
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .padding(4.dp)
+                                    .padding(6.dp)
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            autoScrollEnabled = true
-                                            scope.launch {
-                                                liveListState.animateScrollToItem(filteredAppLogs.lastIndex)
-                                            }
+                                LiquidGlassPillButton(
+                                    text = "Latest",
+                                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down_1),
+                                    accent = WifiAccent,
+                                    isPrimary = true,
+                                    onClick = {
+                                        autoScrollEnabled = true
+                                        scope.launch {
+                                            liveListState.animateScrollToItem(filteredAppLogs.lastIndex)
                                         }
-                                        .testTag("logs_jump_to_latest")
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        IconsaxTwoToneIcon(
-                                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down_1),
-                                            contentDescription = "Jump to latest log",
-                iconSize = 16.dp,
-                                            primaryColor = MaterialTheme.colorScheme.onPrimaryContainer, secondaryColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Latest",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
+                                    },
+                                    modifier = Modifier.testTag("logs_jump_to_latest")
+                                )
                             }
                         }
                     }
@@ -671,10 +649,10 @@ fun VpnDpiLogsSheet(
                     } else {
                         LazyColumn(
                             state = vpnListState,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 400.dp)
+                                .heightIn(max = 420.dp)
                                 .testTag("vpn_dpi_logs_list")
                         ) {
                             items(filteredLogs, key = { it.id }) { entry ->
@@ -694,7 +672,9 @@ private fun EmptyLogsCard(
     message: String
 ) {
     FrostedSurface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
+        borderAccent = WifiAccent.copy(alpha = 0.25f),
+        pressFeedback = false,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_dpi_logs_empty")
@@ -702,20 +682,21 @@ private fun EmptyLogsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconsaxTwoToneIcon(
-                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
+            LiquidGlassIconOrb(
+                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor),
                 contentDescription = null,
-                iconSize = 36.dp,
-                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(36.dp)
+                accent = WifiAccent,
+                size = 54.dp,
+                iconSize = 26.dp,
+                glowEnabled = false
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = if (isCompletelyEmpty) "No app, VPN or crash events yet" else "No matching log entries",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -737,98 +718,81 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
         AppLogLevel.ERROR -> BlockedRed
         AppLogLevel.CRASH -> BlockedRed
     }
-    val icon = when (entry.level) {
-        AppLogLevel.INFO -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle)
-        AppLogLevel.WARN -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_warning_2)
-        AppLogLevel.ERROR -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger)
-        AppLogLevel.CRASH -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code)
-    }
 
-    FrostedSurface(
+    LiquidGlassAccentCard(
+        accent = accent,
         shape = RoundedCornerShape(16.dp),
-        borderAccent = accent.copy(alpha = if (entry.level == AppLogLevel.CRASH) 0.55f else 0.34f),
+        showLeftGlowBar = true,
+        emphasized = entry.level == AppLogLevel.CRASH || entry.level == AppLogLevel.ERROR,
         enableBackdropBlur = false,
         publishDiagnostics = false,
-        pressFeedback = false,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (!entry.stackTrace.isNullOrBlank()) {
-                    Modifier.clickable { showStackTrace = !showStackTrace }
-                } else {
-                    Modifier
-                }
-            )
-            .testTag("app_log_row_${entry.id}")
+        onClick = if (!entry.stackTrace.isNullOrBlank()) {
+            { showStackTrace = !showStackTrace }
+        } else {
+            null
+        },
+        modifier = Modifier.testTag("app_log_row_${entry.id}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = accent.copy(alpha = 0.14f),
-                modifier = Modifier.size(32.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    IconsaxTwoToneIcon(
-                        imageVector = icon,
-                        contentDescription = entry.level.label,
-                iconSize = 17.dp,
-                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = accent.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = entry.level.shortCode,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = accent,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
                         Text(
-                            text = entry.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            text = entry.level.shortCode,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = DataAccent.copy(alpha = 0.14f)
+                        shape = CircleShape,
+                        color = DataAccent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, DataAccent.copy(alpha = 0.28f))
                     ) {
                         Text(
                             text = entry.tag,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = DataAccent,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = formatLiveTimestamp(entry.timestampMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (entry.message.isNotBlank() && entry.message != entry.title) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = entry.message,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -836,43 +800,32 @@ private fun LiveAppLogRow(entry: AppLogEntry) {
                     maxLines = if (showStackTrace) 6 else 3,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (showStackTrace && !entry.stackTrace.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = BlockedRed.copy(alpha = 0.09f),
-                        border = BorderStroke(1.dp, BlockedRed.copy(alpha = 0.25f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = entry.stackTrace,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 14,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            }
+            if (showStackTrace && !entry.stackTrace.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = BlockedRed.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, BlockedRed.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = formatLiveTimestamp(entry.timestampMs),
+                        text = entry.stackTrace,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = accent
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 14,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(8.dp)
                     )
-                    if (!entry.stackTrace.isNullOrBlank()) {
-                        Text(
-                            text = if (showStackTrace) "Tap to collapse trace" else "Tap to view stack trace",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                 }
+            }
+            if (!entry.stackTrace.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (showStackTrace) "Tap to collapse trace" else "Tap to view stack trace",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WifiAccent
+                )
             }
         }
     }
@@ -886,88 +839,82 @@ private fun VpnDpiLogRow(entry: VpnDpiLogEntry) {
         VpnDpiLogSeverity.ERROR -> BlockedRed
         VpnDpiLogSeverity.INFO -> WifiAccent
     }
-    val vpnTunnelIcon = ImageVector.vectorResource(id = R.drawable.ic_vpn_tunnel_shield)
-    val icon = when (entry.category) {
-        VpnDpiLogCategory.VPN_GUARD -> vpnTunnelIcon
-        VpnDpiLogCategory.DPI_BYPASS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock)
-        VpnDpiLogCategory.VPN_TUNNEL, VpnDpiLogCategory.ALL -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
-        VpnDpiLogCategory.APP -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code)
-    }
 
-    FrostedSurface(
+    LiquidGlassAccentCard(
+        accent = accent,
         shape = RoundedCornerShape(16.dp),
-        borderAccent = accent.copy(alpha = 0.38f),
+        showLeftGlowBar = true,
+        emphasized = entry.severity == VpnDpiLogSeverity.ERROR,
         enableBackdropBlur = false,
         publishDiagnostics = false,
-        pressFeedback = false,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("vpn_dpi_log_row_${entry.id}")
+        modifier = Modifier.testTag("vpn_dpi_log_row_${entry.id}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = accent.copy(alpha = 0.14f),
-                modifier = Modifier.size(34.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    IconsaxTwoToneIcon(
-                        imageVector = icon,
-                        contentDescription = entry.category.label,
-                iconSize = 18.dp,
-                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = entry.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = DataAccent.copy(alpha = 0.12f)
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.34f))
+                    ) {
+                        Text(
+                            text = entry.severity.label.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = DataAccent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, DataAccent.copy(alpha = 0.28f))
                     ) {
                         Text(
                             text = entry.category.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = DataAccent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = entry.detail,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    text = formatLogTimestamp(entry.timestampMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "${entry.severity.label} • ${formatLogTimestamp(entry.timestampMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent
+                    maxLines = 1
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = entry.detail,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -977,10 +924,11 @@ private fun MiniStatusPill(
     label: String,
     value: String,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showDot: Boolean = false
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = accent.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
         modifier = modifier
@@ -988,18 +936,38 @@ private fun MiniStatusPill(
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (showDot) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                }
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = 9.sp,
+                        maxFontSize = 12.sp,
+                        stepSize = 0.5.sp
+                    )
+                )
+            }
         }
     }
 }

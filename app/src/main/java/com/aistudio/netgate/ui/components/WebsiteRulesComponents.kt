@@ -68,13 +68,18 @@ import com.aistudio.netgate.data.model.TempAllowDuration
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.WebsiteRuleItem
 import com.aistudio.netgate.data.model.WebsiteTabSection
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.WebsiteBlockerUiState
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
@@ -723,7 +728,7 @@ fun WebsiteModeControlCard(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(
+                            NetGateRadioButton(
                                 selected = selected,
                                 onClick = onSelectThisMode
                             )
@@ -806,10 +811,21 @@ fun ManualDomainEntryCard(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
+            val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+            val isDark = LocalIsDarkTheme.current
+            val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                color = if (isQuantumPrism) {
+                    if (isDark) QuantumPrismMidnightInk.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.90f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isQuantumPrism) qpCyan.copy(alpha = if (isDark) 0.36f else 0.42f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(

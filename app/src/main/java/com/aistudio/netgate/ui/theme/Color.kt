@@ -199,4 +199,46 @@ val AuroraRainbowConicStops = listOf(
     Color(0xFFFF3D6E)
 )
 
+// Quantum Prism palette tokens (Arctic Signal + Deep Purple Indigo spectrum — isolated additive tokens)
+val QuantumPrismMidnightInk = Color(0xFF0B1220)
+val QuantumPrismDeepIndigo = Color(0xFF0A0A1A)
+val QuantumPrismPurpleIndigo = Color(0xFF11102B)
+val QuantumPrismDeepVioletIndigo = Color(0xFF20183F)
+val QuantumPrismGlacialCyan = Color(0xFF00D4FF)
+val QuantumPrismViolet = Color(0xFF8B5CF6)
+val QuantumPrismGlacierBlue = Color(0xFF4DA8FF)
+val QuantumPrismCoolIce = Color(0xFFE5F2FF)
 
+val QuantumPrismDarkBg = QuantumPrismDeepIndigo
+val QuantumPrismDarkSurface = QuantumPrismPurpleIndigo
+val QuantumPrismDarkSurfaceLowest = Color(0xFF080716)
+val QuantumPrismDarkSurfaceLow = Color(0xFF0E0D24)
+val QuantumPrismDarkSurfaceContainer = QuantumPrismPurpleIndigo
+val QuantumPrismDarkSurfaceHigh = Color(0xFF181534)
+val QuantumPrismDarkSurfaceHighest = QuantumPrismDeepVioletIndigo
+val QuantumPrismDarkInk = QuantumPrismCoolIce
+val QuantumPrismDarkInkSecondary = Color(0xFFB3BBD9)
+val QuantumPrismDarkOutline = Color(0xFF47416F)
+val QuantumPrismDarkOutlineVariant = Color(0xFF28234B)
+
+val QuantumPrismLightBg = Color(0xFFF4F3FF)
+val QuantumPrismLightSurface = Color(0xFFFFFFFF)
+val QuantumPrismLightSurfaceLow = Color(0xFFF7F6FF)
+val QuantumPrismLightSurfaceContainer = Color(0xFFEFEDFC)
+val QuantumPrismLightSurfaceHigh = Color(0xFFE5E2F8)
+val QuantumPrismLightSurfaceHighest = Color(0xFFDAD5F4)
+val QuantumPrismLightInk = QuantumPrismMidnightInk
+val QuantumPrismLightInkSecondary = Color(0xFF433F66)
+val QuantumPrismLightOutline = Color(0xFF8C86B8)
+val QuantumPrismLightOutlineVariant = Color(0xFFD2CDF0)
+val QuantumPrismLightCyan = Color(0xFF007EA7)
+val QuantumPrismLightViolet = Color(0xFF6D28D9)
+val QuantumPrismLightGlacierBlue = Color(0xFF1D6FC9)
+
+// Restrained spectral reflection stops (no harsh rainbow sweep)
+val QuantumPrismSpectralStops = listOf(
+    QuantumPrismGlacialCyan,
+    QuantumPrismGlacierBlue,
+    QuantumPrismViolet,
+    QuantumPrismCoolIce
+)

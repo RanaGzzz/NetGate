@@ -124,7 +124,7 @@ fun SystemPerformanceContent(
                 onSelect = { index ->
                     SystemPerfTab.entries.getOrNull(index)?.let { selectedTab = it }
                 },
-                variant = GlassTabVariant.CHIP,
+                variant = GlassTabVariant.TOP_SEGMENTED,
                 minScrollableTabWidth = 86.dp,
                 modifier = Modifier
                     .padding(horizontal = horizontalPadding, vertical = 4.dp)

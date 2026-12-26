@@ -66,11 +66,16 @@ import androidx.core.content.FileProvider
 import com.aistudio.netgate.security.SecurityEvent
 import com.aistudio.netgate.security.DnsPrivacyPolicy
 import com.aistudio.netgate.security.SecurityEventLog
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.theme.AuroraGlowingDot
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
@@ -241,20 +246,26 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                 }
 
                 // Frosted Capsule Search Bar
+                val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+                val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
                 Surface(
                     shape = CircleShape,
-                    color = colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.50f else 0.76f),
+                    color = if (isQuantumPrism) {
+                        if (isDark) QuantumPrismMidnightInk.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.90f)
+                    } else {
+                        colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.50f else 0.76f)
+                    },
                     border = BorderStroke(
-                        width = 1.dp,
-                        color = if (searchFocused) {
-                            colorScheme.primary.copy(alpha = 0.80f)
-                        } else {
-                            colorScheme.outlineVariant.copy(alpha = 0.42f)
+                        width = if (isQuantumPrism && searchFocused) 1.5.dp else 1.dp,
+                        color = when {
+                            searchFocused -> (if (isQuantumPrism) qpCyan else colorScheme.primary).copy(alpha = 0.85f)
+                            isQuantumPrism -> qpCyan.copy(alpha = if (isDark) 0.34f else 0.42f)
+                            else -> colorScheme.outlineVariant.copy(alpha = 0.42f)
                         }
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .height(48.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -301,7 +312,9 @@ fun SecurityAuditSheet(onDismiss: () -> Unit) {
                         if (query.isNotEmpty()) {
                             IconButton(
                                 onClick = { query = "" },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .minimumInteractiveComponentSize()
                             ) {
                                 IconsaxTwoToneIcon(
                                     imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),

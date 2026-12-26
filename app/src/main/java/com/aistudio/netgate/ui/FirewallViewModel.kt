@@ -172,6 +172,7 @@ import com.aistudio.netgate.service.dns.DnsResponseCache
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.catch
@@ -483,8 +484,10 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val isSyncingAdListsFlow = MutableStateFlow(false)
 
     private val vpnGuardSubTabFlow = MutableStateFlow(VpnGuardSubTab.PROFILES)
-    private val selectedVpnGuardProfilePrefs = appContext.getSharedPreferences("netgate_vpn_guard", android.content.Context.MODE_PRIVATE)
-    private val selectedVpnGuardProfileIdFlow = MutableStateFlow(selectedVpnGuardProfilePrefs.getString("selected_profile_id", null))
+    private val selectedVpnGuardProfilePrefs by lazy {
+        appContext.getSharedPreferences("netgate_vpn_guard", android.content.Context.MODE_PRIVATE)
+    }
+    private val selectedVpnGuardProfileIdFlow = MutableStateFlow<String?>(null)
     private val isGeneratingWarpFlow = MutableStateFlow(false)
     private val isFetchingRiseupFlow = MutableStateFlow(false)
     private val isFetchingProtonFlow = MutableStateFlow(false)
@@ -544,10 +547,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val _snackbarMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 64)
     val snackbarMessages: Flow<String> = _snackbarMessages.asSharedFlow()
 
-    private val notificationsRepoReady: Boolean = run {
-        NotificationCenter.install(appContext)
-        true
-    }
+    private val notificationsRepoReady: Boolean = true
     val notifications: StateFlow<List<com.aistudio.netgate.data.model.AppNotification>> =
         NotificationCenter.notificationsFlow().stateIn(
             scope = viewModelScope,
@@ -595,7 +595,19 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val connectionRefreshPending = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
-        NotificationCenter.install(appContext)
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationCenter.install(appContext)
+            registerNetworkMonitor()
+            val savedProfileId = selectedVpnGuardProfilePrefs.getString("selected_profile_id", null)
+            if (selectedVpnGuardProfileIdFlow.value == null && savedProfileId != null) {
+                selectedVpnGuardProfileIdFlow.value = savedProfileId
+            }
+            selectedVpnGuardProfileIdFlow
+                .drop(1)
+                .collect { id ->
+                    selectedVpnGuardProfilePrefs.edit().putString("selected_profile_id", id).apply()
+                }
+        }
         viewModelScope.launch {
             try {
                 snackbarMessages.collect { message ->
@@ -613,12 +625,6 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             repository.warmAdBlockMatcherAsync()
         }
         refreshInstalledApps()
-        registerNetworkMonitor()
-        viewModelScope.launch {
-            selectedVpnGuardProfileIdFlow.collect { id ->
-                selectedVpnGuardProfilePrefs.edit().putString("selected_profile_id", id).apply()
-            }
-        }
         observeActiveTimerTicker()
         observeFamilyProtection()
         observeTemporaryWebsiteRuleExpiry()

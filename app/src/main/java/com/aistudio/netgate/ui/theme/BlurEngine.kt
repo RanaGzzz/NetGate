@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.BlurEngineStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.isQuantumPrism
 import io.github.fletchmckee.liquid.LiquidState
 import kotlin.math.roundToInt
 
@@ -433,15 +434,18 @@ fun Modifier.glassGlow(
     val reduceTransparency by rememberReduceTransparencyState()
     if (reduceTransparency) return@composed this
 
+    val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+    val qpAlphaScale = if (isQuantumPrism) 0.30f else 1.0f
+    val qpRadiusScale = if (isQuantumPrism) 0.52f else 1.0f
     val priorityMult = effectivePriority.glowMultiplier
-    val resolvedAlpha = ((if (isDark) 0.24f else 0.16f) * intensity * priorityMult)
+    val resolvedAlpha = ((if (isDark) 0.24f else 0.16f) * intensity * priorityMult * qpAlphaScale)
         .coerceIn(0f, if (isDark) 0.36f else 0.24f)
     if (resolvedAlpha <= 0.02f) return@composed this
 
     val shadowDp = if (effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY) {
-        (blurRadius * 0.4f).coerceAtMost(6.dp)
+        (blurRadius * 0.4f * qpRadiusScale).coerceAtMost(6.dp)
     } else {
-        (blurRadius * priorityMult).coerceIn(4.dp, 22.dp)
+        (blurRadius * priorityMult * qpRadiusScale).coerceIn(if (isQuantumPrism) 2.dp else 4.dp, 22.dp)
     }
 
     this.drawWithContent {
@@ -839,50 +843,70 @@ object BlurEngine {
         val config = LocalBlurEngineConfig.current
         val effectivePriority = LocalEffectivePerformancePriority.current
         val reducedMotion = LocalReducedMotion.current
+        val isPerformanceMode = LocalPerformanceMode.current
         val reduceTransparency by rememberReduceTransparencyState()
         val isLite = config.themeStyle == NetGateThemeStyle.MATERIAL_YOU_LITE
         val isBattery = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY
-        val targetBlur = if (active && config.style != BlurEngineStyle.OFF && !isLite && !isBattery && !reduceTransparency) {
-            (config.style.modalBlurDp * effectivePriority.blurRadiusScale).dp
+        val targetBlur = if (active &&
+            config.style != BlurEngineStyle.OFF &&
+            !isLite &&
+            !isBattery &&
+            !isPerformanceMode &&
+            !reduceTransparency
+        ) {
+            (config.style.modalBlurDp * effectivePriority.blurRadiusScale)
+                .coerceAtMost(14f)
+                .dp
         } else {
             0.dp
         }
         val springyBlur = (config.style == BlurEngineStyle.LIQUID_GLASS || config.style == BlurEngineStyle.MORPH) &&
             config.animateMotion &&
             !reducedMotion
-        val animatedBlur by animateDpAsState(
+        val animatedBlurState = animateDpAsState(
             targetValue = targetBlur,
             animationSpec = if (reducedMotion) {
                 snap()
             } else {
                 spring(
-                    dampingRatio = if (springyBlur) 0.66f else Spring.DampingRatioNoBouncy,
+                    dampingRatio = if (springyBlur) 0.72f else Spring.DampingRatioNoBouncy,
                     stiffness = if (springyBlur) Spring.StiffnessMedium else Spring.StiffnessMediumLow
                 )
             },
             label = "blurEngineModalDepth"
         )
 
-        if (animatedBlur <= 0.5.dp) {
-            this
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val radiusPx = with(LocalDensity.current) { animatedBlur.toPx().coerceAtLeast(1f) }
-            val quantizedRadius = (radiusPx).roundToInt().toFloat().coerceAtLeast(1f)
-            val cachedEffect = remember(quantizedRadius) {
-                AndroidRenderEffect.createBlurEffect(
-                    quantizedRadius,
-                    quantizedRadius,
-                    Shader.TileMode.CLAMP
-                ).asComposeRenderEffect()
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val density = LocalDensity.current
+            val maxRadiusPx = with(density) { 14.dp.toPx().coerceIn(8f, 40f) }
+            val cachedEffects = remember { HashMap<Float, RenderEffect>(8) }
             this.graphicsLayer {
-                renderEffect = cachedEffect
+                val radiusPx = with(density) { animatedBlurState.value.toPx() }.coerceAtMost(maxRadiusPx)
+                if (radiusPx <= 1.5f) {
+                    renderEffect = null
+                } else {
+                    val stepPx = 6f
+                    val quantizedRadius = ((radiusPx / stepPx).roundToInt() * stepPx)
+                        .coerceIn(stepPx, maxRadiusPx)
+                    renderEffect = cachedEffects.getOrPut(quantizedRadius) {
+                        AndroidRenderEffect.createBlurEffect(
+                            quantizedRadius,
+                            quantizedRadius,
+                            Shader.TileMode.CLAMP
+                        ).asComposeRenderEffect()
+                    }
+                }
             }
         } else {
-            this.blur(
-                radius = animatedBlur,
-                edgeTreatment = BlurredEdgeTreatment.Rectangle
-            )
+            val animatedBlur = animatedBlurState.value
+            if (animatedBlur <= 0.5.dp) {
+                this
+            } else {
+                this.blur(
+                    radius = animatedBlur,
+                    edgeTreatment = BlurredEdgeTreatment.Rectangle
+                )
+            }
         }
     }
 

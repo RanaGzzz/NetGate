@@ -167,6 +167,12 @@ class SystemAndWidgetEnhancementsTest {
             }
         }
 
+        composeRule.onNodeWithTag("settings_tab_system")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
         composeRule.onNodeWithTag("settings_open_background_system")
             .performScrollTo()
             .assertIsDisplayed()

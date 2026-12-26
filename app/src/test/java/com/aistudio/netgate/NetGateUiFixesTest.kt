@@ -124,6 +124,10 @@ class NetGateUiFixesTest {
         }
 
         // Expand About & Updates
+        composeRule.onNodeWithTag("settings_tab_system")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_about_header")
             .performScrollTo()
             .performClick()
@@ -185,9 +189,13 @@ class NetGateUiFixesTest {
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("appearance_settings_view").assertIsDisplayed()
+        composeRule.onNodeWithTag("appearance_settings_view").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithTag("appearance_back_button").assertCountEquals(0)
 
+        composeRule.onNodeWithTag("settings_tab_system")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_open_background_system")
             .performScrollTo()
             .performClick()
@@ -197,6 +205,10 @@ class NetGateUiFixesTest {
             .assertIsDisplayed()
         composeRule.onAllNodesWithTag("background_system_back_button").assertCountEquals(0)
 
+        composeRule.onNodeWithTag("settings_tab_visual")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("blur_engine_accordion_toggle")
             .performScrollTo()
             .performClick()
@@ -794,6 +806,10 @@ class NetGateUiFixesTest {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_privacy")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_backup_header")
             .performScrollTo()
             .performClick()
@@ -830,6 +846,10 @@ class NetGateUiFixesTest {
             .performScrollTo()
             .assertIsDisplayed()
 
+        composeRule.onNodeWithTag("settings_tab_system")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_diagnostics_logs_header")
             .performScrollTo()
             .performClick()

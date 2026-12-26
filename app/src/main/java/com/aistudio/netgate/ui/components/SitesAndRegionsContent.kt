@@ -147,7 +147,7 @@ fun SitesAndRegionsContent(
                         ),
                         selectedIndex = if (state.showLiveSitesFeed) 0 else 1,
                         onSelect = { index -> onSetShowLiveFeed(index == 0) },
-                        variant = GlassTabVariant.CHIP,
+                        variant = GlassTabVariant.TOP_SEGMENTED,
                         forceEqualWidth = true,
                         modifier = Modifier.weight(1f)
                     )

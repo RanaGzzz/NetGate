@@ -257,16 +257,42 @@ internal fun AllVitalsTabContent(
     if (showBatteryInfo) {
         FrostedAlertDialog(
             onDismissRequest = { showBatteryInfo = false },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { showBatteryInfo = false }) {
-                    Text("OK")
-                }
+            accentColor = WarningAmber,
+            icon = {
+                LiquidGlassIconOrb(
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
+                    contentDescription = null,
+                    accent = WarningAmber,
+                    size = 46.dp,
+                    iconSize = 22.dp
+                )
             },
-            title = { Text("Battery monitor notes") },
+            confirmButton = {
+                LiquidGlassPillButton(
+                    text = "OK",
+                    accent = WarningAmber,
+                    isPrimary = true,
+                    onClick = { showBatteryInfo = false }
+                )
+            },
+            title = {
+                Text(
+                    text = "Battery monitor notes",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available.")
-                    Text("Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Per-app battery mAh attribution is controlled by Android; only system-level current/voltage estimates are available.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Battery temperature is the battery sensor reading only, not CPU/GPU/SoC temperature.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
         )
@@ -346,55 +372,27 @@ private fun AllVitalsPillTabs(
     activeTab: SystemPerfTab,
     onSelectTab: (SystemPerfTab) -> Unit
 ) {
-    val scrollState = rememberScrollState()
-    val primary = MaterialTheme.colorScheme.primary
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .testTag("sysperf_pill_tabs"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SystemPerfTab.entries.forEach { tab ->
-            val isSelected = tab == activeTab
-            val pillShape = RoundedCornerShape(20.dp)
-            Surface(
-                shape = pillShape,
-                color = if (isSelected) primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isSelected) primary.copy(alpha = 0.70f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier
-                    .then(
-                        when {
-                            isAurora && isSelected -> Modifier
-                                .auroraPillGlow(shape = pillShape, enabled = true, accentColor = primary)
-                                .auroraConicRim(shape = pillShape, variant = AuroraRimVariant.ACTIVE_PILL)
-                            isAurora -> Modifier.auroraSheenBorder(shape = pillShape)
-                            else -> Modifier
-                        }
-                    )
-                    .clip(pillShape)
-                    .clickable { onSelectTab(tab) }
-                    .testTag(tab.testTag)
-            ) {
-                Text(
-                    text = tab.label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = if (isSelected) primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+    val tabs = SystemPerfTab.entries
+    val items = remember {
+        tabs.map { tab ->
+            GlassTabItem(
+                label = tab.label,
+                testTag = tab.testTag,
+                showSelectedCheckmark = false
+            )
         }
     }
+    LiquidGlassSegmentedTabs(
+        items = items,
+        selectedIndex = tabs.indexOf(activeTab).coerceAtLeast(0),
+        onSelect = { index -> onSelectTab(tabs[index]) },
+        minScrollableTabWidth = 82.dp,
+        compact = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("sysperf_pill_tabs")
+    )
 }
 
 // -----------------------------------------------------------------------------
@@ -852,20 +850,84 @@ private fun DeviceAndVitalsHeroCard(
 
         FrostedAlertDialog(
             onDismissRequest = { showKernelDialog = false },
+            accentColor = DataAccent,
+            icon = {
+                LiquidGlassIconOrb(
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_code),
+                    contentDescription = null,
+                    accent = DataAccent,
+                    size = 48.dp,
+                    iconSize = 22.dp
+                )
+            },
             confirmButton = {
-                TextButton(onClick = { copyToClipboard(copyText) }) { Text("Copy") }
+                LiquidGlassPillButton(
+                    text = "Copy",
+                    onClick = { copyToClipboard(copyText) },
+                    accent = DataAccent,
+                    isPrimary = true
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showKernelDialog = false }) { Text("Close") }
+                LiquidGlassPillButton(
+                    text = "Close",
+                    onClick = { showKernelDialog = false },
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isPrimary = false
+                )
             },
-            title = { Text("Kernel details") },
+            title = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Kernel details",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text(
+                        text = "$titleText • ${boardLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            },
             text = {
                 SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        rows.forEach { (label, value) ->
-                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(text = value, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isDark) Color.White.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, DataAccent.copy(alpha = 0.24f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rows.forEach { (label, value) ->
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = label.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            letterSpacing = 0.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = DataAccent
+                                    )
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
@@ -906,34 +968,116 @@ private fun DeviceAndVitalsHeroCard(
             append("Deep sleep: ${formatUptimeFull(deepSleep)} (${String.format(Locale.US, "%.1f", deepPct)}%)")
         }
 
+        val bootDateText = remember(bootTime) {
+            java.text.SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(java.util.Date(bootTime))
+        }
+        val bootClockText = remember(bootTime) {
+            java.text.SimpleDateFormat("h:mm:ss a", Locale.getDefault()).format(java.util.Date(bootTime))
+        }
+
         FrostedAlertDialog(
             onDismissRequest = { showUptimeDialog = false },
+            accentColor = WifiAccent,
+            icon = {
+                LiquidGlassIconOrb(
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
+                    contentDescription = null,
+                    accent = WifiAccent,
+                    size = 48.dp,
+                    iconSize = 22.dp
+                )
+            },
             confirmButton = {
-                TextButton(onClick = { copyToClipboard(rowsText) }) { Text("Copy") }
+                LiquidGlassPillButton(
+                    text = "Copy",
+                    onClick = { copyToClipboard(rowsText) },
+                    accent = WifiAccent,
+                    isPrimary = true
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showUptimeDialog = false }) { Text("Close") }
+                LiquidGlassPillButton(
+                    text = "Close",
+                    onClick = { showUptimeDialog = false },
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isPrimary = false
+                )
             },
-            title = { Text("Uptime details") },
+            title = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Uptime details",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text(
+                        text = "$titleText • ${if (perfState.monitoringActive) "Online" else "Standby"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            },
             text = {
                 SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            Text(text = "Device uptime", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(text = formatUptimeFull(uptimeNow), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
-                            Text(text = totalHoursText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LiquidGlassBentoTile(
+                                label = "Device uptime",
+                                value = formatUptimeFull(uptimeNow),
+                                subtitle = totalHoursText,
+                                accent = WifiAccent,
+                                emphasized = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                            LiquidGlassBentoTile(
+                                label = "Awake time",
+                                value = "${String.format(Locale.US, "%.1f", awakePct)}%",
+                                subtitle = formatUptimeFull(awake),
+                                accent = EmeraldPrimary,
+                                emphasized = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            Text(text = "Last boot", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(text = bootText, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            Text(text = "Awake time", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(text = "${formatUptimeFull(awake)} (${String.format(Locale.US, "%.1f", awakePct)}%)", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            Text(text = "Deep sleep", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(text = "${formatUptimeFull(deepSleep)} (${String.format(Locale.US, "%.1f", deepPct)}%)", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurface)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LiquidGlassBentoTile(
+                                label = "Deep sleep",
+                                value = "${String.format(Locale.US, "%.1f", deepPct)}%",
+                                subtitle = formatUptimeFull(deepSleep),
+                                accent = DataAccent,
+                                emphasized = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                            LiquidGlassBentoTile(
+                                label = "Last boot",
+                                value = bootDateText,
+                                subtitle = bootClockText,
+                                accent = WarningAmber,
+                                emphasized = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
                     }
                 }

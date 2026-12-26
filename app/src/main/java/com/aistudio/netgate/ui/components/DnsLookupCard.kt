@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.data.network.DnsLookupResult
 import com.aistudio.netgate.data.network.DnsLookupType
 import com.aistudio.netgate.ui.DnsLookupViewModel
@@ -67,6 +69,9 @@ import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
 import com.aistudio.netgate.ui.theme.auroraConicRim
 
 /**
@@ -212,19 +217,26 @@ fun DnsLookupCard(
             }
 
             // Sleek frosted input pill
-            val inputBg = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.52f else 0.72f)
+            val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+            val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+            val inputBg = if (isQuantumPrism) {
+                if (isDark) QuantumPrismMidnightInk.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.90f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.52f else 0.72f)
+            }
             val inputBorder = when {
                 state.inputError != null -> BlockedRed.copy(alpha = 0.85f)
-                isInputFocused -> accent.copy(alpha = 0.85f)
+                isInputFocused -> (if (isQuantumPrism) qpCyan else accent).copy(alpha = 0.88f)
+                isQuantumPrism -> qpCyan.copy(alpha = if (isDark) 0.34f else 0.42f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
             }
             Surface(
                 shape = CircleShape,
                 color = inputBg,
-                border = BorderStroke(1.dp, inputBorder),
+                border = BorderStroke(if (isQuantumPrism && isInputFocused) 1.5.dp else 1.dp, inputBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(48.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -274,7 +286,9 @@ fun DnsLookupCard(
                     if (state.hostInput.isNotEmpty()) {
                         IconButton(
                             onClick = { viewModel.onHostChanged("") },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier
+                                .size(48.dp)
+                                .minimumInteractiveComponentSize()
                         ) {
                             IconsaxTwoToneIcon(
                                 imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
@@ -373,10 +387,9 @@ fun DnsLookupCard(
                 }
 
                 if (state.isRunning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = accent
+                    NetGateCircularProgressIndicator(
+                        size = 18.dp,
+                        strokeWidth = 2.dp
                     )
                     Text(
                         text = "Querying...",

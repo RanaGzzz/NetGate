@@ -271,6 +271,8 @@ class UpdateChangelogAndLogsTest {
             }
         }
 
+        composeRule.onNodeWithTag("settings_tab_system").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_diagnostics_logs_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_open_vpn_dpi_logs_button").performScrollTo().assertIsDisplayed()

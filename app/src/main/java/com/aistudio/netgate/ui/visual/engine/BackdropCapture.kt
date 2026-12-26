@@ -604,7 +604,6 @@ private class NativeBackdropSourceNode(
             )
             val stats = currentHolder?.stats
             val recordStartNanos = stats?.beginRecording() ?: 0L
-            println("SOURCE_RECORDING size=" + targetSize + " holder=" + (currentHolder != null))
             layer.record(composeDensity, layoutDirection, targetSize) {
                 this@draw.drawContent()
             }

@@ -20,9 +20,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -31,6 +34,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aistudio.netgate.data.model.VisualPerformancePriority
+import com.aistudio.netgate.data.model.isQuantumPrism
+import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.QuantumPrismSurfaceLevel
+import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
+import com.aistudio.netgate.ui.theme.resolveQuantumPrismSurfaceColors
 
 fun Modifier.glassCard(
     hazeState: Any? = null,
@@ -40,6 +51,49 @@ fun Modifier.glassCard(
     blurRadius: Dp = 16.dp,
     showGlow: Boolean = false
 ): Modifier = composed {
+    val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+    val isDark = LocalIsDarkTheme.current
+    val effectivePriority = LocalEffectivePerformancePriority.current
+    val reduceTransparency by rememberReduceTransparencyState()
+
+    if (isQuantumPrism) {
+        val qpColors = resolveQuantumPrismSurfaceColors(
+            level = QuantumPrismSurfaceLevel.CARD,
+            isDark = isDark,
+            accent = if (borderColor == Color.Unspecified) null else borderColor,
+            emphasized = showGlow,
+            batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
+            reduceTransparency = reduceTransparency
+        )
+        return@composed this
+            .clip(shape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(qpColors.fillTop, qpColors.fillBottom)
+                ),
+                shape = shape
+            )
+            .drawBehind {
+                if (!reduceTransparency && qpColors.innerSheenTop.alpha > 0f) {
+                    val sheenHeight = (size.height * 0.24f).coerceAtMost(48.dp.toPx())
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(qpColors.innerSheenTop, qpColors.innerSheenBottom),
+                            startY = 0f,
+                            endY = sheenHeight
+                        )
+                    )
+                }
+            }
+            .border(
+                width = if (showGlow) 1.25.dp else 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(qpColors.borderTop, qpColors.borderBottom)
+                ),
+                shape = shape
+            )
+    }
+
     val effectiveBgColor = if (backgroundColor == Color.Unspecified) {
         MaterialTheme.colorScheme.surface
     } else {

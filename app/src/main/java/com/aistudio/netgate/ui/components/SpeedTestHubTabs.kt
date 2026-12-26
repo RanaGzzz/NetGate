@@ -91,63 +91,26 @@ fun SpeedTestSegmentedTabBar(
     onSelectTab: (SpeedTestTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    FrostedSurface(
-        shape = CircleShape,
-        borderAccent = accent.copy(alpha = 0.38f),
-        borderBrushOverride = toolsBorderGradient(accent = accent, isActive = false, hasError = false),
+    val tabs = SpeedTestTab.entries
+    val items = remember {
+        tabs.map { tab ->
+            GlassTabItem(
+                label = tab.label,
+                testTag = "speed_test_tab_${tab.name.lowercase()}",
+                showSelectedCheckmark = false
+            )
+        }
+    }
+    LiquidGlassSegmentedTabs(
+        items = items,
+        selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
+        onSelect = { index -> onSelectTab(tabs[index]) },
+        forceEqualWidth = true,
+        compact = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("speed_test_tab_bar")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SpeedTestTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
-                val bgColor = if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent
-                val borderColor = if (isSelected) accent.copy(alpha = 0.70f) else Color.Transparent
-                val textColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = bgColor,
-                    border = if (isSelected) BorderStroke(1.dp, borderColor) else null,
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable { onSelectTab(tab) }
-                        .testTag("speed_test_tab_${tab.name.lowercase()}")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = textColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable

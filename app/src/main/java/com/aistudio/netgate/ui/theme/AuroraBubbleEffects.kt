@@ -5,9 +5,11 @@ import android.graphics.Paint as AndroidPaint
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.height
@@ -54,8 +56,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
+import com.aistudio.netgate.ui.components.QuantumPrismSwitch
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -632,22 +637,38 @@ fun AuroraBubbleSwitch(
     val trackPadding = if (compact) 3.dp else 4.dp
     val travelDist = capsuleWidth - thumbDiameter - trackPadding * 2
 
-    val thumbProgress by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val targetProgress = if (checked) 1f else 0f
+    val leftEdgeProgress by animateFloatAsState(
+        targetValue = targetProgress,
         animationSpec = if (reducedMotion) {
             snap()
+        } else if (checked) {
+            spring(dampingRatio = 0.72f, stiffness = 300f)
         } else {
-            MotionTokens.emphasisSpring(
-                priority = effectivePriority,
-                damping = 0.72f,
-                stiffness = 460f,
-                isReducedMotion = false
-            )
+            spring(dampingRatio = 0.74f, stiffness = 620f)
         },
-        label = "auroraSwitchThumb"
+        label = "auroraSwitchLeftEdge"
+    )
+    val rightEdgeProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else if (checked) {
+            spring(dampingRatio = 0.74f, stiffness = 620f)
+        } else {
+            spring(dampingRatio = 0.72f, stiffness = 300f)
+        },
+        label = "auroraSwitchRightEdge"
+    )
+    val pressSwell by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.65f, stiffness = 520f),
+        label = "auroraSwitchPress"
     )
     val ringAlpha by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
+        targetValue = targetProgress,
         animationSpec = MotionTokens.cleanTween(180, effectivePriority, reducedMotion),
         label = "auroraSwitchRingAlpha"
     )
@@ -665,7 +686,6 @@ fun AuroraBubbleSwitch(
         label = "auroraSwitchLed"
     )
 
-    val interactionSource = remember { MutableInteractionSource() }
     val haloPaint = remember {
         AndroidPaint().apply {
             isAntiAlias = true
@@ -752,25 +772,47 @@ fun AuroraBubbleSwitch(
                 },
             contentAlignment = Alignment.CenterStart
         ) {
-            val thumbOffsetDp = trackPadding + travelDist * thumbProgress
+            val safeLeft = leftEdgeProgress.coerceIn(-0.08f, 1.08f)
+            val safeRight = rightEdgeProgress.coerceIn(-0.08f, 1.08f)
+            val minEdge = minOf(safeLeft, safeRight)
+            val maxEdge = maxOf(safeLeft, safeRight)
+            val swellDp = 3.dp * pressSwell
+            val thumbOffsetDp = (trackPadding + travelDist * minEdge - swellDp * 0.5f)
+                .coerceAtLeast(trackPadding * 0.6f)
+            val thumbWidthDp = (thumbDiameter + travelDist * (maxEdge - minEdge) + swellDp)
+                .coerceAtMost(capsuleWidth - trackPadding * 1.2f)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .offset(x = thumbOffsetDp)
-                    .size(thumbDiameter)
+                    .width(thumbWidthDp)
+                    .height(thumbDiameter + 1.dp * pressSwell)
                     .clip(CircleShape)
                     .drawBehind {
+                        val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
                         val colors = if (isDark || checked) {
-                            listOf(Color(0xFF555869), Color(0xFF282B3A), Color(0xFF15161D))
+                            listOf(Color(0xFF5E6278), Color(0xFF282B3A), Color(0xFF15161D))
                         } else {
                             listOf(Color.White, Color(0xFFF1F5F9), Color(0xFFCBD5E1))
                         }
-                        drawCircle(
+                        drawRoundRect(
                             brush = Brush.radialGradient(
                                 colors = colors,
                                 center = Offset(size.width * 0.35f, size.height * 0.28f),
-                                radius = size.minDimension * 0.75f
-                            )
+                                radius = maxOf(size.width, size.height) * 0.78f
+                            ),
+                            cornerRadius = corner
+                        )
+                        // Specular liquid glass edge sheen on droplet thumb
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (checked || isDark) 0.48f else 0.90f),
+                                    Color.Transparent
+                                )
+                            ),
+                            cornerRadius = corner,
+                            style = Stroke(width = 0.9.dp.toPx())
                         )
                     }
             ) {
@@ -812,23 +854,47 @@ fun NetGateSwitch(
     auroraUncheckedBorderColor: Color? = null,
     auroraUncheckedTrackColor: Color? = null
 ) {
-    if (LocalRawThemeStyle.current.isAuroraBubble) {
-        AuroraBubbleSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier,
-            compact = compact,
-            enabled = enabled,
-            uncheckedBorderColor = auroraUncheckedBorderColor,
-            uncheckedTrackColor = auroraUncheckedTrackColor
-        )
-    } else {
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier,
-            enabled = enabled,
-            colors = colors ?: SwitchDefaults.colors()
-        )
+    val rawStyle = LocalRawThemeStyle.current
+    when {
+        rawStyle.isAuroraBubble -> {
+            AuroraBubbleSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = modifier,
+                compact = compact,
+                enabled = enabled,
+                uncheckedBorderColor = auroraUncheckedBorderColor,
+                uncheckedTrackColor = auroraUncheckedTrackColor
+            )
+        }
+        rawStyle.isQuantumPrism -> {
+            QuantumPrismSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = modifier,
+                compact = compact,
+                enabled = enabled,
+                colors = colors
+            )
+        }
+        rawStyle == NetGateThemeStyle.MATERIAL_YOU_LITE -> {
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = modifier,
+                enabled = enabled,
+                colors = colors ?: SwitchDefaults.colors()
+            )
+        }
+        else -> {
+            LiquidGlassMorphSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = modifier,
+                compact = compact,
+                enabled = enabled,
+                colors = colors
+            )
+        }
     }
 }

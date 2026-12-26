@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -142,7 +143,14 @@ fun SelfTestSheet(
                         .height(50.dp)
                         .testTag("self_test_run_button")
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 20.dp, modifier = Modifier.size(20.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_play),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 20.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when {
@@ -163,7 +171,7 @@ fun SelfTestSheet(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(
+                    NetGateCheckbox(
                         checked = includeActive,
                         onCheckedChange = { if (!isRunning) viewModel.setIncludeActive(it) },
                         enabled = !isRunning,
@@ -178,7 +186,7 @@ fun SelfTestSheet(
 
                 if (isRunning) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    NetGateLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { viewModel.cancel() },

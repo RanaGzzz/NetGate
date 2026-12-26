@@ -213,7 +213,7 @@ class ThemeStyleTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings_open_appearance").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("settings_open_appearance").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("theme_style_settings_card").performScrollTo().assertIsDisplayed()

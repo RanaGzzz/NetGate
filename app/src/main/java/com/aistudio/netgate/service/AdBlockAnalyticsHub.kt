@@ -296,9 +296,9 @@ object AdBlockAnalyticsHub {
 
     private fun publishSnapshot(nowMs: Long = System.currentTimeMillis()) {
         lastSnapshotPublishAtMs = nowMs
-        // Select the published ten before building their view objects. Mapping first allocated a
+        // Select the top entries before building their view objects. Mapping first allocated a
         // TopDomainStat/TopAppStat for every remembered domain (up to 2048) once per second, only
-        // to discard all but ten of them.
+        // to discard most of them.
         val topDomains = selectHighest(
             items = blockedDomainMap.values,
             count = TOP_DOMAINS,

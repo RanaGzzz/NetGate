@@ -510,7 +510,8 @@ private fun SniDpiSegmentedTabToggle(
         items = tabItems,
         selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
         onSelect = { index -> onSelectTab(tabs[index]) },
-        variant = GlassTabVariant.CHIP,
+        variant = GlassTabVariant.TOP_SEGMENTED,
+        forceEqualWidth = true,
         modifier = modifier.testTag("sni_dpi_segmented_tabs")
     )
 }

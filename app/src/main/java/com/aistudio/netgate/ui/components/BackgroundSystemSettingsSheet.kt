@@ -73,7 +73,6 @@ fun BackgroundSystemSettingsAccordionBody(
     var excludeRecentsExpanded by rememberSaveable { mutableStateOf(false) }
     var batteryExpanded by rememberSaveable { mutableStateOf(false) }
     var lowPowerExpanded by rememberSaveable { mutableStateOf(false) }
-    var updateChannelExpanded by rememberSaveable { mutableStateOf(false) }
 
     var notificationsBlocked by remember {
         mutableStateOf(NetworkMonitorService.areNotificationsBlocked(context))
@@ -306,36 +305,6 @@ fun BackgroundSystemSettingsAccordionBody(
                 checked = preferences.lowPowerMode,
                 onCheckedChange = onToggleLowPowerMode,
                 switchTestTag = "settings_low_power_switch"
-            )
-        }
-
-        SettingsAccordionCard(
-            title = "Update Channel",
-            summary = if (preferences.includeBetaUpdates) "Stable and pre-release builds" else "Stable releases only",
-            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
-            iconAccent = if (preferences.includeBetaUpdates) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            statusLabel = if (preferences.includeBetaUpdates) "Beta" else "Stable",
-            statusAccent = if (preferences.includeBetaUpdates) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            expanded = updateChannelExpanded,
-            onToggleExpand = { updateChannelExpanded = !updateChannelExpanded },
-            modifier = Modifier.testTag("settings_update_channel_card"),
-            headerModifier = Modifier.testTag("settings_update_channel_header")
-        ) {
-            AccordionToggleBody(
-                description = "GitHub's latest-release endpoint never returns pre-releases, so beta " +
-                    "builds like 3.10-beta.1 are only offered here when this is on.",
-                toggleLabel = "Include pre-release builds",
-                checked = preferences.includeBetaUpdates,
-                onCheckedChange = onToggleIncludeBetaUpdates,
-                switchTestTag = "settings_update_channel_switch"
             )
         }
 

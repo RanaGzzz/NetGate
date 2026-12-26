@@ -40,6 +40,7 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.behavior
 import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.data.model.isFuturisticPalette
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.data.model.ThemeMode
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticConfig
@@ -412,6 +413,13 @@ private fun shapesForStyle(style: NetGateThemeStyle): Shapes {
             large = RoundedCornerShape(28.dp),
             extraLarge = RoundedCornerShape(30.dp)
         )
+        NetGateThemeStyle.QUANTUM_PRISM -> Shapes(
+            extraSmall = RoundedCornerShape(10.dp),
+            small = RoundedCornerShape(14.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(26.dp),
+            extraLarge = RoundedCornerShape(30.dp)
+        )
     }
 }
 
@@ -640,7 +648,8 @@ fun NetGateTheme(
             // Futuristic palettes keep their own colours (wallpaper colour does not recolour them).
             NetGateThemeStyle.MIDNIGHT_GLASS,
             NetGateThemeStyle.COSMIC_NEBULA,
-            NetGateThemeStyle.AURORA_BUBBLE -> futuristicColorScheme(themeStyle, darkTheme)
+            NetGateThemeStyle.AURORA_BUBBLE,
+            NetGateThemeStyle.QUANTUM_PRISM -> futuristicColorScheme(themeStyle, darkTheme)
         }
     }
 
@@ -710,7 +719,11 @@ fun NetGateTheme(
     ) {
         MaterialTheme(
             colorScheme = animatedColorScheme,
-            typography = if (themeStyle.isAuroraBubble) AuroraBubbleTypography else AppTypography,
+            typography = when {
+                themeStyle.isAuroraBubble -> AuroraBubbleTypography
+                themeStyle.isQuantumPrism -> QuantumPrismTypography
+                else -> AppTypography
+            },
             shapes = shapesForStyle(themeStyle),
             content = content
         )

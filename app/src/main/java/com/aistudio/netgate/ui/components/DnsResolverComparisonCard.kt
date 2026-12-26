@@ -58,10 +58,12 @@ import com.aistudio.netgate.data.model.DnsResolverPingResult
 import com.aistudio.netgate.data.model.DnsResolverPingStatus
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.UpstreamDnsServer
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.theme.CloudflareOrange
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.providerAccent
@@ -533,10 +535,9 @@ internal fun DnsResolverComparisonCard(
                     .testTag("ping_all_dns_button")
             ) {
                 if (benchmarkState.isRunning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
+                    NetGateCircularProgressIndicator(
+                        size = 18.dp,
+                        strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -638,11 +639,18 @@ internal fun DnsResolverComparisonCard(
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    RadioButton(
-                                        selected = selected,
-                                        onClick = { onSelectUpstreamDns(server) },
-                                        colors = RadioButtonDefaults.colors(selectedColor = providerAccent)
-                                    )
+                                    if (LocalRawThemeStyle.current.isQuantumPrism) {
+                                        NetGateRadioButton(
+                                            selected = selected,
+                                            onClick = { onSelectUpstreamDns(server) }
+                                        )
+                                    } else {
+                                        RadioButton(
+                                            selected = selected,
+                                            onClick = { onSelectUpstreamDns(server) },
+                                            colors = RadioButtonDefaults.colors(selectedColor = providerAccent)
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = server.title,
@@ -670,26 +678,24 @@ internal fun DnsResolverComparisonCard(
                     // Custom Upstream DNS inputs
                     if (preferences.selectedUpstreamDns == UpstreamDnsServer.CUSTOM_DNS) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
+                        NetGateTextField(
                             value = customDohInput,
                             onValueChange = { customDohInput = it },
-                            label = { Text("Custom DoH Endpoint URL") },
-                            placeholder = { Text("https://dns.nextdns.io/your-id") },
+                            label = "Custom DoH Endpoint URL",
+                            placeholder = "https://dns.nextdns.io/your-id",
                             singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("custom_doh_url_input")
+                            testTag = "custom_doh_url_input",
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
+                        NetGateTextField(
                             value = customUdpInput,
                             onValueChange = { customUdpInput = it },
-                            label = { Text("Fallback UDP DNS IP") },
-                            placeholder = { Text("1.1.1.1") },
+                            label = "Fallback UDP DNS IP",
+                            placeholder = "1.1.1.1",
                             singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("custom_udp_ip_input")
+                            testTag = "custom_udp_ip_input",
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         FilledTonalButton(

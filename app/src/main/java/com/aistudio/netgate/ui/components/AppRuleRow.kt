@@ -4,9 +4,12 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.vector.ImageVector
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -35,16 +38,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +66,24 @@ import com.aistudio.netgate.data.model.ActiveNetworkType
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.formatCountdownTimer
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
+import com.aistudio.netgate.ui.theme.QuantumPrismCoolIce
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkOutline
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkOutlineVariant
+import com.aistudio.netgate.ui.theme.QuantumPrismDeepIndigo
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismLightOutline
+import com.aistudio.netgate.ui.theme.QuantumPrismLightOutlineVariant
+import com.aistudio.netgate.ui.theme.QuantumPrismLightSurfaceContainer
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusErrorDark
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusErrorLight
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusSuccessDark
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusSuccessLight
+import com.aistudio.netgate.ui.theme.QuantumPrismSurfaceLevel
 import com.aistudio.netgate.ui.theme.AuroraCoralBlocked
 import com.aistudio.netgate.ui.theme.AuroraGlowingDot
 import com.aistudio.netgate.ui.theme.AuroraIceCyan
@@ -108,7 +133,9 @@ fun AppRuleRow(
     isFeatured: Boolean = false
 ) {
     val isDark = LocalIsDarkTheme.current
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val rawThemeStyle = LocalRawThemeStyle.current
+    val isAurora = rawThemeStyle.isAuroraBubble
+    val isQuantumPrism = rawThemeStyle.isQuantumPrism
     val initialCached = remember(app.packageName) { cachedIcon(app.packageName) }
     val iconBitmap by produceState<ImageBitmap?>(initialValue = initialCached, key1 = app.packageName) {
         if (value == null) {
@@ -119,11 +146,14 @@ fun AppRuleRow(
     val isBlockedRightNow = isFirewallActive && app.isBlockedOn(activeNetworkType)
     val activeTimer = app.activeTimer
     val redAccent = BlockedRed
+    val qpCoral = if (isDark) QuantumPrismStatusErrorDark else QuantumPrismStatusErrorLight
+    val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
     // The app's own accent: dominant colour of its icon (falls back to the theme accent).
     val greenAccent = rememberIconAccent(iconBitmap) ?: MaterialTheme.colorScheme.primary
 
     val borderBrushOverride: Brush? = remember(
         isAurora,
+        isQuantumPrism,
         isSelected,
         activeTimer,
         app.blockWifi,
@@ -134,6 +164,7 @@ fun AppRuleRow(
             isAurora -> null
             isSelected -> null
             activeTimer != null -> null
+            isQuantumPrism -> null
             app.blockWifi && app.blockMobileData -> {
                 // Both blocked: red accent on both left and right edges
                 Brush.horizontalGradient(
@@ -176,6 +207,9 @@ fun AppRuleRow(
 
     val borderAccent = when {
         isAurora -> null
+        isQuantumPrism && isSelected -> qpCyan
+        isQuantumPrism && activeTimer != null -> WarningAmber.copy(alpha = 0.65f)
+        isQuantumPrism -> null
         isSelected -> MaterialTheme.colorScheme.primary
         activeTimer != null -> WarningAmber
         app.isFullyBlocked -> redAccent
@@ -185,13 +219,21 @@ fun AppRuleRow(
     val glassTint = when {
         isAurora && isSelected -> AuroraVioletGlow.copy(alpha = if (isDark) 0.22f else 0.14f)
         isAurora -> null
+        isQuantumPrism && isSelected -> qpCyan.copy(alpha = if (isDark) 0.11f else 0.08f)
+        isQuantumPrism -> null
         isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         app.isFullyBlocked -> redAccent.copy(alpha = if (isDark) 0.08f else 0.05f)
         app.isAnyBlocked -> redAccent.copy(alpha = if (isDark) 0.05f else 0.03f)
         else -> greenAccent.copy(alpha = if (isDark) 0.05f else 0.03f)
     }
 
-    val rowShape = RoundedCornerShape(if (isAurora) 26.dp else 20.dp)
+    val rowShape = RoundedCornerShape(
+        when {
+            isAurora -> 26.dp
+            isQuantumPrism -> 18.dp
+            else -> 20.dp
+        }
+    )
     val rowInteraction = remember { MutableInteractionSource() }
 
     FrostedSurface(
@@ -226,18 +268,19 @@ fun AppRuleRow(
             )
             .testTag("app_row_${app.packageName}"),
         shape = rowShape,
+        surfaceLevel = QuantumPrismSurfaceLevel.CARD,
         tintColor = glassTint,
         borderAccent = borderAccent,
         borderBrushOverride = borderBrushOverride,
         pressFeedback = true,
         enableBackdropBlur = true,
         publishDiagnostics = false,
-        glowAccent = if (isSelected && !isAurora) MaterialTheme.colorScheme.primary else null
+        glowAccent = if (isSelected && !isAurora) (if (isQuantumPrism) qpCyan else MaterialTheme.colorScheme.primary) else null
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = if (isQuantumPrism) 14.dp else 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val iconShape = RoundedCornerShape(if (isAurora) 14.dp else 12.dp)
@@ -337,18 +380,48 @@ fun AppRuleRow(
                         if (isDark) Color(0xFFFFB4C4) else Color(0xFFC8287C)
                     isAurora ->
                         if (isDark) AuroraIceCyan else MaterialTheme.colorScheme.primary
+                    isQuantumPrism && (isBlockedRightNow || app.isFullyBlocked) -> qpCoral
+                    isQuantumPrism && app.isAnyBlocked -> MaterialTheme.colorScheme.onSurface
+                    isQuantumPrism -> if (isDark) QuantumPrismDarkInkSecondary else QuantumPrismLightInkSecondary
                     isBlockedRightNow -> MaterialTheme.colorScheme.error
                     app.isAnyBlocked -> MaterialTheme.colorScheme.onSurface
                     else -> greenAccent
                 }
 
-                Text(
-                    text = statusWithUsage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = statusColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (isQuantumPrism) {
+                    val qpSuccess = if (isDark) QuantumPrismStatusSuccessDark else QuantumPrismStatusSuccessLight
+                    val dotColor = when {
+                        isBlockedRightNow || app.isFullyBlocked -> qpCoral
+                        app.isAnyBlocked -> WarningAmber
+                        else -> qpSuccess
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = statusWithUsage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Text(
+                        text = statusWithUsage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 if (activeTimer != null) {
                     AppTimerBadge(
@@ -367,14 +440,24 @@ fun AppRuleRow(
                     if (isSelected) R.string.cd_deselect_app else R.string.cd_select_app,
                     app.appName
                 )
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onRowClick() },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .semantics { contentDescription = selectionLabel }
-                        .testTag("app_select_checkbox_${app.packageName}")
-                )
+                if (LocalRawThemeStyle.current.isQuantumPrism) {
+                    QuantumPrismCheckbox(
+                        checked = isSelected,
+                        onCheckedChange = { onRowClick() },
+                        modifier = Modifier
+                            .semantics { contentDescription = selectionLabel }
+                            .testTag("app_select_checkbox_${app.packageName}")
+                    )
+                } else {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onRowClick() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .semantics { contentDescription = selectionLabel }
+                            .testTag("app_select_checkbox_${app.packageName}")
+                    )
+                }
             } else {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -464,37 +547,94 @@ private fun NetworkRuleToggleButton(
     // High-contrast states: label always uses the normal text colour (never tint-on-tint);
     // the state is carried by a status dot, a tinted fill/border and a strike-through when blocked.
     val isDark = LocalIsDarkTheme.current
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
-    val stateColor = when {
+    val rawStyle = LocalRawThemeStyle.current
+    val isAurora = rawStyle.isAuroraBubble
+    val isQuantumPrism = rawStyle.isQuantumPrism
+    val reducedMotion = com.aistudio.netgate.ui.theme.LocalReducedMotion.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+    val qpCoral = if (isDark) Color(0xFFFF4D6D) else Color(0xFFC9184A)
+
+    val targetStateColor = when {
         isAurora && !isBlocked -> auroraActiveAccent
         isAurora && isBlocked -> AuroraCoralBlocked
+        isQuantumPrism && !isBlocked -> qpCyan
+        isQuantumPrism && isBlocked -> qpCoral
         !isBlocked -> activeAccent
         else -> BlockedRed
     }
-    val containerColor = when {
+    val targetContainerColor = when {
         isAurora && isDark -> Color(0xFF232538).copy(alpha = if (!isBlocked) 0.62f else 0.52f)
         isAurora -> Color.White.copy(alpha = if (!isBlocked) 0.84f else 0.72f)
-        else -> stateColor.copy(alpha = if (isDark) 0.22f else 0.14f)
+        isQuantumPrism && isDark -> QuantumPrismDeepIndigo.copy(alpha = if (!isBlocked) 0.72f else 0.60f)
+        isQuantumPrism -> QuantumPrismLightSurfaceContainer.copy(alpha = if (!isBlocked) 0.90f else 0.78f)
+        else -> targetStateColor.copy(alpha = if (isDark) 0.22f else 0.14f)
     }
-    val contentColor = if (isAurora) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.86f)
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.78f)
+    val targetContentColor = when {
+        isAurora -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.86f)
+        isQuantumPrism && isDark -> QuantumPrismCoolIce.copy(alpha = if (!isBlocked) 0.96f else 0.72f)
+        isQuantumPrism -> QuantumPrismMidnightInk.copy(alpha = if (!isBlocked) 0.94f else 0.70f)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (!isBlocked) 1f else 0.78f)
     }
-    val borderColor = if (isAurora) {
-        Color.White.copy(alpha = if (isDark) 0.16f else 0.75f)
-    } else {
-        stateColor.copy(alpha = 0.70f)
+    val targetBorderColor = when {
+        isAurora -> Color.White.copy(alpha = if (isDark) 0.16f else 0.75f)
+        isQuantumPrism && !isBlocked ->
+            (if (isDark) QuantumPrismDarkOutline else QuantumPrismLightOutline)
+                .copy(alpha = if (isDark) 0.36f else 0.42f)
+        isQuantumPrism && isBlocked -> qpCoral.copy(alpha = if (isDark) 0.28f else 0.30f)
+        else -> targetStateColor.copy(alpha = 0.68f)
     }
-    val pillShape = if (isAurora) CircleShape else RoundedCornerShape(10.dp)
+
+    val colorSpec = if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 260)
+    val stateColor by animateColorAsState(targetStateColor, colorSpec, label = "ruleToggleStateColor")
+    val containerColor by animateColorAsState(targetContainerColor, colorSpec, label = "ruleToggleContainer")
+    val contentColor by animateColorAsState(targetContentColor, colorSpec, label = "ruleToggleContent")
+    val borderColor by animateColorAsState(targetBorderColor, colorSpec, label = "ruleToggleBorder")
+    val dotScale by animateFloatAsState(
+        targetValue = if (isBlocked) 0.84f else 1.08f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.62f, stiffness = 460f),
+        label = "ruleToggleDotScale"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.66f, stiffness = 560f),
+        label = "ruleTogglePressScale"
+    )
+    val morphPop = remember { Animatable(1f) }
+    val sheenSweep = remember { Animatable(1f) }
+    LaunchedEffect(isBlocked) {
+        if (!reducedMotion) {
+            sheenSweep.snapTo(0f)
+            sheenSweep.animateTo(1f, tween(durationMillis = 380))
+        } else {
+            sheenSweep.snapTo(1f)
+        }
+    }
+    LaunchedEffect(isBlocked) {
+        if (!reducedMotion) {
+            morphPop.snapTo(0.92f)
+            morphPop.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 460f))
+        } else {
+            morphPop.snapTo(1f)
+        }
+    }
+
+    val pillShape = if (isAurora) CircleShape else RoundedCornerShape(12.dp)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                val s = pressScale * morphPop.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(pillShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = ripple(),
                 role = Role.Switch,
                 onClick = onClick
@@ -528,19 +668,42 @@ private fun NetworkRuleToggleButton(
                 )
                 .clip(pillShape)
                 .background(containerColor)
+                .drawWithContent {
+                    drawContent()
+                    // Subtle liquid glass refraction sweep when morphing Allowed <-> Blocked
+                    val sweep = sheenSweep.value
+                    if (!reducedMotion && sweep < 0.99f) {
+                        val bandX = size.width * (-0.3f + 1.6f * sweep)
+                        val bandAlpha = (1f - abs(sweep - 0.5f) * 2f).coerceIn(0f, 1f) * 0.38f
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = bandAlpha),
+                                    Color.Transparent
+                                ),
+                                start = Offset(bandX - size.height, 0f),
+                                end = Offset(bandX + size.height, size.height)
+                            )
+                        )
+                    }
+                }
                 .border(1.dp, borderColor, pillShape)
                 .padding(horizontal = 10.dp)
         ) {
             if (isAurora) {
-                AuroraGlowingDot(
-                    color = stateColor,
-                    dotSize = 8.dp
-                )
+                Box(modifier = Modifier.graphicsLayer { scaleX = dotScale; scaleY = dotScale }) {
+                    AuroraGlowingDot(
+                        color = stateColor,
+                        dotSize = 8.dp
+                    )
+                }
                 Spacer(modifier = Modifier.width(4.dp))
             } else {
                 Box(
                     modifier = Modifier
                         .size(7.dp)
+                        .graphicsLayer { scaleX = dotScale; scaleY = dotScale }
                         .clip(CircleShape)
                         .background(stateColor)
                 )

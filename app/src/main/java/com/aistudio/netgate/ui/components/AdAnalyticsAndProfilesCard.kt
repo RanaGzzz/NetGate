@@ -1,7 +1,7 @@
 package com.aistudio.netgate.ui.components
+
 import io.eyram.iconsax.R as IconsaxR
 import androidx.compose.ui.res.vectorResource
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,15 +37,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.ui.theme.BlockedRed
-import com.aistudio.netgate.ui.theme.accentColor
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.WifiAccentDeep
+import com.aistudio.netgate.ui.theme.accentColor
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import java.util.Locale
 
@@ -58,10 +62,11 @@ fun SmartProtectionProfileCard(
     // Every profile has its own accent; the card, the selected chip and the info row follow it.
     val accent = currentProfile.accentColor()
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val isDark = LocalIsDarkTheme.current
 
     FrostedSurface(
         shape = RoundedCornerShape(20.dp),
-        borderAccent = accent.copy(alpha = 0.50f),
+        borderAccent = accent.copy(alpha = 0.44f),
         modifier = modifier
             .fillMaxWidth()
             .testTag("smart_protection_profile_card")
@@ -69,7 +74,7 @@ fun SmartProtectionProfileCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -82,6 +87,18 @@ fun SmartProtectionProfileCard(
                     fontWeight = FontWeight.SemiBold,
                     color = onSurface
                 )
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = if (isDark) 0.16f else 0.12f),
+                    border = BorderStroke(0.8.dp, accent.copy(alpha = 0.42f))
+                ) {
+                    Text(
+                        text = currentProfile.title,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -90,7 +107,7 @@ fun SmartProtectionProfileCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SmartProtectionProfile.entries.forEach { profile ->
                     val isSelected = profile == currentProfile
@@ -99,26 +116,27 @@ fun SmartProtectionProfileCard(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isSelected) {
-                            chipAccent.copy(alpha = 0.20f)
+                            chipAccent.copy(alpha = if (isDark) 0.22f else 0.16f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.30f else 0.50f)
                         },
                         border = BorderStroke(
-                            1.dp,
+                            if (isSelected) 1.2.dp else 0.8.dp,
                             if (isSelected) {
-                                chipAccent.copy(alpha = 0.75f)
+                                chipAccent.copy(alpha = 0.80f)
                             } else {
-                                chipAccent.copy(alpha = 0.30f)
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
                             }
                         ),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(20.dp))
                             .clickable { onSelectProfile(profile) }
                             .testTag("profile_chip_${profile.name.lowercase()}")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                         ) {
                             if (isSelected) {
                                 Box(
@@ -131,8 +149,9 @@ fun SmartProtectionProfileCard(
                                     IconsaxTwoToneIcon(
                                         imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                                         contentDescription = "Selected",
-                iconSize = 13.dp,
-                                        primaryColor = chipAccent, secondaryColor = chipAccent.copy(alpha = 0.5f),
+                                        iconSize = 13.dp,
+                                        primaryColor = chipAccent,
+                                        secondaryColor = chipAccent.copy(alpha = 0.5f),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -160,8 +179,8 @@ fun SmartProtectionProfileCard(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = accent.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+                color = accent.copy(alpha = if (isDark) 0.12f else 0.08f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val profilePolicy = LocalAnimationPolicy.current
@@ -173,14 +192,15 @@ fun SmartProtectionProfileCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(6.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconsaxTwoToneIcon(
                         imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_flash),
                         contentDescription = null,
-                iconSize = 16.dp,
-                        primaryColor = accent, secondaryColor = accent.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        primaryColor = accent,
+                        secondaryColor = accent.copy(alpha = 0.5f),
                         modifier = Modifier
                             .size(16.dp)
                             .drawWithContent {
@@ -212,8 +232,9 @@ fun SmartProtectionProfileCard(
 }
 
 /**
- * Live interception metrics. Rendered inside the Ad & Tracker Blocker card so the blocker and its
- * analytics are one surface, matching the combined dashboard layout.
+ * Live interception metrics rendered inside the Content & Safety Blocker hero card.
+ * Preserves the compact 2-total row, 5 category tiles, and performance strip while adding
+ * a proportional block-rate bar, per-category share bars, and a memory-budget indicator bar.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -225,6 +246,20 @@ fun AdAnalyticsMetricsSection(
     skippedFilterListCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val trackerAccent = if (isDark) WifiAccent else WifiAccentDeep
+    val phishingAccent = MaterialTheme.colorScheme.tertiary
+    val blockRatePct = computeBlockRatePercent(analytics.totalRequests, analytics.totalBlockedRequests)
+    val blockRateLabel = formatBlockRatePercent(blockRatePct)
+
+    val categoryTotal = (
+        analytics.adsBlocked +
+            analytics.trackersBlocked +
+            analytics.malwareBlocked +
+            analytics.phishingBlocked +
+            analytics.telemetryBlocked
+        ).coerceAtLeast(0L)
+
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -240,10 +275,10 @@ fun AdAnalyticsMetricsSection(
             Box(
                 modifier = Modifier
                     .width(1.dp)
-                    .height(20.dp)
+                    .height(22.dp)
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             AnalyticsTotal(
                 label = "Total Blocked",
                 value = formatStatNumber(analytics.totalBlockedRequests),
@@ -251,18 +286,46 @@ fun AdAnalyticsMetricsSection(
                 modifier = Modifier.weight(1f),
                 testTag = "analytics_stat_total_blocked"
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                shape = CircleShape,
+                color = trackerAccent.copy(alpha = if (isDark) 0.18f else 0.14f),
+                border = BorderStroke(1.dp, trackerAccent.copy(alpha = 0.52f))
+            ) {
+                Text(
+                    text = blockRateLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    ),
+                    color = trackerAccent,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        // Dual-tone block-rate progress bar directly beneath the Requests vs Blocked row
+        ProportionalMeterBar(
+            fraction = blockRatePct / 100f,
+            startColor = trackerAccent,
+            endColor = BlockedRed,
+            height = 6.dp
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 5 Category Breakdown Tiles (Ads, Trackers, Malware, Phishing, Telemetry)
+        // 5 Category Breakdown Tiles (Ads, Trackers, Malware, Phishing, Telemetry) with share bars
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             CategoryPill(
                 label = "Ads",
                 count = analytics.adsBlocked,
+                share = if (categoryTotal > 0L) analytics.adsBlocked.toFloat() / categoryTotal else 0f,
                 color = BlockedRed,
                 icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield),
                 modifier = Modifier.weight(1f)
@@ -270,13 +333,15 @@ fun AdAnalyticsMetricsSection(
             CategoryPill(
                 label = "Trackers",
                 count = analytics.trackersBlocked,
-                color = WifiAccent,
+                share = if (categoryTotal > 0L) analytics.trackersBlocked.toFloat() / categoryTotal else 0f,
+                color = trackerAccent,
                 icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
                 modifier = Modifier.weight(1f)
             )
             CategoryPill(
                 label = "Malware",
                 count = analytics.malwareBlocked,
+                share = if (categoryTotal > 0L) analytics.malwareBlocked.toFloat() / categoryTotal else 0f,
                 color = WarningAmber,
                 icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_info_circle),
                 modifier = Modifier.weight(1f)
@@ -284,13 +349,15 @@ fun AdAnalyticsMetricsSection(
             CategoryPill(
                 label = "Phishing",
                 count = analytics.phishingBlocked,
-                color = Color(0xFFE91E63),
+                share = if (categoryTotal > 0L) analytics.phishingBlocked.toFloat() / categoryTotal else 0f,
+                color = phishingAccent,
                 icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_security),
                 modifier = Modifier.weight(1f)
             )
             CategoryPill(
                 label = "Telemetry",
                 count = analytics.telemetryBlocked,
+                share = if (categoryTotal > 0L) analytics.telemetryBlocked.toFloat() / categoryTotal else 0f,
                 color = DataAccent,
                 icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
                 modifier = Modifier.weight(1f)
@@ -299,67 +366,89 @@ fun AdAnalyticsMetricsSection(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Engine performance: latency, compressed cache, deduplication and the memory budget note.
-        // A FlowRow keeps the memory-budget sentence on its own line instead of squeezing every
-        // metric into a single unbreakable row.
+        // Engine performance: latency, compressed cache, deduplication, memory-budget note & micro bar.
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            shape = RoundedCornerShape(13.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.32f else 0.48f),
+            border = BorderStroke(
+                0.8.dp,
+                if (skippedFilterListCount > 0) {
+                    WarningAmber.copy(alpha = 0.40f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                }
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("ad_engine_performance_bar")
         ) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                val latencyLabel = if (avgLookupLatencyMicros in 1..9999) {
-                    String.format(Locale.US, "%.1f ms", avgLookupLatencyMicros / 1000.0)
-                } else if (avgLookupLatencyMicros >= 10000) {
-                    "${avgLookupLatencyMicros / 1000L} ms"
-                } else {
-                    "< 1 ms"
-                }
-                EngineMetric(
-                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
-                    tint = EmeraldPrimary,
-                    text = "DNS Latency: $latencyLabel",
-                    textColor = EmeraldPrimary,
-                    bold = true
-                )
-                EngineMetric(
-                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_folder),
-                    tint = DataAccent,
-                    text = "GZIP: ${formatBytesCompact(compressedCacheBytes)}",
-                    textColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (duplicatesRemovedCount > 0) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val latencyLabel = if (avgLookupLatencyMicros in 1..9999) {
+                        String.format(Locale.US, "%.1f ms", avgLookupLatencyMicros / 1000.0)
+                    } else if (avgLookupLatencyMicros >= 10000) {
+                        "${avgLookupLatencyMicros / 1000L} ms"
+                    } else {
+                        "< 1 ms"
+                    }
                     EngineMetric(
-                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_speedometer),
                         tint = EmeraldPrimary,
-                        text = "Dedup: -${formatStatNumber(duplicatesRemovedCount.toLong())}",
-                        textColor = EmeraldPrimary
+                        text = "DNS Latency: $latencyLabel",
+                        textColor = EmeraldPrimary,
+                        bold = true
                     )
-                }
-                // Tells the user why not every enabled list is filtering: the engine stopped
-                // adding domains once the device memory budget was reached.
-                if (skippedFilterListCount > 0) {
-                    Text(
-                        text = "Memory budget: $skippedFilterListCount list" +
-                            (if (skippedFilterListCount == 1) "" else "s") + " skipped",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WarningAmber,
-                        modifier = Modifier.testTag("ad_memory_budget_warning")
+                    EngineMetric(
+                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_folder),
+                        tint = DataAccent,
+                        text = "GZIP: ${formatBytesCompact(compressedCacheBytes)}",
+                        textColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (duplicatesRemovedCount > 0) {
+                        EngineMetric(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart),
+                            tint = EmeraldPrimary,
+                            text = "Dedup: -${formatStatNumber(duplicatesRemovedCount.toLong())}",
+                            textColor = EmeraldPrimary
+                        )
+                    }
+                    if (skippedFilterListCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = WarningAmber.copy(alpha = if (isDark) 0.16f else 0.14f)
+                        ) {
+                            Text(
+                                text = "Memory budget: $skippedFilterListCount list" +
+                                    (if (skippedFilterListCount == 1) "" else "s") + " skipped",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = WarningAmber,
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("ad_memory_budget_warning")
+                            )
+                        }
+                    }
                 }
+                // Real cache-size footprint indicator relative to a 12 MB visual reference band
+                val cacheFraction = (compressedCacheBytes.toFloat() / (12f * 1024f * 1024f))
+                    .coerceIn(if (compressedCacheBytes > 0L) 0.08f else 0f, 1f)
+                ProportionalMeterBar(
+                    fraction = if (skippedFilterListCount > 0) cacheFraction.coerceAtLeast(0.75f) else cacheFraction,
+                    startColor = if (skippedFilterListCount > 0) WarningAmber else EmeraldPrimary,
+                    endColor = trackerAccent,
+                    height = 3.dp,
+                    modifier = Modifier.padding(horizontal = 10.dp).padding(bottom = 6.dp)
+                )
             }
         }
     }
 }
-
 
 @Composable
 private fun AnalyticsTotal(
@@ -377,7 +466,8 @@ private fun AnalyticsTotal(
             text = value,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = color
+            color = color,
+            maxLines = 1
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
@@ -402,8 +492,9 @@ private fun EngineMetric(
         IconsaxTwoToneIcon(
             imageVector = icon,
             contentDescription = null,
-                iconSize = 15.dp,
-            primaryColor = tint, secondaryColor = tint.copy(alpha = 0.5f),
+            iconSize = 15.dp,
+            primaryColor = tint,
+            secondaryColor = tint.copy(alpha = 0.5f),
             modifier = Modifier.size(15.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
@@ -420,39 +511,52 @@ private fun EngineMetric(
 private fun CategoryPill(
     label: String,
     count: Long,
+    share: Float,
     color: Color,
     icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = color.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(12.dp),
+        color = color.copy(alpha = if (isDark) 0.13f else 0.10f),
+        border = BorderStroke(0.8.dp, color.copy(alpha = if (count > 0L) 0.36f else 0.18f)),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+            modifier = Modifier.padding(top = 7.dp, bottom = 5.dp, start = 4.dp, end = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             IconsaxTwoToneIcon(
                 imageVector = icon,
                 contentDescription = null,
-                iconSize = 13.dp,
-                primaryColor = color, secondaryColor = color.copy(alpha = 0.5f),
-                modifier = Modifier.size(13.dp)
+                iconSize = 14.dp,
+                primaryColor = color,
+                secondaryColor = color.copy(alpha = 0.5f),
+                modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = formatStatNumber(count),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = color
+                color = color,
+                maxLines = 1
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            ProportionalMeterBar(
+                fraction = share,
+                startColor = color.copy(alpha = 0.72f),
+                endColor = color,
+                height = 3.dp,
+                modifier = Modifier.padding(horizontal = 3.dp)
             )
         }
     }

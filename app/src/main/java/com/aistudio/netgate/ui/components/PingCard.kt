@@ -120,14 +120,12 @@ fun PingCard(
             keyboardActions = KeyboardActions(onGo = { viewModel.ping() }),
             modifier = Modifier.fillMaxWidth()
         )
-        PingMiniWave(
+        PingRttWaveformChart(
             result = state.result,
             isRunning = state.isRunning,
             accent = accent,
             reducedMotion = reducedMotion,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
+            modifier = Modifier.fillMaxWidth()
         )
 
         state.inputError?.let { message ->
@@ -258,7 +256,7 @@ private fun PingAnimatedIconBadge(
 private fun PingInlineMetric(label: String, value: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(0.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
             text = label,

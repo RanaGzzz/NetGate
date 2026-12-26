@@ -57,12 +57,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightViolet
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
+import com.aistudio.netgate.ui.theme.QuantumPrismViolet
 import com.aistudio.netgate.ui.theme.auroraSheenBorder
 
 internal val ToolsNeonCyan = Color(0xFF18E2FF)
@@ -72,6 +78,9 @@ internal val ToolsDarkButtonText = Color(0xFF04131B)
 @Composable
 internal fun toolsPillSurfaceColor(): Color {
     val isDark = LocalIsDarkTheme.current
+    if (LocalRawThemeStyle.current.isQuantumPrism) {
+        return if (isDark) QuantumPrismMidnightInk.copy(alpha = 0.74f) else Color.White.copy(alpha = 0.88f)
+    }
     return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.50f else 0.72f)
 }
 
@@ -81,23 +90,39 @@ internal fun toolsBorderGradient(
     isActive: Boolean,
     hasError: Boolean
 ): Brush {
-    val alpha = if (isActive) 0.88f else 0.62f
-    val secondary = MaterialTheme.colorScheme.secondary
-    return if (hasError) {
-        Brush.linearGradient(listOf(BlockedRed.copy(alpha = 0.85f), accent.copy(alpha = 0.70f)))
-    } else {
-        Brush.linearGradient(
+    val isDark = LocalIsDarkTheme.current
+    val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+    return when {
+        hasError -> Brush.verticalGradient(
             listOf(
-                accent.copy(alpha = alpha),
-                secondary.copy(alpha = alpha * 0.90f)
+                BlockedRed.copy(alpha = 0.56f),
+                BlockedRed.copy(alpha = 0.22f)
+            )
+        )
+        isActive -> Brush.verticalGradient(
+            listOf(
+                accent.copy(alpha = 0.54f),
+                accent.copy(alpha = 0.16f)
+            )
+        )
+        isQuantumPrism -> Brush.verticalGradient(
+            listOf(
+                (if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan).copy(alpha = if (isDark) 0.34f else 0.30f),
+                (if (isDark) QuantumPrismViolet else QuantumPrismLightViolet).copy(alpha = if (isDark) 0.18f else 0.14f)
+            )
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isDark) 0.16f else 0.70f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.16f else 0.30f)
             )
         )
     }
 }
 
 /**
- * Clean Tools card shell matching the NetGate theme glass surface with thin cyan-to-emerald
- * perimeter border, circular icon badge, and optional trailing header control.
+ * Calm Liquid Glass Tactical Minimalist card shell with delicate hairline border,
+ * preserved circular iconSlot orb, and optional trailing header control.
  */
 @Composable
 internal fun ToolsMockupCardShell(
@@ -118,12 +143,12 @@ internal fun ToolsMockupCardShell(
     val borderBrush = toolsBorderGradient(accent = accent, isActive = isActive, hasError = hasError)
 
     val isAurora = LocalRawThemeStyle.current.isAuroraBubble
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(20.dp)
 
     FrostedSurface(
         shape = cardShape,
         tintColor = null,
-        borderAccent = if (hasError) BlockedRed.copy(alpha = 0.72f) else accent.copy(alpha = 0.62f),
+        borderAccent = if (hasError) BlockedRed.copy(alpha = 0.52f) else accent.copy(alpha = 0.28f),
         borderBrushOverride = if (isAurora) null else borderBrush,
         glowAccent = if (isActive) accent else null,
         modifier = modifier
@@ -143,11 +168,11 @@ internal fun ToolsMockupCardShell(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .padding(horizontal = 13.dp, vertical = 11.dp)
                 .animateContentSize(
                     animationSpec = MotionTokens.emphasisSpring(isReducedMotion = reducedMotion)
                 ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -320,53 +345,27 @@ internal fun <T> ToolsCompactSegmentedCapsule(
     modifier: Modifier = Modifier,
     equalWidthItems: Boolean = false
 ) {
-    Surface(
-        shape = CircleShape,
-        color = toolsPillSurfaceColor(),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
-        modifier = modifier.height(42.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            options.forEach { option ->
-                val isSelected = option == selected
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .then(if (equalWidthItems) Modifier.weight(1f) else Modifier)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent
-                        )
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = labelFor(option)
-                            this.selected = isSelected
-                        }
-                        .clickable(role = Role.Tab) { onSelect(option) }
-                        .padding(horizontal = 9.dp)
-                        .testTag(testTagFor(option))
-                ) {
-                    Text(
-                        text = labelFor(option),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip
-                    )
-                }
-            }
+    val items = remember(options, accent) {
+        options.map { option ->
+            GlassTabItem(
+                label = labelFor(option),
+                testTag = testTagFor(option),
+                accentColor = accent,
+                showSelectedCheckmark = false
+            )
         }
     }
+    LiquidGlassSegmentedTabs(
+        items = items,
+        selectedIndex = options.indexOf(selected).coerceAtLeast(0),
+        onSelect = { idx -> options.getOrNull(idx)?.let(onSelect) },
+        forceEqualWidth = equalWidthItems,
+        compact = true,
+        fillMaxWidth = false,
+        minScrollableTabWidth = 48.dp,
+        accentOverride = accent,
+        modifier = modifier
+    )
 }
 
 /**

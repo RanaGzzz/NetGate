@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -105,21 +106,18 @@ fun ImportRulesDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                OutlinedTextField(
+                NetGateTextField(
                     value = rawText,
                     onValueChange = { rawText = it },
-                    placeholder = {
-                        Text(
-                            "example.com\n||tracker.com^\n@@||allowed.com^\n0.0.0.0 ads.sample.org",
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    },
+                    placeholder = "example.com\n||tracker.com^\n@@||allowed.com^\n0.0.0.0 ads.sample.org",
+                    singleLine = false,
+                    minLines = 6,
+                    maxLines = 10,
+                    textStyleOverride = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    testTag = "import_rules_text_input",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp)
-                        .testTag("import_rules_text_input"),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                        .heightIn(min = 140.dp, max = 200.dp)
                 )
             }
         },
@@ -217,7 +215,14 @@ fun ExportRulesDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = WifiAccent),
                 modifier = Modifier.testTag("export_rules_copy_button")
             ) {
-                IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                IconsaxTwoToneIcon(
+                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
+                    contentDescription = null,
+                    primaryColor = LocalContentColor.current,
+                    secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                    iconSize = 16.dp,
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Copy Rules")
             }
@@ -331,15 +336,18 @@ fun BackupAndRestoreRulesDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
+                    NetGateTextField(
                         value = restoreJsonInput,
                         onValueChange = { restoreJsonInput = it },
-                        placeholder = { Text("Paste JSON backup here…") },
+                        placeholder = "Paste JSON backup here…",
+                        singleLine = false,
+                        minLines = 6,
+                        maxLines = 10,
+                        textStyleOverride = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        testTag = "restore_backup_json_input",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(160.dp)
-                            .testTag("restore_backup_json_input"),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                            .heightIn(min = 140.dp, max = 200.dp)
                     )
                 }
             }
@@ -357,7 +365,14 @@ fun BackupAndRestoreRulesDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.testTag("copy_backup_json_button")
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Copy Backup")
                 }
@@ -373,7 +388,14 @@ fun BackupAndRestoreRulesDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.testTag("restore_backup_confirm_button")
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Restore Backup")
                 }

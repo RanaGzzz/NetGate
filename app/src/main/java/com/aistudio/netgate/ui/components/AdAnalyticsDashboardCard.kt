@@ -1,5 +1,8 @@
 package com.aistudio.netgate.ui.components
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -8,7 +11,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,9 +76,9 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
-import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.WifiAccentDeep
@@ -86,18 +89,23 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AdAnalyticsDashboardCard(
     analytics: AdAnalyticsSummary,
     modifier: Modifier = Modifier,
     isThreatShieldActive: Boolean = false,
     loadIcon: (suspend (String) -> ImageBitmap?)? = null,
-    cachedIcon: (String) -> ImageBitmap? = { null }
+    cachedIcon: (String) -> ImageBitmap? = { null },
+    onExpandInspector: (() -> Unit)? = null,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     // Blocked activity is about what was stopped, so the card carries NetGate's blocked red accent
     // while adapting surfaces, borders, and text to the active NetGate theme.
     val isDark = LocalIsDarkTheme.current
     val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val reducedMotion = LocalReducedMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val accent = if (isAurora) AuroraCoralBlocked else BlockedRed
     val reqAccent = if (isDark) WifiAccent else WifiAccentDeep
@@ -115,352 +123,540 @@ fun AdAnalyticsDashboardCard(
     val analyticsNeutral = MaterialTheme.colorScheme.onSurfaceVariant
 
     val cardShape = RoundedCornerShape(if (isAurora) 24.dp else 20.dp)
+    val useSharedTransition = !reducedMotion &&
+        sharedTransitionScope != null &&
+        animatedVisibilityScope != null
 
-    FrostedSurface(
-        shape = cardShape,
-        borderAccent = accent.copy(alpha = 0.42f),
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (isAurora) {
-                    Modifier.auroraConicRim(
-                        shape = cardShape,
-                        variant = AuroraRimVariant.FEATURED_CARD,
-                        primaryOverride = accent
-                    )
-                } else {
-                    Modifier
-                }
+    val sharedCardBoundsModifier = if (useSharedTransition && sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "blocked_activity_card_bounds"),
+                animatedVisibilityScope = animatedVisibilityScope
             )
-            .testTag("ad_analytics_dashboard_card")
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-        ) {
-            val isCompactHeader = maxWidth < 370.dp
+        }
+    } else {
+        Modifier
+    }
 
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // 1. Hero Header: Icon + Title/Subtitle + Shield Status Pill + Total Blocks Gauge
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+    val sharedIconModifier = if (useSharedTransition && sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = "blocked_activity_icon_badge"),
+                animatedVisibilityScope = animatedVisibilityScope
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    val sharedTitleModifier = if (useSharedTransition && sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = "blocked_activity_title"),
+                animatedVisibilityScope = animatedVisibilityScope
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    val outerModifier = modifier
+        .fillMaxWidth()
+        .then(sharedCardBoundsModifier)
+        .then(
+            if (onExpandInspector != null) {
+                Modifier
+                    .clip(cardShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Inspect all blocked domains and apps",
+                        onClick = onExpandInspector
+                    )
+            } else {
+                Modifier
+            }
+        )
+        .testTag("ad_analytics_dashboard_card")
+
+    BoxWithConstraints(modifier = outerModifier) {
+        val isCompactHeader = maxWidth < 370.dp
+        val isWideAnalytics = maxWidth >= 520.dp
+
+        var selectedRange by rememberSaveable { mutableStateOf(UsageTimeRange.LAST_24H) }
+        var selectedBucket by rememberSaveable { mutableStateOf<Int?>(null) }
+        var selectedSliceId by rememberSaveable { mutableStateOf<String?>(null) }
+        val buckets = remember(
+            analytics.requestTimestamps,
+            analytics.blockedTimestamps,
+            selectedRange
+        ) {
+            bucketAnalyticsTimestamps(
+                requestTimestamps = analytics.requestTimestamps,
+                blockedTimestamps = analytics.blockedTimestamps,
+                range = selectedRange,
+                nowMs = System.currentTimeMillis()
+            )
+        }
+        val rangeLabel = selectedRange.label
+        val hasTimeSeries = remember(buckets) {
+            buckets.buckets.any { it.requestCount > 0L || it.blockedCount > 0L }
+        }
+
+        val threatSlices = remember(
+            analytics.adsBlocked,
+            analytics.trackersBlocked,
+            analytics.malwareBlocked,
+            analytics.phishingBlocked,
+            analytics.telemetryBlocked,
+            analytics.customRuleBlocked
+        ) {
+            buildThreatCategorySlices(analytics)
+        }
+        val hasCategoryBreakdown = remember(threatSlices) {
+            threatSlices.any { it.count > 0L }
+        }
+        val blockRatePct = remember(analytics.totalRequests, analytics.totalBlockedRequests) {
+            computeBlockRatePercent(analytics.totalRequests, analytics.totalBlockedRequests)
+        }
+
+        val topDomains = remember(analytics.topBlockedDomains) {
+            analytics.topBlockedDomains.take(5)
+        }
+        val topApps = remember(analytics.topApps) {
+            analytics.topApps.take(4)
+        }
+        val isCompactDiagnosticLayout = !hasTimeSeries && !hasCategoryBreakdown &&
+            (topDomains.isNotEmpty() || topApps.isNotEmpty())
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Compact status header strip preserving shield pill, total blocks ring, and empty state
+            FrostedSurface(
+                shape = cardShape,
+                borderAccent = if (isThreatShieldActive) shieldGreen.copy(alpha = 0.28f) else accent.copy(alpha = 0.24f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isAurora) {
+                            Modifier.auroraConicRim(
+                                shape = cardShape,
+                                variant = AuroraRimVariant.FEATURED_CARD,
+                                primaryOverride = accent
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        BlockedActivityHeroIconBadge(
-                            accent = accent,
-                            hasBlockedActivity = hasBlockedActivity,
-                            analyticsProgress = analyticsProgress,
-                            neutralColor = analyticsNeutral
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Blocked Activity",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BlockedActivityHeroIconBadge(
+                                accent = accent,
+                                hasBlockedActivity = hasBlockedActivity,
+                                analyticsProgress = analyticsProgress,
+                                neutralColor = analyticsNeutral,
+                                modifier = sharedIconModifier
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.72f)
-                                    .height(2.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                accent,
-                                                reqAccent.copy(alpha = 0.75f),
-                                                Color.Transparent
-                                            )
-                                        )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Blocked Activity",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = sharedTitleModifier
+                                )
+                                if (!isCompactHeader) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    ThreatShieldPill(
+                                        label = if (isThreatShieldActive) "THREAT SHIELD: ACTIVE" else "THREAT SHIELD: STANDBY",
+                                        isActive = isThreatShieldActive,
+                                        shieldColor = if (isThreatShieldActive) shieldGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        isDark = isDark
                                     )
+                                }
+                            }
+                        }
+
+                        if (!isCompactHeader) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val blockRatio = if (analytics.totalRequests > 0L) {
+                                (analytics.totalBlockedRequests.toFloat() / analytics.totalRequests.toFloat()).coerceIn(0f, 1f)
+                            } else if (analytics.totalBlockedRequests > 0L) 1f else 0f
+                            val disableMotion = shouldDisableAdChartMotion()
+                            val sweep by animateFloatAsState(
+                                targetValue = if (analytics.totalBlockedRequests > 0L) blockRatio.coerceAtLeast(0.18f) else 0f,
+                                animationSpec = if (disableMotion) snap() else tween(durationMillis = 450),
+                                label = "blocked_activity_ring_sweep_inline"
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Top blocked domains & apps generating requests",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                            TotalBlocksRingMetric(
+                                totalBlocked = analytics.totalBlockedRequests,
+                                sweepFraction = sweep,
+                                accent = accent
                             )
                         }
                     }
 
-                    if (!isCompactHeader) {
-                        Spacer(modifier = Modifier.width(10.dp))
+                    if (isCompactHeader) {
                         HeaderStatusAndBlocksCluster(
                             analytics = analytics,
                             isThreatShieldActive = isThreatShieldActive,
                             accent = accent,
                             shieldGreen = shieldGreen,
                             isDark = isDark,
-                            horizontalEndAligned = true
+                            horizontalEndAligned = false,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
 
-                if (isCompactHeader) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HeaderStatusAndBlocksCluster(
-                        analytics = analytics,
-                        isThreatShieldActive = isThreatShieldActive,
-                        accent = accent,
-                        shieldGreen = shieldGreen,
-                        isDark = isDark,
-                        horizontalEndAligned = false,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (analytics.topBlockedDomains.isEmpty() && analytics.topApps.isEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.24f else 0.42f),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    if (analytics.topBlockedDomains.isEmpty() && analytics.topApps.isEmpty()) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             IconsaxTwoToneIcon(
                                 imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick),
                                 contentDescription = null,
-                                iconSize = 18.dp,
+                                iconSize = 15.dp,
                                 primaryColor = shieldGreen,
                                 secondaryColor = shieldGreen.copy(alpha = 0.45f),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "No blocked requests recorded yet. Browse with the firewall active to fill this in.",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                }
 
-                // Activity over time (session telemetry only; no synthetic history)
-                var selectedRange by rememberSaveable { mutableStateOf(UsageTimeRange.LAST_24H) }
-                var selectedBucket by rememberSaveable { mutableStateOf<Int?>(null) }
-                val reducedMotion = LocalReducedMotion.current
-                val buckets = remember(
-                    analytics.requestTimestamps,
-                    analytics.blockedTimestamps,
-                    selectedRange
-                ) {
-                    bucketAnalyticsTimestamps(
-                        requestTimestamps = analytics.requestTimestamps,
-                        blockedTimestamps = analytics.blockedTimestamps,
-                        range = selectedRange,
-                        nowMs = System.currentTimeMillis()
-                    )
-                }
-                val rangeLabel = selectedRange.label
-                val requestBuckets = buckets.buckets.map { it.requestCount }
-                val blockedBuckets = buckets.buckets.map { it.blockedCount }
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "ACTIVITY OVER TIME",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    UsageTimeRange.entries.forEach { range ->
-                        FilterChip(
-                            selected = selectedRange == range,
-                            onClick = { selectedRange = range },
-                            label = { Text(range.label) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                if (requestBuckets.all { it == 0L } && blockedBuckets.all { it == 0L }) {
-                    Text(
-                        text = "No ${rangeLabel.lowercase()} activity recorded yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    val maxBucket = (requestBuckets + blockedBuckets).maxOrNull()?.coerceAtLeast(1L) ?: 1L
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(72.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        requestBuckets.forEachIndexed { index, requestCount ->
-                            val blockedCount = blockedBuckets.getOrElse(index) { 0L }
-                            val requestHeight = (requestCount.toFloat() / maxBucket) * 72f
-                            val blockedHeight = (blockedCount.toFloat() / maxBucket) * 72f
-                            val animatedRequestHeight = animateFloatAsState(
-                                targetValue = requestHeight,
-                                animationSpec = if (reducedMotion) snap() else tween(280),
-                                label = "request_bucket_$index"
-                            ).value
-                            val animatedBlockedHeight = animateFloatAsState(
-                                targetValue = blockedHeight,
-                                animationSpec = if (reducedMotion) snap() else tween(280),
-                                label = "blocked_bucket_$index"
-                            ).value
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clickable { selectedBucket = index }
-                                    .semantics {
-                                        contentDescription = "Bucket ${index + 1}: ${requestCount} requests, ${blockedCount} blocked"
-                                    }
+                    if (onExpandInspector != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.36f)),
+                                modifier = Modifier.testTag("blocked_activity_inspect_cue")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .height(animatedRequestHeight.dp.coerceAtLeast(1.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .height(animatedBlockedHeight.dp.coerceAtLeast(0.dp))
-                                        .background(accent)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Inspect all activity",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = accent
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    IconsaxTwoToneIcon(
+                                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_right),
+                                        contentDescription = null,
+                                        iconSize = 12.dp,
+                                        primaryColor = accent,
+                                        secondaryColor = accent.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val selected = selectedBucket
-                    if (selected != null && selected in requestBuckets.indices) {
-                        val requestCount = requestBuckets[selected]
-                        val blockedCount = blockedBuckets.getOrElse(selected) { 0L }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                }
+            }
+
+            // Sleek right-aligned capsule timeframe selector right above Traffic vs Blocked (matches mockup)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SegmentedPillSelector(
+                    options = UsageTimeRange.entries.map { it.label },
+                    selectedIndex = UsageTimeRange.entries.indexOf(selectedRange).coerceAtLeast(0),
+                    onSelect = { index ->
+                        selectedRange = UsageTimeRange.entries[index]
+                        selectedBucket = null
+                    },
+                    activeColor = reqAccent,
+                    equalWidth = false,
+                    horizontalItemPadding = 11.dp
+                )
+            }
+
+            // Card 2: Traffic vs Blocked Dual-Spline Area Chart
+            FrostedSurface(
+                shape = cardShape,
+                borderAccent = reqAccent.copy(alpha = 0.28f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Traffic vs Blocked",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Bucket ${selected + 1}: ${requestCount} requests, ${blockedCount} blocked",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            AnalyticsHeaderLegendDot(color = reqAccent, label = "Requests")
+                            AnalyticsHeaderLegendDot(color = accent, label = "Blocked")
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
                     }
-                    if (buckets.availableDays < selectedRange.days) {
+
+                    if (hasTimeSeries && buckets.availableDays < selectedRange.days) {
                         Text(
                             text = "Available session history only: ${buckets.availableDays} of ${selectedRange.days} days.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                     }
-                    Text(
-                        text = "Blue: requests, red: blocked. Tap a bar for exact counts.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
 
-                // 2. Top Blocked Domains
-                val topDomains = remember(analytics.topBlockedDomains) {
-                    analytics.topBlockedDomains.take(5)
-                }
-                if (topDomains.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    val domainHitSeries = remember(topDomains) {
-                        val maxHits = topDomains.maxOf { it.hits }.coerceAtLeast(1L).toFloat()
-                        topDomains.reversed().map { (it.hits / maxHits).coerceIn(0.08f, 1f) }
+                    if (!hasTimeSeries) {
+                        val emptyGridHeight = if (isCompactDiagnosticLayout) 44.dp else 94.dp
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(emptyGridHeight)
+                        ) {
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                                val gridColor = reqAccent.copy(alpha = if (isDark) 0.16f else 0.20f)
+                                val lines = if (isCompactDiagnosticLayout) 2 else 3
+                                for (step in 0..lines) {
+                                    val y = 6.dp.toPx() + ((size.height - 12.dp.toPx()) * step / lines.toFloat())
+                                    drawLine(
+                                        color = if (step == lines) accent.copy(alpha = 0.48f) else gridColor,
+                                        start = Offset(0f, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = if (step == lines) 1.8.dp.toPx() else 0.9.dp.toPx(),
+                                        pathEffect = if (step == lines) null else dash,
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.88f else 0.94f),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
+                            ) {
+                                Text(
+                                    text = "No ${rangeLabel.lowercase()} activity recorded yet.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        DualSplineAreaChart(
+                            buckets = buckets.buckets,
+                            rangeDays = selectedRange.days,
+                            selectedBucket = selectedBucket,
+                            onSelectBucket = { selectedBucket = it },
+                            requestsColor = reqAccent,
+                            blockedColor = accent,
+                            showInlineLegend = false,
+                            chartHeight = 112.dp
+                        )
                     }
-                    SectionHeaderWithMiniTrend(
-                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_radar),
-                        title = "TOP BLOCKED DOMAINS",
-                        accent = accent,
-                        isSparkline = true,
-                        normalizedPoints = domainHitSeries
-                    )
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val maxDomainHits = topDomains.maxOf { it.hits }.coerceAtLeast(1L)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        topDomains.forEachIndexed { index, domainStat ->
-                            TopBlockedDomainBarRow(
-                                stat = domainStat,
-                                rank = index,
-                                maxHits = maxDomainHits,
-                                accent = accent,
-                                reqAccent = reqAccent,
-                                isDark = isDark
+            // Card 3: Threat Category Breakdown Donut Ring
+            if (!isCompactDiagnosticLayout) {
+                FrostedSurface(
+                    shape = cardShape,
+                    borderAccent = accent.copy(alpha = 0.22f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Threat Category Breakdown",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+                            Surface(
+                                shape = CircleShape,
+                                color = (if (hasCategoryBreakdown) accent else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    .copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = if (hasCategoryBreakdown) formatBlockRatePercent(blockRatePct) else "0%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (hasCategoryBreakdown) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        ThreatCategoryDonutChart(
+                            slices = threatSlices,
+                            blockRatePercent = blockRatePct,
+                            selectedSliceId = selectedSliceId,
+                            onSelectSlice = { selectedSliceId = it }
+                        )
+                    }
+                }
+            }
+
+            // Cards 4 & 5: Flat-row Top Blocked Domains & Top Apps (2-col Bento at 520dp+)
+            val domainsCard: @Composable (Modifier) -> Unit = { cardMod ->
+                FrostedSurface(
+                    shape = cardShape,
+                    borderAccent = accent.copy(alpha = 0.24f),
+                    modifier = cardMod
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "TOP BLOCKED DOMAINS",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val maxDomainHits = topDomains.maxOf { it.hits }.coerceAtLeast(1L)
+                        Column {
+                            topDomains.forEachIndexed { index, domainStat ->
+                                TopBlockedDomainBarRow(
+                                    stat = domainStat,
+                                    rank = index,
+                                    maxHits = maxDomainHits,
+                                    accent = accent,
+                                    reqAccent = reqAccent,
+                                    isDark = isDark
+                                )
+                                if (index < topDomains.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.16f),
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
 
-                // 3. Top Apps Generating Requests
-                val topApps = remember(analytics.topApps) {
-                    analytics.topApps.take(4)
-                }
-                if (topApps.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    val appSeries = remember(topApps) {
-                        val maxReqs = topApps.maxOf { it.totalRequests }.coerceAtLeast(1L).toFloat()
-                        topApps.reversed().map { (it.totalRequests / maxReqs).coerceIn(0.10f, 1f) }
-                    }
-                    SectionHeaderWithMiniTrend(
-                        icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cpu),
-                        title = "TOP APPS GENERATING REQUESTS",
-                        accent = reqAccent,
-                        isSparkline = false,
-                        normalizedPoints = appSeries
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val maxAppRequests = topApps.maxOf { it.totalRequests }.coerceAtLeast(1L)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        topApps.forEachIndexed { index, appStat ->
-                            TopAppRequestRow(
-                                stat = appStat,
-                                maxRequests = maxAppRequests,
-                                reqAccent = reqAccent,
-                                blockedAccent = accent,
-                                safeGreen = shieldGreen,
-                                primaryColor = primaryColor,
-                                isDark = isDark,
-                                loadIcon = loadIcon,
-                                cachedIcon = cachedIcon,
-                                testTag = "blocked_activity_app_row_$index"
-                            )
+            val appsCard: @Composable (Modifier) -> Unit = { cardMod ->
+                FrostedSurface(
+                    shape = cardShape,
+                    borderAccent = reqAccent.copy(alpha = 0.24f),
+                    modifier = cardMod
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "TOP APPS GENERATING REQUESTS",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val maxAppRequests = topApps.maxOf { it.totalRequests }.coerceAtLeast(1L)
+                        Column {
+                            topApps.forEachIndexed { index, appStat ->
+                                TopAppRequestRow(
+                                    stat = appStat,
+                                    maxRequests = maxAppRequests,
+                                    reqAccent = reqAccent,
+                                    blockedAccent = accent,
+                                    safeGreen = shieldGreen,
+                                    primaryColor = primaryColor,
+                                    isDark = isDark,
+                                    loadIcon = loadIcon,
+                                    cachedIcon = cachedIcon,
+                                    testTag = "blocked_activity_app_row_$index"
+                                )
+                                if (index < topApps.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.16f),
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+            }
+
+            if (topDomains.isNotEmpty() || topApps.isNotEmpty()) {
+                if (isWideAnalytics && topDomains.isNotEmpty() && topApps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        domainsCard(Modifier.weight(1f))
+                        appsCard(Modifier.weight(1f))
+                    }
+                } else {
+                    if (topDomains.isNotEmpty()) {
+                        domainsCard(Modifier.fillMaxWidth())
+                    }
+                    if (topApps.isNotEmpty()) {
+                        appsCard(Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -469,17 +665,18 @@ fun AdAnalyticsDashboardCard(
 }
 
 @Composable
-private fun BlockedActivityHeroIconBadge(
+internal fun BlockedActivityHeroIconBadge(
     accent: Color,
     hasBlockedActivity: Boolean,
     analyticsProgress: Float,
-    neutralColor: Color
+    neutralColor: Color,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = accent.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-        modifier = Modifier.size(40.dp)
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.36f)),
+        modifier = modifier.size(34.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             IconsaxTwoToneIcon(
@@ -555,9 +752,10 @@ private fun HeaderStatusAndBlocksCluster(
     } else {
         0f
     }
+    val disableMotion = shouldDisableAdChartMotion()
     val animatedRingSweep by animateFloatAsState(
         targetValue = if (analytics.totalBlockedRequests > 0L) blockRatio.coerceAtLeast(0.18f) else 0f,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = if (disableMotion) snap() else tween(durationMillis = 450),
         label = "blocked_activity_ring_sweep"
     )
 
@@ -601,7 +799,7 @@ private fun HeaderStatusAndBlocksCluster(
 }
 
 @Composable
-private fun ThreatShieldPill(
+internal fun ThreatShieldPill(
     label: String,
     isActive: Boolean,
     shieldColor: Color,
@@ -643,7 +841,7 @@ private fun ThreatShieldPill(
 }
 
 @Composable
-private fun TotalBlocksRingMetric(
+internal fun TotalBlocksRingMetric(
     totalBlocked: Long,
     sweepFraction: Float,
     accent: Color
@@ -721,7 +919,7 @@ private fun TotalBlocksRingMetric(
 }
 
 @Composable
-private fun SectionHeaderWithMiniTrend(
+internal fun SectionHeaderWithMiniTrend(
     icon: ImageVector,
     title: String,
     accent: Color,
@@ -857,7 +1055,28 @@ private fun MiniActivitySparkGraphic(
 }
 
 @Composable
-private fun TopBlockedDomainBarRow(
+private fun AnalyticsHeaderLegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+internal fun TopBlockedDomainBarRow(
     stat: TopDomainStat,
     rank: Int,
     maxHits: Long,
@@ -865,154 +1084,67 @@ private fun TopBlockedDomainBarRow(
     reqAccent: Color,
     isDark: Boolean
 ) {
-    val targetFraction = (stat.hits.toFloat() / maxHits.toFloat()).coerceIn(0.10f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 360),
-        label = "domain_bar_fraction_$rank"
-    )
+    val targetFraction = (stat.hits.toFloat() / maxHits.toFloat()).coerceIn(0.08f, 1f)
     val reasonAccent = when (stat.blockReason) {
         AdBlockReason.TRACKER -> reqAccent
         AdBlockReason.MALWARE -> WarningAmber
         AdBlockReason.TELEMETRY -> DataAccent
         AdBlockReason.ADS, AdBlockReason.PHISHING, AdBlockReason.CUSTOM_RULE, AdBlockReason.NONE -> accent
     }
-    val rowBg = if (isDark) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-    }
-    val rowBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
 
-    Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = rowBg,
-        border = BorderStroke(1.dp, rowBorder),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("blocked_activity_domain_row_$rank")
+            .testTag("blocked_activity_domain_row_$rank"),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Domain icon + domain name overlaid on the proportional bar fill
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedFraction)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    accent.copy(alpha = if (isDark) 0.14f else 0.08f),
-                                    accent.copy(alpha = if (isDark) (if (rank == 0) 0.48f else 0.30f) else (if (rank == 0) 0.26f else 0.16f))
-                                )
-                            )
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = accent.copy(alpha = if (rank == 0) 0.72f else 0.40f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight()
-                        .padding(horizontal = 8.dp)
-                ) {
-                    IconsaxTwoToneIcon(
-                        imageVector = ImageVector.vectorResource(
-                            id = when (stat.blockReason) {
-                                AdBlockReason.ADS, AdBlockReason.NONE -> IconsaxR.drawable.twotone_global_search
-                                AdBlockReason.TRACKER -> IconsaxR.drawable.twotone_radar
-                                AdBlockReason.MALWARE, AdBlockReason.PHISHING -> IconsaxR.drawable.twotone_danger
-                                AdBlockReason.TELEMETRY -> IconsaxR.drawable.twotone_activity
-                                AdBlockReason.CUSTOM_RULE -> IconsaxR.drawable.twotone_shield
-                            }
-                        ),
-                        contentDescription = null,
-                        iconSize = 15.dp,
-                        primaryColor = reasonAccent,
-                        secondaryColor = reasonAccent.copy(alpha = 0.45f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stat.domain,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (rank == 0) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = dashboardProvenanceLabel(stat.provenance),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("blocked_activity_domain_provenance_$rank")
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            // Middle-right: compact equalizer spectrum reflecting relative volume
-            DomainHitEqualizer(
-                intensity = animatedFraction,
-                accent = accent,
-                muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                modifier = Modifier.size(width = 28.dp, height = 16.dp)
+            Text(
+                text = "${rank + 1}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(16.dp)
             )
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            // Far right: Hit count pill
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
-                border = BorderStroke(1.dp, accent.copy(alpha = if (rank == 0) 0.65f else 0.36f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (rank == 0) {
-                        IconsaxTwoToneIcon(
-                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger),
-                            contentDescription = null,
-                            iconSize = 11.dp,
-                            primaryColor = accent,
-                            secondaryColor = accent.copy(alpha = 0.5f),
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                    }
-                    Text(
-                        text = "${formatWithCommas(stat.hits)} hits",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accent,
-                        maxLines = 1
-                    )
-                }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stat.domain,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = if (rank == 0) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = dashboardProvenanceLabel(stat.provenance),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("blocked_activity_domain_provenance_$rank")
+                )
             }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "${formatWithCommas(stat.hits)} hits",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
         }
+        ProportionalMeterBar(
+            fraction = targetFraction,
+            startColor = reqAccent,
+            endColor = if (rank == 0) accent else reasonAccent,
+            height = 5.dp,
+            modifier = Modifier.padding(start = 16.dp)
+        )
     }
 }
 
@@ -1045,7 +1177,7 @@ private fun DomainHitEqualizer(
 }
 
 @Composable
-private fun TopAppRequestRow(
+internal fun TopAppRequestRow(
     stat: TopAppStat,
     maxRequests: Long,
     reqAccent: Color,
@@ -1070,9 +1202,10 @@ private fun TopAppRequestRow(
 
     val totalReqs = stat.totalRequests.coerceAtLeast(0L)
     val blockedReqs = stat.blockedRequests.coerceAtLeast(0L)
+    val disableMotion = shouldDisableAdChartMotion()
     val reqFraction by animateFloatAsState(
         targetValue = (totalReqs.toFloat() / maxRequests.toFloat()).coerceIn(0.08f, 1f),
-        animationSpec = tween(durationMillis = 360),
+        animationSpec = if (disableMotion) snap() else tween(durationMillis = 360),
         label = "app_req_bar"
     )
     val blockedFractionTarget = if (totalReqs > 0L && blockedReqs > 0L) {
@@ -1082,7 +1215,7 @@ private fun TopAppRequestRow(
     }
     val blockedFraction by animateFloatAsState(
         targetValue = blockedFractionTarget,
-        animationSpec = tween(durationMillis = 360),
+        animationSpec = if (disableMotion) snap() else tween(durationMillis = 360),
         label = "app_blocked_bar"
     )
     val blockedPct = if (totalReqs > 0L && blockedReqs > 0L) {
@@ -1100,56 +1233,67 @@ private fun TopAppRequestRow(
         else -> IconsaxR.drawable.twotone_shield_tick
     }
 
-    val rowBg = if (isDark) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-    }
-    val rowBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
     val appTitle = stat.appName.ifBlank { stat.appPackage }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = rowBg,
-        border = BorderStroke(1.dp, rowBorder),
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 2.dp)
             .testTag(testTag)
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 8.dp)
-        ) {
-            val isWideRow = maxWidth >= 460.dp
+        val isWideRow = maxWidth >= 460.dp
 
-            if (isWideRow) {
+        if (isWideRow) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppSmallIconBadge(iconBitmap = iconBitmap, appTitle = appTitle, primaryColor = primaryColor, isDark = isDark)
+                Spacer(modifier = Modifier.width(9.dp))
+                Text(
+                    text = appTitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(0.95f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                SplitRequestBlockedBars(
+                    totalReqs = totalReqs,
+                    blockedReqs = blockedReqs,
+                    reqFraction = reqFraction,
+                    blockedFraction = blockedFraction,
+                    reqAccent = reqAccent,
+                    blockedAccent = blockedAccent,
+                    isDark = isDark,
+                    modifier = Modifier.weight(1.35f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                AppBlockedPercentBadge(
+                    badgeText = badgeText,
+                    badgeIcon = ImageVector.vectorResource(id = badgeIcon),
+                    badgeAccent = badgeAccent,
+                    isDark = isDark
+                )
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AppSmallIconBadge(iconBitmap = iconBitmap, appTitle = appTitle, primaryColor = primaryColor, isDark = isDark)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(9.dp))
                     Text(
                         text = appTitle,
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(0.95f)
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    SplitRequestBlockedBars(
-                        totalReqs = totalReqs,
-                        blockedReqs = blockedReqs,
-                        reqFraction = reqFraction,
-                        blockedFraction = blockedFraction,
-                        reqAccent = reqAccent,
-                        blockedAccent = blockedAccent,
-                        isDark = isDark,
-                        modifier = Modifier.weight(1.35f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     AppBlockedPercentBadge(
                         badgeText = badgeText,
                         badgeIcon = ImageVector.vectorResource(id = badgeIcon),
@@ -1157,44 +1301,19 @@ private fun TopAppRequestRow(
                         isDark = isDark
                     )
                 }
-            } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppSmallIconBadge(iconBitmap = iconBitmap, appTitle = appTitle, primaryColor = primaryColor, isDark = isDark)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = appTitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        AppBlockedPercentBadge(
-                            badgeText = badgeText,
-                            badgeIcon = ImageVector.vectorResource(id = badgeIcon),
-                            badgeAccent = badgeAccent,
-                            isDark = isDark
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    SplitRequestBlockedBars(
-                        totalReqs = totalReqs,
-                        blockedReqs = blockedReqs,
-                        reqFraction = reqFraction,
-                        blockedFraction = blockedFraction,
-                        reqAccent = reqAccent,
-                        blockedAccent = blockedAccent,
-                        isDark = isDark,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 34.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.height(6.dp))
+                SplitRequestBlockedBars(
+                    totalReqs = totalReqs,
+                    blockedReqs = blockedReqs,
+                    reqFraction = reqFraction,
+                    blockedFraction = blockedFraction,
+                    reqAccent = reqAccent,
+                    blockedAccent = blockedAccent,
+                    isDark = isDark,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 35.dp)
+                )
             }
         }
     }
@@ -1376,7 +1495,7 @@ private fun AppBlockedPercentBadge(
     }
 }
 
-private fun formatWithCommas(value: Long): String {
+internal fun formatWithCommas(value: Long): String {
     return NumberFormat.getIntegerInstance(Locale.US).format(value)
 }
 

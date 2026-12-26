@@ -109,6 +109,7 @@ import com.aistudio.netgate.ui.theme.auroraPillGlow
 import com.aistudio.netgate.ui.theme.auroraSheenBorder
 import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.isFuturisticGlass
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineBackdrop
@@ -124,8 +125,21 @@ import com.aistudio.netgate.ui.theme.glassPill
 import com.aistudio.netgate.ui.theme.glassTokensFor
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
+import com.aistudio.netgate.ui.theme.rememberObsidianGlassTokens
 import com.aistudio.netgate.ui.theme.resolveWcagAccessibleContentColor
 import com.aistudio.netgate.ui.theme.LocalPerformanceMode
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkOutlineVariant
+import com.aistudio.netgate.ui.theme.QuantumPrismDeepIndigo
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismLightOutlineVariant
+import com.aistudio.netgate.ui.theme.QuantumPrismLightViolet
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
+import com.aistudio.netgate.ui.theme.QuantumPrismViolet
 import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
 import com.aistudio.netgate.ui.theme.useBlurStyle
 import com.aistudio.netgate.ui.visual.diagnostics.VisualBlurBackend
@@ -232,7 +246,14 @@ fun GlassTabs(
             showPageIndicatorDots = showPageIndicatorDots,
             modifier = modifier
         )
-        GlassTabVariant.TOP_SEGMENTED,
+        GlassTabVariant.TOP_SEGMENTED -> LiquidGlassSegmentedTabs(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            minScrollableTabWidth = minScrollableTabWidth,
+            forceEqualWidth = forceEqualWidth,
+            modifier = modifier
+        )
         GlassTabVariant.CHIP -> GlassPillSegmentTabs(
             items = items,
             selectedIndex = selectedIndex,
@@ -411,6 +432,11 @@ internal fun GlassContainerSurface(
         val whisperTint = if (rawThemeStyle.isAuroraBubble) {
             (if (blur.isDark) Color(0xFF1B1C2B) else Color.White)
                 .copy(alpha = if (blur.isDark) 0.16f else 0.14f)
+        } else if (rawThemeStyle.isQuantumPrism) {
+            val qpBase = if (blur.isDark) QuantumPrismMidnightInk else Color.White
+            val qpCyan = if (blur.isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+            androidx.compose.ui.graphics.lerp(qpBase, qpCyan, if (blur.isDark) 0.12f else 0.08f)
+                .copy(alpha = if (blur.isDark) 0.14f else 0.16f)
         } else {
             val neutralGlassBase = if (blur.isDark) Color(0xFF0B1220) else Color.White
             androidx.compose.ui.graphics.lerp(
@@ -454,6 +480,18 @@ internal fun GlassContainerSurface(
                     Color.White.copy(alpha = 0.03f),
                     Color.Black.copy(alpha = 0.90f),
                     Color.White.copy(alpha = 0.08f)
+                )
+            ),
+            shape = shape
+        )
+    } else if (isFuturisticGlassDock && rawThemeStyle.isQuantumPrism) {
+        Modifier.border(
+            width = 0.85.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    (if (blur.isDark) QuantumPrismDarkOutlineVariant else QuantumPrismLightOutlineVariant)
+                        .copy(alpha = if (blur.isDark) 0.72f else 0.80f),
+                    glassTokens.borderBottom.copy(alpha = if (blur.isDark) 0.55f else 0.65f)
                 )
             ),
             shape = shape
@@ -541,6 +579,18 @@ internal fun GlassContainerSurface(
                     ),
                     shape = shape
                 )
+            } else if (rawThemeStyle.isQuantumPrism) {
+                Modifier.border(
+                    width = 0.85.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            (if (blur.isDark) QuantumPrismDarkOutlineVariant else QuantumPrismLightOutlineVariant)
+                                .copy(alpha = 0.65f),
+                            glassTokens.borderBottom.copy(alpha = 0.55f)
+                        )
+                    ),
+                    shape = shape
+                )
             } else {
                 Modifier.border(
                     width = 1.35.dp,
@@ -605,6 +655,13 @@ internal fun GlassContainerSurface(
                                 )
                             }
                         )
+                    )
+                    rawThemeStyle.isQuantumPrism && isNavigationSurface && navOverride == null -> Modifier.background(
+                        color = if (blur.isDark) {
+                            QuantumPrismDeepIndigo.copy(alpha = 0.88f)
+                        } else {
+                            Color.White.copy(alpha = 0.94f)
+                        }
                     )
                     else -> Modifier.background(bgColor)
                 }
@@ -722,7 +779,7 @@ internal fun GlassContainerSurface(
                 BlurEngineStyle.LIQUID_GLASS -> {
                     // When Fletch Liquid is active, let real optical refraction and dispersion show
                     // without painting a tinted gradient veil across the glass.
-                    if (!blur.useFletchLiquid && !rawThemeStyle.isAuroraBubble) {
+                    if (!blur.useFletchLiquid && !rawThemeStyle.isAuroraBubble && !rawThemeStyle.isQuantumPrism) {
                         Canvas(modifier = Modifier.matchParentSize()) {
                             drawRect(
                                 brush = Brush.linearGradient(
@@ -757,113 +814,142 @@ private fun GlassPillSegmentTabs(
     val hasSelection = selectedIndex in items.indices
     val clampedSelected = if (hasSelection) selectedIndex else 0
     val compact = variant == GlassTabVariant.CHIP
-    val gap = if (compact) 6.dp else 8.dp
+    val isSegmentedTrack = variant == GlassTabVariant.TOP_SEGMENTED
+    val isDark = LocalIsDarkTheme.current
+    val gap = if (compact) 6.dp else 2.dp
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val effectiveMinScrollableTabWidth = if (compact) 72.dp else minScrollableTabWidth
-        val minRequiredForEqual = if (items.size <= 2 && variant == GlassTabVariant.CHIP) {
-            0.dp
-        } else {
-            effectiveMinScrollableTabWidth * items.size + gap * (items.size - 1)
-        }
-        // Never crop a label: if any label would not fit its equal-width slot, the strip becomes
-        // swipeable and every chip keeps its full text.
-        val measurer = rememberTextMeasurer()
-        val labelStyle = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge)
-            .copy(fontWeight = FontWeight.Bold)
-        val badgeStyle = MaterialTheme.typography.labelSmall
-        val density = LocalDensity.current
-        val widestLabelDp = remember(items, labelStyle, badgeStyle) {
-            items.maxOfOrNull { item ->
-                val textPx = measurer.measure(item.label, labelStyle).size.width
-                val badgePx = item.badgeText?.let { measurer.measure(it, badgeStyle).size.width } ?: 0
-                with(density) { (textPx + badgePx).toDp() }
-            } ?: 0.dp
-        }
-        // horizontal padding (28dp) + icon / check slot (24dp)
-        val neededChipWidth = widestLabelDp + 52.dp
-        val slotWidth = (maxWidth - gap * (items.size - 1)) / items.size
-        val labelsTruncate = neededChipWidth > slotWidth
-        val useScrollable = labelsTruncate || (!forceEqualWidth && maxWidth < minRequiredForEqual)
-
-        if (!useScrollable) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEachIndexed { index, item ->
-                    GlassOptionChip(
-                        item = item,
-                        selected = hasSelection && index == clampedSelected,
-                        blur = blur,
-                        compact = compact,
-                        fillWidth = true,
-                        onClick = {
-                            item.onClick?.invoke()
-                            onSelect(index)
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+    val innerContent: @Composable () -> Unit = {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val effectiveMinScrollableTabWidth = if (compact) 72.dp else minScrollableTabWidth
+            val minRequiredForEqual = if (items.size <= 2 && variant == GlassTabVariant.CHIP) {
+                0.dp
+            } else {
+                effectiveMinScrollableTabWidth * items.size + gap * (items.size - 1)
             }
-        } else {
-            val scrollState = rememberScrollState()
+            // Never crop a label: if any label would not fit its equal-width slot, the strip becomes
+            // swipeable and every chip keeps its full text.
+            val measurer = rememberTextMeasurer()
+            val labelStyle = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+                .copy(fontWeight = FontWeight.SemiBold)
+            val badgeStyle = MaterialTheme.typography.labelSmall
             val density = LocalDensity.current
-            val itemLeftsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
-            val itemWidthsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
-            val selectedLeft = itemLeftsPx.getOrElse(clampedSelected) { 0f }
-            val selectedWidth = itemWidthsPx.getOrElse(clampedSelected) { 0f }
-
-            LaunchedEffect(clampedSelected, hasSelection, items.size, selectedLeft, selectedWidth) {
-                if (hasSelection && scrollState.maxValue > 0 && selectedWidth > 0f) {
-                    val centerPx = selectedLeft + selectedWidth / 2f
-                    val viewportPx = with(density) { maxWidth.toPx() }
-                    val target = (centerPx - viewportPx / 2f).roundToInt().coerceIn(0, scrollState.maxValue)
-                    scrollState.animateScrollTo(target)
-                }
+            val widestLabelDp = remember(items, labelStyle, badgeStyle) {
+                items.maxOfOrNull { item ->
+                    val textPx = measurer.measure(item.label, labelStyle).size.width
+                    val badgePx = item.badgeText?.let { measurer.measure(it, badgeStyle).size.width } ?: 0
+                    with(density) { (textPx + badgePx).toDp() }
+                } ?: 0.dp
             }
+            // horizontal padding (24dp) + icon / check slot (22dp)
+            val neededChipWidth = widestLabelDp + 46.dp
+            val slotWidth = (maxWidth - gap * (items.size - 1)) / items.size
+            val labelsTruncate = neededChipWidth > slotWidth
+            val useScrollable = labelsTruncate || (!forceEqualWidth && maxWidth < minRequiredForEqual)
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(scrollState),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEachIndexed { index, item ->
-                    GlassOptionChip(
-                        item = item,
-                        selected = hasSelection && index == clampedSelected,
-                        blur = blur,
-                        compact = compact,
-                        fillWidth = false,
-                        onClick = {
-                            item.onClick?.invoke()
-                            onSelect(index)
-                        },
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = if (compact) 72.dp else minScrollableTabWidth)
-                            .onGloballyPositioned { coords ->
-                                if (index < itemLeftsPx.size) {
-                                    val left = coords.positionInParent().x
-                                    val w = coords.size.width.toFloat()
-                                    if (itemLeftsPx[index] != left) itemLeftsPx[index] = left
-                                    if (itemWidthsPx[index] != w) itemWidthsPx[index] = w
+            if (!useScrollable) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEachIndexed { index, item ->
+                        GlassOptionChip(
+                            item = item,
+                            selected = hasSelection && index == clampedSelected,
+                            blur = blur,
+                            compact = compact,
+                            inSegmentedTrack = isSegmentedTrack,
+                            fillWidth = true,
+                            onClick = {
+                                item.onClick?.invoke()
+                                onSelect(index)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                val scrollState = rememberScrollState()
+                val itemLeftsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
+                val itemWidthsPx = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f }) }
+                val selectedLeft = itemLeftsPx.getOrElse(clampedSelected) { 0f }
+                val selectedWidth = itemWidthsPx.getOrElse(clampedSelected) { 0f }
+
+                LaunchedEffect(clampedSelected, hasSelection, items.size, selectedLeft, selectedWidth) {
+                    if (hasSelection && scrollState.maxValue > 0 && selectedWidth > 0f) {
+                        val centerPx = selectedLeft + selectedWidth / 2f
+                        val viewportPx = with(density) { maxWidth.toPx() }
+                        val target = (centerPx - viewportPx / 2f).roundToInt().coerceIn(0, scrollState.maxValue)
+                        scrollState.animateScrollTo(target)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEachIndexed { index, item ->
+                        GlassOptionChip(
+                            item = item,
+                            selected = hasSelection && index == clampedSelected,
+                            blur = blur,
+                            compact = compact,
+                            inSegmentedTrack = isSegmentedTrack,
+                            fillWidth = false,
+                            onClick = {
+                                item.onClick?.invoke()
+                                onSelect(index)
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = if (compact) 72.dp else minScrollableTabWidth)
+                                .onGloballyPositioned { coords ->
+                                    if (index < itemLeftsPx.size) {
+                                        val left = coords.positionInParent().x
+                                        val w = coords.size.width.toFloat()
+                                        if (itemLeftsPx[index] != left) itemLeftsPx[index] = left
+                                        if (itemWidthsPx[index] != w) itemWidthsPx[index] = w
+                                    }
                                 }
-                            }
-                    )
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    if (isSegmentedTrack) {
+        val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+        val trackTokens = if (isQuantumPrism) rememberObsidianGlassTokens() else null
+        // Tactical Minimalist recessed smoked-glass track unifying page tabs
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = trackTokens?.trackFill
+                ?: if (isDark) Color.White.copy(alpha = 0.055f) else Color.Black.copy(alpha = 0.045f),
+            border = BorderStroke(
+                1.dp,
+                trackTokens?.trackBorder
+                    ?: if (isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
+            ),
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.padding(3.dp)) {
+                innerContent()
+            }
+        }
+    } else {
+        Box(modifier = modifier.fillMaxWidth()) {
+            innerContent()
         }
     }
 }
 
 /**
- * The one option chip used by every tab strip, segmented control and chip group in the app. It
- * follows the Smart Protection Profiles chip: a compact rounded chip, tonal fill + accent border
- * and a check mark when selected, a soft outlined chip otherwise. Fill alpha follows the blur
- * style so it stays readable whether the user picked a glass blur or Off.
+ * Tactical Minimalist option tab/chip:
+ * - Inside TOP_SEGMENTED recessed track: rimless frosted lift + thin glowing underline filament.
+ * - As CHIP strip: calm rimless tonal glass capsule with soft border and zero noisy double rims.
  */
 @Composable
 private fun GlassOptionChip(
@@ -873,154 +959,73 @@ private fun GlassOptionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = true,
+    inSegmentedTrack: Boolean = false,
     fillWidth: Boolean = false
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val rawThemeStyle = LocalRawThemeStyle.current
-    val isDark = LocalIsDarkTheme.current
+    val tokens = rememberObsidianGlassTokens(overrideAccent = item.accentColor)
     val effectivePriority = LocalEffectivePerformancePriority.current
     val haptics = LocalNetGateHaptics.current
-    val hasAccentOverride = item.accentColor != null
-    val useFuturisticPill = rawThemeStyle.isFuturisticGlass && !hasAccentOverride
-    val accent = item.accentColor ?: scheme.primary
-    val chipShape = if (useFuturisticPill) CircleShape else RoundedCornerShape(20.dp)
-
-    val selectedBg = if (hasAccentOverride) accent.copy(alpha = 0.20f) else scheme.primaryContainer
-    val selectedFg = if (hasAccentOverride) scheme.onSurface else scheme.onPrimaryContainer
-    val unselectedBg = scheme.surfaceVariant.copy(alpha = if (blur.isBlurActive) 0.35f else 0.50f)
-    val unselectedBorder = scheme.outlineVariant.copy(alpha = 0.45f)
+    val chipShape = if (inSegmentedTrack) RoundedCornerShape(13.dp) else CircleShape
 
     val colorSpec = MotionTokens.cleanTween<Color>(
         durationMillis = blur.indicatorTransitionMillis,
         priority = effectivePriority,
         isReducedMotion = blur.isReducedMotion
     )
-    val bg by animateColorAsState(if (selected) selectedBg else unselectedBg, colorSpec, label = "glassChipBg")
-    val isAuroraChip = rawThemeStyle.isAuroraBubble && !hasAccentOverride
-    val isAuroraSegmented = isAuroraChip && !compact
-    val auroraSelectedFg = if (isDark) Color(0xFFF6F7FC) else Color(0xFF141624)
-    val auroraUnselectedFg = if (isDark) Color(0xFFD6DAE8) else Color(0xFF282C3D)
-
     val fg by animateColorAsState(
-        if (selected) {
-            when {
-                isAuroraChip -> auroraSelectedFg
-                useFuturisticPill -> scheme.onSurface
-                else -> selectedFg
-            }
-        } else {
-            if (isAuroraChip) auroraUnselectedFg else scheme.onSurface
-        },
-        colorSpec,
+        targetValue = if (selected) tokens.chipActiveContentColor else tokens.chipInactiveContentColor,
+        animationSpec = colorSpec,
         label = "glassChipFg"
     )
-    val border by animateColorAsState(
-        if (selected) accent.copy(alpha = 0.65f) else unselectedBorder,
-        colorSpec,
-        label = "glassChipBorder"
-    )
+    val isQuantumPrismChip = LocalRawThemeStyle.current.isQuantumPrism
     val displayIcon = if (selected) item.activeIcon else (item.inactiveIcon ?: item.activeIcon)
 
-    Surface(
-        shape = chipShape,
-        color = if (useFuturisticPill) Color.Transparent else bg,
-        border = if (useFuturisticPill) null else BorderStroke(1.dp, border),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .alpha(if (item.enabled) 1f else 0.5f)
             .then(
-                if (isAuroraChip) {
-                    if (selected && isAuroraSegmented) {
-                        Modifier
-                            .auroraConicRim(
-                                shape = chipShape,
-                                variant = AuroraRimVariant.ACTIVE_PILL,
-                                strokeWidth = 1.5.dp,
-                                glowEnabled = true
-                            )
-                            .clip(chipShape)
-                            .background(
-                                brush = Brush.linearGradient(
-                                    colors = if (isDark) {
-                                        listOf(
-                                            Color(0xFF3C3E5A).copy(alpha = 0.90f),
-                                            Color(0xFF1A1B2A).copy(alpha = 0.95f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.92f),
-                                            Color(0xFFDCE4FA).copy(alpha = 0.88f)
-                                        )
-                                    }
-                                ),
-                                shape = chipShape
-                            )
-                            .auroraGlassDispersion(shape = chipShape, includeDiagonalSheen = true)
-                    } else if (selected) {
-                        Modifier
-                            .auroraPillGlow(
-                                shape = chipShape,
-                                accentColor = AuroraTealAccent
-                            )
-                            .clip(chipShape)
-                            .background(
-                                brush = Brush.linearGradient(
-                                    colors = if (isDark) {
-                                        listOf(
-                                            Color(0xFF343650).copy(alpha = 0.56f),
-                                            Color(0xFF18192A).copy(alpha = 0.68f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.82f),
-                                            Color(0xFFE6ECFA).copy(alpha = 0.72f)
-                                        )
-                                    }
-                                ),
-                                shape = chipShape
-                            )
-                            .auroraGlassDispersion(shape = chipShape, includeDiagonalSheen = true)
-                    } else {
-                        Modifier
-                            .clip(chipShape)
-                            .background(
-                                brush = Brush.linearGradient(
-                                    colors = if (isDark) {
-                                        listOf(
-                                            Color(0xFF282A3E).copy(alpha = 0.42f),
-                                            Color(0xFF121320).copy(alpha = 0.54f)
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.62f),
-                                            Color(0xFFE8ECF7).copy(alpha = 0.52f)
-                                        )
-                                    }
-                                ),
-                                shape = chipShape
-                            )
-                            .auroraGlassDispersion(shape = chipShape, includeDiagonalSheen = false)
-                            .auroraSheenBorder(
-                                shape = chipShape,
-                                strokeWidth = 0.9.dp
-                            )
-                    }
-                } else if (useFuturisticPill) {
-                    Modifier.glassPill(
-                        style = rawThemeStyle,
-                        darkTheme = isDark,
-                        selected = selected
+                if (selected && !inSegmentedTrack &&
+                    (!isQuantumPrismChip ||
+                        (effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY && !blur.isReducedMotion))
+                ) {
+                    Modifier.glassGlow(
+                        color = tokens.chipActiveGlowColor,
+                        intensity = if (isQuantumPrismChip) {
+                            if (tokens.isDark) 0.36f else 0.20f
+                        } else {
+                            if (tokens.isDark) 0.55f else 0.28f
+                        },
+                        blurRadius = if (isQuantumPrismChip) 7.dp else 8.dp,
+                        shape = chipShape
                     )
                 } else {
-                    Modifier.glassGlow(
-                        color = accent,
-                        enabled = selected && blur.isBlurActive,
-                        shape = chipShape,
-                        intensity = 0.55f,
-                        blurRadius = 10.dp
-                    )
+                    Modifier
                 }
             )
-            .alpha(if (item.enabled) 1f else 0.5f)
             .clip(chipShape)
+            .then(
+                when {
+                    selected -> Modifier
+                        .background(brush = tokens.chipActiveFillBrush, shape = chipShape)
+                        .drawWithContent {
+                            drawContent()
+                            val insetX = size.width * 0.16f
+                            drawLine(
+                                brush = tokens.activePillSpecularBrush,
+                                start = Offset(insetX, 0.9.dp.toPx()),
+                                end = Offset(size.width - insetX, 0.9.dp.toPx()),
+                                strokeWidth = 0.9.dp.toPx()
+                            )
+                        }
+                        .border(width = 1.dp, brush = tokens.chipActiveRimBrush, shape = chipShape)
+                    inSegmentedTrack -> Modifier
+                    else -> Modifier
+                        .background(color = tokens.chipInactiveFill, shape = chipShape)
+                        .border(width = 0.85.dp, color = tokens.chipInactiveBorder, shape = chipShape)
+                }
+            )
             .semantics(mergeDescendants = true) {
                 this.contentDescription = item.label
                 this.selected = selected
@@ -1038,66 +1043,43 @@ private fun GlassOptionChip(
         Row(
             modifier = Modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-                .heightIn(min = if (compact) 32.dp else if (isAuroraSegmented) 46.dp else 44.dp)
-                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 6.dp else 8.dp),
+                .heightIn(min = if (compact) 34.dp else 40.dp)
+                .padding(horizontal = if (compact) 11.dp else 13.dp, vertical = if (compact) 6.dp else 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (displayIcon != null) {
-                val tabIconPrimary = if (hasAccentOverride || (selected && !rawThemeStyle.isAuroraBubble)) accent else fg
+                val tabIconColor = if (selected) tokens.accent else fg
                 if (item.twoTone) {
-                    AuroraAnimatedTwoToneIcon(
+                    IconsaxTwoToneIcon(
                         imageVector = displayIcon,
                         contentDescription = item.contentDescription,
-                        primaryColor = tabIconPrimary,
-                        secondaryColor = tabIconPrimary.copy(alpha = 0.5f),
-                        size = if (compact) 14.dp else 18.dp,
-                        animate = selected && rawThemeStyle.isAuroraBubble,
-                        scaleAmplitude = if (selected) 0.07f else 0f
+                        primaryColor = tabIconColor,
+                        secondaryColor = tabIconColor.copy(alpha = 0.50f),
+                        iconSize = if (compact) 14.dp else 16.dp
                     )
                 } else {
-                    AuroraAnimatedIcon(
+                    Icon(
                         imageVector = displayIcon,
                         contentDescription = item.contentDescription,
-                        tint = tabIconPrimary,
-                        size = if (compact) 14.dp else 18.dp,
-                        animate = selected && rawThemeStyle.isAuroraBubble,
-                        scaleAmplitude = if (selected) 0.07f else 0f
-                    )
-                }
-                Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
-            } else if (selected && item.showSelectedCheckmark) {
-                if (rawThemeStyle.isAuroraBubble) {
-                    IconsaxTwoToneIcon(
-                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
-                        contentDescription = null,
-                iconSize = 24.dp,
-                        primaryColor = fg, secondaryColor = fg.copy(alpha = 0.5f),
+                        tint = tabIconColor,
                         modifier = Modifier.size(if (compact) 14.dp else 16.dp)
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.20f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IconsaxTwoToneIcon(
-                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle),
-                            contentDescription = null,
-                iconSize = 24.dp,
-                            primaryColor = fg, secondaryColor = fg.copy(alpha = 0.5f),
-                            modifier = Modifier.size(if (compact) 11.dp else 13.dp)
-                        )
-                    }
                 }
-                Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
+                Spacer(modifier = Modifier.width(if (compact) 5.dp else 6.dp))
+            } else if (selected && item.showSelectedCheckmark && !inSegmentedTrack) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(tokens.accent)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
                 text = item.label,
-                style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge).copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = fg,
                 maxLines = 1,
@@ -1108,12 +1090,12 @@ private fun GlassOptionChip(
                 Spacer(modifier = Modifier.width(5.dp))
                 Surface(
                     shape = CircleShape,
-                    color = accent.copy(alpha = if (selected) 0.28f else 0.14f)
+                    color = if (selected) tokens.activeBadgeFill else tokens.inactiveBadgeFill
                 ) {
                     Text(
                         text = item.badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (selected) fg else (item.badgeColor ?: scheme.onSurfaceVariant),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (selected) fg else (item.badgeColor ?: tokens.chipInactiveContentColor),
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -1398,7 +1380,9 @@ internal fun GlassFloatingPillNavBar(
                     }
                 ) {
                     Box(modifier = Modifier.width(contentWidth)) {
-                        val isAuroraTheme = LocalRawThemeStyle.current.isAuroraBubble
+                        val rawThemeStyle = LocalRawThemeStyle.current
+                        val isAuroraTheme = rawThemeStyle.isAuroraBubble
+                        val isQuantumPrismTheme = rawThemeStyle.isQuantumPrism
                         val orbDiameter = minOf(tabWidth, barHeight)
                         val indicatorWidth = if (isAuroraTheme) {
                             (tabWidth - 2.dp).coerceAtLeast(barHeight)
@@ -1431,7 +1415,29 @@ internal fun GlassFloatingPillNavBar(
                         val indicatorGlowIntensity: Float
 
                         when (blur.blurStyle) {
-                            BlurEngineStyle.LIQUID_GLASS -> {
+                            BlurEngineStyle.LIQUID_GLASS -> if (isQuantumPrismTheme) {
+                                val qpCyan = if (blur.isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+                                val qpBlue = if (blur.isDark) QuantumPrismGlacierBlue else QuantumPrismLightGlacierBlue
+                                val qpViolet = if (blur.isDark) QuantumPrismViolet else QuantumPrismLightViolet
+                                val qpBase = if (blur.isDark) QuantumPrismMidnightInk else Color.White
+                                orbTopTint = lerp(qpBase, qpCyan, if (blur.isDark) 0.18f else 0.12f)
+                                    .copy(alpha = (if (blur.isDark) 0.72f else 0.86f) * orbStrength)
+                                orbMidTint = lerp(qpBase, qpBlue, if (blur.isDark) 0.12f else 0.08f)
+                                    .copy(alpha = (if (blur.isDark) 0.64f else 0.76f) * orbStrength)
+                                orbBottomTint = lerp(qpBase, qpViolet, if (blur.isDark) 0.09f else 0.05f)
+                                    .copy(alpha = (if (blur.isDark) 0.58f else 0.70f) * orbStrength)
+                                indicatorBorderBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        qpCyan.copy(alpha = if (blur.isDark) 0.38f else 0.34f),
+                                        qpBlue.copy(alpha = if (blur.isDark) 0.18f else 0.16f),
+                                        qpViolet.copy(alpha = if (blur.isDark) 0.22f else 0.18f)
+                                    )
+                                )
+                                indicatorBorderWidth = 0.85.dp
+                                useIndicatorGlow = effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
+                                    !selectionReducedMotion
+                                indicatorGlowIntensity = if (blur.isDark) 0.24f else 0.14f
+                            } else {
                                 orbTopTint = lerp(blur.accentColor, Color.White, if (blur.isDark) 0.34f else 0.45f)
                                     .copy(alpha = (if (blur.isDark) 0.32f else 0.38f) * orbStrength)
                                 orbMidTint = blur.accentColor
@@ -1542,79 +1548,120 @@ internal fun GlassFloatingPillNavBar(
                         )
 
                         // Active tab indicator styled per active bottom-bar BlurEngineStyle
+                        val qpNavCyan = if (blur.isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+                        val qpNavInactive = if (blur.isDark) {
+                            QuantumPrismDarkInkSecondary.copy(alpha = 0.72f)
+                        } else {
+                            QuantumPrismLightInkSecondary.copy(alpha = 0.74f)
+                        }
                         if (indicatorAlpha > 0.01f) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = orbOffsetX)
-                                    .size(width = indicatorWidth, height = indicatorHeight)
-                                    .align(Alignment.CenterStart)
-                                    .graphicsLayer { alpha = indicatorAlpha }
-                                    .then(
-                                        if (isAuroraTheme && !isDimmed && hasSelection) {
-                                            Modifier.auroraConicRim(
-                                                shape = indicatorShape,
-                                                variant = AuroraRimVariant.NAV_PILL,
-                                                strokeWidth = 1.5.dp,
-                                                glowEnabled = true
+                            if (isQuantumPrismTheme) {
+                                val washWidth = (tabWidth - 4.dp).coerceAtLeast(40.dp)
+                                val washOffsetX = indicatorOffset + (tabWidth - washWidth) / 2f
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = washOffsetX)
+                                        .size(width = washWidth, height = barHeight)
+                                        .align(Alignment.CenterStart)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                        .drawBehind {
+                                            drawRect(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        qpNavCyan.copy(alpha = if (blur.isDark) 0.14f else 0.10f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width / 2f, size.height * 0.62f),
+                                                    radius = size.maxDimension * 0.68f
+                                                )
                                             )
-                                        } else if (useIndicatorGlow && !isDimmed && hasSelection && blur.isBlurActive) {
-                                            Modifier.glassGlow(
-                                                color = blur.accentColor,
-                                                enabled = true,
-                                                shape = indicatorShape,
-                                                intensity = indicatorGlowIntensity,
-                                                blurRadius = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) 12.dp else 7.dp
-                                            )
-                                        } else {
-                                            Modifier
                                         }
-                                    )
-                                    .clip(indicatorShape)
-                                    .then(
-                                        if (isAuroraTheme) {
-                                            Modifier.drawBehind {
-                                                drawRect(
-                                                    brush = Brush.radialGradient(
-                                                        colors = if (blur.isDark) {
-                                                            listOf(
-                                                                Color.White.copy(alpha = 0.36f),
-                                                                Color(0xFF3E4266).copy(alpha = 0.80f),
-                                                                Color(0xFF1A1C2C).copy(alpha = 0.94f)
+                                )
+                                val barWidth = 24.dp
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = indicatorOffset + (tabWidth - barWidth) / 2f)
+                                        .align(Alignment.BottomStart)
+                                        .padding(bottom = 1.dp)
+                                        .size(width = barWidth, height = 2.5.dp)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                        .clip(CircleShape)
+                                        .background(qpNavCyan)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = orbOffsetX)
+                                        .size(width = indicatorWidth, height = indicatorHeight)
+                                        .align(Alignment.CenterStart)
+                                        .graphicsLayer { alpha = indicatorAlpha }
+                                        .then(
+                                            if (isAuroraTheme && !isDimmed && hasSelection) {
+                                                Modifier.auroraConicRim(
+                                                    shape = indicatorShape,
+                                                    variant = AuroraRimVariant.NAV_PILL,
+                                                    strokeWidth = 1.5.dp,
+                                                    glowEnabled = true
+                                                )
+                                            } else if (useIndicatorGlow && !isDimmed && hasSelection && blur.isBlurActive) {
+                                                Modifier.glassGlow(
+                                                    color = blur.accentColor,
+                                                    enabled = true,
+                                                    shape = indicatorShape,
+                                                    intensity = indicatorGlowIntensity,
+                                                    blurRadius = if (blur.blurStyle == BlurEngineStyle.LIQUID_GLASS) 12.dp else 7.dp
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clip(indicatorShape)
+                                        .then(
+                                            if (isAuroraTheme) {
+                                                Modifier.drawBehind {
+                                                    drawRect(
+                                                        brush = Brush.radialGradient(
+                                                            colors = if (blur.isDark) {
+                                                                listOf(
+                                                                    Color.White.copy(alpha = 0.36f),
+                                                                    Color(0xFF3E4266).copy(alpha = 0.80f),
+                                                                    Color(0xFF1A1C2C).copy(alpha = 0.94f)
+                                                                )
+                                                            } else {
+                                                                listOf(
+                                                                    Color.White.copy(alpha = 0.96f),
+                                                                    Color(0xFFE0E6F8).copy(alpha = 0.88f),
+                                                                    Color(0xFFCBD4F2).copy(alpha = 0.84f)
+                                                                )
+                                                            },
+                                                            center = Offset(size.width * 0.32f, size.height * 0.22f),
+                                                            radius = size.maxDimension * 0.95f
+                                                        )
+                                                    )
+                                                }
+                                            } else {
+                                                Modifier
+                                                    .background(
+                                                        brush = Brush.verticalGradient(
+                                                            colors = listOf(orbTopTint, orbMidTint, orbBottomTint)
+                                                        ),
+                                                        shape = indicatorShape
+                                                    )
+                                                    .then(
+                                                        if (indicatorBorderBrush != null && indicatorBorderWidth > 0.dp) {
+                                                            Modifier.border(
+                                                                width = indicatorBorderWidth,
+                                                                brush = indicatorBorderBrush,
+                                                                shape = indicatorShape
                                                             )
                                                         } else {
-                                                            listOf(
-                                                                Color.White.copy(alpha = 0.96f),
-                                                                Color(0xFFE0E6F8).copy(alpha = 0.88f),
-                                                                Color(0xFFCBD4F2).copy(alpha = 0.84f)
-                                                            )
-                                                        },
-                                                        center = Offset(size.width * 0.32f, size.height * 0.22f),
-                                                        radius = size.maxDimension * 0.95f
+                                                            Modifier
+                                                        }
                                                     )
-                                                )
                                             }
-                                        } else {
-                                            Modifier
-                                                .background(
-                                                    brush = Brush.verticalGradient(
-                                                        colors = listOf(orbTopTint, orbMidTint, orbBottomTint)
-                                                    ),
-                                                    shape = indicatorShape
-                                                )
-                                                .then(
-                                                    if (indicatorBorderBrush != null && indicatorBorderWidth > 0.dp) {
-                                                        Modifier.border(
-                                                            width = indicatorBorderWidth,
-                                                            brush = indicatorBorderBrush,
-                                                            shape = indicatorShape
-                                                        )
-                                                    } else {
-                                                        Modifier
-                                                    }
-                                                )
-                                        }
-                                    )
-                            )
+                                        )
+                                )
+                            }
                         }
 
                         val selectedSecondaryTint = twoToneNavSecondaryColor(
@@ -1647,19 +1694,36 @@ internal fun GlassFloatingPillNavBar(
                                         easing = FastOutSlowInEasing
                                     )
                                 }
+                                val targetLabelColor = when {
+                                    isQuantumPrismTheme && isSelected -> qpNavCyan
+                                    isQuantumPrismTheme -> qpNavInactive
+                                    isSelected -> activeOrbContentColor
+                                    else -> blur.inactiveContentColor
+                                }
+                                val targetIconColor = when {
+                                    isQuantumPrismTheme && isSelected -> qpNavCyan
+                                    isQuantumPrismTheme -> qpNavInactive
+                                    isSelected -> blur.accentColor
+                                    else -> blur.inactiveContentColor
+                                }
                                 val contentTint by animateColorAsState(
-                                    targetValue = if (isSelected) activeOrbContentColor else blur.inactiveContentColor,
+                                    targetValue = targetLabelColor,
                                     animationSpec = colorSpec,
                                     label = "glassBottomNavTabTint"
                                 )
                                 // Icon primary layer uses the active theme accent at full strength.
                                 val iconPrimaryTint by animateColorAsState(
-                                    targetValue = if (isSelected) blur.accentColor else blur.inactiveContentColor,
+                                    targetValue = targetIconColor,
                                     animationSpec = colorSpec,
                                     label = "glassBottomNavIconPrimaryTint"
                                 )
                                 val secondaryTint by animateColorAsState(
-                                    targetValue = if (isSelected) selectedSecondaryTint else unselectedSecondaryTint,
+                                    targetValue = when {
+                                        isQuantumPrismTheme && isSelected -> qpNavCyan.copy(alpha = 0.62f)
+                                        isQuantumPrismTheme -> qpNavInactive.copy(alpha = 0.50f)
+                                        isSelected -> selectedSecondaryTint
+                                        else -> unselectedSecondaryTint
+                                    },
                                     animationSpec = colorSpec,
                                     label = "glassBottomNavTabSecondaryTint"
                                 )
@@ -1866,6 +1930,15 @@ fun GlassDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!expanded) return
+    if (LocalRawThemeStyle.current.isQuantumPrism) {
+        QuantumPrismDropdownMenu(
+            expanded = true,
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            content = content
+        )
+        return
+    }
     val blur = useBlurStyle(useOverlayLiquid = true)
     val menuShape = RoundedCornerShape(18.dp)
     val density = LocalDensity.current
@@ -1903,6 +1976,18 @@ fun GlassDropdownMenuItem(
     selected: Boolean = false,
     enabled: Boolean = true
 ) {
+    if (LocalRawThemeStyle.current.isQuantumPrism) {
+        QuantumPrismDropdownMenuItem(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            leadingIcon = leadingIcon,
+            leadingIconTint = leadingIconTint,
+            selected = selected,
+            enabled = enabled
+        )
+        return
+    }
     val blur = useBlurStyle(useOverlayLiquid = true)
     val effectivePriority = LocalEffectivePerformancePriority.current
     val haptics = LocalNetGateHaptics.current

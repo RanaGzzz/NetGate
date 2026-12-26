@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +45,7 @@ object NotificationCenter {
 
     @Volatile
     private var repository: NotificationRepository? = null
+    private val repositoryFlow = MutableStateFlow<NotificationRepository?>(null)
 
     private val fallbackNotifications = MutableStateFlow<List<AppNotification>>(emptyList())
 
@@ -51,7 +54,9 @@ object NotificationCenter {
         synchronized(this) {
             if (repository != null) return
             val db = NetGateDatabase.getInstance(context.applicationContext)
-            repository = NotificationRepository(db.appNotificationDao())
+            val created = NotificationRepository(db.appNotificationDao())
+            repository = created
+            repositoryFlow.value = created
         }
     }
 
@@ -59,14 +64,18 @@ object NotificationCenter {
     internal fun installForTesting(testRepository: NotificationRepository?) {
         synchronized(this) {
             repository = testRepository
+            repositoryFlow.value = testRepository
             fallbackNotifications.value = emptyList()
         }
     }
 
     fun repositoryOrNull(): NotificationRepository? = repository
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun notificationsFlow(): Flow<List<AppNotification>> {
-        val dbFlow = repository?.notificationsFlow ?: MutableStateFlow(emptyList())
+        val dbFlow = repositoryFlow.flatMapLatest { repo ->
+            repo?.notificationsFlow ?: flowOf(emptyList())
+        }
         return combine(dbFlow, fallbackNotifications) { persisted, fallback ->
             if (fallback.isEmpty()) {
                 persisted
