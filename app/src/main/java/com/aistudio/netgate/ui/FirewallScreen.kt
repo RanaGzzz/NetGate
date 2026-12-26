@@ -197,6 +197,7 @@ import com.aistudio.netgate.ui.visual.engine.nativeBackdropContentModifier
 import com.aistudio.netgate.service.AppLogCollector
 import com.aistudio.netgate.service.NotificationCenter
 import com.aistudio.netgate.service.VpnGuardManager
+import com.aistudio.netgate.service.FirewallTunnelMode
 import com.aistudio.netgate.data.model.AppNotificationActionType
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.BlurEngine.blurEngineModalDepth
@@ -404,6 +405,9 @@ fun FirewallScreen(
 
     val isFirewallActive = uiState.preferences.isFirewallEnabled &&
         uiState.vpnRuntimeState.isServiceRunning &&
+        uiState.vpnRuntimeState.isTunnelActive &&
+        uiState.vpnRuntimeState.tunnelMode != null &&
+        uiState.vpnRuntimeState.tunnelMode != FirewallTunnelMode.DISABLED &&
         !uiState.vpnRuntimeState.isKillSwitchActive
     val isDark = LocalIsDarkTheme.current
     val effectivePriority = LocalEffectivePerformancePriority.current
@@ -2583,6 +2587,9 @@ private fun AppsCollectionContent(
 ) {
     val isFirewallActive = uiState.preferences.isFirewallEnabled &&
         uiState.vpnRuntimeState.isServiceRunning &&
+        uiState.vpnRuntimeState.isTunnelActive &&
+        uiState.vpnRuntimeState.tunnelMode != null &&
+        uiState.vpnRuntimeState.tunnelMode != FirewallTunnelMode.DISABLED &&
         !uiState.vpnRuntimeState.isKillSwitchActive
 
     if (uiState.isLoading) {
