@@ -185,11 +185,15 @@ fun WebsiteBlockerContent(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
-    var isBlockedActivityInspectorOpen by remember { mutableStateOf(false) }
+    var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = selectedTab != AdBlockerTab.DASHBOARD) {
-        selectedTab = AdBlockerTab.DASHBOARD
+    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD) {
+        if (isBlockedActivityInspectorOpen) {
+            isBlockedActivityInspectorOpen = false
+        } else {
+            selectedTab = AdBlockerTab.DASHBOARD
+        }
     }
 
     BoxWithConstraints(
