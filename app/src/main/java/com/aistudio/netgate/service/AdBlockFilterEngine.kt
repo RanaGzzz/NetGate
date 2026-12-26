@@ -1262,10 +1262,16 @@ object AdBlockFilterEngine {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** Absolute paths of temp files that an in-progress cache write currently owns. */
+    internal val activeCacheTempFiles: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     fun cleanupOrphanedCacheTempFiles(context: Context) {
         val dir = adCacheDir(context)
         dir.listFiles()?.forEach { file ->
-            if (file.isFile && (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp"))) {
+            if (file.isFile &&
+                (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp")) &&
+                file.absolutePath !in activeCacheTempFiles
+            ) {
                 runCatching { file.delete() }
             }
         }
@@ -1353,12 +1359,20 @@ object AdBlockFilterEngine {
         context: Context,
         listId: String,
         blockedDomains: Collection<String>,
-        exceptionDomains: Collection<String> = emptyList()
+        exceptionDomains: Collection<String> = emptyList(),
+        shouldAbort: () -> Boolean = { false }
     ): File {
         cleanupOrphanedCacheTempFiles(context)
         val cacheFile = getCacheFile(context, listId)
         val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
+        val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
+        val backup = File(cacheFile.parentFile, "${cacheFile.name}.bak")
+        val tracked = listOf(tempFile.absolutePath, hashTemp.absolutePath, backup.absolutePath)
+        activeCacheTempFiles.addAll(tracked)
         try {
+            if (shouldAbort()) {
+                throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
+            }
             GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
                 for (ex in exceptionDomains) {
                     writer.write("@@")
@@ -1374,9 +1388,13 @@ object AdBlockFilterEngine {
                 runCatching { tempFile.delete() }
                 throw java.io.IOException("Invalid filter cache content: $listId")
             }
+            // Commit boundary: abort only before this check. After it, replacement completes.
+            if (shouldAbort()) {
+                runCatching { tempFile.delete() }
+                throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
+            }
             runCatching { getCacheHashFile(context, listId).delete() }
             replaceCacheFile(tempFile, cacheFile)
-            val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
             try {
                 hashTemp.writeText(sha256File(cacheFile))
                 if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
@@ -1389,12 +1407,66 @@ object AdBlockFilterEngine {
             // Never leave a half-written temp file behind, and keep any previous cache file.
             runCatching { tempFile.delete() }
             throw failure
+        } finally {
+            activeCacheTempFiles.removeAll(tracked.toSet())
         }
         val legacy = getLegacyCacheFile(context, listId)
         if (legacy.exists()) {
             runCatching { legacy.delete() }
         }
         return cacheFile
+    }
+
+    /**
+     * Owns the active connection for one download so cancellation can close it from another
+     * thread without racing the download thread's assignment.
+     */
+    private class DownloadConnectionCloser {
+        private val lock = Any()
+        private var connection: java.net.HttpURLConnection? = null
+        private var stream: InputStream? = null
+        private var closed = false
+
+        /** Returns false when cancellation already happened. */
+        fun attach(conn: java.net.HttpURLConnection): Boolean = synchronized(lock) {
+            if (closed) {
+                runCatching { conn.disconnect() }
+                false
+            } else {
+                connection = conn
+                true
+            }
+        }
+
+        /** Returns false when cancellation already happened. */
+        fun attachStream(input: InputStream): Boolean = synchronized(lock) {
+            if (closed) {
+                runCatching { input.close() }
+                false
+            } else {
+                stream = input
+                true
+            }
+        }
+
+        fun close() {
+            val conn: java.net.HttpURLConnection?
+            val input: InputStream?
+            synchronized(lock) {
+                closed = true
+                conn = connection
+                input = stream
+                connection = null
+                stream = null
+            }
+            runCatching { input?.close() }
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun isLoopbackHost(host: String): Boolean {
+        val normalized = host.trim().trim('[', ']').lowercase(java.util.Locale.ROOT)
+        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
     }
 
     /**
@@ -1428,46 +1500,61 @@ object AdBlockFilterEngine {
     ): Result<Int> {
         val limit = maxDownloadBytes.coerceAtLeast(1L)
         val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job] ?: throw IllegalStateException("No coroutine job")
+        if (!job.isActive) {
+            throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+        }
         return kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
-            var connection: java.net.HttpURLConnection? = null
-            val cancellationWatcher = Thread {
+            val closer = DownloadConnectionCloser()
+            val cancellationWatcher = Thread({
                 try {
                     while (job.isActive) {
                         Thread.sleep(25L)
                     }
                 } catch (ignored: InterruptedException) {
-                    // Ignore.
+                    // Interrupted from the download finally block.
+                } finally {
+                    closer.close()
                 }
-                runCatching { connection?.inputStream?.close() }
-                runCatching { connection?.disconnect() }
-            }.apply {
+            }, "adblock-download-watcher-${list.id}").apply {
                 isDaemon = true
                 start()
             }
             try {
+                if (!job.isActive) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                }
                 val url = URL(list.sourceUrl)
-                connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+                if (url.protocol != "https" && !isLoopbackHost(url.host)) {
+                    return@runInterruptible Result.failure(
+                        IllegalArgumentException("${list.title}: HTTPS source URL is required")
+                    )
+                }
+                val opened = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 12_000
                     readTimeout = 20_000
                     useCaches = false
                     setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
                     setRequestProperty("Accept", "text/plain,*/*")
+                    setRequestProperty("Accept-Encoding", "gzip")
+                }
+                if (!closer.attach(opened)) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
                 }
 
-                val statusCode = connection.responseCode
+                val statusCode = opened.responseCode
                 if (statusCode !in 200..299) {
                     return@runInterruptible Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
                 }
 
-                val contentType = connection.contentType
+                val contentType = opened.contentType
                 if (!isAcceptableFilterContentType(contentType)) {
                     return@runInterruptible Result.failure(
                         IllegalStateException("${list.title}: unsupported content type ${contentType ?: "<none>"}")
                     )
                 }
 
-                val declaredLength = connection.contentLengthLong
+                val declaredLength = opened.contentLengthLong
                 if (declaredLength in 1..Long.MAX_VALUE && declaredLength > limit) {
                     return@runInterruptible Result.failure(
                         IllegalStateException("${list.title}: response too large (${declaredLength} bytes)")
@@ -1478,8 +1565,23 @@ object AdBlockFilterEngine {
                 val blocked = LinkedHashSet<String>(8192)
                 val exceptions = LinkedHashSet<String>(512)
 
-                val countingInput = CountingInputStream(connection.inputStream, limit)
-                BufferedReader(InputStreamReader(countingInput, Charsets.UTF_8), 16_384).use { reader ->
+                val rawInput = opened.inputStream
+                if (!closer.attachStream(rawInput)) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                }
+                val rawCounting = CountingInputStream(rawInput, limit)
+                val contentEncoding = opened.contentEncoding
+                    ?.split(',')
+                    ?.map { it.trim().lowercase(java.util.Locale.ROOT) }
+                    .orEmpty()
+                val gzipEncoded = contentEncoding.any { it == "gzip" || it == "x-gzip" }
+                val parsedCounting = if (gzipEncoded) {
+                    CountingInputStream(GZIPInputStream(rawCounting), limit)
+                } else {
+                    rawCounting
+                }
+
+                BufferedReader(InputStreamReader(parsedCounting, Charsets.UTF_8), 16_384).use { reader ->
                     var line: String? = reader.readLine()
                     while (line != null) {
                         for (parsed in parseFilterRules(line)) {
@@ -1493,12 +1595,12 @@ object AdBlockFilterEngine {
                     }
                 }
 
-                if (countingInput.bytesRead == 0L) {
+                if (parsedCounting.bytesRead == 0L) {
                     return@runInterruptible Result.failure(
                         IllegalStateException("${list.title}: empty response")
                     )
                 }
-                if (declaredLength >= 0 && countingInput.bytesRead != declaredLength) {
+                if (declaredLength >= 0 && rawCounting.bytesRead != declaredLength) {
                     return@runInterruptible Result.failure(
                         IllegalStateException("${list.title}: incomplete response")
                     )
@@ -1510,17 +1612,23 @@ object AdBlockFilterEngine {
                     )
                 }
 
-                writeCompressedCache(context, list.id, blocked, exceptions)
+                if (!job.isActive) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                }
+                writeCompressedCache(context, list.id, blocked, exceptions) { !job.isActive }
                 // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
                 Result.success(blocked.size)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                if (!job.isActive) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                }
                 Result.failure(e)
             } finally {
                 runCatching { cancellationWatcher.interrupt() }
-                runCatching { cancellationWatcher.join(100L) }
-                runCatching { connection?.disconnect() }
+                runCatching { closer.close() }
+                runCatching { cancellationWatcher.join(500L) }
             }
         }
     }
@@ -1529,12 +1637,12 @@ object AdBlockFilterEngine {
         if (contentType.isNullOrBlank()) return true
         val mime = contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
         if (mime.isEmpty()) return true
+        if (mime == "text/html" || mime == "application/xhtml+xml") return false
         if (mime.startsWith("text/")) return true
         return mime in setOf(
             "application/octet-stream",
             "application/x-gzip",
-            "application/gzip",
-            "application/x-www-form-urlencoded"
+            "application/gzip"
         )
     }
 
@@ -1564,8 +1672,8 @@ object AdBlockFilterEngine {
             if (bytesRead >= maxBytes) {
                 throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
             }
-            val remaining = (maxBytes - bytesRead).toInt().coerceAtLeast(1)
-            val read = delegate.read(b, off, minOf(len, remaining))
+            val remaining = minOf(len.toLong(), maxBytes - bytesRead).coerceAtLeast(1L).toInt()
+            val read = delegate.read(b, off, remaining)
             if (read > 0) {
                 bytesRead += read
                 if (bytesRead > maxBytes) {

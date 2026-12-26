@@ -4,12 +4,19 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.service.AdBlockFilterEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.GZIPOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -293,5 +300,278 @@ class AdFilterDownloadLifecycleTest {
         assertTrue(thrown is kotlinx.coroutines.CancellationException || job.isCancelled)
         assertTrue(AdBlockFilterEngine.validateCachedList(context, id))
         assertEquals(oldHash, AdBlockFilterEngine.getCacheHashFile(context, id).readText())
+    }
+
+    @Test
+    fun cancellationBeforeConnectionAssignmentDoesNotConnect() {
+        val id = id("cancel_before_assign")
+        val accepted = CountDownLatch(1)
+        val server = startServer { socket ->
+            try {
+                readRequest(socket.getInputStream())
+            } catch (e: Exception) {
+                // Connection may be closed immediately.
+            }
+            accepted.countDown()
+        }
+
+        val parentJob = Job()
+        parentJob.cancel()
+        val scope = CoroutineScope(Dispatchers.Default + parentJob)
+        var thrown: Throwable? = null
+        val job = scope.launch {
+            try {
+                AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server)))
+            } catch (t: Throwable) {
+                thrown = t
+            }
+        }
+        runBlocking { withTimeout(3000) { job.join() } }
+
+        assertTrue(job.isCancelled || thrown is CancellationException)
+        assertFalse(accepted.await(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun cancellationDuringConnectionEstablishmentClosesConnection() {
+        val id = id("cancel_connect")
+        val accepted = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            accepted.countDown()
+            try {
+                // Wait for the client to close the connection.
+                socket.getInputStream().read()
+            } catch (e: Exception) {
+                // Closed or reset.
+            } finally {
+                closed.countDown()
+            }
+        }
+
+        val scope = CoroutineScope(Dispatchers.Default)
+        val job = scope.launch {
+            try {
+                AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server)))
+            } catch (t: Throwable) {
+                // Expected cancellation.
+            }
+        }
+        assertTrue(accepted.await(5, TimeUnit.SECONDS))
+        Thread.sleep(100)
+        job.cancel()
+        runBlocking { withTimeout(4000) { job.join() } }
+
+        assertTrue(job.isCancelled)
+        assertTrue(closed.await(4, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun cancellationClosesActiveConnectionDuringRead() {
+        val id = id("cancel_close_active")
+        AdBlockFilterEngine.writeCompressedCache(context, id, listOf("old.example.com"))
+        val oldHash = AdBlockFilterEngine.getCacheHashFile(context, id).readText()
+
+        val started = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            val output = socket.getOutputStream()
+            output.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n".toByteArray())
+            output.write("first.example.com\n".toByteArray())
+            output.flush()
+            started.countDown()
+            try {
+                socket.getInputStream().read()
+            } catch (e: Exception) {
+                // Closed or reset.
+            } finally {
+                closed.countDown()
+            }
+        }
+
+        val scope = CoroutineScope(Dispatchers.Default)
+        val job = scope.launch {
+            try {
+                AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server)))
+            } catch (t: Throwable) {
+                // Expected cancellation.
+            }
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        Thread.sleep(100)
+        job.cancel()
+        runBlocking { withTimeout(4000) { job.join() } }
+
+        assertTrue(job.isCancelled)
+        assertTrue(closed.await(4, TimeUnit.SECONDS))
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, id))
+        assertEquals(oldHash, AdBlockFilterEngine.getCacheHashFile(context, id).readText())
+    }
+
+    @Test
+    fun cancellationDuringCacheWritePreservesPreviousCache() {
+        val id = id("cancel_write")
+        AdBlockFilterEngine.writeCompressedCache(context, id, listOf("old.example.com"))
+        val oldHash = AdBlockFilterEngine.getCacheHashFile(context, id).readText()
+        val tempFile = File(
+            AdBlockFilterEngine.getCacheFile(context, id).parentFile,
+            "$id.hosts.gz.tmp"
+        )
+
+        var thrown: Throwable? = null
+        try {
+            AdBlockFilterEngine.writeCompressedCache(
+                context,
+                id,
+                listOf("new.example.com"),
+                shouldAbort = { true }
+            )
+        } catch (t: Throwable) {
+            thrown = t
+        }
+
+        assertTrue(thrown is CancellationException)
+        assertFalse(tempFile.exists())
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, id))
+        assertEquals(oldHash, AdBlockFilterEngine.getCacheHashFile(context, id).readText())
+    }
+
+    @Test
+    fun concurrentDownloadsForDifferentListsBothSucceed() {
+        val idA = id("concurrent_a")
+        val idB = id("concurrent_b")
+        val serverA = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(socket, body = "a1.example.com\na2.example.com\n".toByteArray())
+            socket.close()
+        }
+        val serverB = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(socket, body = "b1.example.com\nb2.example.com\nb3.example.com\n".toByteArray())
+            socket.close()
+        }
+
+        val results = runBlocking {
+            listOf(
+                async(Dispatchers.Default) {
+                    AdBlockFilterEngine.downloadAndCacheFilterList(context, list(idA, endpoint(serverA)))
+                },
+                async(Dispatchers.Default) {
+                    AdBlockFilterEngine.downloadAndCacheFilterList(context, list(idB, endpoint(serverB)))
+                }
+            ).awaitAll()
+        }
+
+        assertTrue(results[0].isSuccess)
+        assertTrue(results[1].isSuccess)
+        assertEquals(2, results[0].getOrThrow())
+        assertEquals(3, results[1].getOrThrow())
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, idA))
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, idB))
+    }
+
+    private fun gzipBytes(text: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(text.toByteArray()) }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun gzipResponseIsDecompressedAndAccepted() {
+        val id = id("gzip_ok")
+        val compressed = gzipBytes("alpha.example.com\nbeta.example.com\n")
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(
+                socket,
+                headers = mapOf(
+                    "Content-Type" to "text/plain",
+                    "Content-Encoding" to "gzip",
+                    "Content-Length" to compressed.size.toString()
+                ),
+                body = compressed
+            )
+            socket.close()
+        }
+
+        val result = runBlocking {
+            AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server)))
+        }
+        assertTrue(result.isSuccess)
+        assertEquals(2, result.getOrThrow())
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, id))
+    }
+
+    @Test
+    fun gzipDecompressedSizeLimitIsEnforced() {
+        val id = id("gzip_limit")
+        val text = "a.example.com\n".repeat(200_000)
+        val compressed = gzipBytes(text)
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(
+                socket,
+                headers = mapOf(
+                    "Content-Type" to "text/plain",
+                    "Content-Encoding" to "gzip",
+                    "Content-Length" to compressed.size.toString()
+                ),
+                body = compressed
+            )
+            socket.close()
+        }
+
+        val result = runBlocking {
+            AdBlockFilterEngine.downloadAndCacheFilterList(
+                context,
+                list(id, endpoint(server)),
+                maxDownloadBytes = 6_000
+            )
+        }
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("exceeds") == true)
+    }
+
+    @Test
+    fun htmlErrorResponseIsRejected() {
+        val id = id("html")
+        val server = startServer { socket ->
+            readRequest(socket.getInputStream())
+            writeResponse(
+                socket,
+                headers = mapOf("Content-Type" to "text/html; charset=utf-8"),
+                body = "ad.example.com\n".toByteArray()
+            )
+            socket.close()
+        }
+
+        val result = runBlocking {
+            AdBlockFilterEngine.downloadAndCacheFilterList(context, list(id, endpoint(server)))
+        }
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("content type") == true)
+    }
+
+    @Test
+    fun cleanupSkipsActiveTempFilesOfAnotherList() {
+        val activeId = id("temp_active")
+        val orphanId = id("temp_orphan")
+        val dir = AdBlockFilterEngine.getCacheFile(context, activeId).parentFile!!
+        val activeTemp = File(dir, "$activeId.hosts.gz.tmp")
+        val orphanTemp = File(dir, "$orphanId.hosts.gz.tmp")
+        activeTemp.writeText("active temp")
+        orphanTemp.writeText("orphan temp")
+        AdBlockFilterEngine.activeCacheTempFiles.add(activeTemp.absolutePath)
+        try {
+            AdBlockFilterEngine.cleanupOrphanedCacheTempFiles(context)
+            assertTrue(activeTemp.exists())
+            assertFalse(orphanTemp.exists())
+        } finally {
+            AdBlockFilterEngine.activeCacheTempFiles.remove(activeTemp.absolutePath)
+            activeTemp.delete()
+            orphanTemp.delete()
+        }
     }
 }
