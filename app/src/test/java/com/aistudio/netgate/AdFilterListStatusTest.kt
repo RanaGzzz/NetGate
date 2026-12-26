@@ -130,7 +130,8 @@ class AdFilterListStatusTest {
         assertTrue(failingManager.refresh("adguard_dns").isFailure)
 
         val summary = AdFilterListStatusReporter.healthSummary(context, dao)
-        assertEquals(21, summary.totalLists)
+        assertEquals(22, summary.totalLists)
+        assertEquals(AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS.size, summary.totalLists)
         assertTrue(summary.healthyLists >= 1)
         assertTrue(summary.failedLists >= 1)
     }

@@ -356,7 +356,15 @@ class NotificationCenterTest {
             .allowMainThreadQueries()
             .build()
         openDb = db
-        assertEquals(13, db.openHelper.readableDatabase.version)
+        val readable = db.openHelper.readableDatabase
+        assertEquals(14, readable.version)
+        // Version 14 adds Family Protection policies; the migration must create the table.
+        readable.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'family_protection_policies'"
+        ).use { cursor ->
+            assertTrue("Expected family_protection_policies table from migration 13 to 14", cursor.moveToFirst())
+            assertEquals("family_protection_policies", cursor.getString(0))
+        }
 
         var now = 2_000_000L
         val repo = NotificationRepository(db.appNotificationDao(), clock = { now })

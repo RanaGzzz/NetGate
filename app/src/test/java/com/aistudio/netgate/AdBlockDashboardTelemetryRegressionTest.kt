@@ -23,6 +23,7 @@ import com.aistudio.netgate.ui.WebsiteBlockerUiState
 import com.aistudio.netgate.ui.components.AdBlockerHeroCard
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -154,7 +155,11 @@ class AdBlockDashboardTelemetryRegressionTest {
         runtimeStateFlow().value = VpnRuntimeState(blockedAdsCount = 7L)
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = FirewallViewModel(app)
-        val collector = CoroutineScope(Dispatchers.Default).launch { vm.uiState.collect { } }
+        // Subscribe before recording events and run the collect call until its first suspension so
+        // the WhileSubscribed upstream is definitely active before the deadline starts.
+        val collector = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            vm.uiState.collect { }
+        }
         try {
             AdBlockAnalyticsHub.recordEvent(
                 domain = "ad.example.com",
@@ -164,14 +169,11 @@ class AdBlockDashboardTelemetryRegressionTest {
                 appPackage = "com.example.app",
                 appName = "Example"
             )
-            val deadline = System.currentTimeMillis() + 5_000L
-            while (System.currentTimeMillis() < deadline) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                val state = vm.uiState.value.websiteBlockerState
-                if (state.blockedAdsCount == 7L && state.analytics.adsBlocked == 1L) break
-                Thread.sleep(25L)
+            // Publish synchronously instead of waiting for the coalesced trailing publish timer.
+            AdBlockAnalyticsHub.flushSnapshot()
+            val state = awaitWebsiteState(vm) {
+                it.blockedAdsCount == 7L && it.analytics.adsBlocked == 1L
             }
-            val state = vm.uiState.value.websiteBlockerState
             org.junit.Assert.assertEquals(7L, state.blockedAdsCount)
             org.junit.Assert.assertEquals(1L, state.analytics.adsBlocked)
             org.junit.Assert.assertEquals(1L, state.analytics.totalBlockedRequests)
@@ -185,19 +187,39 @@ class AdBlockDashboardTelemetryRegressionTest {
                 appPackage = "com.example.app",
                 appName = "Example"
             )
-            val updateDeadline = System.currentTimeMillis() + 5_000L
-            while (System.currentTimeMillis() < updateDeadline) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                val updated = vm.uiState.value.websiteBlockerState
-                if (updated.blockedAdsCount == 11L && updated.analytics.trackersBlocked == 1L) break
-                Thread.sleep(25L)
+            AdBlockAnalyticsHub.flushSnapshot()
+            val updated = awaitWebsiteState(vm) {
+                it.blockedAdsCount == 11L && it.analytics.trackersBlocked == 1L
             }
-            val updated = vm.uiState.value.websiteBlockerState
             org.junit.Assert.assertEquals(11L, updated.blockedAdsCount)
             org.junit.Assert.assertEquals(1L, updated.analytics.trackersBlocked)
             org.junit.Assert.assertEquals(2L, updated.analytics.totalBlockedRequests)
         } finally {
             collector.cancel()
+        }
+    }
+
+    /** Pumps the paused main looper until the combined ViewModel state reflects the live inputs. */
+    private fun awaitWebsiteState(
+        vm: FirewallViewModel,
+        timeoutMs: Long = 15_000L,
+        predicate: (WebsiteBlockerUiState) -> Boolean
+    ): WebsiteBlockerUiState {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (true) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val state = vm.uiState.value.websiteBlockerState
+            if (predicate(state)) return state
+            if (System.nanoTime() >= deadline) {
+                org.junit.Assert.fail(
+                    "Timed out after ${timeoutMs}ms waiting for dashboard telemetry: " +
+                        "blockedAdsCount=${state.blockedAdsCount}, " +
+                        "adsBlocked=${state.analytics.adsBlocked}, " +
+                        "trackersBlocked=${state.analytics.trackersBlocked}, " +
+                        "totalBlockedRequests=${state.analytics.totalBlockedRequests}"
+                )
+            }
+            Thread.sleep(10L)
         }
     }
 

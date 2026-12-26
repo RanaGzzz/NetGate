@@ -380,33 +380,50 @@ class DpiBypassTest {
             }
         }
 
-        // Default tab (Dashboard) combines Content & Safety Blocker, SafeSearch & YouTube Guard,
-        // DoH/Passthrough, Smart Protection Profiles, and Blocked Activity
+        // Default tab (Dashboard) combines Content & Safety Blocker, the Family Protection summary
+        // (Safe Search, YouTube, Adult Filtering), DoH/Passthrough, and Smart Protection Profiles.
         composeRule.onNodeWithTag("ad_blocker_tab_dashboard").assertIsDisplayed()
         composeRule.onNodeWithTag("ad_blocker_hero_card").assertIsDisplayed()
         composeRule.onNodeWithTag("ad_blocker_dashboard_list")
-            .performScrollToNode(hasTestTag("safesearch_youtube_card"))
-        composeRule.onNodeWithTag("safesearch_youtube_card").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("family_protection_summary_card"))
+        composeRule.onNodeWithTag("family_protection_summary_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Safe Search: OFF").assertIsDisplayed()
+        composeRule.onNodeWithText("YouTube: OFF").assertIsDisplayed()
         composeRule.onNodeWithTag("ad_blocker_dashboard_list")
             .performScrollToNode(hasTestTag("ad_upstream_passthrough_card"))
         composeRule.onNodeWithTag("ad_upstream_passthrough_card").assertIsDisplayed()
         composeRule.onNodeWithTag("ad_blocker_dashboard_list")
             .performScrollToNode(hasTestTag("smart_protection_profile_card"))
         composeRule.onNodeWithTag("smart_protection_profile_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("ad_blocker_dashboard_list")
-            .performScrollToNode(hasTestTag("ad_analytics_dashboard_card"))
-        composeRule.onNodeWithTag("ad_analytics_dashboard_card").assertIsDisplayed()
 
-        // Websites, SNI/DPI, and Dashboard Custom Filter CTA hidden/moved out of Adblocker Dashboard
+        // Websites, SNI/DPI, and the Dashboard Custom Filter CTA stay hidden while Filter Lists is
+        // collapsed; expanding Filter Lists on the Dashboard reveals the custom list CTA.
         composeRule.onNodeWithTag("website_mode_control_card").assertDoesNotExist()
         composeRule.onNodeWithTag("dpi_bypass_card").assertDoesNotExist()
         composeRule.onNodeWithTag("open_add_custom_filter_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("ad_blocker_dashboard_list")
+            .performScrollToNode(hasText("Filter Lists"))
+        composeRule.onNodeWithText("Filter Lists").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_dashboard_list")
+            .performScrollToNode(hasTestTag("open_add_custom_filter_button"))
+        composeRule.onNodeWithTag("open_add_custom_filter_button").assertIsDisplayed()
 
-        // Advanced tab renders Filter Lists
+        // Analytics tab owns the analytics dashboard card
+        composeRule.onNodeWithTag("ad_blocker_tab_analytics").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_analytics_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_blocker_analytics_list")
+            .performScrollToNode(hasTestTag("ad_analytics_dashboard_card"))
+        composeRule.onNodeWithTag("ad_analytics_dashboard_card").assertIsDisplayed()
+
+        // Advanced tab renders the Family Protection policy and Custom AdBlock Rules sections
         composeRule.onNodeWithTag("ad_blocker_tab_advanced").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ad_blocker_advanced_list").assertIsDisplayed()
-        composeRule.onNodeWithTag("open_add_custom_filter_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("Custom AdBlock Rules"))
+        composeRule.onNodeWithText("Custom AdBlock Rules").assertIsDisplayed()
     }
 
     @Test

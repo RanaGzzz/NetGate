@@ -2,10 +2,12 @@ package com.aistudio.netgate
 
 import android.os.ParcelFileDescriptor
 import com.aistudio.netgate.data.local.AdCustomRuleValidator
+import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.NetGateVpnService
 import com.aistudio.netgate.service.TlsSniInspector
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,60 +101,83 @@ class VpnSniResetDeduplicationTest {
     private data class PathResult(val resets: Int, val appFirewallRecords: Int)
 
     private fun runPath(methodName: String, packets: List<ByteArray>): PathResult {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        // onCreate starts a rule/preferences observer that rewrites latestIsAdBlockerEnabled from
+        // persisted preferences. Keep the stored preference enabled so that observer and the
+        // explicit field setup below agree, regardless of how the coroutines are scheduled.
+        runBlocking { FirewallPreferences(context).setAdBlockerEnabled(true) }
         val service = Robolectric.buildService(NetGateVpnService::class.java).create().get()
         val enabledField = NetGateVpnService::class.java.getDeclaredField("latestIsAdBlockerEnabled")
         enabledField.isAccessible = true
         enabledField.setBoolean(service, true)
 
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
         val rule = AdCustomRuleValidator.validate("BLOCK", "blocked.example.test", null, "BALANCED").getOrThrow()
-        AdBlockFilterEngine.buildMatcherSnapshot(
-            context = context,
-            enabledLists = emptyList(),
-            customRules = listOf(rule),
-            activeProfileId = "BALANCED",
-            domainBudget = 10_000
-        )
-        TlsSniInspector.clearFlowStates()
-
-        val method = if (methodName == "drainPackets") {
-            NetGateVpnService::class.java.getDeclaredMethod(methodName, ParcelFileDescriptor::class.java, List::class.java)
-        } else {
-            NetGateVpnService::class.java.getDeclaredMethod(methodName, ParcelFileDescriptor::class.java)
-        }
-        method.isAccessible = true
-
-        AdBlockDiagnosticsHub.clear()
-        val throttleField = NetGateVpnService::class.java.getDeclaredField("packetLogThrottleMap")
-        throttleField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val throttleMap = throttleField.get(service) as MutableMap<String, Long>
-
-        var totalResets = 0
-        packets.forEach { pkt ->
-            // Clear throttling so record suppression is tested by flow state, not by the throttle window.
-            synchronized(throttleMap) { throttleMap.clear() }
-            val tempFile = java.io.File.createTempFile("vpn-sni", ".bin")
-            tempFile.writeBytes(pkt)
-            val pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_WRITE)
-            val thread = Thread {
-                runCatching {
-                    if (methodName == "drainPackets") method.invoke(service, pfd, emptyList<String>()) else method.invoke(service, pfd)
-                }
+        // Another component can hold the matcher build lock (for example a warm-up build from an
+        // earlier test). buildMatcherSnapshot() then returns the previous snapshot without our
+        // custom rule; both packets would fall through to the generic DoH reset path. Install the
+        // snapshot first, then hold the build lock while the packets run so no concurrent build
+        // can replace it with a ruleset that does not block the test host.
+        var lockHeld = false
+        while (!lockHeld) {
+            AdBlockFilterEngine.buildMatcherSnapshot(
+                context = context,
+                enabledLists = emptyList(),
+                customRules = listOf(rule),
+                activeProfileId = "BALANCED",
+                domainBudget = 10_000
+            )
+            AdBlockFilterEngine.buildLock.lock()
+            val active = AdBlockFilterEngine.currentMatcherSnapshot()
+            if (active?.matchBlockedRule("blocked.example.test")?.isBlocked == true) {
+                lockHeld = true
+            } else {
+                AdBlockFilterEngine.buildLock.unlock()
             }
-            thread.start()
-            thread.join(30000)
-            runCatching { pfd.close() }
-            val outBytes = tempFile.readBytes()
-            totalResets += countResets(outBytes)
-            tempFile.delete()
         }
+        try {
+            TlsSniInspector.clearFlowStates()
 
-        val appFirewallRecords = AdBlockDiagnosticsHub.snapshot().count {
-            it.filterListName == "App Firewall" &&
-                (it.domain == "blocked.example.test" || it.domain == "93.184.216.34")
+            val method = if (methodName == "drainPackets") {
+                NetGateVpnService::class.java.getDeclaredMethod(methodName, ParcelFileDescriptor::class.java, List::class.java)
+            } else {
+                NetGateVpnService::class.java.getDeclaredMethod(methodName, ParcelFileDescriptor::class.java)
+            }
+            method.isAccessible = true
+
+            AdBlockDiagnosticsHub.clear()
+            val throttleField = NetGateVpnService::class.java.getDeclaredField("packetLogThrottleMap")
+            throttleField.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            val throttleMap = throttleField.get(service) as MutableMap<String, Long>
+
+            var totalResets = 0
+            packets.forEach { pkt ->
+                // Clear throttling so record suppression is tested by flow state, not by the throttle window.
+                synchronized(throttleMap) { throttleMap.clear() }
+                val tempFile = java.io.File.createTempFile("vpn-sni", ".bin")
+                tempFile.writeBytes(pkt)
+                val pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_WRITE)
+                val thread = Thread {
+                    runCatching {
+                        if (methodName == "drainPackets") method.invoke(service, pfd, emptyList<String>()) else method.invoke(service, pfd)
+                    }
+                }
+                thread.start()
+                thread.join(30000)
+                runCatching { pfd.close() }
+                val outBytes = tempFile.readBytes()
+                totalResets += countResets(outBytes)
+                tempFile.delete()
+            }
+
+            val appFirewallRecords = AdBlockDiagnosticsHub.snapshot().count {
+                it.filterListName == "App Firewall" &&
+                    (it.domain == "blocked.example.test" || it.domain == "93.184.216.34")
+            }
+            return PathResult(totalResets, appFirewallRecords)
+        } finally {
+            AdBlockFilterEngine.buildLock.unlock()
         }
-        return PathResult(totalResets, appFirewallRecords)
     }
 
     private fun packet(srcPort: Int): ByteArray {

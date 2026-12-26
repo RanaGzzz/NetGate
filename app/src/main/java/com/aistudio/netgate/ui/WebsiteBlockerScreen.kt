@@ -253,7 +253,8 @@ fun WebsiteBlockerContent(
                                     }
                                     item(key = "family_protection_summary_card") {
                                         FamilyProtectionSummaryCard(
-                                            familyState = familyProtectionState
+                                            familyState = familyProtectionState,
+                                            modifier = Modifier.testTag("family_protection_summary_card")
                                         )
                                     }
                                     item(key = "ad_upstream_passthrough_card") {
@@ -347,7 +348,8 @@ fun WebsiteBlockerContent(
                                     }
                                     item(key = "family_protection_summary_card") {
                                         FamilyProtectionSummaryCard(
-                                            familyState = familyProtectionState
+                                            familyState = familyProtectionState,
+                                            modifier = Modifier.testTag("family_protection_summary_card")
                                         )
                                     }
                                     item(key = "ad_upstream_passthrough_card") {

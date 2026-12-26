@@ -66,9 +66,9 @@ class AdBlockUpgradeTest {
     }
 
     @Test
-    fun `requirement 1 - exactly 21 free filter subscriptions defined with required ids`() {
+    fun `requirement 1 - exactly 22 free filter subscriptions defined with required ids`() {
         val lists = AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS
-        assertEquals(21, lists.size)
+        assertEquals(22, lists.size)
 
         val expectedIds = listOf(
             "oisd_big",
@@ -91,7 +91,8 @@ class AdBlockUpgradeTest {
             "xiaomi_telemetry",
             "huawei_telemetry",
             "firebog_advertising",
-            "firebog_tracking"
+            "firebog_tracking",
+            "netapi_adult_strict"
         )
 
         val actualIds = lists.map { it.id }
@@ -102,13 +103,19 @@ class AdBlockUpgradeTest {
             assertTrue("Title for ${item.id} must not be blank", item.title.isNotBlank())
             assertTrue("Category for ${item.id} must not be blank", item.category.isNotBlank())
         }
+
+        val adultList = lists.first { it.id == "netapi_adult_strict" }
+        assertEquals("NetAPI Adult Strict", adultList.title)
+        assertEquals("Adult", adultList.category)
+        assertFalse("Adult list must be disabled by default", adultList.isEnabled)
+        assertTrue("Adult list must keep CC BY 4.0 attribution", adultList.description.contains("CC BY 4.0"))
     }
 
     @Test
     fun `requirement 2 - balanced and fast mode defaults enable the 8 required filters`() = runTest {
         repository.ensureDefaultAdFilterListsSeeded()
         val seeded = repository.adFilterListsFlow.first().associateBy { it.id }
-        assertEquals(21, seeded.size)
+        assertEquals(22, seeded.size)
 
         val requiredBalancedDefaults = listOf(
             "oisd_big",
@@ -138,7 +145,8 @@ class AdBlockUpgradeTest {
             "xiaomi_telemetry",
             "huawei_telemetry",
             "firebog_advertising",
-            "firebog_tracking"
+            "firebog_tracking",
+            "netapi_adult_strict"
         )
         for (id in nonDefaultLists) {
             assertFalse("Expected $id to be disabled by default", seeded[id]?.isEnabled == true)
@@ -404,7 +412,8 @@ class AdBlockUpgradeTest {
         repository.applySmartProtectionProfile(SmartProtectionProfile.MAXIMUM_PROTECTION)
         assertEquals(SmartProtectionProfile.MAXIMUM_PROTECTION, preferences.preferencesFlow.first().smartProtectionProfile)
         val maxIds = AdBlockFilterEngine.enabledListIdsForProfile(SmartProtectionProfile.MAXIMUM_PROTECTION, allIds)
-        assertEquals(21, maxIds.size)
+        assertEquals(22, maxIds.size)
+        assertTrue(maxIds.contains("netapi_adult_strict"))
 
         repository.applySmartProtectionProfile(SmartProtectionProfile.PRIVACY_FOCUSED)
         val privacyIds = AdBlockFilterEngine.enabledListIdsForProfile(SmartProtectionProfile.PRIVACY_FOCUSED, allIds)

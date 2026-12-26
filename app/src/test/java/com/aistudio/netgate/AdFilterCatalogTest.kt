@@ -56,7 +56,7 @@ class AdFilterCatalogTest {
     @Test
     fun catalogHasUniqueStableIdsAndMetadata() {
         val lists = AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS
-        assertEquals(21, lists.size)
+        assertEquals(22, lists.size)
         assertEquals(lists.size, lists.map { it.id }.distinct().size)
         for (list in lists) {
             assertTrue(list.id.isNotBlank())
@@ -65,6 +65,11 @@ class AdFilterCatalogTest {
             assertTrue(list.category.isNotBlank())
             assertTrue(list.sourceUrl.startsWith("https://"))
         }
+        val adultList = lists.first { it.id == "netapi_adult_strict" }
+        assertEquals("NetAPI Adult Strict", adultList.title)
+        assertEquals("Adult", adultList.category)
+        assertFalse(adultList.isEnabled)
+        assertTrue(adultList.description.contains("CC BY 4.0"))
     }
 
     @Test
@@ -77,6 +82,7 @@ class AdFilterCatalogTest {
         assertEquals(8, balanced.size)
         assertTrue(balanced.contains("oisd_big"))
         assertTrue(balanced.contains("adguard_dns"))
+        assertFalse("Adult list is opt-in for Family Protection only", balanced.contains("netapi_adult_strict"))
     }
 
     @Test
@@ -92,8 +98,9 @@ class AdFilterCatalogTest {
         repository.ensureDefaultAdFilterListsSeeded()
         repository.applySmartProtectionProfile(SmartProtectionProfile.MAXIMUM_PROTECTION)
         val lists = repository.adFilterListsFlow.first().associateBy { it.id }
-        assertEquals(21, lists.size)
+        assertEquals(22, lists.size)
         assertTrue(lists.values.all { it.isEnabled })
+        assertTrue(lists["netapi_adult_strict"]!!.isEnabled)
         assertEquals(SmartProtectionProfile.MAXIMUM_PROTECTION, preferences.preferencesFlow.first().smartProtectionProfile)
     }
 
