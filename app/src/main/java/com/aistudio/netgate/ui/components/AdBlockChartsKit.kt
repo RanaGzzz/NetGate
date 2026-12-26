@@ -397,7 +397,7 @@ fun DualSplineAreaChart(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(chartHeight)
