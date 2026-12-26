@@ -427,6 +427,7 @@ object AdBlockFilterEngine {
     private const val MAX_TRACKED_LISTS = 120
     private const val MIN_DOMAIN_BUDGET = 120_000
     private const val LATENCY_PUBLISH_INTERVAL_MS = 2_000L
+    private const val MAX_FILTER_DOWNLOAD_BYTES = 50L * 1024L * 1024L
 
     @Volatile
     private var lastLatencyPublishAtMs = 0L
@@ -1420,53 +1421,158 @@ object AdBlockFilterEngine {
         throw java.io.IOException("Could not replace cache file: ${cacheFile.name}")
     }
 
-    fun downloadAndCacheFilterList(context: Context, list: AdFilterListEntity): Result<Int> {
-        var connection: HttpsURLConnection? = null
-        return try {
-            val url = URL(list.sourceUrl)
-            connection = (url.openConnection() as HttpsURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 12_000
-                readTimeout = 20_000
-                useCaches = false
-                setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
-                setRequestProperty("Accept", "text/plain,*/*")
-            }
-
-            val statusCode = connection.responseCode
-            if (statusCode !in 200..299) {
-                return Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
-            }
-
-            cleanupOrphanedCacheTempFiles(context)
-            val blocked = LinkedHashSet<String>(8192)
-            val exceptions = LinkedHashSet<String>(512)
-
-            BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8), 16_384).use { reader ->
-                var line: String? = reader.readLine()
-                while (line != null) {
-                    for (parsed in parseFilterRules(line)) {
-                        if (parsed.isException) {
-                            exceptions.add(parsed.domain)
-                        } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
-                            blocked.add(parsed.domain)
-                        }
+    suspend fun downloadAndCacheFilterList(
+        context: Context,
+        list: AdFilterListEntity,
+        maxDownloadBytes: Long = MAX_FILTER_DOWNLOAD_BYTES
+    ): Result<Int> {
+        val limit = maxDownloadBytes.coerceAtLeast(1L)
+        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job] ?: throw IllegalStateException("No coroutine job")
+        return kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+            var connection: java.net.HttpURLConnection? = null
+            val cancellationWatcher = Thread {
+                try {
+                    while (job.isActive) {
+                        Thread.sleep(25L)
                     }
-                    line = reader.readLine()
+                } catch (ignored: InterruptedException) {
+                    // Ignore.
+                }
+                runCatching { connection?.inputStream?.close() }
+                runCatching { connection?.disconnect() }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            try {
+                val url = URL(list.sourceUrl)
+                connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12_000
+                    readTimeout = 20_000
+                    useCaches = false
+                    setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
+                    setRequestProperty("Accept", "text/plain,*/*")
+                }
+
+                val statusCode = connection.responseCode
+                if (statusCode !in 200..299) {
+                    return@runInterruptible Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
+                }
+
+                val contentType = connection.contentType
+                if (!isAcceptableFilterContentType(contentType)) {
+                    return@runInterruptible Result.failure(
+                        IllegalStateException("${list.title}: unsupported content type ${contentType ?: "<none>"}")
+                    )
+                }
+
+                val declaredLength = connection.contentLengthLong
+                if (declaredLength in 1..Long.MAX_VALUE && declaredLength > limit) {
+                    return@runInterruptible Result.failure(
+                        IllegalStateException("${list.title}: response too large (${declaredLength} bytes)")
+                    )
+                }
+
+                cleanupOrphanedCacheTempFiles(context)
+                val blocked = LinkedHashSet<String>(8192)
+                val exceptions = LinkedHashSet<String>(512)
+
+                val countingInput = CountingInputStream(connection.inputStream, limit)
+                BufferedReader(InputStreamReader(countingInput, Charsets.UTF_8), 16_384).use { reader ->
+                    var line: String? = reader.readLine()
+                    while (line != null) {
+                        for (parsed in parseFilterRules(line)) {
+                            if (parsed.isException) {
+                                exceptions.add(parsed.domain)
+                            } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
+                                blocked.add(parsed.domain)
+                            }
+                        }
+                        line = reader.readLine()
+                    }
+                }
+
+                if (countingInput.bytesRead == 0L) {
+                    return@runInterruptible Result.failure(
+                        IllegalStateException("${list.title}: empty response")
+                    )
+                }
+                if (declaredLength >= 0 && countingInput.bytesRead != declaredLength) {
+                    return@runInterruptible Result.failure(
+                        IllegalStateException("${list.title}: incomplete response")
+                    )
+                }
+
+                if (blocked.isEmpty()) {
+                    return@runInterruptible Result.failure(
+                        IllegalStateException("${list.title}: empty or invalid filter content")
+                    )
+                }
+
+                writeCompressedCache(context, list.id, blocked, exceptions)
+                // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
+                Result.success(blocked.size)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                runCatching { cancellationWatcher.interrupt() }
+                runCatching { cancellationWatcher.join(100L) }
+                runCatching { connection?.disconnect() }
+            }
+        }
+    }
+
+    private fun isAcceptableFilterContentType(contentType: String?): Boolean {
+        if (contentType.isNullOrBlank()) return true
+        val mime = contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+        if (mime.isEmpty()) return true
+        if (mime.startsWith("text/")) return true
+        return mime in setOf(
+            "application/octet-stream",
+            "application/x-gzip",
+            "application/gzip",
+            "application/x-www-form-urlencoded"
+        )
+    }
+
+    private class CountingInputStream(
+        private val delegate: java.io.InputStream,
+        private val maxBytes: Long
+    ) : java.io.InputStream() {
+        var bytesRead: Long = 0L
+            private set
+
+        override fun read(): Int {
+            if (bytesRead >= maxBytes) {
+                throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
+            }
+            val value = delegate.read()
+            if (value >= 0) {
+                bytesRead++
+                if (bytesRead > maxBytes) {
+                    throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
                 }
             }
+            return value
+        }
 
-            if (blocked.isEmpty()) {
-                return Result.failure(IllegalStateException("${list.title}: empty or invalid filter content"))
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (bytesRead >= maxBytes) {
+                throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
             }
-
-            writeCompressedCache(context, list.id, blocked, exceptions)
-            // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
-            Result.success(blocked.size)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            runCatching { connection?.disconnect() }
+            val remaining = (maxBytes - bytesRead).toInt().coerceAtLeast(1)
+            val read = delegate.read(b, off, minOf(len, remaining))
+            if (read > 0) {
+                bytesRead += read
+                if (bytesRead > maxBytes) {
+                    throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
+                }
+            }
+            return read
         }
     }
 
