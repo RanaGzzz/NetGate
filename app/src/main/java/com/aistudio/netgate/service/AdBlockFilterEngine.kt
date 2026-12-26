@@ -1265,6 +1265,13 @@ object AdBlockFilterEngine {
     /** Absolute paths of temp files that an in-progress cache write currently owns. */
     internal val activeCacheTempFiles: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Serializes cache writes for the same list id. */
+    private val cacheWriteLocks: MutableMap<String, java.util.concurrent.locks.ReentrantLock> =
+        java.util.concurrent.ConcurrentHashMap()
+
+    private fun cacheWriteLockFor(listId: String): java.util.concurrent.locks.ReentrantLock =
+        cacheWriteLocks.getOrPut(listId) { java.util.concurrent.locks.ReentrantLock() }
+
     fun cleanupOrphanedCacheTempFiles(context: Context) {
         val dir = adCacheDir(context)
         dir.listFiles()?.forEach { file ->
@@ -1362,91 +1369,101 @@ object AdBlockFilterEngine {
         exceptionDomains: Collection<String> = emptyList(),
         shouldAbort: () -> Boolean = { false }
     ): File {
-        cleanupOrphanedCacheTempFiles(context)
-        val cacheFile = getCacheFile(context, listId)
-        val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
-        val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
-        val backup = File(cacheFile.parentFile, "${cacheFile.name}.bak")
-        val tracked = listOf(tempFile.absolutePath, hashTemp.absolutePath, backup.absolutePath)
-        activeCacheTempFiles.addAll(tracked)
+        val writeLock = cacheWriteLockFor(listId)
+        writeLock.lock()
         try {
-            if (shouldAbort()) {
-                throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
-            }
-            GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
-                for (ex in exceptionDomains) {
-                    writer.write("@@")
-                    writer.write(ex)
-                    writer.newLine()
-                }
-                for (domain in blockedDomains) {
-                    writer.write(domain)
-                    writer.newLine()
-                }
-            }
-            if (!validateCacheFile(tempFile)) {
-                runCatching { tempFile.delete() }
-                throw java.io.IOException("Invalid filter cache content: $listId")
-            }
-            // Commit boundary: abort only before this check. After it, replacement completes.
-            if (shouldAbort()) {
-                runCatching { tempFile.delete() }
-                throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
-            }
-            runCatching { getCacheHashFile(context, listId).delete() }
-            replaceCacheFile(tempFile, cacheFile)
+            cleanupOrphanedCacheTempFiles(context)
+            val cacheFile = getCacheFile(context, listId)
+            val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
+            val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
+            val backup = File(cacheFile.parentFile, "${cacheFile.name}.bak")
+            val tracked = listOf(tempFile.absolutePath, hashTemp.absolutePath, backup.absolutePath)
+            activeCacheTempFiles.addAll(tracked)
             try {
-                hashTemp.writeText(sha256File(cacheFile))
-                if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
+                if (shouldAbort()) {
+                    throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
+                }
+                GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
+                    for (ex in exceptionDomains) {
+                        writer.write("@@")
+                        writer.write(ex)
+                        writer.newLine()
+                    }
+                    for (domain in blockedDomains) {
+                        writer.write(domain)
+                        writer.newLine()
+                    }
+                }
+                if (!validateCacheFile(tempFile)) {
+                    runCatching { tempFile.delete() }
+                    throw java.io.IOException("Invalid filter cache content: $listId")
+                }
+                // Commit boundary: abort only before this check. After it, replacement completes.
+                if (shouldAbort()) {
+                    runCatching { tempFile.delete() }
+                    throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
+                }
+                runCatching { getCacheHashFile(context, listId).delete() }
+                replaceCacheFile(tempFile, cacheFile)
+                try {
+                    hashTemp.writeText(sha256File(cacheFile))
+                    if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
+                        runCatching { hashTemp.delete() }
+                    }
+                } catch (e: Exception) {
                     runCatching { hashTemp.delete() }
                 }
-            } catch (e: Exception) {
-                runCatching { hashTemp.delete() }
+            } catch (failure: Throwable) {
+                // Never leave a half-written temp file behind, and keep any previous cache file.
+                runCatching { tempFile.delete() }
+                throw failure
+            } finally {
+                activeCacheTempFiles.removeAll(tracked.toSet())
             }
-        } catch (failure: Throwable) {
-            // Never leave a half-written temp file behind, and keep any previous cache file.
-            runCatching { tempFile.delete() }
-            throw failure
+            val legacy = getLegacyCacheFile(context, listId)
+            if (legacy.exists()) {
+                runCatching { legacy.delete() }
+            }
+            return cacheFile
         } finally {
-            activeCacheTempFiles.removeAll(tracked.toSet())
+            writeLock.unlock()
         }
-        val legacy = getLegacyCacheFile(context, listId)
-        if (legacy.exists()) {
-            runCatching { legacy.delete() }
-        }
-        return cacheFile
     }
 
     /**
      * Owns the active connection for one download so cancellation can close it from another
      * thread without racing the download thread's assignment.
      */
-    private class DownloadConnectionCloser {
+    internal class DownloadConnectionCloser {
         private val lock = Any()
         private var connection: java.net.HttpURLConnection? = null
         private var stream: InputStream? = null
         private var closed = false
 
         /** Returns false when cancellation already happened. */
-        fun attach(conn: java.net.HttpURLConnection): Boolean = synchronized(lock) {
-            if (closed) {
-                runCatching { conn.disconnect() }
-                false
-            } else {
-                connection = conn
-                true
+        fun attach(conn: java.net.HttpURLConnection): Boolean {
+            val alreadyClosed: Boolean
+            synchronized(lock) {
+                alreadyClosed = closed
+                if (!alreadyClosed) connection = conn
             }
+            if (alreadyClosed) {
+                runCatching { conn.disconnect() }
+            }
+            return !alreadyClosed
         }
 
         /** Returns false when cancellation already happened. */
-        fun attachStream(input: InputStream): Boolean = synchronized(lock) {
-            if (closed) {
-                runCatching { input.close() }
-                false
-            } else {
-                stream = input
-                true
+        fun attachStream(input: InputStream): Boolean {
+            val alreadyClosed: Boolean
+            synchronized(lock) {
+                alreadyClosed = closed
+                if (!alreadyClosed) stream = input
             }
+            if (alreadyClosed) {
+                runCatching { input.close() }
+            }
+            return !alreadyClosed
         }
 
         fun close() {

@@ -574,4 +574,57 @@ class AdFilterDownloadLifecycleTest {
             orphanTemp.delete()
         }
     }
+
+    @Test
+    fun blockingCloseDoesNotHoldOwnershipLock() {
+        val closer = AdBlockFilterEngine.DownloadConnectionCloser()
+        val blockingStream = object : java.io.InputStream() {
+            val closeStarted = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            override fun read(): Int = -1
+            override fun close() {
+                closeStarted.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue(closer.attachStream(blockingStream))
+
+        val closeThread = Thread { closer.close() }
+        closeThread.start()
+        assertTrue(blockingStream.closeStarted.await(5, TimeUnit.SECONDS))
+
+        val startNanos = System.nanoTime()
+        val attached = closer.attachStream(java.io.ByteArrayInputStream(ByteArray(0)))
+        val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
+        assertFalse(attached)
+        assertTrue(elapsedMs < 250L)
+
+        blockingStream.release.countDown()
+        closeThread.join(5000)
+    }
+
+    @Test
+    fun concurrentWritesForSameListRemainValid() {
+        val id = id("same_list_concurrent")
+        AdBlockFilterEngine.writeCompressedCache(context, id, listOf("old.example.com"))
+
+        val results = runBlocking {
+            listOf(
+                async(Dispatchers.Default) {
+                    AdBlockFilterEngine.writeCompressedCache(context, id, listOf("a.example.com"))
+                },
+                async(Dispatchers.Default) {
+                    AdBlockFilterEngine.writeCompressedCache(context, id, listOf("b.example.com", "c.example.com"))
+                }
+            ).awaitAll()
+        }
+
+        assertTrue(results.all { it.exists() })
+        assertTrue(AdBlockFilterEngine.validateCachedList(context, id))
+        val hash = AdBlockFilterEngine.getCacheHashFile(context, id).readText()
+        assertEquals(
+            AdBlockFilterEngine.sha256File(AdBlockFilterEngine.getCacheFile(context, id)),
+            hash
+        )
+    }
 }
