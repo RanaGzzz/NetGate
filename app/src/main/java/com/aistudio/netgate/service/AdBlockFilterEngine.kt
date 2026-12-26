@@ -1138,25 +1138,54 @@ object AdBlockFilterEngine {
         "0.0.0.0"
     )
 
+    data class AdFilterParseMetrics(
+        val acceptedRuleCount: Int = 0,
+        val duplicateRuleCount: Int = 0,
+        val unsupportedRuleCount: Int = 0,
+        val malformedRuleCount: Int = 0,
+        val uniqueDomainCount: Int = 0
+    )
+
+    data class AdFilterParseResult(
+        val rules: List<ParsedFilterRule>,
+        val metrics: AdFilterParseMetrics
+    )
+
+    data class AdFilterLineParseResult(
+        val rules: List<ParsedFilterRule>,
+        val acceptedCount: Int = 0,
+        val unsupportedCount: Int = 0,
+        val malformedCount: Int = 0
+    )
+
     fun parseFilterLine(rawLine: String): ParsedFilterRule? = parseFilterRules(rawLine).firstOrNull()
 
     /**
      * Parses a filter line into every valid rule it contains. Hosts-file lines can list more
      * than one hostname after the IP address, and each valid hostname becomes its own rule.
      */
-    fun parseFilterRules(rawLine: String): List<ParsedFilterRule> {
+    fun parseFilterRules(rawLine: String): List<ParsedFilterRule> =
+        parseFilterRulesDetailed(rawLine).rules
+
+    /**
+     * Parses one filter line and reports accepted, unsupported and malformed counts. Cosmetic
+     * rules are counted as unsupported so they stay distinct from malformed input.
+     */
+    fun parseFilterRulesDetailed(rawLine: String): AdFilterLineParseResult {
         var line = rawLine.trim()
-        if (line.isEmpty()) return emptyList()
-        if (line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) return emptyList()
-        // Skip Adblock cosmetic/HTML rules
-        if ("##" in line || "#@#" in line || "#?#" in line || "$$" in line) return emptyList()
+        if (line.isEmpty()) return AdFilterLineParseResult(emptyList())
+        if (line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) return AdFilterLineParseResult(emptyList())
+        // Cosmetic/HTML rules are unsupported syntax, not malformed input.
+        if ("##" in line || "#@#" in line || "#?#" in line || "$$" in line) {
+            return AdFilterLineParseResult(emptyList(), unsupportedCount = 1)
+        }
 
         // Strip inline comments
         val hashCommentIdx = line.indexOf(" #")
         if (hashCommentIdx >= 0) {
             line = line.substring(0, hashCommentIdx).trim()
         }
-        if (line.isEmpty()) return emptyList()
+        if (line.isEmpty()) return AdFilterLineParseResult(emptyList())
 
         var isException = false
         if (line.startsWith("@@")) {
@@ -1170,8 +1199,10 @@ object AdBlockFilterEngine {
             val caretIdx = line.indexOf('^')
             if (caretIdx >= 0) {
                 val modifier = line.substring(caretIdx + 1)
-                // Skip path-specific rules like ||example.com/ads.js except pure host rules
-                if (modifier.isNotEmpty() && !modifier.startsWith("$")) return emptyList()
+                // Path-specific rules are unsupported syntax.
+                if (modifier.isNotEmpty() && !modifier.startsWith("$")) {
+                    return AdFilterLineParseResult(emptyList(), unsupportedCount = 1)
+                }
                 line = line.substring(0, caretIdx)
             } else {
                 val dollarIdx = line.indexOf('$')
@@ -1179,22 +1210,33 @@ object AdBlockFilterEngine {
                     line = line.substring(0, dollarIdx)
                 }
             }
-            if ('/' in line || '*' in line) return emptyList()
-            val domain = validateNormalizedDomain(line) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            if ('/' in line || '*' in line) {
+                return AdFilterLineParseResult(emptyList(), unsupportedCount = 1)
+            }
+            val domain = validateNormalizedDomain(line)
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
 
         // Wildcard domains format (e.g. OISD domainswild "*.doubleclick.net")
         if (line.startsWith("*.")) {
-            val domain = validateNormalizedDomain(line.removePrefix("*.")) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            val domain = validateNormalizedDomain(line.removePrefix("*."))
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
 
         // Full URL feeds (e.g. OpenPhish feed lines "https://bad.site/login")
         if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) {
             val host = runCatching { URL(line).host }.getOrNull().orEmpty()
-            val domain = validateNormalizedDomain(host) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            val domain = validateNormalizedDomain(host)
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
 
         // Standard hosts file format: "0.0.0.0 example.com" or "127.0.0.1 example.com"
@@ -1208,17 +1250,59 @@ object AdBlockFilterEngine {
                 )
         ) {
             val rules = ArrayList<ParsedFilterRule>(parts.size - 1)
+            var accepted = 0
+            var malformed = 0
             for (index in 1 until parts.size) {
-                val domain = validateNormalizedDomain(parts[index].removePrefix("*.")) ?: continue
+                val domain = validateNormalizedDomain(parts[index].removePrefix("*."))
+                if (domain == null) {
+                    malformed++
+                    continue
+                }
                 rules.add(ParsedFilterRule(domain = domain, isException = isException))
+                accepted++
             }
-            return rules
+            return AdFilterLineParseResult(rules, acceptedCount = accepted, malformedCount = malformed)
         }
         if (parts.size == 1) {
-            val domain = validateNormalizedDomain(parts[0].removePrefix("*.")) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            val domain = validateNormalizedDomain(parts[0].removePrefix("*."))
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
-        return emptyList()
+        return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+    }
+
+    /** Parses multiple filter lines and aggregates parser metrics, including duplicates. */
+    fun parseFilterList(lines: Iterable<String>): AdFilterParseResult {
+        var accepted = 0
+        var unsupported = 0
+        var malformed = 0
+        val seenDomains = LinkedHashSet<String>()
+        var duplicates = 0
+        val rules = ArrayList<ParsedFilterRule>()
+        for (rawLine in lines) {
+            val lineResult = parseFilterRulesDetailed(rawLine)
+            accepted += lineResult.acceptedCount
+            unsupported += lineResult.unsupportedCount
+            malformed += lineResult.malformedCount
+            for (rule in lineResult.rules) {
+                if (!seenDomains.add(rule.domain)) {
+                    duplicates++
+                }
+                rules.add(rule)
+            }
+        }
+        return AdFilterParseResult(
+            rules = rules,
+            metrics = AdFilterParseMetrics(
+                acceptedRuleCount = accepted,
+                duplicateRuleCount = duplicates,
+                unsupportedRuleCount = unsupported,
+                malformedRuleCount = malformed,
+                uniqueDomainCount = seenDomains.size
+            )
+        )
     }
 
     private fun validateNormalizedDomain(raw: String): String? {
