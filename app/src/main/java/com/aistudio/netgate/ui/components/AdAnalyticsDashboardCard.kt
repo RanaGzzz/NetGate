@@ -185,16 +185,24 @@ fun AdAnalyticsDashboardCard(
         var selectedRange by rememberSaveable { mutableStateOf(UsageTimeRange.LAST_24H) }
         var selectedBucket by rememberSaveable { mutableStateOf<Int?>(null) }
         var selectedSliceId by rememberSaveable { mutableStateOf<String?>(null) }
+        val bucketNowMs = remember(
+            selectedRange,
+            analytics.requestTimestamps.size,
+            analytics.blockedTimestamps.size
+        ) {
+            System.currentTimeMillis()
+        }
         val buckets = remember(
             analytics.requestTimestamps,
             analytics.blockedTimestamps,
-            selectedRange
+            selectedRange,
+            bucketNowMs
         ) {
             bucketAnalyticsTimestamps(
                 requestTimestamps = analytics.requestTimestamps,
                 blockedTimestamps = analytics.blockedTimestamps,
                 range = selectedRange,
-                nowMs = System.currentTimeMillis()
+                nowMs = bucketNowMs
             )
         }
         val rangeLabel = selectedRange.label
@@ -348,6 +356,13 @@ fun AdAnalyticsDashboardCard(
                         }
                     }
 
+                    Text(
+                        text = "Current session: ${analytics.totalRequests} requests, ${analytics.totalBlockedRequests} matched blocked decisions (${formatBlockRatePercent(blockRatePct)} block rate).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("ad_analytics_compact_summary")
+                    )
+
                     if (onExpandInspector != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -439,6 +454,13 @@ fun AdAnalyticsDashboardCard(
                             AnalyticsHeaderLegendDot(color = accent, label = "Blocked")
                         }
                     }
+
+                    Text(
+                        text = "Current session analytics only; no persistent history is stored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("ad_analytics_session_scope")
+                    )
 
                     if (hasTimeSeries && buckets.availableDays < selectedRange.days) {
                         Text(
