@@ -240,6 +240,36 @@ object HotspotProxyManager {
                     resolveTargetHost = ::resolveTargetHostForHotspot,
                     upstreamProxyProvider = ::provideUpstreamProxy,
                     onRequestLogged = { _, _ -> },
+                    onBlockResponseWritten = { host, decision, writeAccepted ->
+                        val outcome = if (writeAccepted) {
+                            com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_ACCEPTED
+                        } else {
+                            com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_FAILED
+                        }
+                        val blockReason = if (decision.blockReason != com.aistudio.netgate.data.model.AdBlockReason.NONE) {
+                            decision.blockReason
+                        } else if (decision.isAdBlock) {
+                            com.aistudio.netgate.data.model.AdBlockReason.ADS
+                        } else {
+                            com.aistudio.netgate.data.model.AdBlockReason.CUSTOM_RULE
+                        }
+                        com.aistudio.netgate.service.AdBlockDiagnosticsHub.recordEvent(
+                            com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
+                                id = 0L,
+                                timestampMs = System.currentTimeMillis(),
+                                origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.HOTSPOT_PROXY,
+                                domain = host,
+                                decision = com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED,
+                                blockReason = blockReason,
+                                provenance = decision.provenance,
+                                appPackage = decision.appPackage,
+                                appName = decision.appName,
+                                filterListName = decision.filterListName.ifBlank { "Hotspot Proxy" },
+                                latencyMicros = decision.latencyMicros,
+                                enforcementOutcome = outcome
+                            )
+                        )
+                    },
                     onClientTraffic = { clientIp, host, bytesSent, bytesReceived, allowed ->
                         recordClientActivity(clientIp, host, bytesSent, bytesReceived, allowed)
                     }

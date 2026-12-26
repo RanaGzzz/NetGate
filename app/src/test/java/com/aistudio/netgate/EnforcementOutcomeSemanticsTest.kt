@@ -106,4 +106,58 @@ class EnforcementOutcomeSemanticsTest {
             assertEquals(outcome, event.enforcementOutcome)
         }
     }
+
+    @Test
+    fun `hotspot block successful write is represented`() {
+        val event = com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
+            id = 8L,
+            timestampMs = 8L,
+            origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.HOTSPOT_PROXY,
+            domain = "ads.example.test",
+            decision = com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED,
+            enforcementOutcome = com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_ACCEPTED
+        )
+        org.junit.Assert.assertEquals(com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.HOTSPOT_PROXY, event.origin)
+        org.junit.Assert.assertEquals(com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT, com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier.categoryFor(event))
+    }
+
+    @Test
+    fun `hotspot block failed write is not successful enforcement`() {
+        val event = com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
+            id = 9L,
+            timestampMs = 9L,
+            origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.HOTSPOT_PROXY,
+            domain = "ads.example.test",
+            decision = com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED,
+            enforcementOutcome = com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_FAILED
+        )
+        org.junit.Assert.assertNotEquals(com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT, com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier.categoryFor(event))
+    }
+
+    @Test
+    fun `hotspot non block decisions are not confirmed enforcement`() {
+        listOf(com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.ALLOWED, com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.PASSTHROUGH).forEach { decision ->
+            val event = com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
+                id = 10L,
+                timestampMs = 10L,
+                origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.HOTSPOT_PROXY,
+                domain = "example.test",
+                decision = decision
+            )
+            org.junit.Assert.assertNotEquals(com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT, com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier.categoryFor(event))
+        }
+    }
+
+    @Test
+    fun `hotspot event constructor remains compatible`() {
+        val event = com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
+            id = 11L,
+            timestampMs = 11L,
+            origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.HOTSPOT_PROXY,
+            domain = "example.test",
+            decision = com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED
+        )
+        org.junit.Assert.assertEquals(com.aistudio.netgate.data.model.EnforcementOutcome.DECISION_ONLY, event.enforcementOutcome)
+    }
+
 }

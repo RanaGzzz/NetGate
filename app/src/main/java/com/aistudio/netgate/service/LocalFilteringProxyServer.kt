@@ -70,6 +70,8 @@ class LocalFilteringProxyServer(
     /** Passive DPI write telemetry. Null means this proxy instance does not record. */
     private val dpiTelemetry: DpiTelemetrySink? = null,
     private val onRequestLogged: (host: String, decision: ProxyFilterDecision) -> Unit,
+    /** Optional callback invoked after a blocked HTTP response is written to the client. */
+    private val onBlockResponseWritten: (host: String, decision: ProxyFilterDecision, writeAccepted: Boolean) -> Unit = { _, _, _ -> },
     private val onClientTraffic: (
         clientIp: String,
         host: String,
@@ -237,7 +239,8 @@ class LocalFilteringProxyServer(
                 if (clientIp.isNotEmpty()) {
                     onClientTraffic(clientIp, blockedHost, 0L, 0L, false)
                 }
-                writeForbiddenResponse(clientOut, decision.reason)
+                val clientBlockedWriteAccepted = writeForbiddenResponse(clientOut, decision.reason)
+                onBlockResponseWritten(blockedHost, decision, clientBlockedWriteAccepted)
                 runCatching { client.close() }
                 return
             }
@@ -279,7 +282,8 @@ class LocalFilteringProxyServer(
     ) {
         val (host, targetPort) = parseAuthority(authority, defaultPort = 443)
         if (host.isEmpty()) {
-            writeForbiddenResponse(clientOut, "Invalid target host")
+            val invalidHostWriteAccepted = writeForbiddenResponse(clientOut, "Invalid target host")
+            onBlockResponseWritten(host, ProxyFilterDecision(allow = false, reason = "Invalid target host"), invalidHostWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -293,7 +297,8 @@ class LocalFilteringProxyServer(
             if (clientIp.isNotEmpty()) {
                 onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
             }
-            writeForbiddenResponse(clientOut, initialDecision.reason)
+            val initialWriteAccepted = writeForbiddenResponse(clientOut, initialDecision.reason)
+            onBlockResponseWritten(host, initialDecision, initialWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -317,7 +322,8 @@ class LocalFilteringProxyServer(
                 if (clientIp.isNotEmpty()) {
                     onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
                 }
-                writeForbiddenResponse(clientOut, refusal)
+                val refusalWriteAccepted = writeForbiddenResponse(clientOut, refusal)
+                onBlockResponseWritten(host, blockedDecision, refusalWriteAccepted)
                 runCatching { client.close() }
                 return
             }
@@ -810,7 +816,8 @@ class LocalFilteringProxyServer(
 
         val (host, targetPort) = parseAuthority(authority, defaultPort = 80)
         if (host.isEmpty()) {
-            writeForbiddenResponse(clientOut, "Missing Host header")
+            val missingHostWriteAccepted = writeForbiddenResponse(clientOut, "Missing Host header")
+            onBlockResponseWritten(host, ProxyFilterDecision(allow = false, reason = "Missing Host header"), missingHostWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -834,7 +841,8 @@ class LocalFilteringProxyServer(
             if (clientIp.isNotEmpty()) {
                 onClientTraffic(clientIp, host, cleanedTarget.length.toLong(), 0L, false)
             }
-            writeForbiddenResponse(clientOut, decision.reason)
+            val plainBlockWriteAccepted = writeForbiddenResponse(clientOut, decision.reason)
+            onBlockResponseWritten(host, decision, plainBlockWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -1126,7 +1134,7 @@ class LocalFilteringProxyServer(
         return out.toByteArray()
     }
 
-    private fun writeForbiddenResponse(out: OutputStream, reason: String) {
+    private fun writeForbiddenResponse(out: OutputStream, reason: String): Boolean {
         val body = "Blocked by NetGate HTTPS Filtering Proxy ($reason)"
         // Encoded once: the old code encoded the body a second time just to measure it.
         val bodyBytes = body.toByteArray(Charsets.UTF_8)
@@ -1134,10 +1142,11 @@ class LocalFilteringProxyServer(
             "Content-Type: text/plain; charset=utf-8\r\n" +
             "Content-Length: ${bodyBytes.size}\r\n" +
             "Connection: close\r\n\r\n$body"
-        runCatching {
+        return runCatching {
             out.write(resp.toByteArray(Charsets.UTF_8))
             out.flush()
-        }
+            true
+        }.getOrDefault(false)
     }
 
     companion object {
