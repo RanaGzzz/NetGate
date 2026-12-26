@@ -469,6 +469,8 @@ fun WebsiteBlockerContent(
                                                         Text(
                                                             text = if (state.isSyncingAdLists) {
                                                                 "Refreshing filter lists..."
+                                                            } else if (state.adFilterSyncError != null) {
+                                                                state.adFilterSyncError
                                                             } else if (state.adFilterLists.isEmpty()) {
                                                                 "No filter lists available."
                                                             } else if (!isFirewallActive) {
@@ -477,13 +479,13 @@ fun WebsiteBlockerContent(
                                                                 "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled"
                                                             },
                                                             style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            color = if (state.adFilterSyncError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                         if (state.skippedFilterListCount > 0) {
                                                             Text(
                                                                 text = "${state.skippedFilterListCount} list(s) skipped due to memory limits.",
                                                                 style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.error
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
                                                         }
                                                         OutlinedButton(
@@ -515,10 +517,27 @@ fun WebsiteBlockerContent(
                                                 Text("Manage Filter Lists")
                                             }
                                             Text(
-                                                text = "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled",
+                                                text = if (state.isSyncingAdLists) {
+                                                    "Refreshing filter lists..."
+                                                } else if (state.adFilterSyncError != null) {
+                                                    state.adFilterSyncError
+                                                } else if (state.adFilterLists.isEmpty()) {
+                                                    "No filter lists available."
+                                                } else if (!isFirewallActive) {
+                                                    "Configured only. Firewall is inactive."
+                                                } else {
+                                                    "${state.adFilterLists.count { it.isEnabled }} of ${state.adFilterLists.size} enabled"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = if (state.adFilterSyncError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            if (state.skippedFilterListCount > 0) {
+                                                Text(
+                                                    text = "${state.skippedFilterListCount} list(s) skipped due to memory limits.",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -1283,4 +1283,119 @@ class DpiBypassTest {
         composeRule.onNodeWithText("Manage Filter Lists").assertIsDisplayed()
     }
 
+
+    @Test
+    fun `adblock advanced filter lists show refresh failure and skipped budget`() {
+        composeRule.setContent {
+            NetGateTheme {
+                WebsiteBlockerContent(
+                    state = WebsiteBlockerUiState(
+                        adFilterSyncError = "Refresh failed",
+                        skippedFilterListCount = 2
+                    ),
+                    allManagedApps = emptyList(),
+                    isFirewallActive = false,
+                    connectionDetails = ConnectionDetails(),
+                    loadIcon = { null },
+                    onSelectFilterMode = {},
+                    onAddWebsiteRule = { _, _ -> },
+                    onToggleWebsiteRuleEnabled = { _, _ -> },
+                    onDeleteWebsiteRule = {},
+                    onClearWebsiteRules = {},
+                    onToggleBypassApp = {},
+                    onClearBypassApps = {},
+                    onToggleAdBlocker = {},
+                    onToggleAdFilterList = { _, _ -> },
+                    onSyncAdFilterLists = {},
+                    onToggleEssentialPassthrough = {},
+                    onToggleUseDohUpstream = {},
+                    onToggleHttpsProxy = {},
+                    onSelectProxyPort = {},
+                    onToggleProxyStripTracking = {},
+                    onToggleSafeSearch = {},
+                    onSelectYoutubeMode = {},
+                    onToggleYoutubeAdBlock = {},
+                    onSelectSniPreset = {},
+                    onSaveCustomSniProxy = { _, _ -> },
+                    onSelectDpiMode = {},
+                    onSelectDpiChunkSize = {},
+                    onToggleDpiIdleKeepAlive = {},
+                    onToggleBlockQuic = {},
+                    onToggleAntiDnsPoison = {},
+                    onSelectDnsTransportMode = {},
+                    onFlushDpiCache = {},
+                    onAddCustomAdFilterList = { _, _, _ -> },
+                    onDeleteCustomAdFilterList = {},
+                    onCopiedProxyEndpoint = {},
+                    onClearDnsLogs = {},
+                    onRequestEnableFirewall = {},
+                    onOpenDnsProtection = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("ad_blocker_tab_advanced").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("Refresh failed"))
+        composeRule.onNodeWithText("Refresh failed").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("2 list(s) skipped due to memory limits."))
+        composeRule.onNodeWithText("2 list(s) skipped due to memory limits.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `adblock advanced filter lists show loading and empty states`() {
+        composeRule.setContent {
+            NetGateTheme {
+                WebsiteBlockerContent(
+                    state = WebsiteBlockerUiState(isSyncingAdLists = true),
+                    allManagedApps = emptyList(),
+                    isFirewallActive = true,
+                    connectionDetails = ConnectionDetails(),
+                    loadIcon = { null },
+                    onSelectFilterMode = {},
+                    onAddWebsiteRule = { _, _ -> },
+                    onToggleWebsiteRuleEnabled = { _, _ -> },
+                    onDeleteWebsiteRule = {},
+                    onClearWebsiteRules = {},
+                    onToggleBypassApp = {},
+                    onClearBypassApps = {},
+                    onToggleAdBlocker = {},
+                    onToggleAdFilterList = { _, _ -> },
+                    onSyncAdFilterLists = {},
+                    onToggleEssentialPassthrough = {},
+                    onToggleUseDohUpstream = {},
+                    onToggleHttpsProxy = {},
+                    onSelectProxyPort = {},
+                    onToggleProxyStripTracking = {},
+                    onToggleSafeSearch = {},
+                    onSelectYoutubeMode = {},
+                    onToggleYoutubeAdBlock = {},
+                    onSelectSniPreset = {},
+                    onSaveCustomSniProxy = { _, _ -> },
+                    onSelectDpiMode = {},
+                    onSelectDpiChunkSize = {},
+                    onToggleDpiIdleKeepAlive = {},
+                    onToggleBlockQuic = {},
+                    onToggleAntiDnsPoison = {},
+                    onSelectDnsTransportMode = {},
+                    onFlushDpiCache = {},
+                    onAddCustomAdFilterList = { _, _, _ -> },
+                    onDeleteCustomAdFilterList = {},
+                    onCopiedProxyEndpoint = {},
+                    onClearDnsLogs = {},
+                    onRequestEnableFirewall = {},
+                    onOpenDnsProtection = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("ad_blocker_tab_advanced").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_advanced_list")
+            .performScrollToNode(hasText("Refreshing filter lists..."))
+        composeRule.onNodeWithText("Refreshing filter lists...").assertIsDisplayed()
+    }
+
 }

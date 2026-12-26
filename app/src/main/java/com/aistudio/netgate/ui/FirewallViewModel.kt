@@ -235,6 +235,7 @@ data class WebsiteBlockerUiState(
     val adFilterLists: List<AdFilterListItem> = emptyList(),
     val loadedAdDomainsCount: Int = AdBlockFilterEngine.BUILTIN_AD_CORE_DOMAINS.size,
     val isSyncingAdLists: Boolean = false,
+    val adFilterSyncError: String? = null,
     val blockedAdsCount: Long = 0L,
     val lifetimeAdsBlockedCount: Long = 0L,
     val dnsQueryLogs: List<DnsQueryLogEntry> = emptyList(),
@@ -482,6 +483,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val securityAuditReportFlow = MutableStateFlow(DeviceSecurityAuditReport())
     private val wifiDiagnosticsStateFlow = MutableStateFlow(WifiDiagnosticsUiState())
     private val isSyncingAdListsFlow = MutableStateFlow(false)
+    private val adFilterSyncErrorFlow = MutableStateFlow<String?>(null)
 
     private val vpnGuardSubTabFlow = MutableStateFlow(VpnGuardSubTab.PROFILES)
     private val selectedVpnGuardProfilePrefs by lazy {
@@ -1415,6 +1417,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             adFilterLists = adLists,
             loadedAdDomainsCount = loadedDomainsCount,
             isSyncingAdLists = isSyncingAds,
+            adFilterSyncError = adFilterSyncErrorFlow.value,
             blockedAdsCount = base.vpnState.blockedAdsCount,
             lifetimeAdsBlockedCount = base.prefs.lifetimeAdsBlockedCount,
             dnsQueryLogs = base.vpnState.recentDnsLogs,
@@ -2910,11 +2913,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (isSyncingAdListsFlow.value) return
         viewModelScope.launch {
             isSyncingAdListsFlow.value = true
+            adFilterSyncErrorFlow.value = null
             val result = repository.syncEnabledAdFilterLists()
             isSyncingAdListsFlow.value = false
             result.onSuccess { totalDomains ->
+                adFilterSyncErrorFlow.value = null
                 _snackbarMessages.tryEmit("Synced ad filter lists (${formatCompactCount(totalDomains)} domains active)")
             }.onFailure { err ->
+                adFilterSyncErrorFlow.value = err.message ?: "Unable to download ad filter lists"
                 _snackbarMessages.tryEmit(err.message ?: "Unable to download ad filter lists")
             }
         }
