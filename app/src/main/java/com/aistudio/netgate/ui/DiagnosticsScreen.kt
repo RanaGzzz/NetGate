@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -29,15 +30,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aistudio.netgate.diagnostics.DiagnosticCorrelationEngine
 import com.aistudio.netgate.diagnostics.DiagnosticDecisionTimelineBuilder
 import com.aistudio.netgate.diagnostics.DiagnosticExportFileManager
 import com.aistudio.netgate.diagnostics.DiagnosticExportPrivacyProfile
 import com.aistudio.netgate.diagnostics.DiagnosticExportRedactor
 import com.aistudio.netgate.diagnostics.DiagnosticCorrelationKind
+import com.aistudio.netgate.diagnostics.DiagnosticEvidenceAvailability
+import com.aistudio.netgate.diagnostics.DiagnosticEvidenceCompleteness
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource
+import com.aistudio.netgate.diagnostics.DiagnosticDecision
+import com.aistudio.netgate.diagnostics.DiagnosticEnforcementOutcome
 import com.aistudio.netgate.diagnostics.DiagnosticPolicyExplainer
+import com.aistudio.netgate.diagnostics.DiagnosticRecommendation
+import com.aistudio.netgate.diagnostics.DiagnosticRecommendationCategory
+import com.aistudio.netgate.diagnostics.DiagnosticRecommendationId
+import com.aistudio.netgate.diagnostics.DiagnosticRecommendationKind
+import com.aistudio.netgate.diagnostics.DiagnosticRecommendationWithholdingReason
 import com.aistudio.netgate.diagnostics.DiagnosticSourceAdapters
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -46,14 +58,16 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DiagnosticsContent(
     modifier: Modifier = Modifier,
-    onOpenFeature: (DiagnosticEvidenceSource) -> Unit = {}
+    onOpenFeature: (DiagnosticEvidenceSource) -> Unit = {},
+    evidenceViewModel: DiagnosticsEvidenceViewModel = viewModel()
 ) {
     var selected by remember { mutableStateOf<DiagnosticEvidenceSource?>(null) }
     if (selected == null) {
         DiagnosticsOverview(
             modifier = modifier,
             onOpenFeature = onOpenFeature,
-            onSelectSource = { selected = it }
+            onSelectSource = { selected = it },
+            evidenceViewModel = evidenceViewModel
         )
     } else {
         DiagnosticsDetail(
@@ -69,9 +83,10 @@ fun DiagnosticsContent(
 private fun DiagnosticsOverview(
     modifier: Modifier,
     onOpenFeature: (DiagnosticEvidenceSource) -> Unit,
-    onSelectSource: (DiagnosticEvidenceSource) -> Unit
+    onSelectSource: (DiagnosticEvidenceSource) -> Unit,
+    evidenceViewModel: DiagnosticsEvidenceViewModel
 ) {
-    val adapters = remember { DiagnosticSourceAdapters.all() }
+    val evidenceState by evidenceViewModel.state.collectAsState()
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -83,7 +98,7 @@ private fun DiagnosticsOverview(
 
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val allEvents = DiagnosticSourceAdapters.all().flatMap { it.collect() }
+        val allEvents = evidenceState.snapshot?.events ?: emptyList()
         var includeDetailed by remember { mutableStateOf(false) }
         var isExporting by remember { mutableStateOf(false) }
         var exportStatus by remember { mutableStateOf<String?>(null) }
@@ -219,31 +234,516 @@ private fun DiagnosticsOverview(
             )
         }
 
-        adapters.forEach { adapter ->
-            val events = adapter.collect()
-            val status = adapter.status()
+        val sourceSnapshots = evidenceState.snapshot?.sourceSnapshots ?: emptyList()
+        sourceSnapshots.forEach { sourceSnapshot ->
+            val source = sourceSnapshot.source
+            val events = sourceSnapshot.events
+            val status = sourceSnapshot.status
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("diagnostics_source_${adapter.source.name}")
+                    .testTag("diagnostics_source_${source.name}")
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(adapter.source.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = stringResource(sourceLabelResource(source)),
+                        style = MaterialTheme.typography.titleMedium
+                    )
                     Text("Events: ${events.size}")
                     val latest = events.maxByOrNull { it.timestampMs }?.timestampMs
                     Text("Latest: ${latest ?: "none"}")
-                    Text("Configured: ${status.configured ?: "unknown"}")
-                    Text("Active: ${status.active ?: "unknown"}")
-                    Text("Operational: ${status.operational ?: "unknown"}")
-                    Text("Observing: ${status.observing ?: "unknown"}")
-                    Text("Enforcing: ${status.enforcing ?: "unknown"}")
+                    Text("Configured: ${status?.configured ?: "unknown"}")
+                    Text("Active: ${status?.active ?: "unknown"}")
+                    Text("Operational: ${status?.operational ?: "unknown"}")
+                    Text("Observing: ${status?.observing ?: "unknown"}")
+                    Text("Enforcing: ${status?.enforcing ?: "unknown"}")
+                    Text(
+                        text = stringResource(
+                            R.string.diagnostics_evidence_source_availability,
+                            sourceSnapshot.availability.name
+                        )
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.diagnostics_evidence_source_status,
+                            if (sourceSnapshot.collectionSucceeded) stringResource(R.string.diagnostics_evidence_status_success) else stringResource(R.string.diagnostics_evidence_status_failed)
+                        )
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { onSelectSource(adapter.source) }, modifier = Modifier.testTag("diagnostics_details_${adapter.source.name}")) { Text("Details") }
-                        Button(onClick = { onOpenFeature(adapter.source) }, modifier = Modifier.testTag("diagnostics_deeplink_${adapter.source.name}")) {
+                        TextButton(onClick = { onSelectSource(source) }, modifier = Modifier.testTag("diagnostics_details_${source.name}")) { Text("Details") }
+                        Button(onClick = { onOpenFeature(source) }, modifier = Modifier.testTag("diagnostics_deeplink_${source.name}")) {
                             Text("Open feature")
                         }
                     }
                 }
+            }
+        }
+
+        EvidenceIntelligenceSection(
+            state = evidenceState,
+            onRefresh = evidenceViewModel::refresh
+        )
+
+        DiagnosticRecommendationsSection(state = evidenceState)
+    }
+}
+
+@Composable
+internal fun DiagnosticRecommendationsSection(state: DiagnosticsEvidenceUiState) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("diagnostics_recommendations_section")
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.diagnostics_recommendations_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.testTag("diagnostics_recommendations_title")
+            )
+            Text(
+                text = stringResource(R.string.diagnostics_recommendations_read_only),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("diagnostics_recommendations_read_only")
+            )
+
+            if (state.isLoading && !state.hasData) {
+                CircularProgressIndicator(
+                    modifier = Modifier.testTag("diagnostics_recommendations_loading_indicator")
+                )
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendations_loading),
+                    modifier = Modifier.testTag("diagnostics_recommendations_loading")
+                )
+                return@Column
+            }
+
+            if (state.isRefreshing) {
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendations_refreshing),
+                    modifier = Modifier.testTag("diagnostics_recommendations_refreshing")
+                )
+            }
+
+            val report = state.recommendations
+            if (report == null) {
+                if (state.recommendationsUnavailable || state.hasData) {
+                    Text(
+                        text = stringResource(R.string.diagnostics_recommendations_unavailable),
+                        modifier = Modifier.testTag("diagnostics_recommendations_unavailable")
+                    )
+                }
+                return@Column
+            }
+
+            if (state.error != null) {
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendations_refresh_failed),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("diagnostics_recommendations_refresh_failed")
+                )
+            }
+
+            if (report.recommendations.isEmpty()) {
+                val withholdingReason = report.withholdingReason
+                if (withholdingReason != null) {
+                    Text(
+                        text = stringResource(withheldMessageResource(withholdingReason)),
+                        modifier = Modifier.testTag("diagnostics_recommendations_withheld")
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.diagnostics_recommendations_empty),
+                        modifier = Modifier.testTag("diagnostics_recommendations_empty")
+                    )
+                }
+            } else {
+                report.recommendations.forEach { recommendation ->
+                    DiagnosticRecommendationItem(recommendation)
+                }
+            }
+
+            if (report.limitations.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendations_limitations),
+                    modifier = Modifier.testTag("diagnostics_recommendations_limitations_heading")
+                )
+                report.limitations.forEach { limitation ->
+                    Text(
+                        text = stringResource(reportLimitationResource(limitation)),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("diagnostics_recommendations_report_limitation")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRecommendationItem(recommendation: DiagnosticRecommendation) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("diagnostics_recommendation_${recommendation.id.name}")
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(kindLabelResource(recommendation.kind)),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag(
+                    "diagnostics_recommendation_kind_${recommendation.kind.name}"
+                )
+            )
+            Text(
+                text = stringResource(recommendationTitleResource(recommendation.id)),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.testTag("diagnostics_recommendation_title")
+            )
+            Text(
+                text = stringResource(recommendationExplanationResource(recommendation.id)),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("diagnostics_recommendation_explanation")
+            )
+            Text(
+                text = stringResource(
+                    R.string.diagnostics_recommendation_category,
+                    stringResource(categoryLabelResource(recommendation.category))
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("diagnostics_recommendation_category")
+            )
+            if (recommendation.requiresUserVerification) {
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendation_verification_suggested),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("diagnostics_recommendation_verification")
+                )
+            }
+            if (recommendation.supportingEvidence.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendations_supporting_evidence),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.testTag("diagnostics_recommendation_evidence_heading")
+                )
+                recommendation.supportingEvidence.forEach { evidence ->
+                    val counts = if (evidence.denominatorCount != null) {
+                        stringResource(
+                            R.string.diagnostics_recommendation_evidence_counts,
+                            evidence.observedCount,
+                            evidence.denominatorCount
+                        )
+                    } else {
+                        stringResource(
+                            R.string.diagnostics_recommendation_evidence_count,
+                            evidence.observedCount
+                        )
+                    }
+                    val sourceText = evidence.source?.let { source ->
+                        stringResource(
+                            R.string.diagnostics_recommendation_evidence_source,
+                            stringResource(sourceLabelResource(source))
+                        )
+                    }
+                    Text(
+                        text = listOfNotNull(
+                            stringResource(recommendationEvidenceResource(evidence.description)),
+                            counts,
+                            sourceText
+                        ).joinToString(" "),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("diagnostics_recommendation_evidence_item")
+                    )
+                }
+            }
+            if (recommendation.limitations.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.diagnostics_recommendation_limitations),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.testTag("diagnostics_recommendation_limitations_heading")
+                )
+                recommendation.limitations.forEach { limitation ->
+                    Text(
+                        text = stringResource(recommendationLimitationResource(limitation)),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("diagnostics_recommendation_limitation")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@StringRes
+internal fun kindLabelResource(kind: DiagnosticRecommendationKind): Int = when (kind) {
+    DiagnosticRecommendationKind.CONFIRMED_OBSERVATION ->
+        R.string.diagnostics_recommendation_kind_confirmed_observation
+    DiagnosticRecommendationKind.EVIDENCE_BACKED_INTERPRETATION ->
+        R.string.diagnostics_recommendation_kind_evidence_backed_interpretation
+    DiagnosticRecommendationKind.USER_VERIFICATION_SUGGESTION ->
+        R.string.diagnostics_recommendation_kind_user_verification_suggestion
+    DiagnosticRecommendationKind.INSUFFICIENT_EVIDENCE ->
+        R.string.diagnostics_recommendation_kind_insufficient_evidence
+}
+
+@StringRes
+internal fun categoryLabelResource(category: DiagnosticRecommendationCategory): Int = when (category) {
+    DiagnosticRecommendationCategory.SOURCE_HEALTH ->
+        R.string.diagnostics_recommendation_category_source_health
+    DiagnosticRecommendationCategory.EVIDENCE_QUALITY ->
+        R.string.diagnostics_recommendation_category_evidence_quality
+    DiagnosticRecommendationCategory.ENFORCEMENT_VERIFICATION ->
+        R.string.diagnostics_recommendation_category_enforcement_verification
+    DiagnosticRecommendationCategory.COVERAGE ->
+        R.string.diagnostics_recommendation_category_coverage
+    DiagnosticRecommendationCategory.ATTRIBUTION_QUALITY ->
+        R.string.diagnostics_recommendation_category_attribution_quality
+}
+
+@StringRes
+internal fun recommendationTitleResource(id: DiagnosticRecommendationId): Int = when (id) {
+    DiagnosticRecommendationId.SOURCE_COLLECTION_FAILED ->
+        R.string.diagnostics_recommendation_title_source_collection_failed
+    DiagnosticRecommendationId.INCOMPLETE_STRUCTURED_EVIDENCE ->
+        R.string.diagnostics_recommendation_title_incomplete_structured_evidence
+    DiagnosticRecommendationId.ENFORCEMENT_OUTCOMES_NOT_CONFIRMED ->
+        R.string.diagnostics_recommendation_title_enforcement_outcomes_not_confirmed
+    DiagnosticRecommendationId.INSUFFICIENT_STRUCTURED_EVIDENCE ->
+        R.string.diagnostics_recommendation_title_insufficient_structured_evidence
+    DiagnosticRecommendationId.UNKNOWN_ATTRIBUTION_OR_RULE_INFORMATION ->
+        R.string.diagnostics_recommendation_title_unknown_attribution_or_rule_information
+}
+
+@StringRes
+internal fun recommendationExplanationResource(id: DiagnosticRecommendationId): Int = when (id) {
+    DiagnosticRecommendationId.SOURCE_COLLECTION_FAILED ->
+        R.string.diagnostics_recommendation_explanation_source_collection_failed
+    DiagnosticRecommendationId.INCOMPLETE_STRUCTURED_EVIDENCE ->
+        R.string.diagnostics_recommendation_explanation_incomplete_structured_evidence
+    DiagnosticRecommendationId.ENFORCEMENT_OUTCOMES_NOT_CONFIRMED ->
+        R.string.diagnostics_recommendation_explanation_enforcement_outcomes_not_confirmed
+    DiagnosticRecommendationId.INSUFFICIENT_STRUCTURED_EVIDENCE ->
+        R.string.diagnostics_recommendation_explanation_insufficient_structured_evidence
+    DiagnosticRecommendationId.UNKNOWN_ATTRIBUTION_OR_RULE_INFORMATION ->
+        R.string.diagnostics_recommendation_explanation_unknown_attribution_or_rule_information
+}
+
+@StringRes
+internal fun recommendationEvidenceResource(description: String): Int = when (description) {
+    "Sources with failed or unavailable collection." ->
+        R.string.diagnostics_recommendation_evidence_failed_sources
+    "Source collection was reported as failed or unavailable." ->
+        R.string.diagnostics_recommendation_evidence_source_failed
+    "Structured events with partial completeness." ->
+        R.string.diagnostics_recommendation_evidence_partial
+    "Structured events with unknown completeness." ->
+        R.string.diagnostics_recommendation_evidence_unknown_completeness
+    "Events with a rule matched outcome." ->
+        R.string.diagnostics_recommendation_evidence_rule_matched
+    "Events with a block decision made outcome." ->
+        R.string.diagnostics_recommendation_evidence_block_decision
+    "Events with an enforcement attempt or confirmed enforcement." ->
+        R.string.diagnostics_recommendation_evidence_attempt
+    "Events with confirmed enforcement." ->
+        R.string.diagnostics_recommendation_evidence_confirmed
+    "Events with an unavailable enforcement outcome." ->
+        R.string.diagnostics_recommendation_evidence_unavailable
+    "Events without confirmed enforcement." ->
+        R.string.diagnostics_recommendation_evidence_without_confirmed
+    "Structured sources available." ->
+        R.string.diagnostics_recommendation_evidence_structured_sources
+    "Status-only sources." ->
+        R.string.diagnostics_recommendation_evidence_status_only_sources
+    "Structured events observed." ->
+        R.string.diagnostics_recommendation_evidence_structured_events
+    "Events with unknown app attribution." ->
+        R.string.diagnostics_recommendation_evidence_unknown_attribution
+    "Events without matched-rule information." ->
+        R.string.diagnostics_recommendation_evidence_missing_rule
+    "Events without identified provenance information." ->
+        R.string.diagnostics_recommendation_evidence_missing_provenance
+    else -> R.string.diagnostics_recommendation_evidence_fallback
+}
+
+@StringRes
+internal fun recommendationLimitationResource(limitation: String): Int = when (limitation) {
+    "A collection failure describes this snapshot only and does not prove protection failed." ->
+        R.string.diagnostics_recommendation_limitation_collection_failure
+    "Incomplete fields do not prove that a rule failed or that protection is absent." ->
+        R.string.diagnostics_recommendation_limitation_incomplete_fields
+    "Unconfirmed enforcement is an evidence gap and does not show that protection failed." ->
+        R.string.diagnostics_recommendation_limitation_unconfirmed_enforcement
+    "This is insufficient evidence, not a recommendation to review or change a setting." ->
+        R.string.diagnostics_recommendation_limitation_insufficient
+    "Status-only sources do not provide structured diagnostic events." ->
+        R.string.diagnostics_recommendation_limitation_status_only
+    "Unknown attribution or provenance does not identify a specific app, domain, filter list, or rule." ->
+        R.string.diagnostics_recommendation_limitation_unknown_attribution
+    else -> R.string.diagnostics_recommendation_limitation_fallback
+}
+
+@StringRes
+internal fun reportLimitationResource(limitation: String): Int = when (limitation) {
+    "Recommendations are read-only and do not change network policy, enforcement, or settings." ->
+        R.string.diagnostics_recommendations_report_limitation_read_only
+    "Recommendations reflect observed diagnostic evidence only." ->
+        R.string.diagnostics_recommendations_report_limitation_observed_only
+    "Missing evidence is not proof that protection failed or that no activity occurred." ->
+        R.string.diagnostics_recommendations_report_limitation_missing_evidence
+    "Heuristic correlation is not used for recommendations." ->
+        R.string.diagnostics_recommendations_report_limitation_no_heuristics
+    "Snapshot collection timestamp is unavailable; recommendations were withheld because freshness cannot be established." ->
+        R.string.diagnostics_recommendations_report_limitation_invalid_timestamp
+    "Evidence counters are internally inconsistent; recommendations were withheld." ->
+        R.string.diagnostics_recommendations_report_limitation_inconsistent_counters
+    else -> R.string.diagnostics_recommendations_report_limitation_fallback
+}
+
+@StringRes
+internal fun withheldMessageResource(reason: DiagnosticRecommendationWithholdingReason): Int =
+    when (reason) {
+        DiagnosticRecommendationWithholdingReason.INVALID_COLLECTION_TIMESTAMP ->
+            R.string.diagnostics_recommendations_withheld_timestamp
+        DiagnosticRecommendationWithholdingReason.INCONSISTENT_COUNTERS ->
+            R.string.diagnostics_recommendations_withheld_counters
+    }
+
+@StringRes
+internal fun sourceLabelResource(source: DiagnosticEvidenceSource?): Int = when (source) {
+    DiagnosticEvidenceSource.ADBLOCK -> R.string.diagnostics_source_label_adblock
+    DiagnosticEvidenceSource.DNS -> R.string.diagnostics_source_label_dns
+    DiagnosticEvidenceSource.FIREWALL -> R.string.diagnostics_source_label_firewall
+    DiagnosticEvidenceSource.SNI -> R.string.diagnostics_source_label_sni
+    DiagnosticEvidenceSource.VPN -> R.string.diagnostics_source_label_vpn
+    DiagnosticEvidenceSource.DPI -> R.string.diagnostics_source_label_dpi
+    DiagnosticEvidenceSource.HOTSPOT -> R.string.diagnostics_source_label_hotspot
+    null -> R.string.diagnostics_source_label_unknown
+    else -> R.string.diagnostics_source_label_unknown
+}
+
+@Composable
+internal fun EvidenceIntelligenceSection(
+    state: DiagnosticsEvidenceUiState,
+    onRefresh: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("diagnostics_evidence_section")
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.diagnostics_evidence_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Button(
+                onClick = onRefresh,
+                enabled = !state.isRefreshing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnostics_evidence_refresh_button")
+            ) {
+                if (state.isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .testTag("diagnostics_evidence_refresh_progress"),
+                        strokeWidth = 2.dp
+                    )
+                    Text(stringResource(R.string.diagnostics_evidence_refreshing))
+                } else {
+                    Text(stringResource(R.string.diagnostics_evidence_refresh))
+                }
+            }
+
+            if (state.isLoading && !state.hasData) {
+                CircularProgressIndicator(
+                    modifier = Modifier.testTag("diagnostics_evidence_loading")
+                )
+                Text(stringResource(R.string.diagnostics_evidence_loading))
+                return@Column
+            }
+
+            state.error?.let { error ->
+                if (!state.hasData) {
+                    Text(
+                        text = stringResource(R.string.diagnostics_evidence_error),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("diagnostics_evidence_error")
+                    )
+                }
+            }
+
+            val intelligence = state.intelligence
+            val summary = state.summary
+            if (intelligence != null) {
+                Text(
+                    text = stringResource(R.string.diagnostics_evidence_total, intelligence.totalEventInstances),
+                    modifier = Modifier.testTag("diagnostics_evidence_total")
+                )
+                summary?.freshness?.let { freshness ->
+                    Text(
+                        text = stringResource(R.string.diagnostics_evidence_collection_timestamp, freshness),
+                        modifier = Modifier.testTag("diagnostics_evidence_collection_timestamp")
+                    )
+                }
+
+                intelligence.sourceSummaries.forEach { sourceSummary ->
+                    Text(
+                        text = "${stringResource(sourceLabelResource(sourceSummary.source))}: ${sourceSummary.availability.name}, " +
+                            if (sourceSummary.collectionSucceeded) stringResource(R.string.diagnostics_evidence_status_success) else stringResource(R.string.diagnostics_evidence_status_failed),
+                        modifier = Modifier.testTag("diagnostics_evidence_source_status_${sourceSummary.source.name}")
+                    )
+                    if (sourceSummary.availability == DiagnosticEvidenceAvailability.STATUS_ONLY) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_evidence_status_only),
+                            modifier = Modifier.testTag("diagnostics_evidence_status_only_${sourceSummary.source.name}")
+                        )
+                    }
+                    if (sourceSummary.availability == DiagnosticEvidenceAvailability.UNKNOWN_OR_FAILED ||
+                        !sourceSummary.collectionSucceeded
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_evidence_failed_source),
+                            modifier = Modifier.testTag("diagnostics_evidence_failed_source_${sourceSummary.source.name}")
+                        )
+                    }
+                }
+
+                summary?.details?.let { details ->
+                    if (details.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_evidence_summary_details),
+                            modifier = Modifier.testTag("diagnostics_evidence_summary_heading")
+                        )
+                        Column(
+                            modifier = Modifier.testTag("diagnostics_evidence_summary_details"),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            details.forEach { detail ->
+                                Text(
+                                    text = detail,
+                                    modifier = Modifier.testTag("diagnostics_evidence_summary_detail")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(stringResource(R.string.diagnostics_evidence_limitations))
+                summary?.limitations?.forEach { limitation ->
+                    Text(
+                        text = limitation,
+                        modifier = Modifier.testTag("diagnostics_evidence_limitation")
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.diagnostics_evidence_privacy),
+                    modifier = Modifier.testTag("diagnostics_evidence_privacy")
+                )
             }
         }
     }
@@ -268,7 +768,7 @@ private fun DiagnosticsDetail(
             .testTag("diagnostics_detail")
     ) {
         TextButton(onClick = onBack) { Text("Back") }
-        Text(source.name, style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(sourceLabelResource(source)), style = MaterialTheme.typography.headlineSmall)
         Text("Configured: ${status.configured ?: "unknown"}")
         Text("Active: ${status.active ?: "unknown"}")
         Text("Operational: ${status.operational ?: "unknown"}")
@@ -334,7 +834,7 @@ private fun DiagnosticsDetail(
                         }
                         val kind = relationship?.kind?.name ?: if (related.source == ev.source && related.id == ev.id) "PRIMARY" else "NONE"
                         Text(
-                            "${related.timestampMs} ${related.source.name} ${related.id} ${related.decision} relationship=$kind",
+                            "${related.timestampMs} ${stringResource(sourceLabelResource(related.source))} ${related.id} ${related.decision} relationship=$kind",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

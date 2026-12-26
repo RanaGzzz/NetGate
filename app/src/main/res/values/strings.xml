@@ -292,4 +292,123 @@
     <string name="cd_notifications_unread">Notifications, %1$d unread</string>
     <string name="cd_notifications_critical">Notifications, %1$d unread, %2$d critical</string>
     <string name="cd_close_notifications">Close notifications</string>
+
+    <!-- Diagnostics evidence intelligence -->
+    <string name="diagnostics_evidence_title">Evidence intelligence (read-only)</string>
+    <string name="diagnostics_evidence_loading">Collecting diagnostic evidence…</string>
+    <string name="diagnostics_evidence_refresh">Refresh evidence</string>
+    <string name="diagnostics_evidence_refreshing">Refreshing evidence…</string>
+    <string name="diagnostics_evidence_total">Total observed event instances: %1$d</string>
+    <string name="diagnostics_evidence_collection_timestamp">%1$s</string>
+    <string name="diagnostics_evidence_completeness">Evidence completeness</string>
+    <string name="diagnostics_evidence_complete_count">Complete: %1$d</string>
+    <string name="diagnostics_evidence_partial_count">Partial: %1$d</string>
+    <string name="diagnostics_evidence_unknown_count">Unknown: %1$d</string>
+    <string name="diagnostics_evidence_decisions">Decision breakdown</string>
+    <string name="diagnostics_evidence_enforcement">Enforcement breakdown</string>
+    <string name="diagnostics_evidence_sources">Source breakdown</string>
+    <string name="diagnostics_evidence_attribution">Attribution</string>
+    <string name="diagnostics_evidence_attributed">Attributed events: %1$d</string>
+    <string name="diagnostics_evidence_unknown_attribution">Unknown attribution: %1$d</string>
+    <string name="diagnostics_evidence_limitations">Limitations</string>
+    <string name="diagnostics_evidence_privacy">Detailed domain and source identity information is not displayed.</string>
+    <string name="diagnostics_evidence_summary_details">Summary details</string>
+    <string name="diagnostics_evidence_source_combined">Combined sources outside DNS and SNI: %1$d</string>
+    <string name="diagnostics_evidence_source_status">Collection status: %1$s</string>
+    <string name="diagnostics_evidence_source_availability">Availability: %1$s</string>
+    <string name="diagnostics_evidence_status_only">Status-only source (no structured events)</string>
+    <string name="diagnostics_evidence_failed_source">Failed or unavailable source</string>
+    <string name="diagnostics_evidence_empty">No diagnostic events observed.</string>
+    <string name="diagnostics_evidence_error">Unable to collect diagnostic evidence.</string>
+    <string name="diagnostics_evidence_status_success">success</string>
+    <string name="diagnostics_evidence_status_failed">failed</string>
+    <string name="cd_evidence_loading">Evidence collection in progress</string>
+
+    <!-- Diagnostic recommendations -->
+    <string name="diagnostics_recommendations_title">Diagnostic recommendations</string>
+    <string name="diagnostics_recommendations_read_only">Read-only information. These recommendations do not change settings or protection.</string>
+    <string name="diagnostics_recommendations_loading">Loading diagnostic recommendations…</string>
+    <string name="diagnostics_recommendations_refreshing">Refreshing diagnostic recommendations…</string>
+    <string name="diagnostics_recommendations_unavailable">Recommendation generation is unavailable for this snapshot.</string>
+    <string name="diagnostics_recommendations_empty">No recommendations were generated for this snapshot. An empty list does not prove that protection is working.</string>
+    <string name="diagnostics_recommendations_withheld">Recommendations were withheld for this snapshot.</string>
+    <string name="diagnostics_recommendations_refresh_failed">Showing previous recommendations. The last refresh failed.</string>
+    <string name="diagnostics_recommendations_limitations">Recommendation limitations</string>
+    <string name="diagnostics_recommendations_supporting_evidence">Supporting aggregate evidence</string>
+    <string name="diagnostics_recommendation_category">Category: %1$s</string>
+    <string name="diagnostics_recommendation_verification_suggested">User verification suggested.</string>
+    <string name="diagnostics_recommendation_limitations">Limitations for this recommendation</string>
+    <string name="diagnostics_recommendation_evidence_counts">Observed %1$d of %2$d.</string>
+    <string name="diagnostics_recommendation_evidence_count">Observed %1$d.</string>
+    <string name="diagnostics_recommendation_evidence_source">Source: %1$s.</string>
+    <string name="diagnostics_recommendation_kind_confirmed_observation">Confirmed observation</string>
+    <string name="diagnostics_recommendation_kind_evidence_backed_interpretation">Evidence-backed interpretation</string>
+    <string name="diagnostics_recommendation_kind_user_verification_suggestion">User verification suggestion</string>
+    <string name="diagnostics_recommendation_kind_insufficient_evidence">Insufficient evidence</string>
+    <string name="diagnostics_recommendation_category_source_health">Source health</string>
+    <string name="diagnostics_recommendation_category_evidence_quality">Evidence quality</string>
+    <string name="diagnostics_recommendation_category_enforcement_verification">Enforcement verification</string>
+    <string name="diagnostics_recommendation_category_coverage">Coverage</string>
+    <string name="diagnostics_recommendation_category_attribution_quality">Attribution quality</string>
+
+    <!-- Diagnostic recommendation content localized by stable IDs -->
+    <string name="diagnostics_recommendation_title_source_collection_failed">Source collection did not complete</string>
+    <string name="diagnostics_recommendation_title_incomplete_structured_evidence">Structured evidence is incomplete</string>
+    <string name="diagnostics_recommendation_title_enforcement_outcomes_not_confirmed">Enforcement is not confirmed in this snapshot</string>
+    <string name="diagnostics_recommendation_title_insufficient_structured_evidence">Structured evidence is insufficient</string>
+    <string name="diagnostics_recommendation_title_unknown_attribution_or_rule_information">App attribution or rule information is incomplete</string>
+    <string name="diagnostics_recommendation_explanation_source_collection_failed">Some diagnostic sources did not complete collection in this snapshot. Retry refresh or inspect the source if you need complete evidence. This does not show whether protection is enabled or working.</string>
+    <string name="diagnostics_recommendation_explanation_incomplete_structured_evidence">Some structured events have partial or unknown completeness. Explanations for those events may be incomplete.</string>
+    <string name="diagnostics_recommendation_explanation_enforcement_outcomes_not_confirmed">Some events in this snapshot do not have confirmed enforcement. A rule match or block decision is not proof that enforcement occurred; only a confirmed enforcement outcome shows observed enforcement.</string>
+    <string name="diagnostics_recommendation_explanation_insufficient_structured_evidence">This snapshot does not contain enough structured diagnostic evidence to assess protection. Missing structured evidence is not proof that protection is working or not working.</string>
+    <string name="diagnostics_recommendation_explanation_unknown_attribution_or_rule_information">Some structured events have unknown app attribution or missing rule or provenance information. Per-app and rule-level conclusions are limited for those events.</string>
+
+    <!-- Diagnostic recommendation evidence descriptions -->
+    <string name="diagnostics_recommendation_evidence_failed_sources">Sources with failed or unavailable collection.</string>
+    <string name="diagnostics_recommendation_evidence_source_failed">Source collection was reported as failed or unavailable.</string>
+    <string name="diagnostics_recommendation_evidence_partial">Structured events with partial completeness.</string>
+    <string name="diagnostics_recommendation_evidence_unknown_completeness">Structured events with unknown completeness.</string>
+    <string name="diagnostics_recommendation_evidence_rule_matched">Events with a rule matched outcome.</string>
+    <string name="diagnostics_recommendation_evidence_block_decision">Events with a block decision made outcome.</string>
+    <string name="diagnostics_recommendation_evidence_attempt">Events with an enforcement attempt or confirmed enforcement.</string>
+    <string name="diagnostics_recommendation_evidence_confirmed">Events with confirmed enforcement.</string>
+    <string name="diagnostics_recommendation_evidence_unavailable">Events with an unavailable enforcement outcome.</string>
+    <string name="diagnostics_recommendation_evidence_without_confirmed">Events without confirmed enforcement.</string>
+    <string name="diagnostics_recommendation_evidence_structured_sources">Structured sources available.</string>
+    <string name="diagnostics_recommendation_evidence_status_only_sources">Status-only sources.</string>
+    <string name="diagnostics_recommendation_evidence_structured_events">Structured events observed.</string>
+    <string name="diagnostics_recommendation_evidence_unknown_attribution">Events with unknown app attribution.</string>
+    <string name="diagnostics_recommendation_evidence_missing_rule">Events without matched-rule information.</string>
+    <string name="diagnostics_recommendation_evidence_missing_provenance">Events without identified provenance information.</string>
+    <string name="diagnostics_recommendation_evidence_fallback">Additional aggregate evidence.</string>
+
+    <!-- Diagnostic recommendation limitation messages -->
+    <string name="diagnostics_recommendation_limitation_collection_failure">A collection failure describes this snapshot only and does not prove protection failed.</string>
+    <string name="diagnostics_recommendation_limitation_incomplete_fields">Incomplete fields do not prove that a rule failed or that protection is absent.</string>
+    <string name="diagnostics_recommendation_limitation_unconfirmed_enforcement">Unconfirmed enforcement is an evidence gap and does not show that protection failed.</string>
+    <string name="diagnostics_recommendation_limitation_insufficient">This is insufficient evidence, not a recommendation to review or change a setting.</string>
+    <string name="diagnostics_recommendation_limitation_status_only">Status-only sources do not provide structured diagnostic events.</string>
+    <string name="diagnostics_recommendation_limitation_unknown_attribution">Unknown attribution or provenance does not identify a specific app, domain, filter list, or rule.</string>
+    <string name="diagnostics_recommendation_limitation_fallback">Additional limitation applies to this recommendation.</string>
+    <string name="diagnostics_recommendations_report_limitation_read_only">Recommendations are read-only and do not change network policy, enforcement, or settings.</string>
+    <string name="diagnostics_recommendations_report_limitation_observed_only">Recommendations reflect observed diagnostic evidence only.</string>
+    <string name="diagnostics_recommendations_report_limitation_missing_evidence">Missing evidence is not proof that protection failed or that no activity occurred.</string>
+    <string name="diagnostics_recommendations_report_limitation_no_heuristics">Heuristic correlation is not used for recommendations.</string>
+    <string name="diagnostics_recommendations_report_limitation_invalid_timestamp">Snapshot collection timestamp is unavailable; recommendations were withheld because freshness cannot be established.</string>
+    <string name="diagnostics_recommendations_report_limitation_inconsistent_counters">Evidence counters are internally inconsistent; recommendations were withheld.</string>
+    <string name="diagnostics_recommendations_report_limitation_fallback">Additional limitation applies to this report.</string>
+
+    <!-- Diagnostic recommendation withholding messages -->
+    <string name="diagnostics_recommendations_withheld_timestamp">Recommendations were withheld because the snapshot collection timestamp is invalid.</string>
+    <string name="diagnostics_recommendations_withheld_counters">Recommendations were withheld because evidence counters are inconsistent.</string>
+
+    <!-- Diagnostic source labels -->
+    <string name="diagnostics_source_label_adblock">Ad Block</string>
+    <string name="diagnostics_source_label_dns">DNS</string>
+    <string name="diagnostics_source_label_firewall">Firewall</string>
+    <string name="diagnostics_source_label_sni">SNI</string>
+    <string name="diagnostics_source_label_vpn">VPN</string>
+    <string name="diagnostics_source_label_dpi">DPI</string>
+    <string name="diagnostics_source_label_hotspot">Hotspot</string>
+    <string name="diagnostics_source_label_unknown">Unknown source</string>
 </resources>

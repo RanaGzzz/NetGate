@@ -89,6 +89,7 @@ fun ToolsContent(modifier: Modifier = Modifier, onOpenFeature: (com.aistudio.net
     val pingViewModel: PingViewModel = viewModel()
     val portCheckerViewModel: PortCheckerViewModel = viewModel()
     val connectivityDiagnosticsViewModel: ConnectivityDiagnosticsViewModel = viewModel()
+    val diagnosticsEvidenceViewModel: DiagnosticsEvidenceViewModel = viewModel()
     val lanScannerViewModel: LanScannerViewModel = viewModel()
     val wakeOnLanViewModel: WakeOnLanViewModel = viewModel()
     val captivePortalViewModel: CaptivePortalViewModel = viewModel()
@@ -155,7 +156,8 @@ fun ToolsContent(modifier: Modifier = Modifier, onOpenFeature: (com.aistudio.net
                     ToolsTab.DIAGNOSTICS -> {
                         DiagnosticsContent(
                             modifier = Modifier.fillMaxSize(),
-                            onOpenFeature = onOpenFeature
+                            onOpenFeature = onOpenFeature,
+                            evidenceViewModel = diagnosticsEvidenceViewModel
                         )
                     }
                 }
