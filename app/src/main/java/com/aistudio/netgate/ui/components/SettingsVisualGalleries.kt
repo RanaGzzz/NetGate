@@ -877,6 +877,26 @@ internal fun BlockingPriorityFlowCard(
                 }
             }
             Text(
+                text = if (blocksFirst) {
+                    stringResource(R.string.firewall_priority_tradeoff_blocks_first)
+                } else {
+                    stringResource(R.string.firewall_priority_tradeoff_filters_first)
+                },
+                modifier = Modifier.testTag("firewall_priority_tradeoff"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.firewall_priority_configured_vs_applied),
+                modifier = Modifier.testTag("firewall_priority_configured_vs_applied"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
                 text = stringResource(R.string.hybrid_mode_limitation_warning),
                 modifier = Modifier.testTag("hybrid_mode_limitation_explanation"),
                 style = MaterialTheme.typography.bodySmall,
