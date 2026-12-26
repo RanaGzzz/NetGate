@@ -390,12 +390,22 @@ fun BlockedActivityInspectorView(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Full session blocked domains & app telemetry • Swipe down to collapse",
+                        text = "Current session analytics: matched blocked decisions and request sources. Swipe down to collapse.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Top lists are partial top-10 rankings. Blocked counts are matched decisions, not confirmed prevention.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("blocked_inspector_scope")
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
@@ -479,9 +489,9 @@ fun BlockedActivityInspectorView(
                     SectionHeaderWithMiniTrend(
                         icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_radar),
                         title = if (selectedFilter == BlockedActivityCategoryFilter.ALL) {
-                            "ALL BLOCKED DOMAINS (${filteredDomains.size})"
+                            "MATCHED BLOCKED DOMAINS (TOP ${filteredDomains.size})"
                         } else {
-                            "${selectedFilter.label.uppercase()} DOMAINS (${filteredDomains.size})"
+                            "${selectedFilter.label.uppercase()} MATCHED DOMAINS (TOP ${filteredDomains.size})"
                         },
                         accent = accent,
                         isSparkline = true,
@@ -561,7 +571,7 @@ fun BlockedActivityInspectorView(
                             .map { (it.totalRequests / maxAppReqs).coerceIn(0.10f, 1f) }
                         SectionHeaderWithMiniTrend(
                             icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_cpu),
-                            title = "APPS GENERATING REQUESTS (${analytics.topApps.size})",
+                            title = "TOP APPS BY REQUESTS (TOP ${analytics.topApps.size})",
                             accent = reqAccent,
                             isSparkline = false,
                             normalizedPoints = appSeries

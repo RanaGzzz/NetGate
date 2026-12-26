@@ -1264,7 +1264,9 @@ internal fun TopAppRequestRow(
         else -> IconsaxR.drawable.twotone_shield_tick
     }
 
-    val appTitle = stat.appName.ifBlank { stat.appPackage }
+    val appTitle = stat.appName.ifBlank {
+        if (stat.appPackage.isBlank()) "Unknown app" else "${stat.appPackage} (attribution unavailable)"
+    }
 
     BoxWithConstraints(
         modifier = Modifier
