@@ -3,6 +3,7 @@ package com.aistudio.netgate.service.policy
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockFilterEngine
@@ -30,13 +31,15 @@ object NetworkPolicyEngine {
      * 6. Essential OS & service passthrough (FCM, Payment Gateways, Captive Portals)
      * 7. YouTube Ad Blocker (domain + URL path)
      * 8. Ad & Tracker Blocker (hosts/adblock list domains + tracking URL paths)
-     * 9. Default Allow (with context-specific reason)
+     * 9. Family Adult-Content Filter (only selected filter lists; existing rules keep precedence)
+     * 10. Default Allow (with context-specific reason)
      */
     fun evaluate(
         rawDomain: String,
         context: PolicyContext,
         policy: NetworkPolicy
     ): PolicyDecision {
+        AdultContentFilterDiagnosticsHub.updatePolicy(policy.familyPolicy)
         val domain = DomainNormalizer.normalizeHost(rawDomain)
         if (domain.isEmpty()) {
             return PolicyDecision.Allow(reason = "Empty Host")
@@ -178,7 +181,7 @@ object NetworkPolicyEngine {
 
         var adLookupLatencyMicros = 0L
         if (!isWhitelisted && isAdBlockEvaluated) {
-            val adMatch = policy.adMatcherSnapshot.matchBlockedRule(domain)
+            val adMatch = policy.adMatcherSnapshot.matchBlockedRule(domain, context.appPackage)
             adLookupLatencyMicros = adMatch.latencyMicros
             val isAdDomain = adMatch.isBlocked
             val isAdPath = AdBlockFilterEngine.isAdOrTrackerUrlPath(context.pathAndQuery)
@@ -221,7 +224,16 @@ object NetworkPolicyEngine {
             }
         }
 
-        // 10. Default Allow
+        // 10. Family Adult-Content Filter
+        // Runs after existing website, firewall, YouTube, and Ad/Tracker rules so Group 5
+        // precedence and provenance stay unchanged. It only adds a block on an allowed path.
+        if (!isWhitelisted) {
+            val adultResult = AdultContentFilterEvaluator.evaluate(domain, context, policy)
+            recordAdultFilterDiagnostics(adultResult, context)
+            adultResult.blockDecision?.let { return it }
+        }
+
+        // 11. Default Allow
         val defaultReason = if (context.isHotspot) {
             "Hotspot Proxy Allowed"
         } else {
@@ -234,6 +246,92 @@ object NetworkPolicyEngine {
             isPassthrough = false,
             lookupLatencyMicros = adLookupLatencyMicros
         )
+    }
+
+    private fun recordAdultFilterDiagnostics(
+        result: AdultContentFilterResult,
+        context: PolicyContext
+    ) {
+        if (result.outcome == AdultFilterOutcome.DISABLED) return
+        val path = context.protocol
+        fun record(
+            state: AdultFilterDiagnosticState,
+            reason: String,
+            matcherAvailable: Boolean,
+            ruleMatched: Boolean = false,
+            blockEnforced: Boolean = false,
+            includeMatch: Boolean = false
+        ) {
+            AdultContentFilterDiagnosticsHub.record(
+                profileId = result.profileId,
+                mode = AdultContentFilterMode.FILTER,
+                selectedListIds = result.selectedListIds,
+                sourceHostname = result.sourceHostname,
+                state = state,
+                reason = reason,
+                path = path,
+                matchedRuleDomain = if (includeMatch) result.matchedRuleDomain else "",
+                sourceListId = if (includeMatch) result.sourceListId else "",
+                sourceListTitle = if (includeMatch) result.sourceListTitle else "",
+                provenanceSource = if (includeMatch) result.provenance.source else null,
+                matcherAvailable = matcherAvailable,
+                ruleMatched = ruleMatched,
+                blockEnforced = blockEnforced
+            )
+        }
+        when (result.outcome) {
+            AdultFilterOutcome.DISABLED -> Unit
+            AdultFilterOutcome.EXCEPTION_ALLOWED -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.EXCEPTION_ALLOWED, result.reason, matcherAvailable = false)
+            }
+            AdultFilterOutcome.MATCHER_UNAVAILABLE -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.MATCHER_UNAVAILABLE, result.reason, matcherAvailable = false)
+            }
+            AdultFilterOutcome.LIST_EVIDENCE_UNAVAILABLE -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.MATCHER_AVAILABLE, "Filter-list matcher is available", matcherAvailable = true)
+                record(AdultFilterDiagnosticState.LIST_EVIDENCE_UNAVAILABLE, result.reason, matcherAvailable = true)
+            }
+            AdultFilterOutcome.BLOCK -> {
+                record(
+                    AdultFilterDiagnosticState.POLICY_ENABLED,
+                    "Adult filtering enabled for ${result.profileId}",
+                    matcherAvailable = false
+                )
+                record(AdultFilterDiagnosticState.MATCHER_AVAILABLE, "Filter-list matcher is available", matcherAvailable = true)
+                record(
+                    AdultFilterDiagnosticState.RULE_MATCHED,
+                    result.reason,
+                    matcherAvailable = true,
+                    ruleMatched = true,
+                    includeMatch = true
+                )
+                record(
+                    AdultFilterDiagnosticState.BLOCK_ENFORCED,
+                    "Adult-content block returned by policy pipeline",
+                    matcherAvailable = true,
+                    ruleMatched = true,
+                    blockEnforced = true,
+                    includeMatch = true
+                )
+            }
+            AdultFilterOutcome.NO_RULE_MATCH,
+            AdultFilterOutcome.RULE_NOT_SELECTED -> Unit
+        }
     }
 
     /**
@@ -253,6 +351,80 @@ object NetworkPolicyEngine {
     fun isAppBlocked(policy: NetworkPolicy, appUid: Int?, appPackage: String?): Boolean =
         isAppBlocked(policy, appUid, listOfNotNull(appPackage))
 
+    sealed interface SafeRewriteEvaluation {
+        data class Selected(
+            val result: com.aistudio.netgate.service.SafeRewriteResult
+        ) : SafeRewriteEvaluation
+
+        data class Skipped(
+            val resolution: FamilyRewriteResolution.NoRewrite
+        ) : SafeRewriteEvaluation
+
+        data object None : SafeRewriteEvaluation
+    }
+
+    /**
+     * Evaluates SafeSearch or YouTube restricted mode alias selection for [rawHost].
+     *
+     * When the policy has a resolved family policy, only verified mappings from that policy are
+     * used. Otherwise the legacy preference flags keep the previous behavior.
+     */
+    fun evaluateSafeRewrite(
+        rawHost: String,
+        context: PolicyContext,
+        policy: NetworkPolicy,
+        isWhitelisted: Boolean? = null,
+        isPassthrough: Boolean? = null
+    ): SafeRewriteEvaluation {
+        if (context.isHotspot && !policy.hotspotApplyNetGateFilters) {
+            return SafeRewriteEvaluation.None
+        }
+        val clean = DomainNormalizer.normalizeHost(rawHost)
+        if (clean.isEmpty()) return SafeRewriteEvaluation.None
+        val whitelisted = isWhitelisted ?: policy.isExplicitlyWhitelistedNormalized(clean)
+        val passthrough = isPassthrough ?: (
+            policy.isEssentialPassthroughEnabled &&
+                policy.adMatcherSnapshot.isEssentialPassthrough(clean)
+            )
+        val familyPolicy = policy.familyPolicy
+        if (familyPolicy != null) {
+            return when (val resolution = FamilySafeRewriteResolver.resolve(
+                rawHost = clean,
+                familyPolicy = familyPolicy,
+                isWhitelisted = whitelisted,
+                essentialPassthrough = passthrough
+            )) {
+                is FamilyRewriteResolution.Rewrite -> {
+                    val match = resolution.match
+                    SafeRewriteEvaluation.Selected(
+                        com.aistudio.netgate.service.SafeRewriteResult(
+                            aliasDomain = match.aliasDomain,
+                            label = match.label,
+                            providerId = match.providerId,
+                            providerName = match.providerName,
+                            selectedMode = match.selectedMode,
+                            sourceHostname = match.sourceHostname,
+                            decisionReason = match.decisionReason
+                        )
+                    )
+                }
+                is FamilyRewriteResolution.NoRewrite -> SafeRewriteEvaluation.Skipped(resolution)
+                FamilyRewriteResolution.None -> SafeRewriteEvaluation.None
+            }
+        }
+        if (whitelisted || passthrough) return SafeRewriteEvaluation.None
+        // With both modes off no alias can apply.
+        if (!policy.isSafeSearchEnabled && policy.youtubeRestrictedMode == YouTubeRestrictedMode.OFF) {
+            return SafeRewriteEvaluation.None
+        }
+        val legacy = DnsPacketFilter.resolveSafeSearchAlias(
+            domain = clean,
+            safeSearchEnabled = policy.isSafeSearchEnabled,
+            youtubeRestrictedMode = policy.youtubeRestrictedMode
+        ) ?: return SafeRewriteEvaluation.None
+        return SafeRewriteEvaluation.Selected(legacy)
+    }
+
     /**
      * Resolves SafeSearch or YouTube restricted mode alias for [rawHost] if configured.
      * Returns the [com.aistudio.netgate.service.SafeRewriteResult] metadata or null if no alias applies or host is whitelisted.
@@ -264,25 +436,11 @@ object NetworkPolicyEngine {
         rawHost: String,
         context: PolicyContext,
         policy: NetworkPolicy,
-        isWhitelisted: Boolean? = null
+        isWhitelisted: Boolean? = null,
+        isPassthrough: Boolean? = null
     ): com.aistudio.netgate.service.SafeRewriteResult? {
-        if (context.isHotspot && !policy.hotspotApplyNetGateFilters) {
-            return null
-        }
-        // With both modes off no alias can apply, so skip normalizing and reading the rule sets
-        // for the common case.
-        if (!policy.isSafeSearchEnabled && policy.youtubeRestrictedMode == YouTubeRestrictedMode.OFF) {
-            return null
-        }
-        val clean = DomainNormalizer.normalizeHost(rawHost)
-        if (clean.isEmpty()) return null
-        val whitelisted = isWhitelisted ?: policy.isExplicitlyWhitelistedNormalized(clean)
-        if (whitelisted) return null
-        return DnsPacketFilter.resolveSafeSearchAlias(
-            domain = clean,
-            safeSearchEnabled = policy.isSafeSearchEnabled,
-            youtubeRestrictedMode = policy.youtubeRestrictedMode
-        )
+        return (evaluateSafeRewrite(rawHost, context, policy, isWhitelisted, isPassthrough) as?
+            SafeRewriteEvaluation.Selected)?.result
     }
 
     /**

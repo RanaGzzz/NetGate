@@ -21,13 +21,17 @@ import androidx.core.app.NotificationCompat
 import com.aistudio.netgate.AppLog
 import com.aistudio.netgate.MainActivity
 import com.aistudio.netgate.R
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
+import com.aistudio.netgate.data.local.FamilyPolicyEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.model.ActiveNetworkType
+import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
 import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
@@ -37,7 +41,11 @@ import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.ResolvedFamilyPolicy
+import com.aistudio.netgate.data.model.SafeSearchMode
+import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.SniProxyPreset
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.WebsiteFilterMode
@@ -51,6 +59,8 @@ import com.aistudio.netgate.service.dns.DnsResolutionContextCache
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.dns.DnsSingleFlightStats
 import com.aistudio.netgate.service.dns.DnsSocketPolicy
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
@@ -114,13 +124,22 @@ import com.aistudio.netgate.service.recovery.RecoveryGovernorStore
  */
 internal fun computeAdMatcherSignature(
     isAdBlockerEnabled: Boolean,
-    adFilterLists: List<AdFilterListEntity>
+    adFilterLists: List<AdFilterListEntity>,
+    smartProtectionProfile: SmartProtectionProfile = SmartProtectionProfile.BALANCED,
+    customRules: List<AdCustomRuleEntity> = emptyList()
 ): String {
     if (!isAdBlockerEnabled) return "OFF"
-    return "ON|" + adFilterLists
+    val lists = adFilterLists
         .filter { it.isEnabled }
         .sortedBy { it.id }
         .joinToString("|") { "${it.id}:${it.lastSyncedAt}:${it.domainCount}" }
+    val rules = customRules
+        .filter { it.profileId == smartProtectionProfile.name }
+        .sortedBy { it.id }
+        .joinToString("|") {
+            "${it.id}:${it.ruleType}:${it.domain.orEmpty()}:${it.appPackage.orEmpty()}:${it.isEnabled}:${it.updatedAt}"
+        }
+    return "ON|profile=${smartProtectionProfile.name}|lists=$lists|rules=$rules"
 }
 
 data class VpnRuntimeState(
@@ -1367,13 +1386,20 @@ class NetGateVpnService : VpnService() {
                         }
                 }
             }
-            combine(
+            val baseSnapshotFlow = combine(
                 db.appNetworkRuleDao().observeAllRules(),
                 db.websiteRuleDao().observeAllRules(),
                 db.adFilterListDao().observeAllFilterLists(),
-                preferences.preferencesFlow
-            ) { appRules, websiteRules, adFilterLists, prefs ->
-                RulesSnapshot(appRules, websiteRules, adFilterLists, prefs)
+                preferences.preferencesFlow,
+                db.adCustomRuleDao().observeAllRules()
+            ) { appRules, websiteRules, adFilterLists, prefs, customRules ->
+                RulesSnapshot(appRules, websiteRules, adFilterLists, prefs, customRules, emptyList())
+            }
+            combine(
+                baseSnapshotFlow,
+                db.familyPolicyDao().observeAllPolicies()
+            ) { base, familyPolicies ->
+                base.copy(familyPolicies = familyPolicies)
             }.collectLatest { snapshot ->
                 // Skip redundant processing (and the tunnel rebuild below) when the rule/preference
                 // state is identical to the last emission. Structural equality on the data class
@@ -1381,23 +1407,36 @@ class NetGateVpnService : VpnService() {
                 if (snapshot == lastRulesStateSnapshot) return@collectLatest
 
                 val prefs = snapshot.prefs
+                val resolvedFamilyPolicy = resolveFamilyPolicyForActiveProfile(
+                    prefs.smartProtectionProfile,
+                    snapshot.familyPolicies
+                )
+                val adultFilterActive = resolvedFamilyPolicy?.adultContentFiltering?.let { config ->
+                    config.isEnabled &&
+                        config.mode == AdultContentFilterMode.FILTER &&
+                        config.filterListIds.isNotEmpty()
+                } == true
                 val desiredAdSig = computeAdMatcherSignature(
-                    isAdBlockerEnabled = prefs.isAdBlockerEnabled,
-                    adFilterLists = snapshot.adFilterLists
+                    isAdBlockerEnabled = prefs.isAdBlockerEnabled || adultFilterActive,
+                    adFilterLists = snapshot.adFilterLists,
+                    smartProtectionProfile = prefs.smartProtectionProfile,
+                    customRules = snapshot.customRules
                 )
 
                 var rebuiltAdMatcher: AdBlockMatcherSnapshot? = null
                 var rebuiltAdCount = 0
                 val adMatcherChanged = desiredAdSig != lastAdMatcherSignature
                 if (adMatcherChanged) {
-                    if (!prefs.isAdBlockerEnabled) {
+                    if (!prefs.isAdBlockerEnabled && !adultFilterActive) {
                         rebuiltAdMatcher = AdBlockMatcherSnapshot.EMPTY
                         rebuiltAdCount = 0
                     } else {
                         val built = withContext(Dispatchers.IO) {
                             AdBlockFilterEngine.buildMatcherSnapshot(
                                 applicationContext,
-                                snapshot.adFilterLists
+                                snapshot.adFilterLists,
+                                customRules = snapshot.customRules,
+                                activeProfileId = prefs.smartProtectionProfile.name
                             )
                         }
                         rebuiltAdMatcher = built
@@ -1420,8 +1459,9 @@ class NetGateVpnService : VpnService() {
                     latestIsHttpsProxyEnabled = prefs.isHttpsProxyEnabled
                     latestHttpsProxyPort = prefs.httpsProxyPort.coerceIn(1024, 65535)
                     latestStripTrackingParams = prefs.isProxyStripTrackingParams
-                    latestIsSafeSearchEnabled = prefs.isSafeSearchEnabled
-                    latestYoutubeRestrictedMode = prefs.youtubeRestrictedMode
+                    latestIsSafeSearchEnabled = resolvedFamilyPolicy?.safeSearchMode == SafeSearchMode.STRICT
+                    latestYoutubeRestrictedMode = resolvedFamilyPolicy?.youtubeRestrictionMode
+                        ?: YouTubeRestrictedMode.OFF
                     latestIsYoutubeAdBlockEnabled = prefs.isYoutubeAdBlockEnabled
                     latestSniProxyPreset = prefs.sniProxyPreset
                     latestCustomSniProxyHost = prefs.customSniProxyHost.trim()
@@ -1456,7 +1496,13 @@ class NetGateVpnService : VpnService() {
                         prefs.antiDnsPoisonEnabled.toString(),
                         snapshot.appRules.size.toString(),
                         snapshot.websiteRules.joinToString(",") { "${it.domain}:${it.ruleType}:${it.isEnabled}" },
-                        snapshot.adFilterLists.joinToString(",") { "${it.id}:${it.isEnabled}:${it.lastSyncedAt}" }
+                        snapshot.adFilterLists.joinToString(",") { "${it.id}:${it.isEnabled}:${it.lastSyncedAt}" },
+                        resolvedFamilyPolicy?.let {
+                            "${it.profileId}:${it.safeSearchMode}:${it.youtubeRestrictionMode}:" +
+                                "${it.activeProviderIds.sorted()}:${it.allowedExceptionDomains.sorted()}:" +
+                                "${it.adultContentFiltering.mode}:${it.adultContentFiltering.isEnabled}:" +
+                                "${it.adultContentFiltering.filterListIds.sorted()}"
+                        } ?: "none"
                     ).joinToString("|")
                     if (lastDnsCacheSignature != null && lastDnsCacheSignature != dnsCacheSignature) {
                         DnsResponseCache.clear()
@@ -1478,6 +1524,7 @@ class NetGateVpnService : VpnService() {
                             adMatcher = latestAdMatcherSnapshot,
                             blockedUids = latestBlockedUids,
                             blockedPackages = latestBlockedPackages,
+                            familyPolicy = resolvedFamilyPolicy,
                             nowMillis = System.currentTimeMillis()
                         )
                     )
@@ -1500,8 +1547,23 @@ class NetGateVpnService : VpnService() {
         val appRules: List<AppNetworkRuleEntity>,
         val websiteRules: List<WebsiteRuleEntity>,
         val adFilterLists: List<AdFilterListEntity>,
-        val prefs: FirewallPreferencesState
+        val prefs: FirewallPreferencesState,
+        val customRules: List<AdCustomRuleEntity>,
+        val familyPolicies: List<FamilyPolicyEntity>
     )
+
+    private fun resolveFamilyPolicyForActiveProfile(
+        profile: SmartProtectionProfile,
+        policies: List<FamilyPolicyEntity>
+    ): ResolvedFamilyPolicy? {
+        val profileId = profile.name
+        val stored = policies
+            .firstOrNull { it.profileId == profileId }
+            ?.let { FamilyPolicyMapper.fromEntity(it).getOrNull() }
+        return FamilyPolicyResolver.resolveForProfile(profileId, stored).getOrElse {
+            FamilyPolicyResolver.resolveForProfile(profileId, null).getOrNull()
+        }
+    }
 
     private fun registerPhysicalNetworkCallback() {
         if (networkCallbackRegistered) return
@@ -2264,11 +2326,54 @@ class NetGateVpnService : VpnService() {
     }
 
     private fun resolveProxyTargetHost(host: String): String {
-        return NetworkPolicyEngine.resolveTargetHost(
+        val context = PolicyContext.forFirewall(protocol = "HTTPS")
+        return when (val evaluation = NetworkPolicyEngine.evaluateSafeRewrite(
             rawHost = host,
-            context = PolicyContext.forFirewall(protocol = "HTTPS"),
+            context = context,
             policy = policyRef.get()
-        )
+        )) {
+            is NetworkPolicyEngine.SafeRewriteEvaluation.Selected -> {
+                val result = evaluation.result
+                FamilyRewriteDiagnosticsHub.record(
+                    providerId = result.providerId.ifBlank { null },
+                    providerName = result.providerName.ifBlank { null },
+                    selectedMode = result.selectedMode.ifBlank { "OFF" },
+                    sourceHostname = result.sourceHostname.ifBlank { host },
+                    aliasDomain = result.aliasDomain,
+                    state = FamilyRewriteDiagnosticState.POLICY_SELECTED,
+                    reason = result.decisionReason.ifBlank { "Policy selected rewrite alias" },
+                    path = "PROXY"
+                )
+                FamilyRewriteDiagnosticsHub.record(
+                    providerId = result.providerId.ifBlank { null },
+                    providerName = result.providerName.ifBlank { null },
+                    selectedMode = result.selectedMode.ifBlank { "OFF" },
+                    sourceHostname = result.sourceHostname.ifBlank { host },
+                    aliasDomain = result.aliasDomain,
+                    state = FamilyRewriteDiagnosticState.REWRITE_ATTEMPTED,
+                    reason = "Proxy elected alias target host; remote content is not confirmed",
+                    path = "PROXY"
+                )
+                result.aliasDomain
+            }
+            is NetworkPolicyEngine.SafeRewriteEvaluation.Skipped -> {
+                val skipped = evaluation.resolution
+                if (skipped.state != null) {
+                    FamilyRewriteDiagnosticsHub.record(
+                        providerId = skipped.providerId,
+                        providerName = skipped.providerName,
+                        selectedMode = skipped.selectedMode,
+                        sourceHostname = skipped.sourceHostname,
+                        aliasDomain = null,
+                        state = skipped.state,
+                        reason = skipped.reason,
+                        path = "PROXY"
+                    )
+                }
+                host
+            }
+            NetworkPolicyEngine.SafeRewriteEvaluation.None -> host
+        }
     }
 
     private fun resolveProxyTargetAddresses(host: String): List<InetAddress> {
@@ -2437,11 +2542,27 @@ class NetGateVpnService : VpnService() {
                     // Direct TLS SNI filtering for captured TCP traffic. Blocked hostnames are reset
                     // immediately; all other inspection results fall through to normal handling.
                     if (latestIsAdBlockerEnabled && header.protocol == TunPacketInspector.IPPROTO_TCP) {
-                        val sniInspection = TlsSniInspector.inspectPacket(buffer, bytesRead)
-                        if (StreamingDiagnostics.enabled) {
+                        val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
+                        val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
+                        val extractedHost = baseInspection.host
+                        val owner = if (StreamingDiagnostics.enabled || !extractedHost.isNullOrBlank()) {
                             val srcIp = buffer.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
                             val dstIp = buffer.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-                            val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                            resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                        } else {
+                            null
+                        }
+                        val appPackage = if (extractedHost != null && owner?.attribution?.type == AppAttributionType.EXACT) {
+                            owner.primaryPackage
+                        } else {
+                            null
+                        }
+                        val sniInspection = TlsSniInspector.completeInspection(
+                            parsed = baseInspection,
+                            snapshot = snapshot,
+                            appPackage = appPackage
+                        )
+                        if (StreamingDiagnostics.enabled) {
                             StreamingDiagnostics.observeTlsSni(
                                 host = sniInspection.host,
                                 status = sniInspection.status,
@@ -2449,8 +2570,13 @@ class NetGateVpnService : VpnService() {
                                 appAttribution = owner?.attribution
                             )
                         }
+                        val flowKey = TlsSniInspector.flowKey(buffer, bytesRead, header)
+                        val shouldRecordDiagnostic = flowKey == null ||
+                            TlsSniInspector.tryEmitSniDiagnostic(flowKey, sniInspection)
+                        if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                            recordSniDiagnostic(sniInspection, owner)
+                        }
                         if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
-                            val flowKey = TlsSniInspector.flowKey(buffer, bytesRead)
                             val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
                             if (shouldRecord) {
                                 recordInterceptedAppPacket(
@@ -2460,13 +2586,16 @@ class NetGateVpnService : VpnService() {
                                     domainOrHost = sniInspection.host,
                                     resolveOwner = true
                                 )
-                            }
-                            val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
-                            if (rstPacket != null) {
-                                output.write(rstPacket)
+                                val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
+                                if (rstPacket != null) {
+                                    output.write(rstPacket)
+                                }
                             }
                             continue
                         }
+                        // Subsequent packets (for example TCP ACKs) of a confirmed blocked flow
+                        // are dropped silently so they do not generate more resets or records.
+                        if (flowKey != null && TlsSniInspector.isConfirmedBlockedFlow(flowKey)) continue
                     }
 
                     val action = PerAppFirewallEngine.classifySinkholePacket(header.protocol, header.dstPort)
@@ -2875,11 +3004,27 @@ class NetGateVpnService : VpnService() {
                         header.protocol == TunPacketInspector.IPPROTO_TCP
                     ) {
                         if (latestIsAdBlockerEnabled) {
-                            val sniInspection = TlsSniInspector.inspectPacket(buffer, bytesRead)
-                            if (StreamingDiagnostics.enabled) {
+                            val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
+                            val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
+                            val extractedHost = baseInspection.host
+                            val owner = if (StreamingDiagnostics.enabled || !extractedHost.isNullOrBlank()) {
                                 val srcIp = buffer.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
                                 val dstIp = buffer.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-                                val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                                resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+                            } else {
+                                null
+                            }
+                            val appPackage = if (extractedHost != null && owner?.attribution?.type == AppAttributionType.EXACT) {
+                                owner.primaryPackage
+                            } else {
+                                null
+                            }
+                            val sniInspection = TlsSniInspector.completeInspection(
+                                parsed = baseInspection,
+                                snapshot = snapshot,
+                                appPackage = appPackage
+                            )
+                            if (StreamingDiagnostics.enabled) {
                                 StreamingDiagnostics.observeTlsSni(
                                     host = sniInspection.host,
                                     status = sniInspection.status,
@@ -2887,8 +3032,13 @@ class NetGateVpnService : VpnService() {
                                     appAttribution = owner?.attribution
                                 )
                             }
+                            val flowKey = TlsSniInspector.flowKey(buffer, bytesRead, header)
+                            val shouldRecordDiagnostic = flowKey == null ||
+                                TlsSniInspector.tryEmitSniDiagnostic(flowKey, sniInspection)
+                            if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                                recordSniDiagnostic(sniInspection, owner)
+                            }
                             if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
-                                val flowKey = TlsSniInspector.flowKey(buffer, bytesRead)
                                 val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
                                 if (shouldRecord) {
                                     recordInterceptedAppPacket(
@@ -2898,8 +3048,16 @@ class NetGateVpnService : VpnService() {
                                         domainOrHost = sniInspection.host,
                                         resolveOwner = false
                                     )
+                                    val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
+                                    if (rstPacket != null) {
+                                        output.write(rstPacket)
+                                    }
                                 }
+                                continue
                             }
+                            // Subsequent packets (for example TCP ACKs) of a confirmed blocked flow
+                            // are dropped silently so they do not generate more resets.
+                            if (flowKey != null && TlsSniInspector.isConfirmedBlockedFlow(flowKey)) continue
                         }
                         // Send immediate TCP RST to DoH (443) / DoT (853) connections on routed resolver IPs
                         // so Chrome & Firefox instantly fall back to NetGate's filtered DNS.
@@ -3068,7 +3226,8 @@ appAttribution = ownerAttribution,
                         // Internal bypass canary dropped silently
                     }
                     PolicyDecision.BlockCategory.YOUTUBE_AD,
-                    PolicyDecision.BlockCategory.AD_TRACKER -> {
+                    PolicyDecision.BlockCategory.AD_TRACKER,
+                    PolicyDecision.BlockCategory.ADULT_CONTENT -> {
                         blockedDnsCount.incrementAndGet()
                         blockedAdsCount.incrementAndGet()
                         scheduleFlushLifetimeAds()
@@ -3134,7 +3293,12 @@ appAttribution = ownerAttribution,
                 recordDnsLog(
                     domain = query.domain,
                     status = DnsQueryStatus.SAFE_REWRITE,
-                    reason = "${outcome.label} (${outcome.aliasDomain})",
+                    reason = buildString {
+                        append("${outcome.label} (${outcome.aliasDomain})")
+                        if (outcome.providerName.isNotBlank()) append(" • provider=${outcome.providerName}")
+                        if (outcome.selectedMode.isNotBlank()) append(" • mode=${outcome.selectedMode}")
+                        if (outcome.decisionReason.isNotBlank()) append(" • ${outcome.decisionReason}")
+                    },
                     appName = ownerAppName,
                     appPackage = ownerPackage,
 appAttribution = ownerAttribution,
@@ -3328,6 +3492,51 @@ appAttribution = ownerAttribution,
                 recentBlockedQueue.removeLast()
             }
         }
+    }
+
+    private fun shouldRecordSniDiagnostic(inspection: TlsSniInspection): Boolean {
+        return when (inspection.status) {
+            TlsSniInspectionStatus.NOT_TLS -> false
+            else -> true
+        }
+    }
+
+    private fun recordSniDiagnostic(inspection: TlsSniInspection, owner: PacketOwner?) {
+        val host = inspection.host?.trim()?.trimEnd('.')?.lowercase().orEmpty()
+        val exactPackage = if (owner?.attribution?.type == AppAttributionType.EXACT) {
+            owner.primaryPackage.orEmpty()
+        } else {
+            ""
+        }
+        val appName = if (exactPackage.isNotBlank()) {
+            AppAttributionResolver.resolveLabel(applicationContext, exactPackage)
+        } else {
+            ""
+        }
+        val explicitAllow = inspection.allowReason.isNotBlank() &&
+            inspection.allowReason != "No matching rule"
+        val decision = when {
+            inspection.status == TlsSniInspectionStatus.BLOCKED -> AdBlockDiagnosticDecision.BLOCKED
+            explicitAllow -> AdBlockDiagnosticDecision.ALLOWED
+            else -> AdBlockDiagnosticDecision.PASSTHROUGH
+        }
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = 0L,
+                timestampMs = System.currentTimeMillis(),
+                origin = AdBlockDiagnosticOrigin.TLS_SNI,
+                domain = host,
+                decision = decision,
+                appName = appName,
+                blockReason = inspection.blockReason,
+                provenance = inspection.provenance,
+                appPackage = exactPackage,
+                appAttribution = owner?.attribution,
+                filterListName = inspection.filterListName,
+                latencyMicros = inspection.latencyMicros,
+                tlsSniStatus = inspection.status
+            )
+        )
     }
 
     private fun recordDnsLog(

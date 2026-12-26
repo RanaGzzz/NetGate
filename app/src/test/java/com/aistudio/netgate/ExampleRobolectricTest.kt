@@ -486,10 +486,10 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `room ad filter lists seed 21 defaults and support custom list crud`() = runTest {
+    fun `room ad filter lists seed 22 defaults and support custom list crud`() = runTest {
         repository.ensureDefaultAdFilterListsSeeded()
         val seeded = repository.adFilterListsFlow.first()
-        assertEquals(21, seeded.size)
+        assertEquals(22, seeded.size)
         assertTrue(seeded.first { it.id == "oisd_big" }.isEnabled)
         assertTrue(seeded.first { it.id == "adguard_dns" }.isEnabled)
         assertTrue(seeded.first { it.id == "hagezi_normal" }.isEnabled)
@@ -500,6 +500,11 @@ class ExampleRobolectricTest {
         assertTrue(seeded.first { it.id == "oem_telemetry" }.isEnabled)
         assertFalse(seeded.first { it.id == "stevenblack" }.isEnabled)
         assertFalse(seeded.first { it.id == "peter_lowe" }.isEnabled)
+        val adultList = seeded.first { it.id == "netapi_adult_strict" }
+        assertFalse("NetAPI Adult Strict must be disabled by default", adultList.isEnabled)
+        assertEquals("NetAPI Adult Strict", adultList.title)
+        assertEquals("Adult", adultList.category)
+        assertTrue(adultList.description.contains("CC BY 4.0"))
 
         repository.toggleAdFilterList("peter_lowe", enabled = true)
         repository.toggleAdFilterList("oisd_big", enabled = false)
@@ -514,12 +519,12 @@ class ExampleRobolectricTest {
         assertTrue(customId.startsWith("custom_"))
 
         val updated = repository.adFilterListsFlow.first().associateBy { it.id }
-        assertEquals(22, updated.size)
+        assertEquals(23, updated.size)
         assertTrue(updated["peter_lowe"]!!.isEnabled)
         assertFalse(updated["oisd_big"]!!.isEnabled)
 
         repository.deleteCustomAdFilterList(customId)
-        assertEquals(21, repository.adFilterListsFlow.first().size)
+        assertEquals(22, repository.adFilterListsFlow.first().size)
     }
 
     @Test
@@ -661,12 +666,21 @@ class ExampleRobolectricTest {
         assertNull(disabled)
 
         val googleSafe = DnsPacketFilter.resolveSafeSearchAlias(
-            domain = "www.google.co.uk",
+            domain = "www.google.com",
             safeSearchEnabled = true,
             youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
         )
         assertNotNull(googleSafe)
         assertEquals("forcesafesearch.google.com", googleSafe!!.aliasDomain)
+
+        // Regional Google hosts are not explicitly enumerated, so they are not rewritten.
+        assertNull(
+            DnsPacketFilter.resolveSafeSearchAlias(
+                domain = "www.google.co.uk",
+                safeSearchEnabled = true,
+                youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
+            )
+        )
 
         val bingSafe = DnsPacketFilter.resolveSafeSearchAlias(
             domain = "www.bing.com",
@@ -682,12 +696,14 @@ class ExampleRobolectricTest {
         )
         assertEquals("safe.duckduckgo.com", ddgSafe!!.aliasDomain)
 
-        val braveSafe = DnsPacketFilter.resolveSafeSearchAlias(
-            domain = "search.brave.com",
-            safeSearchEnabled = true,
-            youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
+        // Best-effort mappings stay inactive until independently verified.
+        assertNull(
+            DnsPacketFilter.resolveSafeSearchAlias(
+                domain = "search.brave.com",
+                safeSearchEnabled = true,
+                youtubeRestrictedMode = com.aistudio.netgate.data.model.YouTubeRestrictedMode.OFF
+            )
         )
-        assertEquals("safesearch.brave.com", braveSafe!!.aliasDomain)
 
         assertNull(
             DnsPacketFilter.resolveSafeSearchAlias(

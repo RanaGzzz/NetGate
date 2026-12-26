@@ -12,5 +12,11 @@ data class AdFilterListEntity(
     val category: String,
     val isEnabled: Boolean,
     val domainCount: Int = 0,
-    val lastSyncedAt: Long = 0L
+    val lastSyncedAt: Long = 0L,
+    val status: String = "UNAVAILABLE",
+    val lastRefreshAttemptAt: Long = 0L,
+    val lastRefreshError: String? = null,
+    val retryCount: Int = 0,
+    val nextRetryAtMs: Long = 0L,
+    val lastBackoffMs: Long = 0L
 )

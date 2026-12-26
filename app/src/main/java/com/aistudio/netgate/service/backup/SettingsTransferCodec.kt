@@ -1,6 +1,9 @@
 package com.aistudio.netgate.service.backup
 
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdFilterListEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
+import com.aistudio.netgate.data.model.FamilyProtectionPolicy
 import com.aistudio.netgate.data.local.AppNetworkRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
@@ -12,7 +15,8 @@ import org.json.JSONObject
 data class SettingsImportSummary(
     val appRules: Int,
     val websiteRules: Int,
-    val adFilterLists: Int
+    val adFilterLists: Int,
+    val customRules: Int = 0
 )
 
 /** Everything a settings export carries: rules, filter subscriptions and preference values. */
@@ -20,7 +24,11 @@ data class SettingsTransferPayload(
     val appRules: List<AppNetworkRuleEntity>,
     val websiteRules: List<WebsiteRuleEntity>,
     val adFilterLists: List<AdFilterListEntity>,
-    val preferences: Map<String, String>
+    val preferences: Map<String, String>,
+    /** Null means the legacy export had no customRules section and existing rules must stay. */
+    val customRules: List<AdCustomRuleEntity>? = null,
+    /** Null means the legacy export had no familyPolicies section and existing policies must stay. */
+    val familyPolicies: List<FamilyProtectionPolicy>? = null
 )
 
 /**
@@ -44,6 +52,8 @@ object SettingsTransferCodec {
         websiteRules: List<WebsiteRuleEntity>,
         adFilterLists: List<AdFilterListEntity>,
         preferences: Map<String, String>,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
+        familyPolicies: List<FamilyProtectionPolicy> = emptyList(),
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val root = JSONObject()
@@ -89,6 +99,8 @@ object SettingsTransferCodec {
             )
         }
         root.put("adFilterLists", listArr)
+        root.put("customRules", RulesBackupCodec.encodeCustomRulesArray(customRules))
+        root.put("familyPolicies", RulesBackupCodec.encodeFamilyPoliciesArray(familyPolicies))
 
         val prefsObj = JSONObject()
         for ((name, value) in preferences) {
@@ -164,6 +176,22 @@ object SettingsTransferCodec {
             )
         }
 
+        val customRules = if (root.has("customRules")) {
+            val customArr = root.optJSONArray("customRules")
+                ?: throw IllegalArgumentException("Invalid customRules section")
+            RulesBackupCodec.decodeCustomRulesArray(customArr)
+        } else {
+            null
+        }
+
+        val familyPolicies = if (root.has("familyPolicies")) {
+            val familyArr = root.optJSONArray("familyPolicies")
+                ?: throw IllegalArgumentException("Invalid familyPolicies section")
+            RulesBackupCodec.decodeFamilyPoliciesArray(familyArr)
+        } else {
+            null
+        }
+
         val preferences = LinkedHashMap<String, String>()
         val prefsObj = root.optJSONObject("preferences") ?: JSONObject()
         for (name in prefsObj.keys()) {
@@ -176,7 +204,9 @@ object SettingsTransferCodec {
             appRules = appRules,
             websiteRules = websiteRules,
             adFilterLists = adFilterLists,
-            preferences = preferences
+            preferences = preferences,
+            customRules = customRules,
+            familyPolicies = familyPolicies
         )
     }
 }

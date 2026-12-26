@@ -4,7 +4,7 @@ This document describes the AdBlock sources, blocking coverage, and limits.
 
 ## Filter-list catalog
 
-`AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS` defines 21 HTTPS filter sources. The balanced default enables 8 of them:
+`AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS` defines 22 HTTPS filter sources. The balanced default enables 8 of them:
 
 | Enabled by default | Source |
 | :--- | :--- |
@@ -17,7 +17,7 @@ This document describes the AdBlock sources, blocking coverage, and limits.
 | `urlhaus_malware` | `https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-hosts-online.txt` |
 | `oem_telemetry` | `https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/android-tracking.txt` |
 
-The other 13 lists are available but disabled by default: `stevenblack`, `peter_lowe`, `phishing_army`, `openphish`, `hagezi_badware`, `hagezi_dyndns`, `notrack_tracker`, `windows_spy_blocker`, `samsung_telemetry`, `xiaomi_telemetry`, `huawei_telemetry`, `firebog_advertising`, and `firebog_tracking`. Their source URLs are defined in `AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS`.
+The other 14 lists are available but disabled by default: `stevenblack`, `peter_lowe`, `phishing_army`, `openphish`, `hagezi_badware`, `hagezi_dyndns`, `notrack_tracker`, `windows_spy_blocker`, `samsung_telemetry`, `xiaomi_telemetry`, `huawei_telemetry`, `firebog_advertising`, `firebog_tracking`, and `netapi_adult_strict`. Their source URLs are defined in `AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS`.
 
 ## Built-in core shield
 
@@ -39,7 +39,7 @@ Examples: `doubleclick.net` is `ADS`, `graph.facebook.com` and `analytics.twitte
 
 ### Filter-list categories
 
-`AdListCategory` is the typed source category: `ADS`, `TRACKER`, `TELEMETRY`, `MALWARE`, `PHISHING`, `MIXED`, and `UNKNOWN`. `AdBlockFilterEngine.LIST_CATEGORY_BY_ID` maps all 21 default lists explicitly. Free-text catalog `category` text is not parsed.
+`AdListCategory` is the typed source category: `ADS`, `TRACKER`, `TELEMETRY`, `MALWARE`, `PHISHING`, `ADULT`, `MIXED`, and `UNKNOWN`. `AdBlockFilterEngine.LIST_CATEGORY_BY_ID` maps all 21 default lists explicitly. Free-text catalog `category` text is not parsed.
 
 | List id | Category | Fallback reason |
 | :--- | :--- | :--- |
@@ -64,6 +64,7 @@ Examples: `doubleclick.net` is `ADS`, `graph.facebook.com` and `analytics.twitte
 | `huawei_telemetry` | `TELEMETRY` | `TELEMETRY` |
 | `firebog_advertising` | `ADS` | `ADS` |
 | `firebog_tracking` | `TRACKER` | `TRACKER` |
+| `netapi_adult_strict` | `ADULT` | `ADS` |
 | unknown list id | `UNKNOWN` | `ADS` |
 
 Broad lists without reliable per-domain tags (`oisd_big`, `adguard_dns`, `hagezi_normal`, `stevenblack`) are `MIXED` and keep the documented `ADS` fallback. NetGate does not invent per-domain specificity for them. `UNKNOWN` also uses the `ADS` fallback. Lists with an explicit narrow purpose retain their previous mapping; `peter_lowe` stays `TRACKER` because its metadata says `Trackers` and the previous mapping listed it as a tracker source.
@@ -88,7 +89,7 @@ Fields: `source`, `sourceListId`, `sourceListTitle`, `matchedRuleDomain`, and `r
 | :--- | :--- | :--- | :--- |
 | `BUILTIN_CORE` | A rule from `BUILTIN_AD_CORE_DOMAINS` | Empty | `matchedRuleDomain` |
 | `FILTER_LIST` | A rule from an enabled downloaded list | `sourceListId` and `sourceListTitle` | `matchedRuleDomain` |
-| `CUSTOM_RULE` | Website blocklist rule or whitelist lockdown | Empty | `ruleIdentifier` (`website_block_rule` or `whitelist_lockdown`), plus `matchedRuleDomain` for a blocklist rule |
+| `CUSTOM_RULE` | Custom AdBlock rule, website blocklist rule, or whitelist lockdown | Empty | `ruleIdentifier` (`custom_ad_rule:<rule-id>`, `website_block_rule`, or `whitelist_lockdown`), plus `matchedRuleDomain` for a domain rule |
 | `URL_PATH` | A path-only ad/tracker URL rule | Empty | `ruleIdentifier = ad_tracker_url_path` |
 | `YOUTUBE_RULE` | YouTube ad domain or path rule | Empty | `ruleIdentifier` (`youtube_domain` or `youtube_path`), plus `matchedRuleDomain` for a domain rule |
 | `UNKNOWN` | A blocked domain with no owner metadata | Empty | `matchedRuleDomain` when the matched domain is known |
@@ -415,3 +416,347 @@ TLS, proxy, firewall, or AdBlock enforcement.
 - Firefox extension packaging and store submission.
 - Verified integration paths for Chrome, Edge, Brave, and Vivaldi.
 - UI surfaces for exporting and importing browser rule artifacts.
+
+## Filter-list status reporting (Phase 4.4)
+
+`AdFilterListStatusReporter` combines persisted DAO state, refresh status, retry/backoff fields, and non-destructive cache integrity checks.
+
+Status values:
+
+- `DISABLED`: intentionally disabled list.
+- `REFRESHING`: refresh in progress.
+- `SUCCESSFUL`: valid cache and no recorded refresh error.
+- `FAILED`: last refresh attempt failed.
+- `INVALID_CACHE`: cache file exists but fails gzip, CRC, size, or SHA-256 validation.
+- `UNAVAILABLE`: enabled list has no usable cache.
+
+Persisted fields:
+
+- `status`, `lastRefreshAttemptAt`, `lastRefreshError`, `retryCount`, `nextRetryAtMs`, and `lastBackoffMs`.
+- `lastSyncedAt` remains the last successful sync timestamp.
+- Cache integrity is evaluated from the cache file and sidecar without deleting data.
+
+Aggregate health is available through `AdFilterListHealthSummary`.
+## Custom AdBlock rules (Phase 5.1)
+
+Group 5.1 adds persistent storage for user-defined AdBlock allow and block rules. It does not change enforcement, precedence, matcher behavior, or provenance.
+
+- Rule types: `ALLOW` and `BLOCK`.
+- A rule targets a normalized domain, an app package, or both.
+- Domain input is normalized with `DomainNormalizer.normalize`.
+- Invalid domains or package names are rejected before persistence.
+- Rules are stored in the `ad_custom_rules` Room table.
+- Each rule carries a `profileId`; DAO queries support per-profile read, delete, and isolation.
+- Database version is 13. Migration 12 to 13 creates the table and its profile index.
+
+## Custom AdBlock rule management (Phase 5.2)
+
+Group 5.2 adds repository and ViewModel management for persisted custom rules.
+
+- `FirewallRepository` exposes `adCustomRulesFlow`, filtered by the active smart protection profile.
+- Repository methods support create, update, enable/disable, delete, and read operations.
+- Rules are stored under the active protection profile and stay isolated when the profile changes.
+- `FirewallViewModel` exposes `customAdRulesFlow` and management methods.
+- No filtering enforcement, precedence, matcher behavior, or provenance changed.
+
+## Custom AdBlock rule enforcement (Phase 5.3)
+
+Group 5.3 connects persisted custom rules to the deterministic AdBlock matcher.
+
+- Only enabled custom rules for the active smart protection profile load into the matcher.
+- Profile changes and rule edits change the matcher signature, so the matcher rebuilds.
+- Domain rules and domain-plus-app rules are enforced. App-only rules do not match the domain pipeline.
+- Invalid or disabled custom rules are ignored during matcher builds.
+
+### Custom rule precedence
+
+The existing safety order stays in place. From highest to lowest:
+
+1. Hotspot client controls, hotspot relay, per-app firewall, and DoH canary checks.
+2. Website allow rules, website block rules, and whitelist lockdown.
+3. Essential OS, payment, push, and connectivity passthrough.
+4. YouTube AdBlock rules.
+5. AdBlock matching, walking from the exact host to parent domains.
+
+At each matched domain, AdBlock resolution is:
+
+1. Custom `ALLOW` rule.
+2. Filter-list exception rule.
+3. Custom `BLOCK` rule.
+4. Built-in core or filter-list `BLOCK` rule.
+
+A more-specific domain match wins over a broader parent match. On an exact tie, custom allow wins over custom block, and an existing filter exception wins over a custom block. A custom block does not override essential passthrough or a website allow rule.
+
+### Custom rule provenance
+
+- A custom block reports `AdRuleSource.CUSTOM_RULE`.
+- `matchedRuleDomain` is the normalized matched domain.
+- `ruleIdentifier` is `custom_ad_rule:<rule-id>`.
+- `filterListName` is `Custom AdBlock Rule` and `blockReason` is `CUSTOM_RULE`.
+- No full URL, query string, or rule-free user data is added to diagnostics.
+
+## Custom AdBlock rule import and export (Phase 5.4)
+
+Group 5.4 adds custom AdBlock rules to the existing plain JSON and encrypted backup paths.
+
+### Plain JSON backups
+
+`RulesBackupCodec` keeps format `netgate_adblock_rules_v1` and adds an optional `customRules` array. Each entry contains:
+
+- `id`: rule identity.
+- `ruleType`: `ALLOW` or `BLOCK`.
+- `domain`: normalized domain, or null.
+- `appPackage`: package name, or null.
+- `isEnabled`: enabled state.
+- `profileId`: smart protection profile name.
+- `createdAt` and `updatedAt`: timestamps.
+
+`SettingsTransferCodec` also includes an optional `customRules` array with the same fields.
+
+Every imported entry is checked with `AdCustomRuleValidator`. Unknown profiles, invalid domains, invalid packages, invalid types, blank identifiers, and duplicate rule IDs reject the import.
+
+Legacy backups without `customRules` stay valid. They leave existing custom rules unchanged instead of clearing them. A backup that contains `customRules` replaces the custom rule set atomically.
+
+### Encrypted backups and rollback
+
+`EncryptedBackupManager` includes `customRules` in export and import. Restore runs inside the guarded import boundary. Recovery snapshot schema 3 now captures custom rules, so a failed import restores the previous custom rules. Schema 1 and 2 snapshots remain readable and leave custom rules untouched during recovery.
+
+Profile isolation is preserved. Imported rules keep their stored profile association and do not move to the active profile. Group 5.3 enforcement precedence, matcher behavior, and provenance are unchanged.
+
+## Family policy model and provider registry (Phase 6.2)
+
+Group 6.2 adds typed family protection policy data, a provider capability registry, validation, and profile-scoped persistence. It does not change DNS, proxy, matcher, precedence, provenance, UI, SNI/TLS, or browser behavior.
+
+### Policy model
+
+`FamilyProtectionPolicy` contains:
+
+- `profileId`: stable built-in `SmartProtectionProfile` name.
+- `schemaVersion` and `policyVersion`: version metadata. Current schema version is 1.
+- `safeSearchEnabled` and `safeSearchMode`: `OFF` or `STRICT`, kept consistent by validation.
+- `youtubeRestrictionMode`: existing `YouTubeRestrictedMode` value.
+- `adultContentFiltering`: enabled state, `OFF` or `FILTER` mode, and filter-list IDs.
+- `enabledProviderIds`: selected provider IDs.
+- `exceptions`: excluded provider IDs and normalized allowed domains.
+
+Default policies keep Safe Search and YouTube restriction off. The `FAMILY_SAFE` default keeps existing profile behavior: Safe Search strict and YouTube moderate.
+
+### Provider registry
+
+`FamilyProviderRegistry` is versioned (`REGISTRY_VERSION = 1`) and records capability, source hosts, safe aliases, mapping version, source reference, review date, documentation state, and notes.
+
+| Provider ID | Capability | Source hosts | Alias | Documentation state |
+| :--- | :--- | :--- | :--- | :--- |
+| `google_search` | `SUPPORTED` | `google.com`, `www.google.com` | `forcesafesearch.google.com` | Documented |
+| `bing` | `SUPPORTED` | `bing.com`, `www.bing.com`, `edgeservices.bing.com` | `strict.bing.com` | Documented |
+| `duckduckgo` | `SUPPORTED` | `duckduckgo.com`, `www.duckduckgo.com`, `start.duckduckgo.com`, `html.duckduckgo.com` | `safe.duckduckgo.com` | Documented |
+| `youtube` | `SUPPORTED` | `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtubei.googleapis.com`, `youtube.googleapis.com`, `youtube-nocookie.com`, `www.youtube-nocookie.com` | `restrictmoderate.youtube.com`, `restrict.youtube.com` | Documented |
+| `brave_search` | `BEST_EFFORT` | `search.brave.com` | `safesearch.brave.com` | Not documented as stable |
+| `yandex` | `BEST_EFFORT` | Existing Yandex search hosts | `familysearch.yandex.com` | Not documented as stable |
+| `pixabay` | `BEST_EFFORT` | `pixabay.com`, `www.pixabay.com` | `safesearch.pixabay.com` | Not documented as stable |
+| `unlisted_search_engines` | `DETECTION_ONLY` | None | None | No documented alias |
+| `unlisted_video_services` | `UNSUPPORTED` | None | None | No documented alias |
+
+Registry validation checks unique IDs, positive version numbers, metadata presence, canonical hostname syntax, alias syntax, and capability consistency. Detection-only and unsupported entries cannot be selected and cannot define aliases.
+
+### Validation and serialization
+
+`FamilyPolicyValidator` rejects unsupported profile IDs, schema versions, version values, inconsistent enablement and mode pairs, empty or malformed adult list IDs, unknown providers, non-selectable providers, conflicting enabled and excluded providers, and invalid exception domains. Exception domains normalize through `DomainNormalizer.normalize`.
+
+`FamilyPolicyMapper` uses sorted comma-separated sets for entity columns. Malformed enum values or inconsistent stored rows fail validation when read back.
+
+### Persistence and migration
+
+- Table: `family_protection_policies`, keyed by `profileId`.
+- DAO: `FamilyPolicyDao`.
+- Repository: `FamilyPolicyRepository`. Missing rows fall back to deterministic profile defaults.
+- Database version: 14.
+- Migration 13 to 14 creates the table and seeds default rows for all five built-in profiles.
+- Existing tables, profile preferences, custom rules, and other data are not modified.
+- Each profile reads and writes its own policy row. Profiles stay isolated.
+
+### Boundaries
+
+- No policy is enforced in this group.
+- Existing Safe Search, YouTube, essential-service, website-allow, and AdBlock precedence are unchanged.
+- No AI decision path is added.
+- No backup or UI changes are included.
+
+
+## Family policy resolution and user controls (Phase 6.3)
+
+Group 6.3 adds a deterministic resolver and ViewModel state for family protection policies. It does not change DNS, proxy, matcher, precedence, provenance, UI, SNI/TLS, or browser behavior.
+
+### Resolver behavior
+
+`FamilyPolicyResolver.resolveForProfile(profileId, storedPolicy, overrides)` resolves one policy for one stable profile ID.
+
+- A stored row is used only when its `profileId` matches the active profile ID. A mismatched row is ignored and the profile default is used.
+- A missing row uses the established `FamilyPolicyValidator` profile default.
+- A stored row that fails validation uses the profile default.
+- Explicit `FamilyPolicyOverrides` can set Safe Search mode, YouTube restriction mode, adult-content filtering, enabled providers, and exceptions.
+- The result is an immutable `ResolvedFamilyPolicy` with `effectivePolicy`, resolved modes, active rewrite targets, best-effort provider IDs, excluded providers, normalized exception domains, and ordered `FamilyPolicyDecision` reasons.
+
+Resolution order is fixed: stored policy, defaults, overrides, provider and exception conflict cleanup, registry capability checks, and target derivation.
+
+### Provider and conflict handling
+
+- Only `SUPPORTED` and `BEST_EFFORT` providers with a validated mapping can become active rewrite targets.
+- `BEST_EFFORT` providers are listed in `bestEffortProviderIds` and each target carries `isBestEffort = true`.
+- Detection-only, unsupported, unknown, unmapped, and excluded providers are dropped with explicit decision reasons.
+- When a provider is both enabled and excluded, the exclusion wins.
+- Exception domains normalize through `DomainNormalizer.normalize`; invalid domains are dropped with a decision reason.
+- Adult-content filtering stays off when no filter list is selected.
+- Safe Search or YouTube restriction resolves to `OFF` when no active provider mapping exists.
+- Best-effort providers stay explicitly identified and are never shown as guaranteed coverage.
+
+### Profile switching isolation
+
+- The ViewModel observes the active `SmartProtectionProfile` and resolves only that profile ID.
+- Profile changes cancel the previous observation and ignore results tagged with a stale profile ID.
+- Draft policy state is discarded when the active profile changes.
+- Missing rows resolve to that profile's established defaults.
+- A repository read failure on switch falls back to the new profile's defaults and reports an error. Stale data from the previous profile is not shown.
+
+### ViewModel state and operations
+
+- `FirewallViewModel` exposes `familyProtectionState` and includes it in `FirewallUiState`.
+- State contains the active profile ID, resolved policy, draft policy, loading/saving flags, and error message.
+- Draft operations: `setFamilySafeSearchMode`, `setFamilyYoutubeRestrictionMode`, `setFamilyAdultContentFiltering`, `setFamilyEnabledProviders`, `setFamilyPolicyExceptions`, and `discardFamilyPolicyDraft`.
+- `saveFamilyPolicy()` saves the draft; `saveFamilyPolicy(policy)` saves an explicit policy for the active profile only.
+- A failed save keeps the existing resolved and draft state and reports the error.
+- A policy for another profile is rejected without changing state.
+- No UI is added or redesigned in this group.
+
+### Boundaries
+
+- No family policy is enforced in this group.
+- Existing Safe Search, YouTube, essential-service, website-allow, and AdBlock precedence are unchanged.
+- Existing profile defaults, migration 13 to 14 data, and stored policies are unchanged.
+- No AI decision path is added.
+
+## Safe Search and YouTube restriction integration (Phase 6.4)
+
+Group 6.4 connects the active profile's `ResolvedFamilyPolicy` to the existing DNS Safe Search and YouTube rewrite path and reuses the existing proxy target-host rewrite. It does not add TLS interception, header injection, a new proxy architecture, AI-controlled enforcement, SNI/TLS expansion, browser integration, or changes to Group 5 custom-rule precedence or provenance.
+
+### Verified provider mappings
+
+Provider documentation was checked on 2026-12-24. Only explicit source hosts from the registry are rewritten.
+
+| Provider | Verified source hosts | Target alias | Documentation |
+| :--- | :--- | :--- | :--- |
+| `google_search` | `google.com`, `www.google.com` | `forcesafesearch.google.com` | `support.google.com/websearch/answer/186669` |
+| `bing` | `bing.com`, `www.bing.com`, `edgeservices.bing.com` | `strict.bing.com` | `support.microsoft.com/en-us/bing/blocking-explicit-content-with-safesearch` |
+| `duckduckgo` | `duckduckgo.com`, `www.duckduckgo.com`, `start.duckduckgo.com`, `html.duckduckgo.com` | `safe.duckduckgo.com` | `duckduckgo.com/duckduckgo-help-pages/features/safe-search` |
+| `youtube` (moderate) | `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtubei.googleapis.com`, `youtube.googleapis.com`, `youtube-nocookie.com`, `www.youtube-nocookie.com` | `restrictmoderate.youtube.com` | `support.google.com/a/answer/6214622` |
+| `youtube` (strict) | Same explicit YouTube host list | `restrict.youtube.com` | `support.google.com/a/answer/6214622` |
+
+- Regional Google domains are not in the explicit source list, so they are not rewritten. `google.co.uk` is not rewritten.
+- YouTube hosts outside the explicit list, such as `s.ytimg.com`, `youtu.be`, broad `googleapis.com`, and `youtubeeducation.com`, are not rewritten.
+- `brave_search`, `yandex`, and `pixabay` remain `BEST_EFFORT` and inactive for enforcement. They cannot rewrite in the family policy path or the legacy `DnsPacketFilter` mapping.
+- Detection-only and unsupported providers never rewrite.
+
+### Enforcement paths
+
+- **DNS path (confirmed):** `NetGateVpnService` resolves the active profile's stored or default policy and passes it in `NetworkPolicy`. `DnsEngine` evaluates the family policy through `NetworkPolicyEngine.evaluateSafeRewrite`. `FamilySafeRewriteResolver` selects a verified target. The existing DNS alias query and answer-rebinding path builds a response for the original question and reports `REWRITE_CONFIRMED` only after that answer is built.
+- **Proxy path (attempted):** `NetGateVpnService.resolveProxyTargetHost` and `HotspotProxyManager.resolveTargetHostForHotspot` reuse the same target alias in `NetworkPolicyEngine.evaluateSafeRewrite`. This path reports `POLICY_SELECTED` and `REWRITE_ATTEMPTED` only. It does not claim confirmed remote content behavior. Hotspot rewrites stay disabled when `hotspotApplyNetGateFilters` is off.
+- **Service wiring:** `NetGateVpnService.observeRules` and `HotspotProxyService.observePolicies` include `FamilyPolicyDao` observations, resolve the active profile ID, and update the policy snapshot. Preference-only updates preserve the existing family policy.
+- **Legacy compatibility:** `NetworkPolicy.familyPolicy == null` keeps the previous preference-flag path, now limited to the same verified provider mappings and labels.
+
+### Precedence and exceptions
+
+- Website `ALLOW` rules and essential-service passthrough keep precedence and skip rewrites.
+- Website `BLOCK`, firewall, and canary decisions still run before Safe Search or YouTube rewrite selection.
+- Validated family exception domains skip rewriting for the matching host or its subdomains.
+- Excluded or unselected providers never rewrite. The active profile's resolved policy controls mode and provider selection, so profile switching changes rewrite behavior.
+
+### Diagnostics
+
+`FamilyRewriteDiagnosticsHub` is bounded in memory (200 events, 24-hour age limit). Events record provider ID and name, selected mode, normalized source hostname, alias, decision reason, state, path, and timestamp. Search terms, full URLs, query strings, and page content are never recorded.
+
+States distinguish `POLICY_SELECTED`, `REWRITE_ATTEMPTED`, `REWRITE_CONFIRMED`, and `REWRITE_FAILED_FALLBACK`, plus explicit skip states: `PROVIDER_UNSUPPORTED`, `PROVIDER_BEST_EFFORT_INACTIVE`, `PROVIDER_EXCLUDED_OR_NOT_SELECTED`, `EXCEPTION_ALLOWED`, `RULE_ALLOWED`, and `ESSENTIAL_PASSTHROUGH`. DNS outcomes also carry provider, selected mode, source hostname, and reason metadata.
+
+### Limitations
+
+- Enforcement covers only DNS queries that pass through NetGate's DNS path and proxy connections that use NetGate's proxy path. Traffic outside those paths is not covered.
+- DNS aliases cannot guarantee restriction if a client or app uses its own encrypted DNS, bypasses NetGate, or uses unsupported hosts, IP literals, or cached answers.
+- Proxy enforcement is limited to target-host rewrite where the current proxy path supports it. There is no TLS interception, header injection, or content inspection.
+- YouTube restriction is not universal. It is limited to the documented host list and the configured moderate or strict alias.
+- Best-effort providers stay inactive until independently verified.
+
+### Focused tests
+
+- `FamilySafeRewriteResolverTest`: verified mappings, YouTube moderate/strict/off, profile switching, exceptions, excluded/best-effort/unsupported providers, website-allow and essential-passthrough precedence, proxy target-host reuse, and hotspot filter toggle.
+- `DnsEngineTest`: confirmed DNS rewrite metadata and lifecycle diagnostics, strict YouTube alias, DNS failure fallback, exception/allow/block precedence, and regional/best-effort non-rewrite cases.
+- `ExampleRobolectricTest`, `NetworkPolicyEngineTest`, `FamilyPolicyResolverTest`, and `FamilyProviderRegistryTest` remain green with the updated legacy mapping expectations.
+
+## Adult-content domain filtering (Phase 6.5)
+
+Group 6.5 connects the active profile's resolved family adult-content setting to the existing filter-list matcher and deterministic policy pipeline. It does not add hostname heuristics, automatic classification, passive-DNS/CNAME/IP guessing, AI classification, new TLS/SNI or browser behavior, or a new proxy architecture.
+
+### Policy integration
+
+- The active `ResolvedFamilyPolicy.adultContentFiltering` controls enforcement.
+- `OFF` mode disables adult filtering without changing existing AdBlock, website, firewall, or Safe Search behavior.
+- `FILTER` mode requires `isEnabled = true` and at least one validated filter-list ID. The resolved policy already turns the mode off when no list is selected.
+- Profile isolation stays with the existing stable profile ID: the service resolves only the active profile's stored policy or default and passes it in `NetworkPolicy.familyPolicy`.
+- Switching profiles changes `familyPolicy` and therefore adult filtering. Stored rows from another profile are ignored by the resolver.
+- When adult filtering is active, the VPN and hotspot policy wiring builds filter-list matcher evidence even if the global AdBlock preference is off. Existing AdBlock behavior is unchanged when adult filtering is off.
+
+### Filtering behavior
+
+- Adult filtering runs in the existing `NetworkPolicyEngine` pipeline after website rules, firewall, DoH canary, YouTube Ad Blocker, and Ad/Tracker evaluation. Existing decisions keep their established precedence and provenance.
+- A domain blocks only when the existing matcher returns a blocked rule owned by one of the explicitly selected adult filter-list IDs.
+- Core shield, custom rules, URL-path rules, and rules owned by unselected lists do not become adult blocks. The matcher's existing provenance supplies the matching rule domain, list ID, and list title.
+- Only rule evidence already loaded in the existing filter-list matcher is used. There are no broad hostname heuristics, automatic list classification, passive DNS checks, CNAME observations, IP fallback checks, or AI guesses.
+- A domain owned by another loaded list keeps that list's existing ownership and provenance. Existing Ad/Tracker behavior is not changed.
+
+### Exceptions and precedence
+
+- Website `ALLOW` rules continue to skip ad/tracker and adult filtering.
+- Essential-service passthrough continues to return before adult filtering.
+- Validated family-policy exception domains skip adult filtering for the host and its subdomains.
+- Filter-list `@@` exceptions and custom ALLOW rules (including app-specific custom ALLOW) keep precedence through the existing matcher.
+- With AdBlock enabled, custom BLOCK rules continue to produce the existing `CUSTOM_RULE` decision and provenance before adult filtering is considered.
+- Missing mode, missing selected lists, an empty matcher, or missing selected-list evidence fails open. A DNS failure on another path does not create an adult block.
+
+### Enforcement paths
+
+- The existing deterministic `NetworkPolicyEngine` pipeline is shared by DNS and the existing proxy/hotspot paths. Adult filtering adds no proxy-only path.
+- DNS blocks carry `PolicyDecision.BlockCategory.ADULT_CONTENT` and the selected filter list's provenance through `DnsEngine` and the DNS log.
+- Proxy and hotspot requests use the same shared policy decision when their existing path evaluates a hostname and matcher evidence is available. There is no new proxy inspection, TLS interception, or header injection.
+
+### Diagnostics
+
+`AdultContentFilterDiagnosticsHub` keeps a bounded in-memory policy state and event list (200 events, 24-hour age limit).
+
+- Policy state reports active profile ID, mode, enabled state, and sorted selected list IDs.
+- Events distinguish `POLICY_ENABLED`, `MATCHER_AVAILABLE`, `RULE_MATCHED`, and `BLOCK_ENFORCED`, plus `EXCEPTION_ALLOWED`, `MATCHER_UNAVAILABLE`, and `LIST_EVIDENCE_UNAVAILABLE`.
+- Matching events report the normalized source hostname, matched rule domain, list ID/title, and provenance source. Booleans separate matcher availability, rule matching, and actual block enforcement.
+- Events never record full URLs, query strings, search terms, page content, or the request path/query.
+
+### Limitations
+
+- Adult filtering blocks only domains in explicitly selected filter-list IDs. It does not contain a bundled adult list or classify lists automatically. Selecting an unrelated list applies that list's rules as the intended adult selection.
+- Evidence must be loaded in the existing matcher. Disabled, uncached, empty, or unavailable selected lists fail open.
+- The existing matcher stores one winning owner per domain. If another loaded list owns the same domain first, existing Ad/Tracker behavior and that list's provenance stay in effect.
+- Filtering applies only where the existing policy pipeline sees a hostname. IP literals, encrypted/out-of-path DNS, proxy-bypassed traffic, and browser-only paths are not covered.
+- No AI classification or enforcement is used.
+
+### Focused tests
+
+- `AdultContentFilterEvaluatorTest`: OFF/FILTER modes, profile switching and isolation, selected versus unselected lists, family and filter-list exceptions, website allow rules, essential-service passthrough, custom ALLOW/BLOCK precedence, missing matcher/list evidence fail-open behavior, provenance, and privacy-safe diagnostics.
+- `DnsEngineTest`: adult block outcome through the DNS pipeline with `ADULT_CONTENT` category and filter-list provenance.
+- Existing `NetworkPolicyEngineTest`, `AdBlockProvenanceTest`, `AdBlockClassificationTest`, `FamilyPolicyResolverTest`, and `FamilyPolicyValidatorTest` remain green.
+
+## Adult-content secondary index (Phase 6.5 correction)
+
+- Source: NetAPI Adult Strict, catalog ID `netapi_adult_strict`, category `ADULT`.
+- Source URL: `https://netapi.com/api2/netapi-adult-strict-adblock.txt`
+- Adblock format: `||domain^`, one rule per domain, with `! Last modified` metadata.
+- License: CC BY 4.0. Attribution and an active source link are required: `https://netapi.com/list-of-adult-websites/`.
+- The list is disabled by default and is excluded from balanced/default profiles.
+- Domains load into the separate `adultBlockedDomains` index and its own owner metadata. They do not enter the primary `blockedDomains` set merely because the list is downloaded.
+- The primary matcher, ownership, exceptions, and Group 5 provenance stay unchanged.
+- The shared memory/domain budget covers both indexes. A truncated or failed adult load sets `adultTruncatedListCount`, clears `adultLoadComplete`, and makes adult evidence unavailable so filtering fails open.
+- `FamilyPolicyValidator` accepts only catalog IDs whose `AdListCategory` is `ADULT`.

@@ -57,6 +57,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdBlockDiagnosticCompleteness
+import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
+import com.aistudio.netgate.service.DiagnosticCorrelationEngine
+import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
+import com.aistudio.netgate.data.model.DiagnosticEvidenceCategory
+import com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier
 import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
@@ -368,6 +373,51 @@ fun FilterLogEntryCard(
                                 )
                             }
 
+                            val decisionLabel = when {
+                                isBlocked -> "Blocked"
+                                entry.status == DnsQueryStatus.SAFE_REWRITE -> "Rewritten"
+                                entry.status == DnsQueryStatus.PASSTHROUGH -> "Passed through"
+                                else -> "Allowed"
+                            }
+                            Text(
+                                text = "Decision: $decisionLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_decision_${entry.id}")
+                            )
+                            Text(
+                                text = "Matched host: ${entry.domain}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Precedence: $sourceLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "App attribution: ${entry.appAttribution?.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Unknown"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_app_attribution_${entry.id}")
+                            )
+                            val evidenceLabel = when {
+                                isBlocked && entry.provenance.source != AdRuleSource.UNKNOWN && (
+                                    entry.provenance.matchedRuleDomain.isNotBlank() ||
+                                        entry.provenance.ruleIdentifier.isNotBlank() ||
+                                        entry.filterListName.isNotBlank()
+                                ) -> "Confirmed enforcement decision"
+                                isBlocked -> "Confirmed block with incomplete provenance"
+                                entry.status == DnsQueryStatus.SAFE_REWRITE || entry.status == DnsQueryStatus.PASSTHROUGH -> "Diagnostic observation"
+                                entry.cnameObservation.status == CnameObservationStatus.OBSERVED -> "Inferred candidate (CNAME)"
+                                else -> "Unknown or unavailable evidence"
+                            }
+                            Text(
+                                text = "Evidence: $evidenceLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_evidence_${entry.id}")
+                            )
                             val diagnosticDecision = if (isBlocked) {
                                 AdBlockDiagnosticDecision.BLOCKED
                             } else if (entry.status == DnsQueryStatus.SAFE_REWRITE) {
@@ -377,6 +427,70 @@ fun FilterLogEntryCard(
                             } else {
                                 AdBlockDiagnosticDecision.ALLOWED
                             }
+                            val diagnosticEvent = AdBlockDiagnosticEvent(
+                                id = entry.id,
+                                timestampMs = entry.timestampMs,
+                                origin = AdBlockDiagnosticOrigin.DNS,
+                                domain = entry.domain.trim().trimEnd('.').lowercase(),
+                                decision = diagnosticDecision,
+                                blockReason = entry.blockReason,
+                                provenance = entry.provenance,
+                                filterListName = entry.filterListName,
+                                appPackage = entry.appPackage,
+                                appName = entry.appName,
+                                appAttribution = entry.appAttribution,
+                                cnameObservation = entry.cnameObservation
+                            )
+                            val evidenceCategory = DiagnosticEvidenceClassifier.categoryFor(diagnosticEvent)
+                            Text(
+                                text = "Evidence category: ${evidenceCategory.name.lowercase().replaceFirstChar { it.uppercase() }.replace('_', ' ')}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_evidence_category_${entry.id}")
+                            )
+                            val explanation = when (evidenceCategory) {
+                                DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT ->
+                                    if (isBlocked) "Confirmed enforcement decision based on the recorded policy and rule evidence."
+                                    else "Confirmed policy decision based on the recorded evidence."
+                                DiagnosticEvidenceCategory.OBSERVED_BEHAVIOR ->
+                                    "Observed network or policy behavior. This is not a confirmed block."
+                                DiagnosticEvidenceCategory.INFERRED_CANDIDATE ->
+                                    "Inferred candidate evidence only. This is not confirmed."
+                                DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE ->
+                                    "Evidence is unavailable or incomplete. Missing evidence is not proof of absence."
+                                DiagnosticEvidenceCategory.UNSUPPORTED_PATH ->
+                                    "The inspection path is unsupported for this traffic."
+                            }
+                            Text(
+                                text = "Explanation: $explanation",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("filter_log_explanation_${entry.id}")
+                            )
+                            var showCorrelationSheet by remember { mutableStateOf(false) }
+                            androidx.compose.material3.TextButton(
+                                onClick = { showCorrelationSheet = true },
+                                modifier = Modifier.testTag("filter_log_correlation_button_${entry.id}")
+                            ) {
+                                Text("Diagnostic details")
+                            }
+                            if (showCorrelationSheet) {
+                                val correlationResult = remember(entry.id) {
+                                    DiagnosticCorrelationEngine.correlate(diagnosticEvent)
+                                }
+                                DiagnosticCorrelationBottomSheet(
+                                    result = correlationResult,
+                                    onDismiss = { showCorrelationSheet = false }
+                                )
+                            }
+                            if (entry.provenance.source == AdRuleSource.UNKNOWN || entry.filterListName.isBlank() && entry.provenance.sourceListTitle.isBlank()) {
+                                Text(
+                                    text = "Limitation: provenance is unavailable for this entry.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
                             val completeness = AdBlockDiagnosticCompleteness.classify(
                                 decision = diagnosticDecision,
                                 blockReason = entry.blockReason,

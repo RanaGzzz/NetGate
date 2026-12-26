@@ -283,7 +283,19 @@ fun BackupAndRestoreRulesDialog(
 
                 if (selectedTab == 0) {
                     Text(
-                        text = "Complete backup of your custom domain rules, enabled filter subscriptions, and Smart Protection profile.",
+                        text = "Backup includes website rules, custom ALLOW/BLOCK rules, filter-list enablement, Smart Protection profile, and Family Protection policies for all profiles.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Not included: downloaded filter-list cache files, transient analytics, connection logs, and device-specific settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Legacy backups without family policies or custom rules are still readable; missing sections are preserved rather than erased.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

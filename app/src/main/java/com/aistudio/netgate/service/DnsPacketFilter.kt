@@ -2,6 +2,8 @@ package com.aistudio.netgate.service
 
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
+import com.aistudio.netgate.data.model.FamilyProviderCapability
+import com.aistudio.netgate.data.model.FamilyProviderRegistry
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.dns.DnsPacketParser
@@ -29,26 +31,10 @@ typealias SafeRewriteResult = com.aistudio.netgate.service.dns.SafeRewriteResult
  */
 object DnsPacketFilter {
 
-    private val GOOGLE_SEARCH_DOMAINS_REGEX = Regex(
-        "^(?:www\\.)?google\\.(?:com|[a-z]{2}|co\\.[a-z]{2}|com\\.[a-z]{2})$"
-    )
-    private val BING_SEARCH_DOMAINS = setOf("bing.com", "www.bing.com")
-    private val DUCKDUCKGO_DOMAINS = setOf(
-        "duckduckgo.com",
-        "www.duckduckgo.com",
-        "start.duckduckgo.com",
-        "html.duckduckgo.com"
-    )
-    private val BRAVE_SEARCH_DOMAINS = setOf("search.brave.com")
-    private val YANDEX_SEARCH_DOMAINS = setOf("yandex.com", "www.yandex.com", "yandex.ru", "www.yandex.ru")
-    private val PIXABAY_DOMAINS = setOf("pixabay.com", "www.pixabay.com")
-    private val YOUTUBE_RESTRICT_DOMAINS = setOf(
-        "youtube.com",
-        "www.youtube.com",
-        "m.youtube.com",
-        "youtubei.googleapis.com",
-        "youtube.googleapis.com",
-        "www.youtube-nocookie.com"
+    private val VERIFIED_SAFE_SEARCH_PROVIDER_IDS = listOf(
+        FamilyProviderRegistry.GOOGLE_SEARCH_ID,
+        FamilyProviderRegistry.BING_ID,
+        FamilyProviderRegistry.DUCKDUCKGO_ID
     )
 
     // Canary & DoH bootstrap domains that browsers (Chrome, Firefox, Safari/WebKit) query
@@ -81,44 +67,51 @@ object DnsPacketFilter {
         val normalized = domain.trim().trimEnd('.').lowercase()
         if (normalized.isEmpty()) return null
 
-        val ytTarget = youtubeRestrictedMode.targetHost
-        if (ytTarget != null && normalized in YOUTUBE_RESTRICT_DOMAINS) {
-            return SafeRewriteResult(
-                aliasDomain = ytTarget,
-                label = "YouTube ${youtubeRestrictedMode.title}"
-            )
+        if (youtubeRestrictedMode != YouTubeRestrictedMode.OFF) {
+            val youtube = FamilyProviderRegistry.definitions
+                .firstOrNull { it.id == FamilyProviderRegistry.YOUTUBE_ID }
+            if (youtube != null &&
+                youtube.capability == FamilyProviderCapability.SUPPORTED &&
+                normalized in youtube.sourceHosts
+            ) {
+                val alias = youtube.youtubeAliasFor(youtubeRestrictedMode) ?: return null
+                return SafeRewriteResult(
+                    aliasDomain = alias,
+                    label = "YouTube ${youtubeRestrictedMode.title}",
+                    providerId = youtube.id,
+                    providerName = youtube.displayName,
+                    selectedMode = "YouTube ${youtubeRestrictedMode.name}",
+                    sourceHostname = normalized,
+                    decisionReason = "Verified YouTube mapping"
+                )
+            }
         }
 
         if (!safeSearchEnabled) return null
 
-        return when {
-            normalized == "forcesafesearch.google.com" -> null
-            GOOGLE_SEARCH_DOMAINS_REGEX.matches(normalized) -> SafeRewriteResult(
-                aliasDomain = "forcesafesearch.google.com",
-                label = "SafeSearch Google"
+        for (providerId in VERIFIED_SAFE_SEARCH_PROVIDER_IDS) {
+            val definition = FamilyProviderRegistry.definitions
+                .firstOrNull { it.id == providerId } ?: continue
+            if (definition.capability != FamilyProviderCapability.SUPPORTED) continue
+            if (normalized !in definition.sourceHosts) continue
+            val alias = definition.searchAlias ?: continue
+            val label = when (providerId) {
+                FamilyProviderRegistry.GOOGLE_SEARCH_ID -> "SafeSearch Google"
+                FamilyProviderRegistry.BING_ID -> "SafeSearch Bing"
+                FamilyProviderRegistry.DUCKDUCKGO_ID -> "SafeSearch DuckDuckGo"
+                else -> "SafeSearch ${definition.displayName}"
+            }
+            return SafeRewriteResult(
+                aliasDomain = alias,
+                label = label,
+                providerId = definition.id,
+                providerName = definition.displayName,
+                selectedMode = "Safe Search STRICT",
+                sourceHostname = normalized,
+                decisionReason = "Verified Safe Search mapping"
             )
-            normalized in BING_SEARCH_DOMAINS -> SafeRewriteResult(
-                aliasDomain = "strict.bing.com",
-                label = "SafeSearch Bing"
-            )
-            normalized in DUCKDUCKGO_DOMAINS -> SafeRewriteResult(
-                aliasDomain = "safe.duckduckgo.com",
-                label = "SafeSearch DuckDuckGo"
-            )
-            normalized in BRAVE_SEARCH_DOMAINS -> SafeRewriteResult(
-                aliasDomain = "safesearch.brave.com",
-                label = "SafeSearch Brave"
-            )
-            normalized in PIXABAY_DOMAINS -> SafeRewriteResult(
-                aliasDomain = "safesearch.pixabay.com",
-                label = "SafeSearch Pixabay"
-            )
-            normalized in YANDEX_SEARCH_DOMAINS -> SafeRewriteResult(
-                aliasDomain = "familysearch.yandex.com",
-                label = "SafeSearch Yandex"
-            )
-            else -> null
         }
+        return null
     }
 
     // ---- Policy: domain rules and DoH-bypass canaries ---------------------------------------

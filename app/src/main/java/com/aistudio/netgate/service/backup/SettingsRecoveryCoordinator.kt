@@ -96,6 +96,8 @@ internal class ProductionRecoveryDependencies(
                     appRules = database.appNetworkRuleDao().getAllRulesOnce(),
                     websiteRules = database.websiteRuleDao().getAllRulesOnce(),
                     adFilterLists = database.adFilterListDao().getAllFilterListsOnce(),
+                    customRules = database.adCustomRuleDao().getAllRulesOnce(),
+                    familyPolicies = database.familyPolicyDao().getAllPoliciesOnce(),
                     preferences = preferencesProvider(appContext).exportRawSnapshot(),
                     timers = database.appTimerDao().getAllTimersOnce(),
                     vpnProfiles = database.vpnGuardProfileDao().getAllProfilesOnce(),
@@ -127,6 +129,18 @@ internal class ProductionRecoveryDependencies(
                     if (snapshot.adFilterLists.isNotEmpty()) {
                         database.adFilterListDao().upsertFilterLists(snapshot.adFilterLists)
                     }
+                    if (snapshot.includesCustomRules) {
+                        database.adCustomRuleDao().clearAllRules()
+                        if (snapshot.customRules.isNotEmpty()) {
+                            database.adCustomRuleDao().upsertRules(snapshot.customRules)
+                        }
+                    }
+                    if (snapshot.includesFamilyPolicies) {
+                        database.familyPolicyDao().clearAllPolicies()
+                        snapshot.familyPolicies.forEach { policy ->
+                            database.familyPolicyDao().upsertPolicy(policy)
+                        }
+                    }
                     if (snapshot.includesExtendedStores) {
                         database.appTimerDao().clearAllTimers()
                         if (snapshot.timers.isNotEmpty()) {
@@ -153,6 +167,18 @@ internal class ProductionRecoveryDependencies(
                 }
                 require(restoredFilters.sortedBy { it.id } == snapshot.adFilterLists.sortedBy { it.id }) {
                     "Ad filter restore verification failed"
+                }
+                if (snapshot.includesCustomRules) {
+                    val restoredCustom = database.adCustomRuleDao().getAllRulesOnce()
+                    require(restoredCustom.sortedBy { it.id } == snapshot.customRules.sortedBy { it.id }) {
+                        "Custom AdBlock rule restore verification failed"
+                    }
+                }
+                if (snapshot.includesFamilyPolicies) {
+                    val restoredFamily = database.familyPolicyDao().getAllPoliciesOnce()
+                    require(restoredFamily.sortedBy { it.profileId } == snapshot.familyPolicies.sortedBy { it.profileId }) {
+                        "Family protection policy restore verification failed"
+                    }
                 }
                 if (snapshot.includesExtendedStores) {
                     val restoredTimers = database.appTimerDao().getAllTimersOnce()

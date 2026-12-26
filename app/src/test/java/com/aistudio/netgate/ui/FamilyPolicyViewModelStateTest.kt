@@ -1,0 +1,405 @@
+package com.aistudio.netgate.ui
+
+import android.app.Application
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.aistudio.netgate.data.local.AdvancedPreferences
+import com.aistudio.netgate.data.local.FamilyPolicyDao
+import com.aistudio.netgate.data.local.FamilyPolicyEntity
+import com.aistudio.netgate.data.local.FirewallPreferences
+import com.aistudio.netgate.data.local.NetGateDatabase
+import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.AdultContentFilteringConfig
+import com.aistudio.netgate.data.model.FamilyPolicyDecisionCode
+import com.aistudio.netgate.data.model.FamilyPolicyExceptions
+import com.aistudio.netgate.data.model.FamilyProtectionPolicy
+import com.aistudio.netgate.data.model.FamilyProviderRegistry
+import com.aistudio.netgate.data.model.SafeSearchMode
+import com.aistudio.netgate.data.model.SmartProtectionProfile
+import com.aistudio.netgate.data.model.YouTubeRestrictedMode
+import com.aistudio.netgate.data.repository.FamilyPolicyRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FamilyPolicyViewModelStateTest {
+
+    private lateinit var app: Application
+    private lateinit var db: NetGateDatabase
+    private lateinit var vm: FirewallViewModel
+    private var uiCollector: Job? = null
+    private var emissionCollector: Job? = null
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        runBlocking { AdvancedPreferences(app).setAutoCheckUpdates(false) }
+        runBlocking {
+            FirewallPreferences(app).setSmartProtectionProfile(SmartProtectionProfile.BALANCED)
+            FirewallPreferences(app).setSafeSearchEnabled(false)
+            FirewallPreferences(app).setYoutubeRestrictedMode(YouTubeRestrictedMode.OFF)
+        }
+        db = NetGateDatabase.getInstance(app)
+        runBlocking { db.familyPolicyDao().clearAllPolicies() }
+        vm = FirewallViewModel(app)
+        uiCollector = CoroutineScope(Dispatchers.Default).launch {
+            vm.uiState.collect { }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        emissionCollector?.cancel()
+        uiCollector?.cancel()
+    }
+
+    private fun switchProfile(profile: SmartProtectionProfile) {
+        runBlocking { FirewallPreferences(app).setSmartProtectionProfile(profile) }
+    }
+
+    private fun waitFor(timeoutMs: Long = 10_000L, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return true
+            Thread.sleep(10)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        return condition()
+    }
+
+    private fun awaitResolved(profile: SmartProtectionProfile): FamilyProtectionUiState {
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.activeProfileId == profile.name &&
+                    state.resolvedPolicy?.profileId == profile.name &&
+                    !state.isLoading
+            }
+        )
+        return vm.familyProtectionState.value
+    }
+
+    @Test
+    fun `resolved state uses active profile defaults when the row is missing`() {
+        val balanced = awaitResolved(SmartProtectionProfile.BALANCED)
+        val balancedPolicy = balanced.resolvedPolicy!!
+        assertEquals(SafeSearchMode.OFF, balancedPolicy.safeSearchMode)
+        assertEquals(YouTubeRestrictedMode.OFF, balancedPolicy.youtubeRestrictionMode)
+        assertEquals(
+            FamilyProviderRegistry.DEFAULT_ENABLED_PROVIDER_IDS,
+            balancedPolicy.activeProviderIds
+        )
+        assertTrue(balancedPolicy.decisions.any {
+            it.code == FamilyPolicyDecisionCode.DEFAULT_POLICY_USED
+        })
+        assertTrue(
+            waitFor {
+                vm.uiState.value.familyProtectionState.resolvedPolicy?.profileId ==
+                    SmartProtectionProfile.BALANCED.name
+            }
+        )
+
+        switchProfile(SmartProtectionProfile.FAMILY_SAFE)
+        val family = awaitResolved(SmartProtectionProfile.FAMILY_SAFE)
+        val familyPolicy = family.resolvedPolicy!!
+        assertEquals(SafeSearchMode.STRICT, familyPolicy.safeSearchMode)
+        assertEquals(YouTubeRestrictedMode.MODERATE, familyPolicy.youtubeRestrictionMode)
+        assertEquals(
+            "restrictmoderate.youtube.com",
+            familyPolicy.youtubeTarget?.alias
+        )
+        assertNull(family.draftPolicy)
+    }
+
+    @Test
+    fun `changing and saving policy settings updates resolved and persisted state`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.setFamilyYoutubeRestrictionMode(YouTubeRestrictedMode.STRICT)
+        vm.setFamilyAdultContentFiltering(
+            AdultContentFilteringConfig(
+                isEnabled = false,
+                mode = AdultContentFilterMode.FILTER,
+                filterListIds = setOf("netapi_adult_strict")
+            )
+        )
+        vm.setFamilyEnabledProviders(
+            setOf(
+                FamilyProviderRegistry.GOOGLE_SEARCH_ID,
+                FamilyProviderRegistry.BING_ID,
+                FamilyProviderRegistry.YOUTUBE_ID,
+                FamilyProviderRegistry.BRAVE_SEARCH_ID
+            )
+        )
+        vm.setFamilyPolicyExceptions(
+            FamilyPolicyExceptions(
+                allowedDomains = setOf("HTTPS://Safe.Example.com/path")
+            )
+        )
+
+        val draft = vm.familyProtectionState.value.draftPolicy
+        assertNotNull(draft)
+        assertEquals(SmartProtectionProfile.BALANCED.name, draft!!.profileId)
+        assertTrue(draft.safeSearchEnabled)
+        assertEquals(SafeSearchMode.STRICT, draft.safeSearchMode)
+        assertTrue(draft.adultContentFiltering.isEnabled)
+
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.draftPolicy == null &&
+                    !state.isSaving &&
+                    state.errorMessage == null &&
+                    state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT
+            }
+        )
+
+        val resolved = vm.familyProtectionState.value.resolvedPolicy!!
+        assertEquals(YouTubeRestrictedMode.STRICT, resolved.youtubeRestrictionMode)
+        assertEquals("restrict.youtube.com", resolved.youtubeTarget?.alias)
+        assertEquals(setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID), resolved.bestEffortProviderIds)
+        assertEquals(setOf("safe.example.com"), resolved.allowedExceptionDomains)
+
+        val stored = runBlocking {
+            FamilyPolicyRepository(db.familyPolicyDao())
+                .getPolicy(SmartProtectionProfile.BALANCED.name)
+        }
+        assertNotNull(stored)
+        assertEquals(SafeSearchMode.STRICT, stored?.safeSearchMode)
+        assertEquals(YouTubeRestrictedMode.STRICT, stored?.youtubeRestrictionMode)
+        assertEquals(setOf("safe.example.com"), stored?.exceptions?.allowedDomains)
+    }
+
+    @Test
+    fun `profile switches resolve only the stored policy for that profile`() {
+        val repository = FamilyPolicyRepository(db.familyPolicyDao())
+        runBlocking {
+            repository.savePolicy(
+                FamilyProtectionPolicy(
+                    profileId = SmartProtectionProfile.BALANCED.name,
+                    safeSearchEnabled = true,
+                    safeSearchMode = SafeSearchMode.STRICT,
+                    youtubeRestrictionMode = YouTubeRestrictedMode.OFF,
+                    enabledProviderIds = setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+                )
+            ).getOrThrow()
+            repository.savePolicy(
+                FamilyProtectionPolicy(
+                    profileId = SmartProtectionProfile.GAMING_MODE.name,
+                    youtubeRestrictionMode = YouTubeRestrictedMode.STRICT,
+                    enabledProviderIds = setOf(FamilyProviderRegistry.YOUTUBE_ID)
+                )
+            ).getOrThrow()
+        }
+
+        assertTrue(
+            waitFor {
+                val resolved = vm.familyProtectionState.value.resolvedPolicy
+                vm.familyProtectionState.value.activeProfileId ==
+                    SmartProtectionProfile.BALANCED.name &&
+                    resolved?.safeSearchMode == SafeSearchMode.STRICT &&
+                    resolved.activeProviderIds == setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+            }
+        )
+
+        switchProfile(SmartProtectionProfile.GAMING_MODE)
+        val gaming = awaitResolved(SmartProtectionProfile.GAMING_MODE)
+        val gamingPolicy = gaming.resolvedPolicy!!
+        assertEquals(
+            setOf(FamilyProviderRegistry.YOUTUBE_ID),
+            gamingPolicy.activeProviderIds
+        )
+        assertEquals(YouTubeRestrictedMode.STRICT, gamingPolicy.youtubeRestrictionMode)
+        assertEquals("restrict.youtube.com", gamingPolicy.youtubeTarget?.alias)
+        assertEquals(SafeSearchMode.OFF, gamingPolicy.safeSearchMode)
+
+        switchProfile(SmartProtectionProfile.FAMILY_SAFE)
+        val family = awaitResolved(SmartProtectionProfile.FAMILY_SAFE)
+        assertEquals(SafeSearchMode.STRICT, family.resolvedPolicy?.safeSearchMode)
+        assertEquals(
+            YouTubeRestrictedMode.MODERATE,
+            family.resolvedPolicy?.youtubeRestrictionMode
+        )
+        assertEquals(
+            FamilyProviderRegistry.DEFAULT_ENABLED_PROVIDER_IDS,
+            family.resolvedPolicy?.activeProviderIds
+        )
+
+        switchProfile(SmartProtectionProfile.BALANCED)
+        val balanced = awaitResolved(SmartProtectionProfile.BALANCED)
+        assertEquals(SafeSearchMode.STRICT, balanced.resolvedPolicy?.safeSearchMode)
+        assertEquals(YouTubeRestrictedMode.OFF, balanced.resolvedPolicy?.youtubeRestrictionMode)
+        assertEquals(
+            setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID),
+            balanced.resolvedPolicy?.activeProviderIds
+        )
+    }
+
+    @Test
+    fun `rapid profile changes never expose resolved state for another profile`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        val emissions = java.util.Collections.synchronizedList(
+            mutableListOf<FamilyProtectionUiState>()
+        )
+        emissionCollector = CoroutineScope(Dispatchers.Default).launch {
+            vm.familyProtectionState.collect { state -> emissions.add(state) }
+        }
+
+        val order = listOf(
+            SmartProtectionProfile.FAMILY_SAFE,
+            SmartProtectionProfile.GAMING_MODE,
+            SmartProtectionProfile.PRIVACY_FOCUSED,
+            SmartProtectionProfile.BALANCED,
+            SmartProtectionProfile.MAXIMUM_PROTECTION,
+            SmartProtectionProfile.FAMILY_SAFE
+        )
+        order.forEach { switchProfile(it) }
+
+        val finalState = awaitResolved(SmartProtectionProfile.FAMILY_SAFE)
+        assertEquals(SafeSearchMode.STRICT, finalState.resolvedPolicy?.safeSearchMode)
+        assertTrue(
+            waitFor {
+                synchronized(emissions) {
+                    emissions.any {
+                        it.activeProfileId == SmartProtectionProfile.FAMILY_SAFE.name &&
+                            it.resolvedPolicy?.profileId == SmartProtectionProfile.FAMILY_SAFE.name
+                    }
+                }
+            }
+        )
+        synchronized(emissions) {
+            emissions.forEach { state ->
+                state.resolvedPolicy?.let { resolved ->
+                    assertEquals(
+                        "Resolved policy leaked across profiles",
+                        state.activeProfileId,
+                        resolved.profileId
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `save failure preserves existing resolved and draft state`() {
+        val initial = awaitResolved(SmartProtectionProfile.BALANCED)
+        val resolvedBefore = initial.resolvedPolicy
+
+        vm.familyPolicyRepository = FamilyPolicyRepository(
+            FailingSaveDao(db.familyPolicyDao())
+        )
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        val draftBefore = vm.familyProtectionState.value.draftPolicy
+        assertNotNull(draftBefore)
+
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving && state.errorMessage != null
+            }
+        )
+
+        val after = vm.familyProtectionState.value
+        assertEquals(resolvedBefore, after.resolvedPolicy)
+        assertEquals(draftBefore, after.draftPolicy)
+        assertEquals("forced family policy failure", after.errorMessage)
+        assertNull(
+            runBlocking {
+                db.familyPolicyDao().getPolicy(SmartProtectionProfile.BALANCED.name)
+            }
+        )
+    }
+
+    @Test
+    fun `repository read failure on profile switch falls back to that profile defaults`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+
+        vm.familyPolicyRepository = FamilyPolicyRepository(
+            FailingObserveDao(db.familyPolicyDao())
+        )
+        switchProfile(SmartProtectionProfile.FAMILY_SAFE)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.activeProfileId == SmartProtectionProfile.FAMILY_SAFE.name &&
+                    state.resolvedPolicy?.profileId == SmartProtectionProfile.FAMILY_SAFE.name &&
+                    state.errorMessage != null
+            }
+        )
+
+        val state = vm.familyProtectionState.value
+        val resolved = state.resolvedPolicy!!
+        assertEquals(SafeSearchMode.STRICT, resolved.safeSearchMode)
+        assertEquals(YouTubeRestrictedMode.MODERATE, resolved.youtubeRestrictionMode)
+        assertEquals(
+            FamilyProviderRegistry.DEFAULT_ENABLED_PROVIDER_IDS,
+            resolved.activeProviderIds
+        )
+        assertEquals("forced family policy read failure", state.errorMessage)
+        assertNull(state.draftPolicy)
+    }
+
+    @Test
+    fun `saving a policy for another profile is rejected without changing state`() {
+        val initial = awaitResolved(SmartProtectionProfile.BALANCED)
+        val resolvedBefore = initial.resolvedPolicy
+        val foreign = FamilyProtectionPolicy(
+            profileId = SmartProtectionProfile.FAMILY_SAFE.name,
+            safeSearchEnabled = true,
+            safeSearchMode = SafeSearchMode.STRICT
+        )
+        vm.saveFamilyPolicy(foreign)
+        assertTrue(
+            waitFor {
+                vm.familyProtectionState.value.errorMessage?.contains("does not match") == true
+            }
+        )
+        assertEquals(resolvedBefore, vm.familyProtectionState.value.resolvedPolicy)
+        assertEquals(
+            SmartProtectionProfile.BALANCED.name,
+            vm.familyProtectionState.value.activeProfileId
+        )
+        assertNull(
+            runBlocking {
+                db.familyPolicyDao().getPolicy(SmartProtectionProfile.FAMILY_SAFE.name)
+            }
+        )
+    }
+
+    private class FailingSaveDao(
+        private val delegate: FamilyPolicyDao
+    ) : FamilyPolicyDao by delegate {
+        override suspend fun upsertPolicy(policy: FamilyPolicyEntity) {
+            throw IllegalStateException("forced family policy failure")
+        }
+    }
+
+    private class FailingObserveDao(
+        private val delegate: FamilyPolicyDao
+    ) : FamilyPolicyDao by delegate {
+        override fun observePolicy(profileId: String): Flow<FamilyPolicyEntity?> = flow {
+            throw IllegalStateException("forced family policy read failure")
+        }
+    }
+}

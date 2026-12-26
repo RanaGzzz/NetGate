@@ -13,9 +13,17 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.aistudio.netgate.MainActivity
 import com.aistudio.netgate.R
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.local.AdvancedPreferences
+import com.aistudio.netgate.data.local.FamilyPolicyEntity
+import com.aistudio.netgate.data.local.FamilyPolicyMapper
 import com.aistudio.netgate.data.local.FirewallPreferences
 import com.aistudio.netgate.data.local.NetGateDatabase
+import com.aistudio.netgate.data.local.WebsiteRuleEntity
+import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
+import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.formatDataBytes
@@ -34,6 +42,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private data class HotspotPolicySnapshot(
+    val prefs: FirewallPreferencesState,
+    val websiteRules: List<WebsiteRuleEntity>,
+    val adLists: List<AdFilterListEntity>,
+    val customRules: List<AdCustomRuleEntity>,
+    val familyPolicies: List<FamilyPolicyEntity>
+)
 
 class HotspotProxyService : Service() {
 
@@ -113,21 +129,47 @@ class HotspotProxyService : Service() {
             combine(
                 preferences.preferencesFlow,
                 db.websiteRuleDao().observeAllRules(),
-                db.adFilterListDao().observeAllFilterLists()
-            ) { prefs, websiteRules, adLists ->
-                Triple(prefs, websiteRules, adLists)
-            }.collectLatest { (prefs, websiteRules, adLists) ->
+                db.adFilterListDao().observeAllFilterLists(),
+                db.adCustomRuleDao().observeAllRules(),
+                db.familyPolicyDao().observeAllPolicies()
+            ) { prefs, websiteRules, adLists, customRules, familyPolicies ->
+                HotspotPolicySnapshot(prefs, websiteRules, adLists, customRules, familyPolicies)
+            }.collectLatest { snapshot ->
+                val prefs = snapshot.prefs
+                val websiteRules = snapshot.websiteRules
+                val adLists = snapshot.adLists
+                val customRules = snapshot.customRules
                 if (!prefs.hotspotProxyEnabled) {
                     stopHotspotService()
                     return@collectLatest
                 }
 
-                val sig = if (!prefs.hotspotApplyNetGateFilters || !prefs.isAdBlockerEnabled) {
+                val activeProfileId = prefs.smartProtectionProfile.name
+                val storedFamilyPolicy = snapshot.familyPolicies
+                    .firstOrNull { it.profileId == activeProfileId }
+                    ?.let { FamilyPolicyMapper.fromEntity(it).getOrNull() }
+                val resolvedFamilyPolicy = FamilyPolicyResolver
+                    .resolveForProfile(activeProfileId, storedFamilyPolicy)
+                    .getOrElse {
+                        FamilyPolicyResolver.resolveForProfile(activeProfileId, null).getOrNull()
+                    }
+                val adultFilterActive = prefs.hotspotApplyNetGateFilters &&
+                    resolvedFamilyPolicy?.adultContentFiltering?.let { config ->
+                        config.isEnabled &&
+                            config.mode == AdultContentFilterMode.FILTER &&
+                            config.filterListIds.isNotEmpty()
+                    } == true
+                val sig = if (!prefs.hotspotApplyNetGateFilters ||
+                    (!prefs.isAdBlockerEnabled && !adultFilterActive)
+                ) {
                     "OFF"
                 } else {
-                    adLists.filter { it.isEnabled }
-                        .sortedBy { it.id }
-                        .joinToString("|") { "${it.id}:${it.lastSyncedAt}:${it.domainCount}" }
+                    computeAdMatcherSignature(
+                        isAdBlockerEnabled = true,
+                        adFilterLists = adLists,
+                        smartProtectionProfile = prefs.smartProtectionProfile,
+                        customRules = customRules
+                    )
                 }
                 if (sig != lastAdSignature) {
                     lastAdSignature = sig
@@ -135,7 +177,12 @@ class HotspotProxyService : Service() {
                         AdBlockMatcherSnapshot.EMPTY
                     } else {
                         withContext(Dispatchers.IO) {
-                            AdBlockFilterEngine.buildMatcherSnapshot(applicationContext, adLists)
+                            AdBlockFilterEngine.buildMatcherSnapshot(
+                                applicationContext,
+                                adLists,
+                                customRules = customRules,
+                                activeProfileId = prefs.smartProtectionProfile.name
+                            )
                         }
                     }
                 }
@@ -143,7 +190,8 @@ class HotspotProxyService : Service() {
                 HotspotProxyManager.updateFilterPolicies(
                     prefs = prefs,
                     websiteRules = websiteRules,
-                    adMatcher = cachedMatcher
+                    adMatcher = cachedMatcher,
+                    familyPolicy = resolvedFamilyPolicy
                 )
                 val started = HotspotProxyManager.startOrUpdate(applicationContext, prefs)
                 if (!started) {

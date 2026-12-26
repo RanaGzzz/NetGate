@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -56,6 +57,9 @@ object AdBlockAnalyticsHub {
     private val blockedDomainMap = ConcurrentHashMap<String, DomainCounter>(256)
     private val appStatMap = ConcurrentHashMap<String, AppCounter>(64)
     private val entryHitMap = ConcurrentHashMap<String, AtomicLong>(512)
+    private val requestTimestampQueue = ConcurrentLinkedQueue<Long>()
+    private val blockedTimestampQueue = ConcurrentLinkedQueue<Long>()
+    private const val MAX_TIMESTAMPS = 20000
 
     private val _summaryFlow = MutableStateFlow(AdAnalyticsSummary())
     val summaryFlow: StateFlow<AdAnalyticsSummary> = _summaryFlow.asStateFlow()
@@ -75,6 +79,9 @@ object AdBlockAnalyticsHub {
         val diagnosticStart = System.nanoTime()
         CpuDiagnosticEngine.recordInvocation(CpuDiagnosticEngine.Component.ADBLOCK_RECORD_EVENT)
         totalRequests.incrementAndGet()
+        val nowMs = System.currentTimeMillis()
+        requestTimestampQueue.offer(nowMs)
+        while (requestTimestampQueue.size > MAX_TIMESTAMPS) requestTimestampQueue.poll()
 
         val isBlocked = status == DnsQueryStatus.BLOCKED_AD ||
             status == DnsQueryStatus.BLOCKED_WEBSITE ||
@@ -91,6 +98,8 @@ object AdBlockAnalyticsHub {
 
         if (isBlocked) {
             totalBlockedRequests.incrementAndGet()
+            blockedTimestampQueue.offer(nowMs)
+            while (blockedTimestampQueue.size > MAX_TIMESTAMPS) blockedTimestampQueue.poll()
             when (blockReason) {
                 AdBlockReason.ADS -> adsBlocked.incrementAndGet()
                 AdBlockReason.TRACKER -> trackersBlocked.incrementAndGet()
@@ -168,6 +177,8 @@ object AdBlockAnalyticsHub {
         blockedDomainMap.clear()
         appStatMap.clear()
         entryHitMap.clear()
+        requestTimestampQueue.clear()
+        blockedTimestampQueue.clear()
         _summaryFlow.value = AdAnalyticsSummary()
         _uiSummaryFlow.value = AdAnalyticsSummary()
         lastSnapshotPublishAtMs = System.currentTimeMillis()
@@ -329,7 +340,9 @@ object AdBlockAnalyticsHub {
             telemetryBlocked = telemetryBlocked.get(),
             customRuleBlocked = customRuleBlocked.get(),
             topBlockedDomains = topDomains,
-            topApps = topApps
+            topApps = topApps,
+            requestTimestamps = ArrayList(requestTimestampQueue),
+            blockedTimestamps = ArrayList(blockedTimestampQueue)
         )
         _summaryFlow.value = summary
         _uiSummaryFlow.value = summary

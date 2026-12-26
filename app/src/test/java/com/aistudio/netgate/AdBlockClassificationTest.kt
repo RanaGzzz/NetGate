@@ -127,10 +127,11 @@ class AdBlockClassificationTest {
             "xiaomi_telemetry" to AdListCategory.TELEMETRY,
             "huawei_telemetry" to AdListCategory.TELEMETRY,
             "firebog_advertising" to AdListCategory.ADS,
-            "firebog_tracking" to AdListCategory.TRACKER
+            "firebog_tracking" to AdListCategory.TRACKER,
+            "netapi_adult_strict" to AdListCategory.ADULT
         )
         val defaultIds = AdBlockFilterEngine.DEFAULT_AD_FILTER_LISTS.map { it.id }.toSet()
-        assertEquals(21, defaultIds.size)
+        assertEquals(22, defaultIds.size)
         assertEquals(expected.keys, defaultIds)
         assertEquals(expected.keys, AdBlockFilterEngine.LIST_CATEGORY_BY_ID.keys)
 

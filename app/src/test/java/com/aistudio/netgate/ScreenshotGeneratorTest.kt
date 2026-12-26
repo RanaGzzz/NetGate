@@ -732,14 +732,26 @@ class ScreenshotGeneratorTest {
         assertTrue("Expected non-empty PNG file ${file.absolutePath}", file.exists() && file.length() > 1000L)
     }
 
+    /**
+     * Screenshot tests write to an isolated temporary directory by default so ordinary test runs
+     * never modify tracked documentation assets. Documentation screenshots are updated only through
+     * the explicit workflow: ./gradlew :app:testDebugUnitTest --tests "*ScreenshotGeneratorTest" \
+     *   -Dnetgate.updateScreenshots=true
+     */
     private fun resolveScreenshotsDir(): File {
-        var dir: File? = File(System.getProperty("user.dir") ?: ".")
-        repeat(4) {
-            if (dir != null && File(dir, "settings.gradle.kts").exists()) {
-                return File(dir, "docs/screenshots")
+        val optIn = System.getProperty("netgate.updateScreenshots") == "true"
+        val configured = System.getProperty("netgate.screenshotOutputDir")
+        if (!configured.isNullOrBlank()) return File(configured)
+        if (optIn) {
+            var dir: File? = File(System.getProperty("user.dir") ?: ".")
+            repeat(4) {
+                if (dir != null && File(dir, "settings.gradle.kts").exists()) {
+                    return File(dir, "docs/screenshots")
+                }
+                dir = dir?.parentFile
             }
-            dir = dir?.parentFile
+            return File("docs/screenshots")
         }
-        return File("docs/screenshots")
+        return File(System.getProperty("java.io.tmpdir") ?: ".", "netgate-screenshot-tests")
     }
 }

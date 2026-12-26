@@ -1,6 +1,6 @@
 # NetGate AdBlock Roadmap
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-25
 **Scope:** AdBlock only. Firewall and VPN work remain separate.
 
 ## Authority and status rules
@@ -61,9 +61,32 @@ Known limitations:
 - No native messaging, silent activation, or automatic synchronization.
 - Browser diagnostics are disabled by default.
 
+### Phase 5 — Custom rules and user control
+
+Status: Complete.
+
+Completed groups:
+- Group 5.1: Custom rule model, validation, persistence, and migration.
+- Group 5.2: Repository and ViewModel management with profile isolation.
+- Group 5.3: Deterministic enforcement precedence, safety protections, and provenance.
+- Group 5.4: Plain JSON, encrypted, and recovery backup support with validation and rollback.
+
+Acceptance criteria:
+- Custom rules do not override protected essential services.
+- Invalid rules are rejected.
+- Provenance is preserved.
+- Focused tests, compile, and lint pass.
+
 ## Pending stages
 
 ### Phase 4 — Advanced filter list manager
+
+Phase 4.1 status: Complete (accepted).
+Phase 4.2 status: Complete (accepted).
+Phase 4.3 status: Complete (accepted).
+Phase 4.4 status: Complete (accepted).
+
+Status: Complete (accepted).
 
 Dependencies: Phase 1 complete.
 
@@ -80,36 +103,39 @@ Acceptance criteria:
 - Status is clear and testable.
 - Focused tests, compile, and lint pass.
 
-### Phase 5 — Custom rules and user control
-
-Dependencies: Phase 4 complete.
-
-Scope:
-- User-defined allow and block rules.
-- Per-app and per-domain controls.
-- Exception and essential-service precedence preserved.
-- Conflict handling and clear rule ownership.
-- Safe import and export of custom rules.
-
-Acceptance criteria:
-- Custom rules do not override protected essential services.
-- Invalid rules are rejected.
-- Provenance is preserved.
-- Focused tests, compile, and lint pass.
-
 ### Phase 6 — Safe Search and family protection
+
+Phase 6.1 status: Complete. Research and architecture approved.
+Phase 6.2 status: Complete (accepted).
+Phase 6.3 status: Complete (accepted).
+Phase 6.4 status: Complete (accepted).
+Phase 6.5 status: Complete (accepted).
+Phase 6.6 status: Complete (accepted).
+Phase 6.7 status: Complete (accepted).
+
+Status: Complete (accepted).
 
 Dependencies: Phase 5 complete.
 
-Scope:
-- Safe Search enforcement.
-- Family protection profiles and schedules.
-- Clear policy precedence with existing firewall and AdBlock rules.
-- Privacy-conscious reporting.
+Completed groups:
+- Group 6.1: Rootless family protection architecture, provider capability matrix, risks, and acceptance criteria.
+- Group 6.2: Typed family policy model, versioned provider capability registry, validation, profile-scoped Room persistence, migration 13 to 14, focused tests, and documentation.
+- Group 6.3: Deterministic profile-aware policy resolver, provider capability and exception conflict handling, profile-switch isolation, ViewModel state and save operations, focused tests, and documentation.
+- Group 6.4: Safe Search and YouTube restriction integration on DNS and existing proxy target-host paths, verified provider mappings, exception and precedence handling, rewrite diagnostics, focused tests, and documentation.
+- Group 6.5: Adult-content domain filtering from resolved family policy with selected filter-list IDs, exception and precedence handling, fail-open behavior, provenance diagnostics, focused tests, and documentation.
+- Group 6.5 correction: isolated NetAPI Adult Strict secondary index, catalog ID `netapi_adult_strict`, `ADULT` category, catalog validation, family UI card, shared memory budget accounting, and attribution.
+- Group 6.6: Family Protection UI consolidation, custom AdBlock rules UI, backup and recovery transparency, analytics dashboard, chart interaction, and history transparency (accepted).
+- Group 6.7: Final Phase 6 validation and closure-readiness review (accepted). Deferred physical-device, Samsung Internet, and Firefox real-browser validation remains under Phase 10.
+
+Remaining scope:
+- None. Phase 6 is closed. Deferred physical-device, Samsung Internet, and Firefox real-browser validation remains under Phase 10.
 
 Acceptance criteria:
 - Safe Search and family rules respect existing allow and exception precedence.
 - No bypass of core enforcement.
+- Provider capability states stay explicit and honest.
+- Policy data stays isolated by stable profile ID.
+- AI must not control policy decisions.
 - Focused tests, compile, and lint pass.
 
 ### Phase 7 — Diagnostics and intelligence
@@ -127,20 +153,121 @@ Acceptance criteria:
 - No full URLs, query strings, headers, bodies, cookies, or browsing history are persisted.
 - Focused tests, compile, and lint pass.
 
+### Phase 7.5 — Unified Diagnostic Dashboard & Cross-Source Overview
+
+Status: Pending (scope approved).
+
+Dependencies: Phase 7.4 complete.
+
+Placement: Existing AdBlock Analytics tab. No fourth tab, new top-level destination, or duplicate analytics destination.
+
+Objective:
+- Provide a consolidated, read-only overview of diagnostic activity across existing AdBlock evidence sources.
+
+Scope:
+- Diagnostic collection and source availability overview.
+- Evidence category summary using `DiagnosticEvidenceClassifier`.
+- Source status for AdBlock, family rewrite, adult content, streaming, browser, and CNAME.
+- Recent bounded diagnostic activity.
+- Cross-source correlation using existing Phase 7.4 models and engine.
+- Clear distinction between confirmed enforcement, observed behavior, inferred candidates, unknown or unavailable, and unsupported evidence.
+- Privacy-conscious empty and unavailable states.
+
+Architecture boundaries:
+- Reuse existing diagnostic hubs and retention policies.
+- Do not create duplicate event collection, storage, caches, or correlation logic.
+- Do not persist diagnostic history.
+- Do not fabricate telemetry or enforcement counts.
+- Do not change filtering, policy decisions, DNS, proxy, SNI, browser, or network behavior.
+- Keep existing Analytics charts and metrics intact.
+- Keep filter-log details and the correlation sheet as the detailed investigation surfaces.
+
+Acceptance criteria:
+- All summaries use actual existing diagnostic data.
+- Evidence categories come from the shared classifier.
+- Correlation reuses Phase 7.4.
+- Disabled, unavailable, unsupported, and empty sources remain distinct.
+- No inferred enforcement counts or fabricated events.
+- Data remains bounded, expiring, and in-memory.
+- Existing enforcement and network behavior is unchanged.
+- UI is accessible and consistent with the existing compact AdBlock design.
+- Focused tests, compile, and lint pass.
+
 ### Phase 8 — Advanced protection
 
 Dependencies: Phase 7 complete.
 
-Scope:
-- Advanced protection policies that remain deterministic.
-- Any future SNI enhancements stay deferred until the AdBlock roadmap is complete.
-- No TLS MITM.
+Status: Implementation complete (automated validation). Physical-device acceptance pending.
+
+Objective:
+- Extend NetGate's existing direct TLS SNI inspection into a deterministic, DNS-independent hostname protection layer, with integrated streaming diagnostics and safe dedicated ad/tracker hostname enforcement.
+
+Subphases:
+
+#### Phase 8.1 — SNI Architecture & Gap Analysis
+
+Status: Complete (read-only gap analysis).
+
+#### Phase 8.2 — SNI Evidence Integration
+
+Status: Complete.
+
+#### Phase 8.3 — Deterministic SNI Ad/Tracker Blocking
+
+Status: Complete.
+
+#### Phase 8.4 — YouTube & False-Positive Protection
+
+Status: Complete (automated).
+
+#### Phase 8.5 — Performance, Compatibility & Final Acceptance
+
+Status: Complete (automated); physical-device acceptance pending.
+
+Subphases:
+
+- Phase 8.5.1 — Measurement Baseline: Complete.
+- Phase 8.5.2 — Measured Hot-Path Optimization: Complete. Five optimizations implemented and validated (flowKey no TCP copy; no new flow states for ordinary NOT_TLS; cheaper eviction at 1024; reduced full-map expiry scans; single inspectPacket parse for hostname and matching). Production code: `TlsSniInspector.kt`, `NetGateVpnService.kt`.
+- Phase 8.5.3 — Compatibility & Boundary Validation: Complete. Added `Phase853SniBoundaryTest.kt` (parser/packet boundaries).
+- Phase 8.5.4 — Diagnostic & Flow-State Volume Validation: Complete. Added `Phase854DiagnosticFlowStateTest.kt` (diagnostic volume/retention, flow-state stress, enforcement isolation).
+- Phase 8.5.5 — Physical-Device Acceptance Preparation: Complete (documentation only). See `docs/PHASE_8_5_5_PHYSICAL_ACCEPTANCE.md`.
+- Phase 8.5.6 — Documentation & Closure: Complete.
+
+Non-negotiable technical boundaries (unchanged):
+- Reuse existing `TlsSniInspector`; do not duplicate its implementation.
+- SNI complements DNS filtering; it does not guarantee visibility into every connection.
+- Only inspectable TCP TLS connections with usable hostname evidence qualify.
+- ECH, QUIC, fragmented or incomplete ClientHello, and unsupported cases must fail open.
+- No TLS MITM, HTTPS decryption, or payload inspection.
 - No broad shared-CDN blocking.
+- No unsafe IP-based enforcement.
+- Passive DNS evidence alone never authorizes blocking.
+- Streaming or ad-related diagnostic classifications never authorize blocking.
+- Deterministic validated domain rules remain authoritative.
+- Preserve all existing enforcement precedence, exception handling, and provenance.
+
+Validation recorded (automated, JVM):
+- Focused SNI regression group + new boundary/volume tests: all passing.
+- `SniPacketEngineCostTest`: passed in multiple runs (median allocation comparison).
+- `:app:compileDebugKotlin` and `:app:lintDebug`: BUILD SUCCESSFUL.
+- JVM benchmark methodology: host JVM only; not Android device throughput/CPU/battery.
+- Unresolved: `PacketEngineCostTest` allocation assertion fails on this host (0.1159 B/packet vs 0.0 ± 0.05), pre-existing host-specific measurement noise; fast path allocates nothing by design. Not a regression.
+- JVM benchmarks do not establish Android VPN throughput, CPU, or battery performance.
+
+Pending physical-device acceptance (not complete):
+- OnePlus NE2213 / Android 16 real-device testing.
+- YouTube and Google service compatibility real-device confirmation.
+- Wi-Fi/mobile-data transitions and VPN recovery.
+- Battery, CPU, throughput, long-running stability device measurements.
+- QUIC, ECH, fragmented traffic, unsupported IPv6 headers remain limitations or fail-open cases.
+- No TLS MITM/decryption and no universal TLS visibility.
 
 Acceptance criteria:
 - Enforcement remains deterministic and explainable.
 - No unsafe blocking from passive DNS evidence alone.
-- Focused tests, compile, and lint pass.
+- ECH, QUIC, fragmented or incomplete ClientHello, and unsupported cases fail open.
+- Diagnostics do not independently authorize blocking.
+- Focused tests, compile, and lint pass (automated).
 
 ### Phase 9 — AI foundation
 

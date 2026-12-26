@@ -1,6 +1,9 @@
 package com.aistudio.netgate.service
 
 import android.content.Context
+import com.aistudio.netgate.data.local.AdCustomRuleEntity
+import com.aistudio.netgate.data.local.AdCustomRuleType
+import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
@@ -21,6 +24,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -58,6 +62,7 @@ enum class AdListCategory(val fallbackReason: AdBlockReason) {
     TELEMETRY(AdBlockReason.TELEMETRY),
     MALWARE(AdBlockReason.MALWARE),
     PHISHING(AdBlockReason.PHISHING),
+    ADULT(AdBlockReason.ADS),
     MIXED(AdBlockReason.ADS),
     UNKNOWN(AdBlockReason.ADS)
 }
@@ -68,7 +73,8 @@ data class AdLookupResult(
     val filterListTitle: String = "",
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val latencyMicros: Long = 0L,
-    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
+    val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+    val allowReason: String = ""
 )
 
 data class AdEnginePerfStats(
@@ -84,6 +90,10 @@ data class AdEnginePerfStats(
 class AdBlockMatcherSnapshot(
     val blockedDomains: Set<String>,
     val exceptionDomains: Set<String>,
+    val customAllowedDomains: Set<String> = emptySet(),
+    val customBlockedDomains: Map<String, String> = emptyMap(),
+    val customAppAllowedDomains: Map<String, Set<String>> = emptyMap(),
+    val customAppBlockedDomains: Map<String, Map<String, String>> = emptyMap(),
     val domainMeta: Map<String, AdRuleMatchMeta> = emptyMap(),
     val duplicatesRemovedCount: Int = 0,
     val buildDurationMs: Long = 0L,
@@ -95,7 +105,17 @@ class AdBlockMatcherSnapshot(
     private val ownerListIndex: Map<String, Byte> = emptyMap(),
     private val ownerListMeta: List<AdRuleMatchMeta> = emptyList(),
     /** Lists that were skipped because the in-memory domain budget was reached. */
-    val truncatedListCount: Int = 0
+    val truncatedListCount: Int = 0,
+    /** Secondary adult-content index. It is separate from the primary AdBlock matcher. */
+    val adultBlockedDomains: Set<String> = HashedDomainSet.EMPTY,
+    private val adultOwnerListIndex: Map<String, Byte> = emptyMap(),
+    private val adultOwnerListMeta: List<AdRuleMatchMeta> = emptyList(),
+    /** Adult lists skipped because the shared memory/domain budget was reached. */
+    val adultTruncatedListCount: Int = 0,
+    /** True only when every selected adult list loaded completely. */
+    val adultLoadComplete: Boolean = true,
+    /** Compatibility alias for [adultLoadComplete]. */
+    val adultComplete: Boolean = true
 ) {
     private val lookupCache = ConcurrentHashMap<String, AdLookupResult>(512)
     private val lookupCount = AtomicLong(0L)
@@ -125,29 +145,125 @@ class AdBlockMatcherSnapshot(
         return false
     }
 
+    /**
+     * True when this snapshot carries owner metadata for at least one of [listIds].
+     *
+     * Policy-specific filtering (for example adult-content filtering) uses this to check that
+     * the selected list was loaded before it tries to block. Missing evidence fails open.
+     */
+    fun hasListEvidence(listIds: Set<String>): Boolean {
+        if (listIds.isEmpty()) return false
+        if (ownerListMeta.any { it.listId in listIds }) return true
+        return domainMeta.values.any { it.listId in listIds }
+    }
+
+    /**
+     * Evidence check for the isolated adult-content index. A selected adult list must have loaded
+     * completely; partial or failed loads fail open instead of silently truncating.
+     */
+    fun hasAdultListEvidence(listIds: Set<String>): Boolean {
+        if (listIds.isEmpty() || !adultLoadComplete || !adultComplete || adultTruncatedListCount > 0) return false
+        return adultOwnerListMeta.any { it.listId in listIds }
+    }
+
+    /**
+     * Matches a domain against the secondary adult-content index only. Custom allow, exceptions,
+     * and custom block rules keep their existing precedence; ordinary primary AdBlock ownership
+     * is not consulted.
+     */
+    fun matchAdultRule(domain: String, appPackage: String? = null): AdLookupResult {
+        val startNs = System.nanoTime()
+        val normalized = cleanQueriedDomain(domain) ?: return AdLookupResult(isBlocked = false)
+        val normalizedApp = appPackage?.trim()?.takeIf { it.isNotEmpty() }
+
+        var candidate = normalized
+        while (true) {
+            val customAllowed = candidate in customAllowedDomains ||
+                (normalizedApp != null && customAppAllowedDomains[normalizedApp]?.contains(candidate) == true)
+            if (customAllowed) {
+                val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
+                return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+            }
+            if (candidate in exceptionDomains) {
+                val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
+                return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+            }
+            val customBlockedRuleId = if (normalizedApp != null) {
+                customAppBlockedDomains[normalizedApp]?.get(candidate)
+            } else {
+                null
+            } ?: customBlockedDomains[candidate]
+            if (customBlockedRuleId != null) {
+                val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
+                return AdLookupResult(
+                    isBlocked = true,
+                    matchedRuleDomain = candidate,
+                    filterListTitle = CUSTOM_RULE_LIST_TITLE,
+                    blockReason = AdBlockReason.CUSTOM_RULE,
+                    latencyMicros = elapsedNs / 1_000L,
+                    provenance = AdBlockProvenance(
+                        source = AdRuleSource.CUSTOM_RULE,
+                        matchedRuleDomain = candidate,
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                    )
+                )
+            }
+            if (candidate in adultBlockedDomains) {
+                val hashed = adultBlockedDomains as? HashedDomainSet
+                val index = hashed?.ownerOf(candidate) ?: HashedDomainSet.NO_OWNER
+                val meta = if (index != HashedDomainSet.NO_OWNER) {
+                    adultOwnerListMeta.getOrNull(index)
+                } else {
+                    adultOwnerListIndex[candidate]?.toInt()?.let { adultOwnerListMeta.getOrNull(it) }
+                }
+                val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
+                return AdLookupResult(
+                    isBlocked = true,
+                    matchedRuleDomain = candidate,
+                    filterListTitle = meta?.listTitle ?: "Adult Content Filter",
+                    blockReason = meta?.blockReason ?: AdBlockReason.ADS,
+                    latencyMicros = elapsedNs / 1_000L,
+                    provenance = AdBlockProvenance(
+                        source = AdRuleSource.FILTER_LIST,
+                        sourceListId = meta?.listId.orEmpty(),
+                        sourceListTitle = meta?.listTitle.orEmpty(),
+                        matchedRuleDomain = candidate
+                    )
+                )
+            }
+            val dotIdx = candidate.indexOf('.')
+            if (dotIdx < 0 || dotIdx == candidate.lastIndex) break
+            candidate = candidate.substring(dotIdx + 1)
+        }
+        val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
+        return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+    }
+
     fun isBlockedByAdFilter(domain: String): Boolean {
         return matchBlockedRule(domain).isBlocked
     }
 
-    fun matchBlockedRule(domain: String): AdLookupResult {
+    fun matchBlockedRule(domain: String, appPackage: String? = null): AdLookupResult {
         val startNs = System.nanoTime()
         val normalized = cleanQueriedDomain(domain) ?: return AdLookupResult(isBlocked = false)
+        val normalizedApp = appPackage?.trim()?.takeIf { it.isNotEmpty() }
+        val cacheKey = if (normalizedApp == null) normalized else "$normalized|$normalizedApp"
 
-        val cached = lookupCache[normalized]
+        val cached = lookupCache[cacheKey]
         if (cached != null) {
             val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
             recordLatency(elapsedNs)
             return cached.copy(latencyMicros = elapsedNs / 1_000L)
         }
 
-        val computed = findMostSpecificMatch(normalized)
+        val computed = findMostSpecificMatch(normalized, normalizedApp)
 
         val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
         val resultWithTiming = computed.copy(latencyMicros = elapsedNs / 1_000L)
         if (lookupCache.size >= MAX_LOOKUP_CACHE_ENTRIES) {
             lookupCache.clear()
         }
-        lookupCache[normalized] = resultWithTiming
+        lookupCache[cacheKey] = resultWithTiming
         recordLatency(elapsedNs)
         return resultWithTiming
     }
@@ -162,11 +278,37 @@ class AdBlockMatcherSnapshot(
      * Walks suffixes from most specific to least specific. When a domain is both blocked and
      * excepted at the same specificity, the exception wins.
      */
-    private fun findMostSpecificMatch(normalized: String): AdLookupResult {
-        if (blockedDomains.isEmpty() && exceptionDomains.isEmpty()) return AdLookupResult(isBlocked = false)
+    private fun findMostSpecificMatch(normalized: String, appPackage: String? = null): AdLookupResult {
+        if (blockedDomains.isEmpty() && exceptionDomains.isEmpty() &&
+            customAllowedDomains.isEmpty() && customBlockedDomains.isEmpty() &&
+            customAppAllowedDomains.isEmpty() && customAppBlockedDomains.isEmpty()
+        ) {
+            return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
+        }
         var candidate = normalized
         while (true) {
-            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false)
+            val customAllowed = candidate in customAllowedDomains ||
+                (appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true)
+            if (customAllowed) return AdLookupResult(isBlocked = false, allowReason = "Custom allow rule")
+            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false, allowReason = "Filter exception")
+            val customBlockedRuleId = (if (appPackage != null) {
+                customAppBlockedDomains[appPackage]?.get(candidate)
+            } else {
+                null
+            }) ?: customBlockedDomains[candidate]
+            if (customBlockedRuleId != null) {
+                return AdLookupResult(
+                    isBlocked = true,
+                    matchedRuleDomain = candidate,
+                    filterListTitle = CUSTOM_RULE_LIST_TITLE,
+                    blockReason = AdBlockReason.CUSTOM_RULE,
+                    provenance = AdBlockProvenance(
+                        source = AdRuleSource.CUSTOM_RULE,
+                        matchedRuleDomain = candidate,
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                    )
+                )
+            }
             if (candidate in blockedDomains) {
                 val meta = resolveOwnerMeta(candidate)
                 return AdLookupResult(
@@ -181,7 +323,7 @@ class AdBlockMatcherSnapshot(
             if (dotIdx < 0 || dotIdx == candidate.lastIndex) break
             candidate = candidate.substring(dotIdx + 1)
         }
-        return AdLookupResult(isBlocked = false)
+        return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
     }
 
     /**
@@ -229,6 +371,8 @@ class AdBlockMatcherSnapshot(
 
     companion object {
         private const val MAX_LOOKUP_CACHE_ENTRIES = 4096
+        private const val CUSTOM_RULE_LIST_TITLE = "Custom AdBlock Rule"
+        private const val CUSTOM_RULE_ID_PREFIX = "custom_ad_rule:"
         val EMPTY = AdBlockMatcherSnapshot(emptySet(), emptySet())
 
         val ESSENTIAL_PASSTHROUGH_DOMAINS: Set<String> = setOf(
@@ -521,6 +665,16 @@ object AdBlockFilterEngine {
             isEnabled = false,
             domainCount = 0,
             lastSyncedAt = 0L
+        ),
+        AdFilterListEntity(
+            id = "netapi_adult_strict",
+            title = "NetAPI Adult Strict",
+            description = "Strict adult-content domain list from NetAPI; disabled by default and used only for Family Protection adult filtering. Attribution required: CC BY 4.0, https://netapi.com/list-of-adult-websites/",
+            sourceUrl = "https://netapi.com/api2/netapi-adult-strict-adblock.txt",
+            category = "Adult",
+            isEnabled = false,
+            domainCount = 0,
+            lastSyncedAt = 0L
         )
     )
 
@@ -550,7 +704,8 @@ object AdBlockFilterEngine {
         "xiaomi_telemetry" to AdListCategory.TELEMETRY,
         "huawei_telemetry" to AdListCategory.TELEMETRY,
         "firebog_advertising" to AdListCategory.ADS,
-        "firebog_tracking" to AdListCategory.TRACKER
+        "firebog_tracking" to AdListCategory.TRACKER,
+        "netapi_adult_strict" to AdListCategory.ADULT
     )
 
     /** Typed category for a filter source id. Unknown ids stay [AdListCategory.UNKNOWN]. */
@@ -1090,6 +1245,89 @@ object AdBlockFilterEngine {
         return File(adCacheDir(context), "$listId.hosts")
     }
 
+    fun getCacheHashFile(context: Context, listId: String): File {
+        return File(adCacheDir(context), "$listId.hosts.gz.sha256")
+    }
+
+    fun sha256File(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(8192)
+            var read: Int
+            while (input.read(buffer).also { read = it } != -1) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun cleanupOrphanedCacheTempFiles(context: Context) {
+        val dir = adCacheDir(context)
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp"))) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun validateCacheFile(file: File): Boolean {
+        if (!file.exists() || !file.canRead() || file.length() < 10L) {
+            return false
+        }
+
+        val rawBytes = try {
+            file.readBytes()
+        } catch (e: Exception) {
+            return false
+        }
+
+        val decompressed = try {
+            GZIPInputStream(ByteArrayInputStream(rawBytes)).use { it.readBytes() }
+        } catch (e: Exception) {
+            return false
+        }
+
+        if (decompressed.isEmpty() || decompressed.none { it.toInt().toChar().isWhitespace().not() }) {
+            return false
+        }
+
+        if (rawBytes.size < 8) {
+            return false
+        }
+        val footerCrc = java.nio.ByteBuffer.wrap(rawBytes, rawBytes.size - 8, 4)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+        val footerSize = java.nio.ByteBuffer.wrap(rawBytes, rawBytes.size - 4, 4)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+        val computedCrc = java.util.zip.CRC32()
+        computedCrc.update(decompressed)
+        if (footerCrc != computedCrc.value.toInt() || footerSize != (decompressed.size and 0xFFFFFFFF.toInt())) {
+            return false
+        }
+        return true
+    }
+
+    fun validateCachedList(context: Context, listId: String): Boolean {
+        val cacheFile = getCacheFile(context, listId)
+        val valid = validateCacheFile(cacheFile)
+        if (!valid) {
+            runCatching { cacheFile.delete() }
+            runCatching { getCacheHashFile(context, listId).delete() }
+            return false
+        }
+
+        val hashFile = getCacheHashFile(context, listId)
+        if (hashFile.exists() && hashFile.canRead()) {
+            val expected = runCatching { hashFile.readText().trim() }.getOrDefault("")
+            val actual = runCatching { sha256File(cacheFile) }.getOrDefault("")
+            if (expected.isBlank() || actual.isBlank() || expected != actual) {
+                runCatching { cacheFile.delete() }
+                runCatching { hashFile.delete() }
+                return false
+            }
+        }
+        return true
+    }
+
     fun deleteCacheFiles(context: Context, listId: String) {
         runCatching { getCacheFile(context, listId).delete() }
         runCatching { getLegacyCacheFile(context, listId).delete() }
@@ -1116,6 +1354,7 @@ object AdBlockFilterEngine {
         blockedDomains: Collection<String>,
         exceptionDomains: Collection<String> = emptyList()
     ): File {
+        cleanupOrphanedCacheTempFiles(context)
         val cacheFile = getCacheFile(context, listId)
         val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
         try {
@@ -1130,7 +1369,21 @@ object AdBlockFilterEngine {
                     writer.newLine()
                 }
             }
+            if (!validateCacheFile(tempFile)) {
+                runCatching { tempFile.delete() }
+                throw java.io.IOException("Invalid filter cache content: $listId")
+            }
+            runCatching { getCacheHashFile(context, listId).delete() }
             replaceCacheFile(tempFile, cacheFile)
+            val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
+            try {
+                hashTemp.writeText(sha256File(cacheFile))
+                if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
+                    runCatching { hashTemp.delete() }
+                }
+            } catch (e: Exception) {
+                runCatching { hashTemp.delete() }
+            }
         } catch (failure: Throwable) {
             // Never leave a half-written temp file behind, and keep any previous cache file.
             runCatching { tempFile.delete() }
@@ -1185,6 +1438,7 @@ object AdBlockFilterEngine {
                 return Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
             }
 
+            cleanupOrphanedCacheTempFiles(context)
             val blocked = LinkedHashSet<String>(8192)
             val exceptions = LinkedHashSet<String>(512)
 
@@ -1202,6 +1456,10 @@ object AdBlockFilterEngine {
                 }
             }
 
+            if (blocked.isEmpty()) {
+                return Result.failure(IllegalStateException("${list.title}: empty or invalid filter content"))
+            }
+
             writeCompressedCache(context, list.id, blocked, exceptions)
             // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
             Result.success(blocked.size)
@@ -1214,9 +1472,11 @@ object AdBlockFilterEngine {
 
     suspend fun buildMatcherSnapshotAsync(
         context: Context,
-        enabledLists: List<AdFilterListEntity>
+        enabledLists: List<AdFilterListEntity>,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
+        activeProfileId: String? = null
     ): AdBlockMatcherSnapshot = withContext(Dispatchers.IO) {
-        buildMatcherSnapshot(context, enabledLists)
+        buildMatcherSnapshot(context, enabledLists, customRules, activeProfileId)
     }
 
     /**
@@ -1239,6 +1499,8 @@ object AdBlockFilterEngine {
     fun buildMatcherSnapshot(
         context: Context,
         enabledLists: List<AdFilterListEntity>,
+        customRules: List<AdCustomRuleEntity> = emptyList(),
+        activeProfileId: String? = null,
         /** Test/seam override; production always uses [domainBudgetForHeap]. */
         domainBudget: Int = domainBudgetForHeap()
     ): AdBlockMatcherSnapshot {
@@ -1252,7 +1514,7 @@ object AdBlockFilterEngine {
         try {
             // Keep cachedMatcherRef pointing at the last good snapshot until the new one is fully
             // built and published at the end of buildMatcherSnapshotLocked.
-            return buildMatcherSnapshotLocked(context, enabledLists, domainBudget)
+            return buildMatcherSnapshotLocked(context, enabledLists, customRules, activeProfileId, domainBudget)
         } catch (oom: OutOfMemoryError) {
             // Keep whatever was working instead of taking the whole tunnel down.
             android.util.Log.e(
@@ -1276,6 +1538,8 @@ object AdBlockFilterEngine {
     private fun buildMatcherSnapshotLocked(
         context: Context,
         enabledLists: List<AdFilterListEntity>,
+        customRules: List<AdCustomRuleEntity>,
+        activeProfileId: String?,
         domainBudget: Int
     ): AdBlockMatcherSnapshot {
         val startMs = System.currentTimeMillis()
@@ -1307,9 +1571,16 @@ object AdBlockFilterEngine {
         }
         val exceptions = HashSet<String>(256)
         var truncatedListCount = 0
+        var adultTruncatedListCount = 0
+        val adultOwnerMeta = ArrayList<AdRuleMatchMeta>(4)
+        val adult = HashedDomainSet.Builder(minOf(4096, budget))
 
         for (list in enabledLists) {
             if (!list.isEnabled) continue
+            if (listCategoryFor(list.id) == AdListCategory.ADULT) continue
+            if (!validateCachedList(context, list.id)) {
+                continue
+            }
             val gzFile = getCacheFile(context, list.id)
             val legacyFile = getLegacyCacheFile(context, list.id)
             val useGzip = gzFile.exists() && gzFile.canRead()
@@ -1337,7 +1608,13 @@ object AdBlockFilterEngine {
 
             runCatching {
                 val inputStream = if (useGzip) {
-                    GZIPInputStream(FileInputStream(targetFile))
+                    val rawInput = FileInputStream(targetFile)
+                    try {
+                        GZIPInputStream(rawInput)
+                    } catch (e: Exception) {
+                        rawInput.close()
+                        throw e
+                    }
                 } else {
                     FileInputStream(targetFile)
                 }
@@ -1360,17 +1637,129 @@ object AdBlockFilterEngine {
             }
         }
 
+        // Adult lists load into a separate index. They are never added to the primary blocked set,
+        // so downloading an adult list cannot turn its domains into ordinary AdBlock blocks.
+        for (list in enabledLists) {
+            if (!list.isEnabled) continue
+            if (listCategoryFor(list.id) != AdListCategory.ADULT) continue
+            if (!validateCachedList(context, list.id)) {
+                adultTruncatedListCount++
+                continue
+            }
+            val gzFile = getCacheFile(context, list.id)
+            val legacyFile = getLegacyCacheFile(context, list.id)
+            val useGzip = gzFile.exists() && gzFile.canRead()
+            val targetFile = when {
+                useGzip -> gzFile
+                legacyFile.exists() && legacyFile.canRead() -> legacyFile
+                else -> null
+            }
+            if (targetFile == null) {
+                adultTruncatedListCount++
+                continue
+            }
+
+            val listStartedFull = blocked.uniqueSize + adult.uniqueSize >= budget
+            if (listStartedFull) {
+                adultTruncatedListCount++
+                continue
+            }
+
+            val meta = AdRuleMatchMeta(
+                listId = list.id,
+                listTitle = list.title,
+                blockReason = blockReasonForList(list.id)
+            )
+            val trackOwner = adultOwnerMeta.size < MAX_TRACKED_LISTS
+            val metaIndex = if (trackOwner) adultOwnerMeta.size.toByte() else null
+            if (trackOwner) adultOwnerMeta.add(meta)
+
+            var listComplete = true
+            runCatching {
+                val inputStream = if (useGzip) {
+                    val rawInput = FileInputStream(targetFile)
+                    try {
+                        GZIPInputStream(rawInput)
+                    } catch (e: Exception) {
+                        rawInput.close()
+                        throw e
+                    }
+                } else {
+                    FileInputStream(targetFile)
+                }
+                BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8), 16_384).useLines { lines ->
+                    for (raw in lines) {
+                        val line = raw.trim()
+                        if (line.isEmpty()) continue
+                        for (parsed in parseFilterRules(line)) {
+                            if (parsed.isException) {
+                                exceptions.add(parsed.domain)
+                            } else if (blocked.uniqueSize + adult.uniqueSize < budget) {
+                                adult.add(parsed.domain, metaIndex?.toInt() ?: HashedDomainSet.NO_OWNER)
+                            } else {
+                                listComplete = false
+                            }
+                        }
+                    }
+                }
+            }.onFailure {
+                listComplete = false
+            }
+            if (!listComplete) adultTruncatedListCount++
+        }
+
+        val customAllowed = HashSet<String>()
+        val customBlocked = HashMap<String, String>()
+        val customAppAllowed = HashMap<String, MutableSet<String>>()
+        val customAppBlocked = HashMap<String, MutableMap<String, String>>()
+        val effectiveCustomRules = customRules
+            .asSequence()
+            .filter { it.isEnabled }
+            .filter { activeProfileId == null || it.profileId == activeProfileId }
+            .sortedBy { it.id }
+        for (rule in effectiveCustomRules) {
+            val domain = AdCustomRuleValidator.normalizeDomain(rule.domain) ?: continue
+            val ruleId = rule.id.trim()
+            if (ruleId.isEmpty()) continue
+            val appPackage = rule.appPackage?.trim()?.takeIf { it.isNotEmpty() }
+            when (rule.ruleType) {
+                AdCustomRuleType.ALLOW -> {
+                    if (appPackage == null) {
+                        customAllowed.add(domain)
+                    } else {
+                        customAppAllowed.getOrPut(appPackage) { HashSet() }.add(domain)
+                    }
+                }
+                AdCustomRuleType.BLOCK -> {
+                    if (appPackage == null) {
+                        if (domain !in customBlocked) customBlocked[domain] = ruleId
+                    } else {
+                        val appBlocked = customAppBlocked.getOrPut(appPackage) { HashMap() }
+                        if (domain !in appBlocked) appBlocked[domain] = ruleId
+                    }
+                }
+            }
+        }
+
         val duplicatesRemoved = (rawEntriesCount - blocked.uniqueSize).coerceAtLeast(0)
         val buildDurationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
         val snapshot = AdBlockMatcherSnapshot(
             blockedDomains = blocked.build(),
             exceptionDomains = exceptions,
+            customAllowedDomains = customAllowed,
+            customBlockedDomains = customBlocked,
+            customAppAllowedDomains = customAppAllowed.mapValues { it.value.toSet() },
+            customAppBlockedDomains = customAppBlocked,
             domainMeta = emptyMap(),
             duplicatesRemovedCount = duplicatesRemoved,
             buildDurationMs = buildDurationMs,
             ownerListIndex = emptyMap(),
             ownerListMeta = ownerMeta,
-            truncatedListCount = truncatedListCount
+            truncatedListCount = truncatedListCount,
+            adultBlockedDomains = adult.build(),
+            adultOwnerListMeta = adultOwnerMeta,
+            adultTruncatedListCount = adultTruncatedListCount,
+            adultLoadComplete = adultTruncatedListCount == 0
         )
         cachedMatcherRef.set(snapshot)
         val compressedBytes = getCompressedCacheBytes(context, enabledLists)

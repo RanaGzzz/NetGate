@@ -1,11 +1,13 @@
 package com.aistudio.netgate.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,12 +23,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,6 +51,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +63,7 @@ import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.TopAppStat
+import com.aistudio.netgate.data.model.UsageTimeRange
 import com.aistudio.netgate.data.model.TopDomainStat
 import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.ui.theme.AuroraCoralBlocked
@@ -64,6 +73,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -243,6 +253,131 @@ fun AdAnalyticsDashboardCard(
                             )
                         }
                     }
+                }
+
+                // Activity over time (session telemetry only; no synthetic history)
+                var selectedRange by rememberSaveable { mutableStateOf(UsageTimeRange.LAST_24H) }
+                var selectedBucket by rememberSaveable { mutableStateOf<Int?>(null) }
+                val reducedMotion = LocalReducedMotion.current
+                val buckets = remember(
+                    analytics.requestTimestamps,
+                    analytics.blockedTimestamps,
+                    selectedRange
+                ) {
+                    bucketAnalyticsTimestamps(
+                        requestTimestamps = analytics.requestTimestamps,
+                        blockedTimestamps = analytics.blockedTimestamps,
+                        range = selectedRange,
+                        nowMs = System.currentTimeMillis()
+                    )
+                }
+                val rangeLabel = selectedRange.label
+                val requestBuckets = buckets.buckets.map { it.requestCount }
+                val blockedBuckets = buckets.buckets.map { it.blockedCount }
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "ACTIVITY OVER TIME",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    UsageTimeRange.entries.forEach { range ->
+                        FilterChip(
+                            selected = selectedRange == range,
+                            onClick = { selectedRange = range },
+                            label = { Text(range.label) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (requestBuckets.all { it == 0L } && blockedBuckets.all { it == 0L }) {
+                    Text(
+                        text = "No ${rangeLabel.lowercase()} activity recorded yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    val maxBucket = (requestBuckets + blockedBuckets).maxOrNull()?.coerceAtLeast(1L) ?: 1L
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(72.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        requestBuckets.forEachIndexed { index, requestCount ->
+                            val blockedCount = blockedBuckets.getOrElse(index) { 0L }
+                            val requestHeight = (requestCount.toFloat() / maxBucket) * 72f
+                            val blockedHeight = (blockedCount.toFloat() / maxBucket) * 72f
+                            val animatedRequestHeight = animateFloatAsState(
+                                targetValue = requestHeight,
+                                animationSpec = if (reducedMotion) snap() else tween(280),
+                                label = "request_bucket_$index"
+                            ).value
+                            val animatedBlockedHeight = animateFloatAsState(
+                                targetValue = blockedHeight,
+                                animationSpec = if (reducedMotion) snap() else tween(280),
+                                label = "blocked_bucket_$index"
+                            ).value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clickable { selectedBucket = index }
+                                    .semantics {
+                                        contentDescription = "Bucket ${index + 1}: ${requestCount} requests, ${blockedCount} blocked"
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(animatedRequestHeight.dp.coerceAtLeast(1.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(animatedBlockedHeight.dp.coerceAtLeast(0.dp))
+                                        .background(accent)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val selected = selectedBucket
+                    if (selected != null && selected in requestBuckets.indices) {
+                        val requestCount = requestBuckets[selected]
+                        val blockedCount = blockedBuckets.getOrElse(selected) { 0L }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = "Bucket ${selected + 1}: ${requestCount} requests, ${blockedCount} blocked",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    if (buckets.availableDays < selectedRange.days) {
+                        Text(
+                            text = "Available session history only: ${buckets.availableDays} of ${selectedRange.days} days.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    Text(
+                        text = "Blue: requests, red: blocked. Tap a bar for exact counts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 // 2. Top Blocked Domains
@@ -1254,3 +1389,54 @@ private fun dashboardProvenanceLabel(provenance: AdBlockProvenance): String =
         AdRuleSource.YOUTUBE_RULE -> "YouTube"
         AdRuleSource.UNKNOWN -> "Unknown"
     }
+
+data class AnalyticsTimeBucket(
+    val requestCount: Long,
+    val blockedCount: Long
+)
+
+data class AnalyticsTimeBuckets(
+    val buckets: List<AnalyticsTimeBucket>,
+    val availableDays: Int,
+    val requestedDays: Int
+)
+
+fun bucketAnalyticsTimestamps(
+    requestTimestamps: List<Long>,
+    blockedTimestamps: List<Long>,
+    range: UsageTimeRange,
+    nowMs: Long = System.currentTimeMillis()
+): AnalyticsTimeBuckets {
+    val (bucketCount, bucketSizeMs) = when (range) {
+        UsageTimeRange.LAST_24H -> 24 to 3_600_000L
+        UsageTimeRange.LAST_7D -> 7 to 86_400_000L
+        UsageTimeRange.LAST_30D -> 30 to 86_400_000L
+    }
+    val start = nowMs - bucketCount * bucketSizeMs
+    val requests = LongArray(bucketCount)
+    val blocked = LongArray(bucketCount)
+    for (timestamp in requestTimestamps) {
+        if (timestamp < start || timestamp > nowMs) continue
+        val index = ((timestamp - start) / bucketSizeMs).toInt().coerceIn(0, bucketCount - 1)
+        requests[index] += 1L
+    }
+    for (timestamp in blockedTimestamps) {
+        if (timestamp < start || timestamp > nowMs) continue
+        val index = ((timestamp - start) / bucketSizeMs).toInt().coerceIn(0, bucketCount - 1)
+        blocked[index] += 1L
+    }
+    val allTimestamps = requestTimestamps + blockedTimestamps
+    val availableDays = if (allTimestamps.isEmpty()) {
+        0
+    } else {
+        val oldest = allTimestamps.minOrNull() ?: nowMs
+        ((nowMs - oldest) / 86_400_000L).toInt().coerceAtLeast(1)
+    }
+    return AnalyticsTimeBuckets(
+        buckets = (0 until bucketCount).map { index ->
+            AnalyticsTimeBucket(requests[index], blocked[index])
+        },
+        availableDays = availableDays.coerceAtMost(range.days),
+        requestedDays = range.days
+    )
+}

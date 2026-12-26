@@ -1,7 +1,10 @@
 package com.aistudio.netgate.service.dns
 
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
+import com.aistudio.netgate.service.policy.NetworkPolicyEngine.SafeRewriteEvaluation
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
 import java.net.InetAddress
@@ -96,6 +99,24 @@ class DnsEngine(
         }
     }
 
+    private fun recordRewriteDiagnostic(
+        result: SafeRewriteResult,
+        queriedHost: String,
+        state: FamilyRewriteDiagnosticState,
+        reason: String
+    ) {
+        FamilyRewriteDiagnosticsHub.record(
+            providerId = result.providerId.ifBlank { null },
+            providerName = result.providerName.ifBlank { null },
+            selectedMode = result.selectedMode.ifBlank { "OFF" },
+            sourceHostname = result.sourceHostname.ifBlank { queriedHost },
+            aliasDomain = result.aliasDomain,
+            state = state,
+            reason = reason,
+            path = "DNS"
+        )
+    }
+
     /**
      * Runs one intercepted query through the pipeline.
      *
@@ -159,16 +180,39 @@ class DnsEngine(
 
         // The decision above already resolved the website rules for this exact host, so the
         // safe-search rewrite reuses that answer instead of walking them again.
-        val safeRewrite = NetworkPolicyEngine.resolveSafeSearchRewrite(
+        val rewriteEvaluation = NetworkPolicyEngine.evaluateSafeRewrite(
             rawHost = query.domain,
             context = policyContext,
             policy = policy,
-            isWhitelisted = isWhitelisted
+            isWhitelisted = isWhitelisted,
+            isPassthrough = isPassthrough
         )
+        val safeRewrite = when (rewriteEvaluation) {
+            is SafeRewriteEvaluation.Selected -> rewriteEvaluation.result
+            is SafeRewriteEvaluation.Skipped -> {
+                val skipped = rewriteEvaluation.resolution
+                if (skipped.state != null) {
+                    FamilyRewriteDiagnosticsHub.record(
+                        providerId = skipped.providerId,
+                        providerName = skipped.providerName,
+                        selectedMode = skipped.selectedMode,
+                        sourceHostname = skipped.sourceHostname,
+                        aliasDomain = null,
+                        state = skipped.state,
+                        reason = skipped.reason,
+                        path = "DNS"
+                    )
+                }
+                null
+            }
+            SafeRewriteEvaluation.None -> null
+        }
 
         if (safeRewrite != null) {
+            recordRewriteDiagnostic(safeRewrite, query.domain, FamilyRewriteDiagnosticState.POLICY_SELECTED, safeRewrite.decisionReason.ifBlank { "Policy selected rewrite alias" })
             val rewrittenQuery = responder.buildRewrittenQueryPayload(query, safeRewrite.aliasDomain)
             if (rewrittenQuery != null) {
+                recordRewriteDiagnostic(safeRewrite, query.domain, FamilyRewriteDiagnosticState.REWRITE_ATTEMPTED, "DNS alias query built")
                 val aliasResolution = transportManager.resolve(
                     dnsPayload = rewrittenQuery,
                     domain = safeRewrite.aliasDomain,
@@ -178,16 +222,23 @@ class DnsEngine(
                 if (aliasResponse != null) {
                     val rewrittenAnswer = responder.buildRewrittenAnswerPayload(query, aliasResponse)
                     if (rewrittenAnswer != null) {
+                        recordRewriteDiagnostic(safeRewrite, query.domain, FamilyRewriteDiagnosticState.REWRITE_CONFIRMED, "DNS alias answer rebuilt for the original question")
                         return DnsOutcome.SafeRewrite(
                             responsePacket = responder.buildDnsResponsePacket(query, rewrittenAnswer),
                             label = safeRewrite.label,
                             aliasDomain = safeRewrite.aliasDomain,
                             antiPoisonTrips = aliasResolution.antiPoisonTrips,
-                            latencyMicros = lookupLatencyMicros
+                            latencyMicros = lookupLatencyMicros,
+                            providerId = safeRewrite.providerId,
+                            providerName = safeRewrite.providerName,
+                            selectedMode = safeRewrite.selectedMode,
+                            sourceHostname = safeRewrite.sourceHostname,
+                            decisionReason = safeRewrite.decisionReason
                         )
                     }
                 }
             }
+            recordRewriteDiagnostic(safeRewrite, query.domain, FamilyRewriteDiagnosticState.REWRITE_FAILED_FALLBACK, "Alias rewrite did not produce an answer; normal DNS path used")
             // A failed rewrite falls through to the normal upstream path, as before.
         }
 

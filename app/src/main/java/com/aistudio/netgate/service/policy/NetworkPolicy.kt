@@ -3,6 +3,7 @@ package com.aistudio.netgate.service.policy
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.ResolvedFamilyPolicy
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockMatcherSnapshot
@@ -29,7 +30,9 @@ data class NetworkPolicy(
     val hotspotBlockedClientIps: Set<String> = emptySet(),
     val hotspotClientCaps: Map<String, Long> = emptyMap(),
     val blockedUids: Set<Int> = emptySet(),
-    val blockedPackages: Set<String> = emptySet()
+    val blockedPackages: Set<String> = emptySet(),
+    /** Resolved family policy for the active profile. Null keeps legacy preference behavior. */
+    val familyPolicy: ResolvedFamilyPolicy? = null
 ) {
 
     enum class ResolvedRuleAction {
@@ -162,6 +165,7 @@ data class NetworkPolicy(
             adMatcher: AdBlockMatcherSnapshot,
             blockedUids: Set<Int> = emptySet(),
             blockedPackages: Set<String> = emptySet(),
+            familyPolicy: ResolvedFamilyPolicy? = null,
             nowMillis: Long = System.currentTimeMillis()
         ): NetworkPolicy {
             val whitelist = HashSet<String>()
@@ -196,7 +200,8 @@ data class NetworkPolicy(
                 hotspotBlockedClientIps = prefs.hotspotBlockedClientIps,
                 hotspotClientCaps = prefs.hotspotClientCaps,
                 blockedUids = blockedUids,
-                blockedPackages = blockedPackages
+                blockedPackages = blockedPackages,
+                familyPolicy = familyPolicy
             )
         }
     }
