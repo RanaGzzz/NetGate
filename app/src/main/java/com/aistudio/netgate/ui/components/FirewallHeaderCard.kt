@@ -208,6 +208,10 @@ fun FirewallHeaderCard(
     val resolvedServiceRunning = isServiceRunning || serviceRunning
     val resolvedTunnelActive = isTunnelActive || tunnelActive || isTunnelEstablished || tunnelEstablished
     val resolvedTunnelMode = tunnelMode ?: tunnelPlanMode ?: enforcementMode ?: firewallTunnelMode ?: mode
+    // Applied-mode reporting must use the runtime tunnel state only. Fallback plan,
+    // enforcement, or attempted-mode values must not appear as an applied mode.
+    val appliedTunnelActive = isTunnelActive
+    val appliedTunnelMode = tunnelMode
     val firewallVisualState = resolveFirewallVisualState(
         isFirewallEnabled = isFirewallEnabled,
         isServiceRunning = resolvedServiceRunning,
@@ -716,9 +720,9 @@ fun FirewallHeaderCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
-                        val appliedModeText = if (!resolvedTunnelActive) {
+                        val appliedModeText = if (!appliedTunnelActive) {
                             stringResource(R.string.applied_firewall_mode_not_established)
-                        } else when (resolvedTunnelMode) {
+                        } else when (appliedTunnelMode) {
                             FirewallTunnelMode.PER_APP_SINKHOLE -> stringResource(R.string.applied_firewall_mode_sinkhole)
                             FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER -> stringResource(R.string.applied_firewall_mode_hybrid)
                             FirewallTunnelMode.GLOBAL_WIFI_LOCK -> stringResource(R.string.applied_firewall_mode_wifi_lock)
@@ -734,7 +738,7 @@ fun FirewallHeaderCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (resolvedTunnelActive && resolvedTunnelMode == FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
+                        if (appliedTunnelActive && appliedTunnelMode == FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = stringResource(R.string.hybrid_mode_limitation_warning),
