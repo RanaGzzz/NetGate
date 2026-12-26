@@ -103,6 +103,7 @@
     <string name="applied_firewall_mode_disabled">Disabled</string>
     <string name="applied_firewall_mode_not_established">Not established</string>
     <string name="applied_firewall_mode_unavailable">Unavailable</string>
+    <string name="hybrid_mode_limitation_warning">Hybrid mode provides DNS and proxy filtering, but some app traffic may bypass app blocking. Raw-IP connections, QUIC, and apps using custom DNS-over-HTTPS may not be blocked.</string>
     <string name="firewall_header_kill_switch_subtitle_enabled">Firewall enabled • traffic blocked while the tunnel recovers</string>
     <string name="firewall_header_enable_hint">Enable to enforce rules</string>
     <string name="firewall_header_not_protected">Your device is not protected</string>

@@ -734,6 +734,17 @@ fun FirewallHeaderCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (resolvedTunnelActive && resolvedTunnelMode == FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.hybrid_mode_limitation_warning),
+                                modifier = Modifier.testTag("hybrid_mode_limitation_warning"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WarningAmber,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 

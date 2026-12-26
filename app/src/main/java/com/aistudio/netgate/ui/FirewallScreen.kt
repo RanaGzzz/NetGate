@@ -1986,6 +1986,8 @@ tint = androidx.compose.material3.LocalContentColor.current,
         FirewallSettingsSheet(
             preferences = uiState.preferences,
             isFirewallActive = isFirewallActive,
+            isTunnelActive = uiState.vpnRuntimeState.isTunnelActive,
+            tunnelMode = uiState.vpnRuntimeState.tunnelMode,
             onThemeModeChange = viewModel::setThemeMode,
             onThemeStyleChange = viewModel::setThemeStyle,
             onToggleDynamicColor = viewModel::setUseDynamicColor,

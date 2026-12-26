@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -76,7 +77,9 @@ import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.StatusBarSpeedStyle
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
+import com.aistudio.netgate.service.FirewallTunnelMode
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.NetGateSwitch
@@ -777,6 +780,8 @@ internal fun AppIconVisualGallery(
 internal fun BlockingPriorityFlowCard(
     blocksFirst: Boolean,
     onToggleBlocksFirst: (Boolean) -> Unit,
+    isTunnelActive: Boolean = false,
+    tunnelMode: FirewallTunnelMode? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalNetGateHaptics.current
@@ -870,6 +875,24 @@ internal fun BlockingPriorityFlowCard(
                         modifier = Modifier.weight(0.9f)
                     )
                 }
+            }
+            Text(
+                text = stringResource(R.string.hybrid_mode_limitation_warning),
+                modifier = Modifier.testTag("hybrid_mode_limitation_explanation"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (isTunnelActive && tunnelMode == FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
+                Text(
+                    text = "${stringResource(R.string.applied_firewall_mode_label)}: ${stringResource(R.string.applied_firewall_mode_hybrid)}",
+                    modifier = Modifier.testTag("applied_tunnel_mode"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
