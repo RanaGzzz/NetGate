@@ -185,13 +185,12 @@ fun AdAnalyticsDashboardCard(
         var selectedRange by rememberSaveable { mutableStateOf(UsageTimeRange.LAST_24H) }
         var selectedBucket by rememberSaveable { mutableStateOf<Int?>(null) }
         var selectedSliceId by rememberSaveable { mutableStateOf<String?>(null) }
-        val bucketNowMs = remember(
-            selectedRange,
-            analytics.requestTimestamps.size,
-            analytics.blockedTimestamps.size
-        ) {
-            System.currentTimeMillis()
+        val bucketSizeMs = when (selectedRange) {
+            UsageTimeRange.LAST_24H -> 3_600_000L
+            UsageTimeRange.LAST_7D -> 86_400_000L
+            UsageTimeRange.LAST_30D -> 86_400_000L
         }
+        val bucketNowMs = (System.currentTimeMillis() / bucketSizeMs) * bucketSizeMs
         val buckets = remember(
             analytics.requestTimestamps,
             analytics.blockedTimestamps,
@@ -409,7 +408,7 @@ fun AdAnalyticsDashboardCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SegmentedPillSelector(
-                    options = UsageTimeRange.entries.map { it.label },
+                    options = UsageTimeRange.entries.map { "${it.label} (session)" },
                     selectedIndex = UsageTimeRange.entries.indexOf(selectedRange).coerceAtLeast(0),
                     onSelect = { index ->
                         selectedRange = UsageTimeRange.entries[index]
@@ -541,7 +540,7 @@ fun AdAnalyticsDashboardCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Threat Category Breakdown",
+                                text = "Threat Categories (matched)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -590,6 +589,11 @@ fun AdAnalyticsDashboardCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = "Top 10 matched blocked domains. Counts are session-only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         val maxDomainHits = topDomains.maxOf { it.hits }.coerceAtLeast(1L)
                         Column {
@@ -634,6 +638,11 @@ fun AdAnalyticsDashboardCard(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Top 10 apps by session requests. Attribution is best-effort.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         val maxAppRequests = topApps.maxOf { it.totalRequests }.coerceAtLeast(1L)
@@ -1566,11 +1575,13 @@ fun bucketAnalyticsTimestamps(
         val index = ((timestamp - start) / bucketSizeMs).toInt().coerceIn(0, bucketCount - 1)
         blocked[index] += 1L
     }
-    val allTimestamps = requestTimestamps + blockedTimestamps
-    val availableDays = if (allTimestamps.isEmpty()) {
+    val inRangeTimestamps = (requestTimestamps + blockedTimestamps).filter { timestamp ->
+        timestamp in start..nowMs
+    }
+    val availableDays = if (inRangeTimestamps.isEmpty()) {
         0
     } else {
-        val oldest = allTimestamps.minOrNull() ?: nowMs
+        val oldest = inRangeTimestamps.minOrNull() ?: nowMs
         ((nowMs - oldest) / 86_400_000L).toInt().coerceAtLeast(1)
     }
     return AnalyticsTimeBuckets(
