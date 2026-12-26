@@ -135,6 +135,14 @@ enum class NetGateThemeStyle(
         cornerRadiusBoostDp = 6f,
         springDampingRatio = 0.72f,
         springStiffness = 420f
+    ),
+    QUANTUM_PRISM(
+        title = "Quantum Prism",
+        subtitle = "Arctic cyan signal, deep indigo glass & restrained prism violet reflections",
+        badgeLabel = "Prism",
+        cornerRadiusBoostDp = 5f,
+        springDampingRatio = 0.78f,
+        springStiffness = 440f
     )
 }
 
@@ -147,7 +155,8 @@ val NetGateThemeStyle.behavior: NetGateThemeStyle
     get() = when (this) {
         NetGateThemeStyle.MIDNIGHT_GLASS,
         NetGateThemeStyle.COSMIC_NEBULA,
-        NetGateThemeStyle.AURORA_BUBBLE -> NetGateThemeStyle.CYBER_SLATE
+        NetGateThemeStyle.AURORA_BUBBLE,
+        NetGateThemeStyle.QUANTUM_PRISM -> NetGateThemeStyle.CYBER_SLATE
         else -> this
     }
 
@@ -157,10 +166,14 @@ val NetGateThemeStyle.isFuturisticPalette: Boolean
 val NetGateThemeStyle.isFuturisticGlass: Boolean
     get() = this == NetGateThemeStyle.MIDNIGHT_GLASS ||
         this == NetGateThemeStyle.COSMIC_NEBULA ||
-        this == NetGateThemeStyle.AURORA_BUBBLE
+        this == NetGateThemeStyle.AURORA_BUBBLE ||
+        this == NetGateThemeStyle.QUANTUM_PRISM
 
 val NetGateThemeStyle.isAuroraBubble: Boolean
     get() = this == NetGateThemeStyle.AURORA_BUBBLE
+
+val NetGateThemeStyle.isQuantumPrism: Boolean
+    get() = this == NetGateThemeStyle.QUANTUM_PRISM
 
 enum class VisualPerformancePriority(
     val title: String,

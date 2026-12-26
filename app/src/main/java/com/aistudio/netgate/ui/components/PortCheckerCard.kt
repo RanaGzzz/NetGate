@@ -28,7 +28,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -66,6 +69,17 @@ fun PortCheckerCard(
         null -> if (hasError) BlockedRed else defaultAccent
     }
     val reducedMotion = LocalReducedMotion.current
+    val portHistory = remember { mutableStateMapOf<Int, PortProbeBadgeState>() }
+    LaunchedEffect(state.result) {
+        val res = state.result
+        if (res != null && res.error == null && res.outcome != null) {
+            portHistory[res.port] = PortProbeBadgeState(
+                port = res.port,
+                outcome = res.outcome,
+                rttMs = res.rttMs
+            )
+        }
+    }
 
     val resultChipText = state.result?.outcome?.let { outcome ->
         val base = when (outcome) {
@@ -145,14 +159,18 @@ fun PortCheckerCard(
             )
         }
 
+        PortStatusPillMatrix(
+            selectedPort = state.portInput,
+            activeCheckingPort = if (state.isRunning) state.portInput.trim().toIntOrNull() else null,
+            history = portHistory,
+            accent = accent,
+            onSelectPort = { port -> viewModel.onPortChanged(port.toString()) }
+        )
+
         if (state.isRunning) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape),
-                color = defaultAccent,
-                trackColor = defaultAccent.copy(alpha = 0.16f)
+            NetGateLinearProgressIndicator(
+                height = 3.dp,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

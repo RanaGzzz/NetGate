@@ -90,38 +90,43 @@ fun ConnectivityDiagnosticsCard(
             )
         }
 
+        ConnectivityHealthBars(
+            labels = checkLabels,
+            resolvedChecks = resolvedChecks,
+            isRunning = state.isRunning,
+            accent = accent,
+            reducedMotion = reducedMotion,
+            modifier = Modifier.then(
+                if (state.result != null) Modifier.testTag("connectivity_diagnostics_result") else Modifier
+            )
+        )
+
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (state.result != null) Modifier.testTag("connectivity_diagnostics_result") else Modifier
-                ),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                checkLabels.chunked(3).forEach { rowLabels ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        rowLabels.forEach { label ->
-                            val matched: ConnectivityCheck? = resolvedChecks.firstOrNull {
-                                it.name.equals(label, ignoreCase = true) ||
-                                    it.name.contains(label, ignoreCase = true)
-                            }
-                            DiagnosticTargetPill(
-                                label = label,
-                                passed = matched?.passed,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+            val summaryText = when {
+                state.isRunning -> "Running 6 checks…"
+                state.result != null -> {
+                    val passed = resolvedChecks.count { it.passed }
+                    "$passed of ${resolvedChecks.size} checks passed"
                 }
+                else -> "Tap Run to probe network path"
             }
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                fontWeight = if (state.result != null) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    state.result?.allPassed == true -> ToolsNeonEmerald
+                    hasIssues -> WarningAmber
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             ToolsVibrantActionPill(
                 label = if (state.isRunning) "Running…" else "Run",
                 onClick = { if (!state.isRunning) viewModel.run() },

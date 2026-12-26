@@ -11,7 +11,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -71,6 +73,7 @@ import com.aistudio.netgate.data.model.TempAllowDuration
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.ui.components.AdAnalyticsDashboardCard
+import com.aistudio.netgate.ui.components.BlockedActivityInspectorView
 import com.aistudio.netgate.ui.components.AdBlockDiagnosticOverviewCard
 import com.aistudio.netgate.ui.components.AdBlockerHeroCard
 import com.aistudio.netgate.ui.components.AdFilterListRow
@@ -87,9 +90,23 @@ import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.SafeSearchAndYoutubeCard
 import com.aistudio.netgate.ui.components.SmartProtectionProfileCard
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.CircleShape
+import com.aistudio.netgate.ui.components.CoverageLayer
+import com.aistudio.netgate.ui.components.FrostedSurface
+import com.aistudio.netgate.ui.components.MiniBarSparkline
+import com.aistudio.netgate.ui.components.ProportionalMeterBar
+import com.aistudio.netgate.ui.components.StackedCoverageBar
+import com.aistudio.netgate.ui.components.buildSparklineSeries
+import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
+import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.WifiAccentDeep
 
 enum class AdBlockerTab(val label: String) {
     DASHBOARD("Dashboard"),
@@ -168,10 +185,15 @@ fun WebsiteBlockerContent(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = selectedTab != AdBlockerTab.DASHBOARD) {
-        selectedTab = AdBlockerTab.DASHBOARD
+    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD) {
+        if (isBlockedActivityInspectorOpen) {
+            isBlockedActivityInspectorOpen = false
+        } else {
+            selectedTab = AdBlockerTab.DASHBOARD
+        }
     }
 
     BoxWithConstraints(
@@ -251,6 +273,13 @@ fun WebsiteBlockerContent(
                                             showUpstreamAndPassthroughInHero = false
                                         )
                                     }
+                                    item(key = "ad_blocker_kpi_bento") {
+                                        DashboardKpiBentoStrip(
+                                            blockedTimestamps = state.analytics.blockedTimestamps,
+                                            enabledLists = state.adFilterLists.count { it.isEnabled },
+                                            totalLists = state.adFilterLists.size
+                                        )
+                                    }
                                     item(key = "family_protection_summary_card") {
                                         FamilyProtectionSummaryCard(
                                             familyState = familyProtectionState,
@@ -267,26 +296,12 @@ fun WebsiteBlockerContent(
                                         )
                                     }
                                     item(key = "dashboard_filter_lists_toggle") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { filterListsExpanded = !filterListsExpanded },
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = "Filter Lists",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Icon(
-                                                imageVector = ImageVector.vectorResource(
-                                                    id = if (filterListsExpanded) IconsaxR.drawable.twotone_arrow_up else IconsaxR.drawable.twotone_arrow_down
-                                                ),
-                                                contentDescription = if (filterListsExpanded) "Collapse filter lists" else "Expand filter lists",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        FilterListsToggleCard(
+                                            expanded = filterListsExpanded,
+                                            enabledCount = state.adFilterLists.count { it.isEnabled },
+                                            totalCount = state.adFilterLists.size,
+                                            onToggle = { filterListsExpanded = !filterListsExpanded }
+                                        )
                                     }
                                     if (filterListsExpanded) {
                                         item(key = "dashboard_ad_lists_header") {
@@ -346,6 +361,13 @@ fun WebsiteBlockerContent(
                                             showUpstreamAndPassthroughInHero = false
                                         )
                                     }
+                                    item(key = "ad_blocker_kpi_bento") {
+                                        DashboardKpiBentoStrip(
+                                            blockedTimestamps = state.analytics.blockedTimestamps,
+                                            enabledLists = state.adFilterLists.count { it.isEnabled },
+                                            totalLists = state.adFilterLists.size
+                                        )
+                                    }
                                     item(key = "family_protection_summary_card") {
                                         FamilyProtectionSummaryCard(
                                             familyState = familyProtectionState,
@@ -368,26 +390,12 @@ fun WebsiteBlockerContent(
                                         )
                                     }
                                     item(key = "dashboard_filter_lists_toggle") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { filterListsExpanded = !filterListsExpanded },
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = "Filter Lists",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Icon(
-                                                imageVector = ImageVector.vectorResource(
-                                                    id = if (filterListsExpanded) IconsaxR.drawable.twotone_arrow_up else IconsaxR.drawable.twotone_arrow_down
-                                                ),
-                                                contentDescription = if (filterListsExpanded) "Collapse filter lists" else "Expand filter lists",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        FilterListsToggleCard(
+                                            expanded = filterListsExpanded,
+                                            enabledCount = state.adFilterLists.count { it.isEnabled },
+                                            totalCount = state.adFilterLists.size,
+                                            onToggle = { filterListsExpanded = !filterListsExpanded }
+                                        )
                                     }
                                     if (filterListsExpanded) {
                                         item(key = "dashboard_ad_lists_header") {
@@ -409,6 +417,9 @@ fun WebsiteBlockerContent(
                     }
 
                     AdBlockerTab.ADVANCED -> {
+                        val hasUnsavedFamilyPolicy = familyProtectionState.draftPolicy != null
+                        val isDark = LocalIsDarkTheme.current
+                        val barAccent = if (isDark) WifiAccent else WifiAccentDeep
                         Box(modifier = Modifier.fillMaxSize()) {
                             LazyColumn(
                                 modifier = Modifier
@@ -420,10 +431,17 @@ fun WebsiteBlockerContent(
                                     start = sidePadding,
                                     end = sidePadding,
                                     top = 8.dp,
-                                    bottom = listBottomPadding
+                                    bottom = listBottomPadding + if (hasUnsavedFamilyPolicy) 76.dp else 0.dp
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                item(key = "protection_coverage_matrix_card") {
+                                    ProtectionCoverageMatrixCard(
+                                        familyState = familyProtectionState,
+                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                        enabledCustomRuleCount = customAdRules.count { it.isEnabled }
+                                    )
+                                }
                                 item(key = "family_protection_card") {
                                     FamilyProtectionCard(
                                         familyState = familyProtectionState,
@@ -451,7 +469,8 @@ fun WebsiteBlockerContent(
                                         onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
                                         onSyncAdFilterLists = onSyncAdFilterLists,
                                         onSave = onSaveFamilyPolicy,
-                                        onDiscard = onDiscardFamilyPolicyDraft
+                                        onDiscard = onDiscardFamilyPolicyDraft,
+                                        showInlineSaveBar = false
                                     )
                                 }
                                 item(key = "custom_ad_rules_card") {
@@ -469,6 +488,28 @@ fun WebsiteBlockerContent(
                                     )
                                 }
                             }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = hasUnsavedFamilyPolicy,
+                                enter = fadeIn() + slideInVertically { it / 2 },
+                                exit = fadeOut() + slideOutVertically { it / 2 },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .widthIn(max = 760.dp)
+                                    .padding(
+                                        start = sidePadding,
+                                        end = sidePadding,
+                                        bottom = (listBottomPadding - 8.dp).coerceAtLeast(12.dp)
+                                    )
+                            ) {
+                                UnsavedPolicyBarContent(
+                                    accent = barAccent,
+                                    isDark = isDark,
+                                    onDiscard = onDiscardFamilyPolicyDraft,
+                                    onSave = onSaveFamilyPolicy,
+                                    modifier = Modifier.testTag("floating_unsaved_policy_bar")
+                                )
+                            }
                         }
                     }
                     AdBlockerTab.ANALYTICS -> {
@@ -485,17 +526,20 @@ fun WebsiteBlockerContent(
                                     top = 8.dp,
                                     bottom = listBottomPadding
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                item(key = "ad_analytics_dashboard_card") {
-                                    AdAnalyticsDashboardCard(
-                                        analytics = state.analytics,
-                                        isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
-                                        loadIcon = loadIcon
-                                    )
-                                }
-                                item(key = "ad_block_diagnostic_overview_card") {
-                                    AdBlockDiagnosticOverviewCard()
+                                if (!isBlockedActivityInspectorOpen) {
+                                    item(key = "ad_analytics_dashboard_card") {
+                                        AdAnalyticsDashboardCard(
+                                            analytics = state.analytics,
+                                            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
+                                            loadIcon = loadIcon,
+                                            onExpandInspector = { isBlockedActivityInspectorOpen = true }
+                                        )
+                                    }
+                                    item(key = "ad_block_diagnostic_overview_card") {
+                                        AdBlockDiagnosticOverviewCard()
+                                    }
                                 }
                             }
                         }
@@ -503,6 +547,15 @@ fun WebsiteBlockerContent(
                 }
             }
         }
+    }
+
+    if (isBlockedActivityInspectorOpen) {
+        BlockedActivityInspectorView(
+            analytics = state.analytics,
+            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
+            loadIcon = loadIcon,
+            onCollapse = { isBlockedActivityInspectorOpen = false }
+        )
     }
 
     if (isAddFilterDialogOpen) {
@@ -544,8 +597,10 @@ private fun AdBlockerTopPillTabs(
             items = tabItems,
             selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
             onSelect = { index -> onSelectTab(tabs[index]) },
-            variant = GlassTabVariant.CHIP,
+            variant = GlassTabVariant.TOP_SEGMENTED,
+            forceEqualWidth = true,
             modifier = Modifier
+                .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .testTag("ad_blocker_tab_bar")
         )
@@ -706,3 +761,232 @@ private fun AddCustomFilterListDialog(
         }
     )
 }
+
+@Composable
+private fun DashboardKpiBentoStrip(
+    blockedTimestamps: List<Long>,
+    enabledLists: Int,
+    totalLists: Int,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalIsDarkTheme.current
+    val sparkPrimary = if (isDark) WifiAccent else WifiAccentDeep
+    val sparkSecondary = MaterialTheme.colorScheme.tertiary
+    val sparklineValues = remember(blockedTimestamps) {
+        buildSparklineSeries(blockedTimestamps = blockedTimestamps, barCount = 14)
+    }
+    val healthRatio = if (totalLists > 0) (enabledLists.toFloat() / totalLists.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("ad_blocker_kpi_bento_strip"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FrostedSurface(
+            shape = RoundedCornerShape(18.dp),
+            borderAccent = sparkPrimary.copy(alpha = 0.28f),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Blocked Activity",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                MiniBarSparkline(
+                    values = sparklineValues,
+                    primaryColor = sparkPrimary,
+                    secondaryColor = sparkSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                )
+            }
+        }
+
+        FrostedSurface(
+            shape = RoundedCornerShape(18.dp),
+            borderAccent = EmeraldPrimary.copy(alpha = 0.28f),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Filter Health",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$enabledLists/$totalLists",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (enabledLists > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                ProportionalMeterBar(
+                    fraction = healthRatio,
+                    startColor = EmeraldPrimary,
+                    endColor = sparkPrimary,
+                    height = 6.dp
+                )
+                Text(
+                    text = if (totalLists > 0) "$enabledLists active lists" else "No lists loaded",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterListsToggleCard(
+    expanded: Boolean,
+    enabledCount: Int,
+    totalCount: Int,
+    onToggle: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    FrostedSurface(
+        shape = RoundedCornerShape(16.dp),
+        borderAccent = if (expanded) accent.copy(alpha = 0.36f) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Filter Lists",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "$enabledCount/$totalCount",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Icon(
+                imageVector = ImageVector.vectorResource(
+                    id = if (expanded) IconsaxR.drawable.twotone_arrow_up else IconsaxR.drawable.twotone_arrow_down
+                ),
+                contentDescription = if (expanded) "Collapse filter lists" else "Expand filter lists",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProtectionCoverageMatrixCard(
+    familyState: FamilyProtectionUiState,
+    isYoutubeAdBlockEnabled: Boolean,
+    enabledCustomRuleCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalIsDarkTheme.current
+    val policy = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
+    val safeSearchActive = (policy?.safeSearchMode ?: com.aistudio.netgate.data.model.SafeSearchMode.OFF) !=
+        com.aistudio.netgate.data.model.SafeSearchMode.OFF
+    val youtubeActive = (policy?.youtubeRestrictionMode ?: YouTubeRestrictedMode.OFF) != YouTubeRestrictedMode.OFF ||
+        isYoutubeAdBlockEnabled
+    val adultActive = policy?.adultContentFiltering?.isEnabled == true
+    val customActive = enabledCustomRuleCount > 0
+
+    val layers = listOf(
+        CoverageLayer("safe_search", "Safe Search", safeSearchActive, if (isDark) WifiAccent else WifiAccentDeep),
+        CoverageLayer("youtube", "YouTube", youtubeActive, MaterialTheme.colorScheme.tertiary),
+        CoverageLayer("adult", "Adult Lists", adultActive, BlockedRed),
+        CoverageLayer("custom", "Custom", customActive, EmeraldPrimary)
+    )
+    val activeCount = layers.count { it.active }
+
+    FrostedSurface(
+        shape = RoundedCornerShape(20.dp),
+        borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("protection_coverage_matrix_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Protection Coverage Matrix",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.48f else 0.72f),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
+                ) {
+                    Text(
+                        text = "Profile: ${familyState.activeProfileId}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            StackedCoverageBar(layers = layers)
+            Text(
+                text = "$activeCount of ${layers.size} Policy Layers Active",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = if (activeCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+

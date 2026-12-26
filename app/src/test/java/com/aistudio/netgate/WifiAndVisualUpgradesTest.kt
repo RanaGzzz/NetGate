@@ -380,7 +380,7 @@ class WifiAndVisualUpgradesTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings_open_appearance").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("settings_open_appearance").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("settings_app_icon_header").performScrollTo().assertIsDisplayed().performClick()

@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -383,36 +385,43 @@ fun AdBlockerHeroCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val syncAccent = if (LocalIsDarkTheme.current) WifiAccent else MaterialTheme.colorScheme.primary
             FilledTonalButton(
                 onClick = onSyncFilterLists,
                 enabled = !state.isSyncingAdLists,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, syncAccent.copy(alpha = 0.42f)),
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                    containerColor = syncAccent.copy(alpha = if (LocalIsDarkTheme.current) 0.16f else 0.14f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("sync_ad_lists_button")
             ) {
                 IconsaxTwoToneIcon(
                     imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                     contentDescription = null,
-                    primaryColor = MaterialTheme.colorScheme.onSurface,
-                    secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    primaryColor = syncAccent,
+                    secondaryColor = syncAccent.copy(alpha = 0.5f),
                     iconSize = 18.dp,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    if (state.isSyncingAdLists) {
+                    text = if (state.isSyncingAdLists) {
                         "Downloading Filter Lists…"
                     } else {
                         "Sync Enabled Filter Lists"
-                    }
+                    },
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
             if (state.isSyncingAdLists) {
                 Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                NetGateLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
             if (showUpstreamAndPassthroughInHero) {
@@ -450,12 +459,15 @@ fun AdUpstreamAndPassthroughCard(
     onToggleEssentialPassthrough: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     val upstreamAccent = com.aistudio.netgate.data.model.UpstreamDnsServer.entries
         .firstOrNull { it.title.equals(upstreamTitle, ignoreCase = true) }
         ?.providerAccent()
         ?: if (upstreamTitle.contains("Cloudflare", ignoreCase = true)) CloudflareOrange else MaterialTheme.colorScheme.primary
+    val statusAccent = if (useDohUpstream) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+
     FrostedSurface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         borderAccent = upstreamAccent.copy(alpha = 0.34f),
         modifier = modifier
             .fillMaxWidth()
@@ -464,24 +476,124 @@ fun AdUpstreamAndPassthroughCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AdOptionToggleRow(
-                title = "$upstreamTitle DoH Upstream",
-                subtitle = "Encrypt allowed DNS lookups via HTTPS",
-                checked = useDohUpstream,
-                onCheckedChange = onToggleUseDohUpstream,
-                testTag = "ad_doh_upstream_switch",
-                accent = upstreamAccent
-            )
-            AdOptionToggleRow(
-                title = "Essential OS & Push Passthrough",
-                subtitle = "Always allow connectivity checks & FCM push",
-                checked = isEssentialPassthroughEnabled,
-                onCheckedChange = onToggleEssentialPassthrough,
-                testTag = "ad_essential_passthrough_switch"
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = upstreamAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        border = BorderStroke(0.8.dp, upstreamAccent.copy(alpha = 0.42f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_global_search),
+                                contentDescription = null,
+                                primaryColor = upstreamAccent,
+                                secondaryColor = upstreamAccent.copy(alpha = 0.45f),
+                                iconSize = 18.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "DNS Transport & Bypass",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = upstreamTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = upstreamAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = statusAccent.copy(alpha = if (isDark) 0.16f else 0.12f),
+                    border = BorderStroke(0.8.dp, statusAccent.copy(alpha = 0.40f))
+                ) {
+                    Text(
+                        text = if (useDohUpstream) "DoH Encrypted" else "Standard DNS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = statusAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$upstreamTitle DoH Upstream",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Encrypt allowed DNS lookups via HTTPS",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                NetGateSwitch(
+                    checked = useDohUpstream,
+                    onCheckedChange = onToggleUseDohUpstream,
+                    compact = true,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = upstreamAccent
+                    ),
+                    modifier = Modifier.testTag("ad_doh_upstream_switch")
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Essential OS & Push Passthrough",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Always allow connectivity checks & FCM push",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                NetGateSwitch(
+                    checked = isEssentialPassthroughEnabled,
+                    onCheckedChange = onToggleEssentialPassthrough,
+                    compact = true,
+                    modifier = Modifier.testTag("ad_essential_passthrough_switch")
+                )
+            }
         }
     }
 }
@@ -675,7 +787,7 @@ fun SafeSearchAndYoutubeCard(
                         onRequestEnableFirewall()
                     }
                 },
-                variant = GlassTabVariant.CHIP,
+                variant = GlassTabVariant.TOP_SEGMENTED,
                 forceEqualWidth = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1249,26 +1361,24 @@ fun HttpsFilteringProxyCard(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            OutlinedTextField(
+                            NetGateTextField(
                                 value = customHostInput,
                                 onValueChange = { customHostInput = it },
-                                label = { Text("Upstream Proxy Host / IP") },
-                                placeholder = { Text("proxy.example.com") },
+                                label = "Upstream Proxy Host / IP",
+                                placeholder = "proxy.example.com",
                                 singleLine = true,
-                                modifier = Modifier
-                                    .weight(2f)
-                                    .testTag("custom_sni_host_input")
+                                testTag = "custom_sni_host_input",
+                                modifier = Modifier.weight(2f)
                             )
-                            OutlinedTextField(
+                            NetGateTextField(
                                 value = customPortInput,
                                 onValueChange = { customPortInput = it.filter { ch -> ch.isDigit() }.take(5) },
-                                label = { Text("Port") },
-                                placeholder = { Text("8080") },
+                                label = "Port",
+                                placeholder = "8080",
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("custom_sni_port_input")
+                                testTag = "custom_sni_port_input",
+                                modifier = Modifier.weight(1f)
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1395,16 +1505,33 @@ private fun AdStatPill(
     centered: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        shape = RoundedCornerShape(15.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    accent.copy(alpha = if (isDark) 0.56f else 0.44f),
+                    accent.copy(alpha = if (isDark) 0.24f else 0.20f)
+                )
+            )
+        ),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isDark) 0.20f else 0.14f),
+                            accent.copy(alpha = if (isDark) 0.09f else 0.06f)
+                        )
+                    )
+                )
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
         ) {
             Text(
@@ -1438,24 +1565,12 @@ fun AdFilterListRow(
             item.category.contains("Phishing", ignoreCase = true) -> BlockedRed
         else -> EmeraldPrimary
     }
-    val listPolicy = LocalAnimationPolicy.current
-    val listSynced = item.lastSyncedAt > 0L
-    val listProgress = rememberLifecycleMotionProgress(
-        active = listPolicy.infiniteAnimationsEnabled,
-        durationMillis = when {
-            item.isEnabled && listSynced -> 1500
-            item.isEnabled -> 2500
-            else -> 4200
-        },
-        label = "ad_filter_list_icon"
-    ).value
-    val listNeutral = MaterialTheme.colorScheme.onSurfaceVariant
-
+    val isDark = LocalIsDarkTheme.current
     FrostedSurface(
         shape = RoundedCornerShape(18.dp),
-        borderAccent = if (item.isEnabled) accent.copy(alpha = 0.45f) else null,
-        enableBackdropBlur = false,
-        publishDiagnostics = false,
+        borderAccent = if (item.isEnabled) accent.copy(alpha = 0.28f) else null,
+        enableBackdropBlur = true,
+        publishDiagnostics = true,
         pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
@@ -1469,47 +1584,21 @@ fun AdFilterListRow(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = accent.copy(alpha = 0.14f),
-                modifier = Modifier.size(40.dp)
+                color = accent.copy(alpha = if (isDark) 0.16f else 0.12f),
+                border = BorderStroke(
+                    0.9.dp,
+                    accent.copy(alpha = if (item.isEnabled) 0.42f else 0.22f)
+                ),
+                modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     IconsaxTwoToneIcon(
                         imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter),
                         contentDescription = null,
                         primaryColor = accent,
-                        secondaryColor = accent.copy(alpha = 0.5f),
-                        iconSize = 20.dp,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .drawWithContent {
-                                if (item.isEnabled) {
-                                    // Enabled list: domain dots stream through the filter funnel.
-                                    val travel = if (listSynced) 1f else 0.45f
-                                    for (i in 0 until 3) {
-                                        val p = (listProgress + i / 3f) % 1f
-                                        val x = size.width * (0.02f + 0.40f * p * travel)
-                                        val y = size.height * (0.22f + 0.28f * i)
-                                        drawCircle(
-                                            color = accent.copy(alpha = (1f - p * 0.65f).coerceIn(0.18f, 0.90f)),
-                                            radius = 1.25.dp.toPx(),
-                                            center = Offset(x, y)
-                                        )
-                                    }
-                                } else {
-                                    // Disabled list: single neutral marker rests and drifts slowly.
-                                    val angle = (listProgress * 2f * Math.PI).toFloat()
-                                    val r = size.minDimension * 0.62f
-                                    drawCircle(
-                                        color = listNeutral.copy(alpha = 0.45f),
-                                        radius = 1.3.dp.toPx(),
-                                        center = Offset(
-                                            size.width / 2f + r * kotlin.math.cos(angle),
-                                            size.height / 2f + r * kotlin.math.sin(angle)
-                                        )
-                                    )
-                                }
-                                drawContent()
-                            }
+                        secondaryColor = accent.copy(alpha = 0.45f),
+                        iconSize = 19.dp,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -1517,7 +1606,7 @@ fun AdFilterListRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = item.title,
@@ -1528,14 +1617,15 @@ fun AdFilterListRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = accent.copy(alpha = 0.14f)
+                        shape = CircleShape,
+                        color = accent.copy(alpha = if (isDark) 0.14f else 0.11f),
+                        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.30f))
                     ) {
                         Text(
                             text = item.category,
                             style = MaterialTheme.typography.labelSmall,
                             color = accent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -1558,6 +1648,16 @@ fun AdFilterListRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (item.lastSyncedAt > 0L) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (item.domainCount > 0) {
+                    Spacer(modifier = Modifier.height(5.dp))
+                    val densityFraction = (item.domainCount.toFloat() / 120_000f).coerceIn(0.08f, 1f)
+                    ProportionalMeterBar(
+                        fraction = densityFraction,
+                        startColor = accent.copy(alpha = 0.72f),
+                        endColor = accent,
+                        height = 3.dp
+                    )
+                }
             }
             if (onDeleteCustomList != null) {
                 IconButton(
@@ -1794,11 +1894,12 @@ fun DnsQueryLogRow(
         entry.status == DnsQueryStatus.BLOCKED_HTTPS ||
         entry.status == DnsQueryStatus.BLOCKED_APP
 
+    val isDark = LocalIsDarkTheme.current
     FrostedSurface(
         shape = RoundedCornerShape(16.dp),
-        borderAccent = accent.copy(alpha = 0.35f),
-        enableBackdropBlur = false,
-        publishDiagnostics = false,
+        borderAccent = accent.copy(alpha = 0.24f),
+        enableBackdropBlur = true,
+        publishDiagnostics = true,
         pressFeedback = false,
         modifier = modifier
             .fillMaxWidth()
@@ -1812,7 +1913,16 @@ fun DnsQueryLogRow(
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = accent.copy(alpha = 0.14f),
+                color = accent.copy(alpha = if (isDark) 0.16f else 0.12f),
+                border = BorderStroke(
+                    0.85.dp,
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isDark) 0.28f else 0.78f),
+                            accent.copy(alpha = 0.36f)
+                        )
+                    )
+                ),
                 modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {

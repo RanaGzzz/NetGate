@@ -106,10 +106,10 @@ fun ToolsContent(modifier: Modifier = Modifier, onOpenFeature: (com.aistudio.net
             },
             selectedIndex = selectedTab.ordinal,
             onSelect = { index -> selectedTab = ToolsTab.entries[index] },
-            variant = GlassTabVariant.CHIP,
+            variant = GlassTabVariant.TOP_SEGMENTED,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
                 .testTag("tools_tab_strip")
         )
 

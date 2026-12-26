@@ -55,6 +55,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -424,7 +425,7 @@ fun VpnGuardContent(
                         }
                     }
                 },
-                variant = GlassTabVariant.CHIP,
+                variant = GlassTabVariant.TOP_SEGMENTED,
                 minScrollableTabWidth = 104.dp
             )
         }
@@ -1002,17 +1003,11 @@ fun VpnGuardContent(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        OutlinedTextField(
+                                        NetGateTextField(
                                             value = state.vpnGateSearchQuery,
                                             onValueChange = onVpnGateSearchChange,
                                             singleLine = true,
-                                            placeholder = {
-                                                Text(
-                                                    "Filter by country, IP, or operator…",
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
+                                            placeholder = "Filter by country, IP, or operator…",
                                             leadingIcon = {
                                                 val searchPolicy = LocalAnimationPolicy.current
                                                 val searchProgress = rememberLifecycleMotionProgress(
@@ -1054,10 +1049,8 @@ fun VpnGuardContent(
                                                     }
                                                 )
                                             },
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("vpngate_search_input")
+                                            testTag = "vpngate_search_input",
+                                            modifier = Modifier.weight(1f)
                                         )
                                         FilledTonalIconButton(
                                             onClick = { onRefreshVpnGate(true) },
@@ -1067,16 +1060,16 @@ fun VpnGuardContent(
                                                 .testTag("vpngate_refresh_button")
                                         ) {
                                             if (state.isLoadingVpnGate) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(18.dp),
+                                                NetGateCircularProgressIndicator(
+                                                    size = 18.dp,
                                                     strokeWidth = 2.dp
                                                 )
                                             } else {
                                                 IconsaxTwoToneIcon(
                                                     imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_refresh),
                                                     contentDescription = "Refresh VPNGate servers",
-                                                    primaryColor = MaterialTheme.colorScheme.onSurface,
-                                                    secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                                    primaryColor = LocalContentColor.current,
+                                                    secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
                                                     iconSize = 20.dp,
                                                 )
                                             }
@@ -1119,7 +1112,7 @@ fun VpnGuardContent(
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                        NetGateCircularProgressIndicator(size = 24.dp, strokeWidth = 2.5.dp)
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text("Fetching live VPNGate server list via DoH-resilient transport…")
                                     }
@@ -1291,17 +1284,17 @@ fun VpnGuardContent(
             title = { Text("Edit Credentials — ${profile.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
+                    NetGateTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Username") },
+                        label = "Username",
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    NetGateTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Password") },
+                        label = "Password",
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -1639,7 +1632,14 @@ private fun VpnGuardProfileCard(
                         .weight(1f)
                         .testTag("vpn_guard_profile_connect_${profile.id}")
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_toggle_on), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_toggle_on),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = when {
@@ -1663,7 +1663,14 @@ private fun VpnGuardProfileCard(
                     ),
                     modifier = Modifier.weight(1.2f)
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_import), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_import),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Download .${profile.protocol.fileExtension}",
@@ -1679,7 +1686,14 @@ private fun VpnGuardProfileCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.weight(0.8f)
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_copy),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "View",
@@ -1829,7 +1843,14 @@ private fun VpnGateServerCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_bookmark), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), iconSize = 16.dp, modifier = Modifier.size(16.dp))
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_bookmark),
+                        contentDescription = null,
+                        primaryColor = LocalContentColor.current,
+                        secondaryColor = LocalContentColor.current.copy(alpha = 0.5f),
+                        iconSize = 16.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "Save",
@@ -1904,17 +1925,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                OutlinedTextField(
+                NetGateTextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
                     singleLine = true,
-                    placeholder = {
-                        Text(
-                            searchPlaceholder,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+                    placeholder = searchPlaceholder,
                     leadingIcon = {
                         val remoteSearchPolicy = LocalAnimationPolicy.current
                         val remoteSearchProgress = rememberLifecycleMotionProgress(
@@ -1951,10 +1966,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                             }
                         )
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${tagPrefix}_search_input")
+                    testTag = "${tagPrefix}_search_input",
+                    modifier = Modifier.weight(1f)
                 )
                 FilledTonalIconButton(
                     onClick = onRefresh,
@@ -1964,8 +1977,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                         .testTag("${tagPrefix}_refresh_button")
                 ) {
                     if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                        NetGateCircularProgressIndicator(
+                            size = 18.dp,
                             strokeWidth = 2.dp
                         )
                     } else {
@@ -1992,7 +2005,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteOpenVpnServerLi
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    NetGateCircularProgressIndicator(size = 24.dp, strokeWidth = 2.5.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(loadingMessage)
                 }
@@ -2479,8 +2492,8 @@ private fun ProviderGuideCard(
                     modifier = if (primaryTestTag != null) Modifier.testTag(primaryTestTag) else Modifier
                 ) {
                     if (isPrimaryLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
+                        NetGateCircularProgressIndicator(
+                            size = 15.dp,
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -2565,17 +2578,18 @@ private fun PasteVpnConfigDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
+                NetGateTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Profile Name (optional)") },
+                    label = "Profile Name (optional)",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                NetGateTextField(
                     value = rawText,
                     onValueChange = { rawText = it },
-                    label = { Text("WireGuard (.conf) or OpenVPN (.ovpn)") },
+                    label = "WireGuard (.conf) or OpenVPN (.ovpn)",
+                    singleLine = false,
                     minLines = 6,
                     maxLines = 10,
                     modifier = Modifier.fillMaxWidth()
@@ -2586,17 +2600,17 @@ private fun PasteVpnConfigDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
+                    NetGateTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Username (optional)") },
+                        label = "Username (optional)",
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    NetGateTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Password (optional)") },
+                        label = "Password (optional)",
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -2616,7 +2630,7 @@ private fun PasteVpnConfigDialog(
                         }
                 ) {
                     val whatsappOnlyLabel = stringResource(R.string.cd_whatsapp_only)
-                    Checkbox(
+                    NetGateCheckbox(
                         checked = whatsappOnly,
                         onCheckedChange = { checked ->
                             whatsappOnly = checked
@@ -2680,17 +2694,17 @@ private fun ProtonFetchCredentialsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
+                NetGateTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("OpenVPN Username (optional)") },
+                    label = "OpenVPN Username (optional)",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                NetGateTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("OpenVPN Password (optional)") },
+                    label = "OpenVPN Password (optional)",
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -2801,13 +2815,12 @@ private fun SplitTunnelAppPickerSheet(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            NetGateTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search installed apps…") },
+                placeholder = "Search installed apps…",
                 singleLine = true,
                 leadingIcon = { IconsaxTwoToneIcon(imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_search_normal), contentDescription = null, primaryColor = MaterialTheme.colorScheme.onSurfaceVariant, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), iconSize = 20.dp) },
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -2871,7 +2884,7 @@ private fun SplitTunnelAppPickerSheet(
                             )
                         }
                         val appSelectLabel = stringResource(R.string.cd_select_app, app.appName)
-                        Checkbox(
+                        NetGateCheckbox(
                             checked = checked,
                             onCheckedChange = { isNowChecked ->
                                 selectedPackages = if (isNowChecked) {

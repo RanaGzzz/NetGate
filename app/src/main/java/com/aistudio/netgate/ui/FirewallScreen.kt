@@ -26,6 +26,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +76,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.zIndex
@@ -92,6 +94,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -100,6 +103,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,6 +127,20 @@ import com.aistudio.netgate.data.model.DataUsageSubTab
 import com.aistudio.netgate.data.model.ManagedApp
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightViolet
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusErrorDark
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusErrorLight
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusSuccessDark
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusSuccessLight
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusWarningDark
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusWarningLight
+import com.aistudio.netgate.ui.theme.QuantumPrismSurfaceLevel
+import com.aistudio.netgate.ui.theme.QuantumPrismViolet
 import com.aistudio.netgate.data.model.UpstreamDnsServer
 import com.aistudio.netgate.data.model.VpnDpiLogCategory
 import com.aistudio.netgate.data.model.VpnGuardConnectionState
@@ -154,10 +172,17 @@ import com.aistudio.netgate.ui.components.GlassTabVariant
 import com.aistudio.netgate.ui.components.GlassTabs
 import com.aistudio.netgate.ui.components.HotspotAndWifiContent
 import com.aistudio.netgate.ui.components.ImportRulesDialog
+import com.aistudio.netgate.ui.components.NetGateButton
+import com.aistudio.netgate.ui.components.NetGateCircularProgressIndicator
 import com.aistudio.netgate.ui.components.NotificationBellButton
-import com.aistudio.netgate.ui.components.NotificationCenterSheet
+import com.aistudio.netgate.ui.components.NotificationCenterPage
+import com.aistudio.netgate.ui.components.QuantumPrismButtonVariant
 import com.aistudio.netgate.ui.components.VpnDpiLogsSheet
 import com.aistudio.netgate.ui.components.VpnGuardContent
+import com.aistudio.netgate.ui.theme.QuantumPrismAmbientBackdrop
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkBg
+import com.aistudio.netgate.ui.theme.QuantumPrismLightBg
+import com.aistudio.netgate.ui.theme.QuantumPrismSection
 import com.aistudio.netgate.service.vpn.TunnelWatchdog
 import com.aistudio.netgate.ui.components.BottomNavStyle
 import com.aistudio.netgate.ui.components.BottomNavTabId
@@ -390,6 +415,9 @@ fun FirewallScreen(
         backgroundAnimationSpeed = uiState.preferences.backgroundAnimationSpeed,
         backgroundParallaxEnabled = uiState.preferences.backgroundParallaxEnabled,
         backgroundSeasonalEnabled = uiState.preferences.backgroundSeasonalEnabled,
+        currentDestination = uiState.currentDestination,
+        isSettingsOpen = uiState.isSettingsOpen || showBackgroundSheet || showSelfTest,
+        isSniDpiSelected = isSniDpiSelected || showSecurityAudit,
         modifier = modifier
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -397,7 +425,6 @@ fun FirewallScreen(
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             val hasOpenSheet = uiState.isSettingsOpen ||
-                isNotificationsOpen ||
                 uiState.isConnectionInfoOpen ||
                 showBackgroundSheet ||
                 showSelfTest ||
@@ -451,26 +478,53 @@ fun FirewallScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = when (key) {
-                                            "SNI_DPI" -> stringResource(R.string.sni_dpi_title)
-                                            "WIFI" -> stringResource(R.string.wifi_title)
-                                            "SPEED_TEST" -> stringResource(R.string.speed_test_title)
-                                            AppDestination.DATA_USAGE.name -> stringResource(R.string.data_usage_title)
-                                            AppDestination.WEBSITES.name -> stringResource(R.string.websites_title)
-                                            AppDestination.DNS.name -> stringResource(R.string.dns_title)
-                                            AppDestination.HOTSPOT.name -> stringResource(R.string.hotspot_title)
-                                            AppDestination.VPN_GUARD.name -> stringResource(R.string.vpn_guard_title)
-                                            AppDestination.SYSTEM_PERFORMANCE.name -> stringResource(R.string.system_performance_title)
-                                            AppDestination.TOOLS.name -> stringResource(R.string.tools_title)
-                                            else -> stringResource(R.string.firewall_top_title)
-                                        },
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                    val titleText = when (key) {
+                                        "SNI_DPI" -> stringResource(R.string.sni_dpi_title)
+                                        "WIFI" -> stringResource(R.string.wifi_title)
+                                        "SPEED_TEST" -> stringResource(R.string.speed_test_title)
+                                        AppDestination.DATA_USAGE.name -> stringResource(R.string.data_usage_title)
+                                        AppDestination.WEBSITES.name -> stringResource(R.string.websites_title)
+                                        AppDestination.DNS.name -> stringResource(R.string.dns_title)
+                                        AppDestination.HOTSPOT.name -> stringResource(R.string.hotspot_title)
+                                        AppDestination.VPN_GUARD.name -> stringResource(R.string.vpn_guard_title)
+                                        AppDestination.SYSTEM_PERFORMANCE.name -> stringResource(R.string.system_performance_title)
+                                        AppDestination.TOOLS.name -> stringResource(R.string.tools_title)
+                                        else -> stringResource(R.string.firewall_top_title)
+                                    }
+                                    val isQpFirewallHeader = LocalRawThemeStyle.current.isQuantumPrism &&
+                                        key == AppDestination.FIREWALL.name
+                                    if (isQpFirewallHeader) {
+                                        val isDarkHeader = LocalIsDarkTheme.current
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_shield_notification),
+                                                contentDescription = null,
+                                                tint = if (isDarkHeader) QuantumPrismGlacialCyan else QuantumPrismLightCyan,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = titleText,
+                                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = titleText,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                     Text(
                                         text = when (key) {
                                             "SNI_DPI" -> stringResource(R.string.sni_dpi_subtitle)
@@ -1546,7 +1600,11 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                             onOpenHotspot = { viewModel.selectDestination(AppDestination.HOTSPOT) },
                                                             onOpenVpnGuard = { viewModel.selectDestination(AppDestination.VPN_GUARD) }
                                                         )
-                                                        Spacer(modifier = Modifier.height(14.dp))
+                                                        Spacer(
+                                                            modifier = Modifier.height(
+                                                                if (LocalRawThemeStyle.current.isQuantumPrism) 12.dp else 14.dp
+                                                            )
+                                                        )
                                                         FirewallSegmentedTabToggle(
                                                             selectedTab = selectedFirewallTab,
                                                             totalAppsCount = uiState.allManagedApps.size,
@@ -1793,6 +1851,95 @@ tint = androidx.compose.material3.LocalContentColor.current,
             }
         }
         }
+
+        AnimatedVisibility(
+            visible = isNotificationsOpen,
+            enter = if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 6 }
+            },
+            exit = if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 }
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val netLabel = when (uiState.effectiveNetworkType) {
+                com.aistudio.netgate.data.model.ActiveNetworkType.WIFI -> "Wi-Fi"
+                com.aistudio.netgate.data.model.ActiveNetworkType.MOBILE_DATA -> "Mobile Data"
+                com.aistudio.netgate.data.model.ActiveNetworkType.OTHER -> "Other"
+                com.aistudio.netgate.data.model.ActiveNetworkType.NONE -> "Offline"
+            }
+            val networkSnapshot = "$netLabel • Firewall ${if (isFirewallActive) "On" else "Off"}"
+            NotificationCenterPage(
+                notifications = notifications,
+                unreadCount = unreadNotificationCount,
+                networkSnapshot = networkSnapshot,
+                onMarkRead = viewModel::markNotificationRead,
+                onMarkAllRead = viewModel::markAllNotificationsRead,
+                onClearRead = viewModel::clearReadNotifications,
+                onDeleteNotification = viewModel::deleteNotification,
+                onNavigateAction = { item ->
+                    when (item.actionType) {
+                        AppNotificationActionType.OPEN_FIREWALL -> {
+                            selectAppDestination(AppDestination.FIREWALL)
+                            selectedFirewallTab = FirewallContentTab.ALL_APPS
+                        }
+                        AppNotificationActionType.OPEN_VPN -> selectAppDestination(AppDestination.VPN_GUARD)
+                        AppNotificationActionType.OPEN_WEBSITES -> selectAppDestination(AppDestination.WEBSITES)
+                        AppNotificationActionType.OPEN_DPI_BYPASS -> selectSniDpi()
+                        AppNotificationActionType.OPEN_DNS -> selectAppDestination(AppDestination.DNS)
+                        AppNotificationActionType.OPEN_HOTSPOT -> selectAppDestination(AppDestination.HOTSPOT)
+                        AppNotificationActionType.OPEN_DATA_USAGE -> {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
+                        }
+                        AppNotificationActionType.OPEN_WIFI -> {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
+                        }
+                        AppNotificationActionType.OPEN_SPEED_TEST -> {
+                            selectAppDestination(AppDestination.DATA_USAGE)
+                            viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
+                        }
+                        AppNotificationActionType.OPEN_SYSTEM_PERFORMANCE ->
+                            selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
+                        AppNotificationActionType.OPEN_TOOLS -> selectAppDestination(AppDestination.TOOLS)
+                        AppNotificationActionType.OPEN_SETTINGS -> viewModel.openSettings()
+                        AppNotificationActionType.OPEN_DIAGNOSTICS -> {
+                            val category = when (item.category) {
+                                com.aistudio.netgate.data.model.AppNotificationCategory.VPN ->
+                                    VpnDpiLogCategory.VPN_GUARD
+                                else -> VpnDpiLogCategory.ALL
+                            }
+                            viewModel.openVpnDpiLogs(category)
+                        }
+                        AppNotificationActionType.OPEN_PERMISSION_SETTINGS -> {
+                            val launched = runCatching {
+                                val intent = if (item.actionTarget == "battery") {
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                    )
+                                } else {
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.fromParts("package", context.packageName, null)
+                                    )
+                                }.apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                context.startActivity(intent)
+                            }.isSuccess
+                            if (!launched) viewModel.openSettings()
+                        }
+                        AppNotificationActionType.NONE -> Unit
+                    }
+                },
+                onDismiss = viewModel::closeNotifications
+            )
+        }
     }
 
     uiState.inspectedApp?.let { inspected ->
@@ -1834,6 +1981,7 @@ tint = androidx.compose.material3.LocalContentColor.current,
     if (uiState.isSettingsOpen) {
         FirewallSettingsSheet(
             preferences = uiState.preferences,
+            isFirewallActive = isFirewallActive,
             onThemeModeChange = viewModel::setThemeMode,
             onThemeStyleChange = viewModel::setThemeStyle,
             onToggleDynamicColor = viewModel::setUseDynamicColor,
@@ -1845,6 +1993,7 @@ tint = androidx.compose.material3.LocalContentColor.current,
                 viewModel.closeSettings()
                 showBackgroundSheet = true
             },
+            onBackgroundAnimationChange = viewModel::setBackgroundAnimation,
             onAppIconChange = viewModel::setAppIconStyle,
             onToggleHapticsEnabled = viewModel::setHapticFeedbackEnabled,
             onHapticStrengthChange = viewModel::setHapticFeedbackStrength,
@@ -1975,72 +2124,6 @@ tint = androidx.compose.material3.LocalContentColor.current,
         )
     }
 
-    if (isNotificationsOpen) {
-        NotificationCenterSheet(
-            notifications = notifications,
-            unreadCount = unreadNotificationCount,
-            onMarkRead = viewModel::markNotificationRead,
-            onMarkAllRead = viewModel::markAllNotificationsRead,
-            onClearRead = viewModel::clearReadNotifications,
-            onDeleteNotification = viewModel::deleteNotification,
-            onNavigateAction = { item ->
-                when (item.actionType) {
-                    AppNotificationActionType.OPEN_FIREWALL -> {
-                        selectAppDestination(AppDestination.FIREWALL)
-                        selectedFirewallTab = FirewallContentTab.ALL_APPS
-                    }
-                    AppNotificationActionType.OPEN_VPN -> selectAppDestination(AppDestination.VPN_GUARD)
-                    AppNotificationActionType.OPEN_WEBSITES -> selectAppDestination(AppDestination.WEBSITES)
-                    AppNotificationActionType.OPEN_DPI_BYPASS -> selectSniDpi()
-                    AppNotificationActionType.OPEN_DNS -> selectAppDestination(AppDestination.DNS)
-                    AppNotificationActionType.OPEN_HOTSPOT -> selectAppDestination(AppDestination.HOTSPOT)
-                    AppNotificationActionType.OPEN_DATA_USAGE -> {
-                        selectAppDestination(AppDestination.DATA_USAGE)
-                        viewModel.selectDataUsageSubTab(DataUsageSubTab.OVERVIEW)
-                    }
-                    AppNotificationActionType.OPEN_WIFI -> {
-                        selectAppDestination(AppDestination.DATA_USAGE)
-                        viewModel.selectDataUsageSubTab(DataUsageSubTab.WIFI)
-                    }
-                    AppNotificationActionType.OPEN_SPEED_TEST -> {
-                        selectAppDestination(AppDestination.DATA_USAGE)
-                        viewModel.selectDataUsageSubTab(DataUsageSubTab.SPEED_TEST)
-                    }
-                    AppNotificationActionType.OPEN_SYSTEM_PERFORMANCE ->
-                        selectAppDestination(AppDestination.SYSTEM_PERFORMANCE)
-                    AppNotificationActionType.OPEN_TOOLS -> selectAppDestination(AppDestination.TOOLS)
-                    AppNotificationActionType.OPEN_SETTINGS -> viewModel.openSettings()
-                    AppNotificationActionType.OPEN_DIAGNOSTICS -> {
-                        val category = when (item.category) {
-                            com.aistudio.netgate.data.model.AppNotificationCategory.VPN ->
-                                VpnDpiLogCategory.VPN_GUARD
-                            else -> VpnDpiLogCategory.ALL
-                        }
-                        viewModel.openVpnDpiLogs(category)
-                    }
-                    AppNotificationActionType.OPEN_PERMISSION_SETTINGS -> {
-                        val launched = runCatching {
-                            val intent = if (item.actionTarget == "battery") {
-                                android.content.Intent(
-                                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-                                )
-                            } else {
-                                android.content.Intent(
-                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    android.net.Uri.fromParts("package", context.packageName, null)
-                                )
-                            }.apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
-                            context.startActivity(intent)
-                        }.isSuccess
-                        if (!launched) viewModel.openSettings()
-                    }
-                    AppNotificationActionType.NONE -> Unit
-                }
-            },
-            onDismiss = viewModel::closeNotifications
-        )
-    }
-
     if (settingsImportPending) {
         FrostedAlertDialog(
             onDismissRequest = viewModel::dismissSettingsImport,
@@ -2048,7 +2131,12 @@ tint = androidx.compose.material3.LocalContentColor.current,
             text = {
                 Text(stringResource(R.string.firewall_screen_import_apply_body))
             },
-                                confirmButton = {
+            confirmButton = {
+                val qpActionColor = if (LocalRawThemeStyle.current.isQuantumPrism) {
+                    if (LocalIsDarkTheme.current) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
                 TextButton(
                     onClick = {
                         val activity = context as? androidx.fragment.app.FragmentActivity
@@ -2073,13 +2161,22 @@ tint = androidx.compose.material3.LocalContentColor.current,
                             viewModel.applyPendingSettingsImport()
                         }
                     },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = qpActionColor),
                     modifier = Modifier.testTag("settings_import_apply_confirm")
                 ) {
                     Text(stringResource(R.string.firewall_screen_import_apply_confirm))
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismissSettingsImport) {
+                val qpActionColor = if (LocalRawThemeStyle.current.isQuantumPrism) {
+                    if (LocalIsDarkTheme.current) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+                TextButton(
+                    onClick = viewModel::dismissSettingsImport,
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = qpActionColor)
+                ) {
                     Text(stringResource(R.string.firewall_screen_import_cancel))
                 }
             }
@@ -2251,23 +2348,35 @@ private fun FirewallSegmentedTabToggle(
         items = tabItems,
         selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
         onSelect = { index -> onSelectTab(tabs[index]) },
-        variant = GlassTabVariant.CHIP,
+        variant = GlassTabVariant.TOP_SEGMENTED,
+        forceEqualWidth = true,
         modifier = modifier.testTag("firewall_segmented_tabs")
     )
 }
 
+internal fun resolveSearchAccentsForQuantumPrism(isDark: Boolean): Pair<Color, Color> {
+    val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+    val qpViolet = if (isDark) QuantumPrismViolet else QuantumPrismLightViolet
+    return qpCyan to qpViolet
+}
+
 @Composable
-private fun SearchAndFiltersBlock(
+internal fun SearchAndFiltersBlock(
     uiState: FirewallUiState,
     onSearchQueryChange: (String) -> Unit,
     onFilterModeChange: (AppFilterMode) -> Unit
 ) {
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val rawStyle = LocalRawThemeStyle.current
+    val isDark = LocalIsDarkTheme.current
+    val isAurora = rawStyle.isAuroraBubble
+    val isQuantumPrism = rawStyle.isQuantumPrism
+    val (qpCyan, qpViolet) = resolveSearchAccentsForQuantumPrism(isDark)
     // Filters remain visible so app rules are easy to discover without an extra tap.
     Column(modifier = Modifier.fillMaxWidth()) {
-        val searchShape = if (isAurora) CircleShape else RoundedCornerShape(16.dp)
+        val searchShape = if (isAurora || isQuantumPrism) CircleShape else RoundedCornerShape(16.dp)
         FrostedSurface(
             shape = searchShape,
+            surfaceLevel = if (isQuantumPrism) QuantumPrismSurfaceLevel.PANEL else QuantumPrismSurfaceLevel.CARD,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
@@ -2281,8 +2390,8 @@ private fun SearchAndFiltersBlock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconsaxTwoToneIcon(
@@ -2294,7 +2403,11 @@ private fun SearchAndFiltersBlock(
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 8.dp)
+                ) {
                     if (uiState.searchQuery.isEmpty()) {
                         Text(
                             text = stringResource(R.string.search_apps_hint),
@@ -2309,7 +2422,7 @@ private fun SearchAndFiltersBlock(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        cursorBrush = SolidColor(if (isQuantumPrism) qpCyan else MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("app_search_input")
@@ -2319,24 +2432,46 @@ private fun SearchAndFiltersBlock(
                     IconButton(
                         onClick = { onSearchQueryChange("") },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("clear_search_button")
                     ) {
-                        IconsaxTwoToneIcon(
-                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
-                            contentDescription = stringResource(R.string.firewall_screen_cd_clear_search),
-                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            iconSize = 18.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (isQuantumPrism) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isDark) Color(0xFF1F2D45) else Color(0xFFDCE8F7)
+                                    )
+                            ) {
+                                IconsaxTwoToneIcon(
+                                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
+                                    contentDescription = stringResource(R.string.firewall_screen_cd_clear_search),
+                                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    iconSize = 16.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else {
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_close_circle),
+                                contentDescription = stringResource(R.string.firewall_screen_cd_clear_search),
+                                primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                iconSize = 18.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (isQuantumPrism) 10.dp else 8.dp))
 
             val filterModes = AppFilterMode.entries
             val totalCount = uiState.allManagedApps.size
@@ -2344,7 +2479,29 @@ private fun SearchAndFiltersBlock(
             val wifiBlocked = uiState.wifiBlockedCount
             val dataBlocked = uiState.dataBlockedCount
             val timersCount = uiState.activeTimersCount
-            val filterChipItems = remember(totalCount, blockedCount, wifiBlocked, dataBlocked, timersCount) {
+            val allowedIcon = if (isQuantumPrism) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_tick_circle) else null
+            val blockedIcon = if (isQuantumPrism) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden) else null
+            val wifiIcon = if (isQuantumPrism) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_wifi) else null
+            val dataIcon = if (isQuantumPrism) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_mobile) else null
+            val timerIcon = if (isQuantumPrism) ImageVector.vectorResource(id = IconsaxR.drawable.twotone_timer) else null
+            val qpBlue = if (isDark) QuantumPrismGlacierBlue else QuantumPrismLightGlacierBlue
+            val qpSuccess = if (isDark) QuantumPrismStatusSuccessDark else QuantumPrismStatusSuccessLight
+            val qpCoral = if (isDark) QuantumPrismStatusErrorDark else QuantumPrismStatusErrorLight
+            val qpWarning = if (isDark) QuantumPrismStatusWarningDark else QuantumPrismStatusWarningLight
+            val filterChipItems = remember(
+                totalCount,
+                blockedCount,
+                wifiBlocked,
+                dataBlocked,
+                timersCount,
+                isQuantumPrism,
+                isDark,
+                qpCyan,
+                qpBlue,
+                qpSuccess,
+                qpCoral,
+                qpWarning
+            ) {
                 filterModes.map { mode ->
                     val count = when (mode) {
                         AppFilterMode.ALL -> totalCount
@@ -2354,22 +2511,36 @@ private fun SearchAndFiltersBlock(
                         AppFilterMode.ALLOWED -> totalCount - blockedCount
                         AppFilterMode.TIMERS -> timersCount
                     }
+                    val (chipIcon, chipAccent) = if (isQuantumPrism) {
+                        when (mode) {
+                            AppFilterMode.ALL -> null to qpCyan
+                            AppFilterMode.ALLOWED -> allowedIcon to qpSuccess
+                            AppFilterMode.BLOCKED -> blockedIcon to qpCoral
+                            AppFilterMode.WIFI_BLOCKED -> wifiIcon to qpBlue
+                            AppFilterMode.DATA_BLOCKED -> dataIcon to qpBlue
+                            AppFilterMode.TIMERS -> timerIcon to qpWarning
+                        }
+                    } else {
+                        null to null
+                    }
                     GlassTabItem(
                         label = "${mode.label} ($count)",
-                        testTag = "filter_chip_${mode.name.lowercase()}"
+                        testTag = "filter_chip_${mode.name.lowercase()}",
+                        activeIcon = chipIcon,
+                        inactiveIcon = chipIcon,
+                        accentColor = chipAccent,
+                        twoTone = isQuantumPrism && chipIcon != null
                     )
                 }
             }
-            GlassTabs(
+            com.aistudio.netgate.ui.components.LiquidGlassFilterChipRow(
                 items = filterChipItems,
                 selectedIndex = filterModes.indexOf(uiState.filterMode).coerceAtLeast(0),
                 onSelect = { index -> onFilterModeChange(filterModes[index]) },
-                variant = GlassTabVariant.CHIP,
-                minScrollableTabWidth = 72.dp,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (isQuantumPrism) 10.dp else 8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -2429,7 +2600,7 @@ private fun AppsCollectionContent(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
+                    NetGateCircularProgressIndicator()
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = stringResource(R.string.firewall_screen_scanning),
@@ -2511,7 +2682,9 @@ private fun AppsCollectionContent(
                 top = 8.dp,
                 bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (LocalRawThemeStyle.current.isQuantumPrism) 12.dp else 6.dp
+            ),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("apps_list")
@@ -2592,49 +2765,87 @@ internal fun AppLockOverlay(
     viewModel: com.aistudio.netgate.ui.FirewallViewModel
 ) {
     if (!isAppLocked) return
-    androidx.compose.material3.Surface(
-        modifier = Modifier.fillMaxSize().zIndex(10f),
-        color = androidx.compose.material3.MaterialTheme.colorScheme.background
-    ) {
-        androidx.compose.foundation.layout.Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                stringResource(R.string.firewall_screen_locked_title),
-                style = MaterialTheme.typography.titleLarge
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            androidx.compose.material3.Button(
-                onClick = {
-                val activity = context as? androidx.fragment.app.FragmentActivity
-                if (activity != null) {
-                    com.aistudio.netgate.security.BiometricLockController.authenticate(
-                        activity,
-                        "Unlock NetGate",
-                        onResult = { success ->
-                            if (success) viewModel.unlockApp()
-                            else com.aistudio.netgate.security.SecurityEventLog.record("APP_LOCK_FAILED", "unlock failed")
-                        }
-                    )
-                } else {
-                    com.aistudio.netgate.security.SecurityEventLog.record("APP_LOCK_FAILED", "activity unavailable")
+    val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+    val isDark = LocalIsDarkTheme.current
+    val unlockAction: () -> Unit = {
+        val activity = context as? androidx.fragment.app.FragmentActivity
+        if (activity != null) {
+            com.aistudio.netgate.security.BiometricLockController.authenticate(
+                activity,
+                "Unlock NetGate",
+                onResult = { success ->
+                    if (success) viewModel.unlockApp()
+                    else com.aistudio.netgate.security.SecurityEventLog.record("APP_LOCK_FAILED", "unlock failed")
                 }
-            },
-                enabled = com.aistudio.netgate.security.BiometricLockController.isAvailable(context) &&
-                !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
+            )
+        } else {
+            com.aistudio.netgate.security.SecurityEventLog.record("APP_LOCK_FAILED", "activity unavailable")
+        }
+    }
+    val unlockEnabled = com.aistudio.netgate.security.BiometricLockController.isAvailable(context) &&
+        !com.aistudio.netgate.security.BiometricLockController.isAuthenticating()
+
+    if (isQuantumPrism) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(10f)
+                .background(if (isDark) QuantumPrismDarkBg else QuantumPrismLightBg)
+        ) {
+            QuantumPrismAmbientBackdrop(
+                darkTheme = isDark,
+                section = QuantumPrismSection.SECURITY
+            )
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconsaxTwoToneIcon(
-                    imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
-                    contentDescription = null,
-                    iconSize = 18.dp,
-                    primaryColor = MaterialTheme.colorScheme.onPrimary,
-                    secondaryColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
-                    modifier = Modifier.size(18.dp)
+                Text(
+                    stringResource(R.string.firewall_screen_locked_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.firewall_screen_unlock))
+                Spacer(modifier = Modifier.height(12.dp))
+                NetGateButton(
+                    onClick = unlockAction,
+                    enabled = unlockEnabled,
+                    text = stringResource(R.string.firewall_screen_unlock),
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
+                    variant = QuantumPrismButtonVariant.PRIMARY
+                )
+            }
+        }
+    } else {
+        androidx.compose.material3.Surface(
+            modifier = Modifier.fillMaxSize().zIndex(10f),
+            color = androidx.compose.material3.MaterialTheme.colorScheme.background
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    stringResource(R.string.firewall_screen_locked_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                androidx.compose.material3.Button(
+                    onClick = unlockAction,
+                    enabled = unlockEnabled
+                ) {
+                    IconsaxTwoToneIcon(
+                        imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_lock),
+                        contentDescription = null,
+                        iconSize = 18.dp,
+                        primaryColor = MaterialTheme.colorScheme.onPrimary,
+                        secondaryColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.firewall_screen_unlock))
+                }
             }
         }
     }
@@ -2687,12 +2898,21 @@ private fun EmptyAppsPlaceholder(
             )
             if (hasFilters) {
                 Spacer(modifier = Modifier.height(14.dp))
-                OutlinedButton(
-                    onClick = onResetFilters,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("reset_filters_button")
-                ) {
-                    Text(stringResource(R.string.firewall_screen_show_all_apps))
+                if (LocalRawThemeStyle.current.isQuantumPrism) {
+                    NetGateButton(
+                        onClick = onResetFilters,
+                        variant = QuantumPrismButtonVariant.SECONDARY,
+                        text = stringResource(R.string.firewall_screen_show_all_apps),
+                        modifier = Modifier.testTag("reset_filters_button")
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onResetFilters,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("reset_filters_button")
+                    ) {
+                        Text(stringResource(R.string.firewall_screen_show_all_apps))
+                    }
                 }
             }
         }

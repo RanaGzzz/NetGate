@@ -129,14 +129,12 @@ fun TracerouteCard(
             modifier = Modifier.fillMaxWidth()
         )
 
-        TracerouteMiniWave(
+        TracerouteHopBarChart(
             result = state.result,
             isRunning = state.isRunning,
             accent = accent,
             reducedMotion = reducedMotion,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
+            modifier = Modifier.fillMaxWidth()
         )
 
         val inlineError = state.inputError ?: state.result?.error
@@ -160,7 +158,7 @@ fun TracerouteCard(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("traceroute_status"),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TracerouteInlineMetric(
@@ -204,7 +202,7 @@ fun TracerouteCard(
 private fun TracerouteInlineMetric(label: String, value: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(0.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
             text = label,

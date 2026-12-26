@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,15 @@ fun WakeOnLanCard(
         } else null,
         modifier = modifier
     ) {
+        WolPacketPulseBanner(
+            savedCount = state.devices.size,
+            activeMac = state.draft.mac,
+            isSending = state.sendingDeviceId != null,
+            lastSuccess = state.result?.success,
+            accent = accent,
+            reducedMotion = reducedMotion
+        )
+
         if (state.devices.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 state.devices.forEach { device ->
@@ -303,7 +313,8 @@ private fun WolDeviceCompactRow(
         IconButton(
             onClick = onEdit,
             modifier = Modifier
-                .size(30.dp)
+                .size(48.dp)
+                .minimumInteractiveComponentSize()
                 .testTag("wol_edit_${device.id}")
         ) {
             IconsaxTwoToneIcon(
@@ -317,7 +328,8 @@ private fun WolDeviceCompactRow(
         IconButton(
             onClick = onDelete,
             modifier = Modifier
-                .size(30.dp)
+                .size(48.dp)
+                .minimumInteractiveComponentSize()
                 .testTag("wol_delete_${device.id}")
         ) {
             IconsaxTwoToneIcon(
@@ -330,10 +342,9 @@ private fun WolDeviceCompactRow(
         }
         val themeAccent = MaterialTheme.colorScheme.primary
         if (isSending) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = themeAccent
+            NetGateCircularProgressIndicator(
+                size = 20.dp,
+                strokeWidth = 2.dp
             )
         } else {
             ToolsVibrantActionPill(

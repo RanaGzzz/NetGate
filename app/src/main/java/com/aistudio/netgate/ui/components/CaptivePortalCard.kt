@@ -111,6 +111,14 @@ fun CaptivePortalCard(
         },
         modifier = modifier
     ) {
+        CaptivePortalPipeline(
+            osValidation = state.osValidation,
+            status = state.result?.status,
+            isChecking = state.isChecking,
+            accent = accent,
+            reducedMotion = reducedMotion
+        )
+
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -158,13 +166,9 @@ fun CaptivePortalCard(
         )
 
         if (state.isChecking) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape),
-                color = defaultAccent,
-                trackColor = defaultAccent.copy(alpha = 0.16f)
+            NetGateLinearProgressIndicator(
+                height = 3.dp,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

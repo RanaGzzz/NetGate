@@ -811,6 +811,8 @@ class VisualFixesAndNavBlurTest {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_system").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_open_haptics").performScrollTo().performClick()
         composeRule.waitForIdle()
 

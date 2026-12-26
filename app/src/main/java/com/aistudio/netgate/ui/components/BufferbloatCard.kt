@@ -121,25 +121,23 @@ fun BufferbloatCard(
         },
         modifier = modifier
     ) {
-        Crossfade(
-            targetState = graphMode,
-            animationSpec = MotionTokens.cleanTween(220, isReducedMotion = reducedMotion),
-            label = "bufferbloat_graph"
-        ) { mode ->
-            BufferbloatGraph(mode = mode, state = state, reducedMotion = reducedMotion)
-        }
+        BufferbloatGaugePanel(
+            result = state.result,
+            isRunning = state.isRunning,
+            phase = state.phase,
+            completedSamples = state.completedSamples,
+            totalSamples = state.totalSamples,
+            gradeAccent = gradeAccent,
+            reducedMotion = reducedMotion
+        )
 
         if (state.isRunning) {
             val total = state.totalSamples.coerceAtLeast(1)
             val fraction = (state.completedSamples.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape),
-                color = defaultAccent,
-                trackColor = defaultAccent.copy(alpha = 0.16f)
+            NetGateLinearProgressIndicator(
+                progress = fraction,
+                height = 3.dp,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

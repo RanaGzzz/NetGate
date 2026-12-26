@@ -11,6 +11,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -68,9 +71,11 @@ import com.aistudio.netgate.data.model.VpnGuardRuntimeState
 import com.aistudio.netgate.data.model.VpnGuardUiState
 import com.aistudio.netgate.data.model.LiveNetworkTelemetry
 import com.aistudio.netgate.data.model.NetGateThemeStyle
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.formatDataBytes
 import com.aistudio.netgate.data.model.formatSpeedBytesPerSec
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.service.VpnGuardManager
 import com.aistudio.netgate.service.FirewallTunnelMode
 import com.aistudio.netgate.BuildConfig
@@ -111,6 +116,24 @@ import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.ui.theme.auroraGlassDispersion
 import com.aistudio.netgate.ui.theme.auroraPillGlow
 import com.aistudio.netgate.ui.theme.glassGlow
+import com.aistudio.netgate.ui.theme.QuantumPrismCoolIce
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkInkSecondary
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkOutline
+import com.aistudio.netgate.ui.theme.QuantumPrismDarkOutlineVariant
+import com.aistudio.netgate.ui.theme.QuantumPrismDeepIndigo
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacialCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightCyan
+import com.aistudio.netgate.ui.theme.QuantumPrismLightGlacierBlue
+import com.aistudio.netgate.ui.theme.QuantumPrismLightOutline
+import com.aistudio.netgate.ui.theme.QuantumPrismLightOutlineVariant
+import com.aistudio.netgate.ui.theme.QuantumPrismLightSurfaceContainer
+import com.aistudio.netgate.ui.theme.QuantumPrismLightViolet
+import com.aistudio.netgate.ui.theme.QuantumPrismMidnightInk
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusErrorDark
+import com.aistudio.netgate.ui.theme.QuantumPrismStatusErrorLight
+import com.aistudio.netgate.ui.theme.QuantumPrismSurfaceLevel
+import com.aistudio.netgate.ui.theme.QuantumPrismViolet
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
 import com.aistudio.netgate.ui.theme.rememberMotionActive
 
@@ -171,6 +194,7 @@ fun FirewallHeaderCard(
     val themeStyle = LocalThemeStyle.current
     val rawThemeStyle = LocalRawThemeStyle.current
     val isAurora = rawThemeStyle.isAuroraBubble
+    val isQuantumPrism = rawThemeStyle.isQuantumPrism
     val blurConfig = LocalBlurEngineConfig.current
     val motionSpec = LocalExpressiveMotion.current
     val effectivePriority = LocalEffectivePerformancePriority.current
@@ -244,14 +268,31 @@ fun FirewallHeaderCard(
     val isKillSwitchStatus = isKillSwitchActive && !isProtectionActive
     val firewallStatusColor = protectionTransition.color
 
-    val panelBorderBrush = Brush.linearGradient(
-        colors = listOf(
-            firewallStatusColor.copy(alpha = if (isDark) 0.85f else 0.90f),
-            firewallStatusColor.copy(alpha = if (isDark) 0.40f else 0.48f),
-            firewallStatusColor.copy(alpha = if (isDark) 0.72f else 0.80f)
+    val qpCyan = if (isDark) QuantumPrismGlacialCyan else QuantumPrismLightCyan
+    val qpCoral = if (isDark) QuantumPrismStatusErrorDark else QuantumPrismStatusErrorLight
+
+    val panelBorderBrush = if (isQuantumPrism) {
+        Brush.verticalGradient(
+            colors = listOf(
+                (if (isDark) QuantumPrismDarkOutline else QuantumPrismLightOutline)
+                    .copy(alpha = if (isDark) 0.42f else 0.48f),
+                (if (isDark) QuantumPrismDarkOutlineVariant else QuantumPrismLightOutlineVariant)
+                    .copy(alpha = if (isDark) 0.34f else 0.42f),
+                (if (isDark) QuantumPrismViolet.copy(alpha = 0.16f) else QuantumPrismLightOutlineVariant.copy(alpha = 0.48f))
+            )
         )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                firewallStatusColor.copy(alpha = if (isDark) 0.85f else 0.90f),
+                firewallStatusColor.copy(alpha = if (isDark) 0.40f else 0.48f),
+                firewallStatusColor.copy(alpha = if (isDark) 0.72f else 0.80f)
+            )
+        )
+    }
+    val heroShape = RoundedCornerShape(
+        if (isQuantumPrism) 22.dp else (24 + rawThemeStyle.cornerRadiusBoostDp).dp
     )
-    val heroShape = RoundedCornerShape((24 + rawThemeStyle.cornerRadiusBoostDp).dp)
 
     FrostedSurface(
         modifier = modifier
@@ -274,18 +315,44 @@ fun FirewallHeaderCard(
             )
             .testTag("firewall_header_card"),
         shape = heroShape,
-        tintColor = if (isAurora) {
-            null
-        } else {
-            firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f)
+        surfaceLevel = QuantumPrismSurfaceLevel.CARD,
+        tintColor = when {
+            isAurora -> null
+            isQuantumPrism -> if (isDark) {
+                lerp(QuantumPrismMidnightInk, QuantumPrismGlacierBlue, 0.06f).copy(alpha = 0.88f)
+            } else {
+                Color.White.copy(alpha = 0.94f)
+            }
+            else -> firewallStatusColor.copy(alpha = if (isDark) 0.10f else 0.06f)
         },
-        borderAccent = if (isAurora) null else firewallStatusColor,
+        borderAccent = if (isAurora || isQuantumPrism) null else firewallStatusColor,
         borderBrushOverride = if (isAurora) null else panelBorderBrush,
-        glowAccent = if (isAurora) null else firewallStatusColor
+        glowAccent = if (isAurora || isQuantumPrism) null else firewallStatusColor
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (isQuantumPrism && isDark) {
+                        Modifier.drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        QuantumPrismGlacierBlue.copy(alpha = 0.14f),
+                                        QuantumPrismGlacialCyan.copy(alpha = 0.05f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.48f, size.height * 0.12f),
+                                    radius = size.maxDimension * 0.72f
+                                ),
+                                center = Offset(size.width * 0.48f, size.height * 0.12f),
+                                radius = size.maxDimension * 0.72f
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
                 .animateContentSize(
                     animationSpec = MotionTokens.emphasisSpring(
                         priority = effectivePriority,
@@ -294,7 +361,7 @@ fun FirewallHeaderCard(
                         isReducedMotion = reducedMotion
                     )
                 )
-                .padding(12.dp)
+                .padding(if (isQuantumPrism) 16.dp else 12.dp)
         ) {
             // 1. Header: Shield + Firewall Active + Blocked Apps + Master Switch
             Row(
@@ -341,11 +408,12 @@ fun FirewallHeaderCard(
                         firewallIconOff -> 1f + 0.015f * kotlin.math.sin(firewallIconProgress * 2f * Math.PI).toFloat()
                         else -> 1f
                     }
+                    val qpGlowScale = if (isQuantumPrism) 0.5f else 1f
                     val firewallIconGlowBase by animateFloatAsState(
                         targetValue = when {
-                            firewallIconOn -> 0.32f
-                            firewallIconPaused -> 0.24f
-                            firewallIconOff -> 0.18f
+                            firewallIconOn -> 0.32f * qpGlowScale
+                            firewallIconPaused -> 0.24f * qpGlowScale
+                            firewallIconOff -> 0.18f * qpGlowScale
                             else -> 0f
                         },
                         animationSpec = tween(durationMillis = 400),
@@ -397,20 +465,104 @@ fun FirewallHeaderCard(
                                 scaleAmplitude = if (firewallVisualState == ProtectionVisualState.ON) 0.06f else 0.03f
                             )
                         }
+                    } else if (isQuantumPrism) {
+                        val qpBlue = if (isDark) QuantumPrismGlacierBlue else QuantumPrismLightGlacierBlue
+                        val qpViolet = if (isDark) QuantumPrismViolet else QuantumPrismLightViolet
+                        val shieldShape = RoundedCornerShape(16.dp)
+                        val shieldPrimary = when {
+                            isKillSwitchStatus -> qpCoral
+                            firewallVisualState == ProtectionVisualState.PAUSED -> WarningAmber
+                            firewallVisualState == ProtectionVisualState.ON -> qpCyan
+                            else -> qpCyan
+                        }
+                        val shieldBorderBrush = Brush.linearGradient(
+                            colors = when {
+                                isKillSwitchStatus -> listOf(
+                                    qpCoral.copy(alpha = if (isDark) 0.72f else 0.78f),
+                                    qpViolet.copy(alpha = if (isDark) 0.36f else 0.34f)
+                                )
+                                firewallVisualState == ProtectionVisualState.PAUSED -> listOf(
+                                    WarningAmber.copy(alpha = if (isDark) 0.68f else 0.74f),
+                                    qpBlue.copy(alpha = if (isDark) 0.36f else 0.32f)
+                                )
+                                else -> listOf(
+                                    qpCyan.copy(alpha = if (isDark) 0.80f else 0.78f),
+                                    qpBlue.copy(alpha = if (isDark) 0.56f else 0.52f),
+                                    qpViolet.copy(alpha = if (isDark) 0.62f else 0.50f)
+                                )
+                            }
+                        )
+                        val shieldFillBrush = Brush.linearGradient(
+                            colors = if (isDark) {
+                                listOf(
+                                    shieldPrimary.copy(alpha = 0.24f),
+                                    qpBlue.copy(alpha = 0.14f),
+                                    qpViolet.copy(alpha = 0.18f)
+                                )
+                            } else {
+                                listOf(
+                                    shieldPrimary.copy(alpha = 0.16f),
+                                    qpBlue.copy(alpha = 0.10f),
+                                    qpViolet.copy(alpha = 0.12f)
+                                )
+                            }
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .testTag("firewall_status_circle")
+                                .clip(shieldShape)
+                                .background(brush = shieldFillBrush, shape = shieldShape)
+                                .border(width = 1.dp, brush = shieldBorderBrush, shape = shieldShape)
+                        ) {
+                            IconsaxTwoToneIcon(
+                                imageVector = when {
+                                    isKillSwitchStatus -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_forbidden)
+                                    firewallVisualState == ProtectionVisualState.PAUSED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_slash)
+                                    firewallVisualState == ProtectionVisualState.ON -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
+                                    else -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield)
+                                },
+                                contentDescription = when {
+                                    isKillSwitchStatus -> stringResource(R.string.firewall_header_status_kill_switch)
+                                    firewallVisualState == ProtectionVisualState.PAUSED -> stringResource(R.string.firewall_header_status_paused)
+                                    firewallVisualState == ProtectionVisualState.ON -> stringResource(R.string.firewall_header_status_active)
+                                    else -> stringResource(R.string.firewall_header_status_off)
+                                },
+                                primaryColor = if (isDark) QuantumPrismCoolIce else shieldPrimary,
+                                secondaryColor = shieldPrimary.copy(alpha = if (isDark) 0.72f else 0.56f),
+                                iconSize = 28.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     } else {
+                        val orbGlowEnabled = if (isQuantumPrism) {
+                            blurConfig.style != BlurEngineStyle.OFF &&
+                                effectivePriority != VisualPerformancePriority.BATTERY_EFFICIENCY &&
+                                !reducedMotion
+                        } else {
+                            blurConfig.style != BlurEngineStyle.OFF
+                        }
                         Surface(
                             shape = CircleShape,
-                            color = statusColor.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.38f)),
+                            color = statusColor.copy(alpha = if (isQuantumPrism) 0.13f else 0.18f),
+                            border = BorderStroke(
+                                if (isQuantumPrism) 0.85.dp else 1.dp,
+                                statusColor.copy(alpha = if (isQuantumPrism) 0.26f else 0.38f)
+                            ),
                             modifier = Modifier
                                 .size(44.dp)
                                 .testTag("firewall_status_circle")
                                 .glassGlow(
                                     color = statusColor,
-                                    enabled = blurConfig.style != BlurEngineStyle.OFF,
+                                    enabled = orbGlowEnabled,
                                     shape = CircleShape,
-                                    intensity = if (firewallVisualState == ProtectionVisualState.ON) 0.85f else 0.50f,
-                                    blurRadius = 10.dp
+                                    intensity = when {
+                                        isQuantumPrism -> 0.28f
+                                        firewallVisualState == ProtectionVisualState.ON -> 0.85f
+                                        else -> 0.50f
+                                    },
+                                    blurRadius = if (isQuantumPrism) 6.dp else 10.dp
                                 )
                                 .drawWithCache {
                                     val pad = 3.dp.toPx()
@@ -418,8 +570,14 @@ fun FirewallHeaderCard(
                                     val topLeft = Offset(-pad, -pad)
                                     val ringBrush = Brush.sweepGradient(
                                         colors = listOf(
-                                            statusColor.copy(alpha = if (firewallVisualState == ProtectionVisualState.ON) 0.90f else 0.75f),
-                                            statusColor.copy(alpha = 0.35f),
+                                            statusColor.copy(
+                                                alpha = when {
+                                                    isQuantumPrism -> 0.58f
+                                                    firewallVisualState == ProtectionVisualState.ON -> 0.90f
+                                                    else -> 0.75f
+                                                }
+                                            ),
+                                            statusColor.copy(alpha = if (isQuantumPrism) 0.20f else 0.35f),
                                             Color.Transparent
                                         )
                                     )
@@ -506,23 +664,28 @@ fun FirewallHeaderCard(
                     Column {
                         Text(
                             text = when {
+                                isQuantumPrism && isProtectionActive -> stringResource(R.string.firewall_header_active_title)
                                 isKillSwitchStatus -> stringResource(R.string.firewall_header_kill_switch_title)
                                 firewallVisualState == ProtectionVisualState.PAUSED -> stringResource(R.string.firewall_header_paused_title)
                                 firewallVisualState == ProtectionVisualState.ON -> stringResource(R.string.firewall_header_active_title)
                                 else -> stringResource(R.string.firewall_header_off_title)
                             },
-                            style = if (isAurora) {
-                                MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                            } else {
-                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                            style = when {
+                                isAurora -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                isQuantumPrism -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+                                else -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                             },
-                            color = if (isAurora && firewallVisualState == ProtectionVisualState.ON) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                statusColor
+                            color = when {
+                                isAurora && firewallVisualState == ProtectionVisualState.ON ->
+                                    MaterialTheme.colorScheme.onSurface
+                                isQuantumPrism && isProtectionActive ->
+                                    if (isDark) QuantumPrismCoolIce else QuantumPrismMidnightInk
+                                isQuantumPrism ->
+                                    if (isDark) QuantumPrismCoolIce else QuantumPrismMidnightInk
+                                else -> statusColor
                             }
                         )
-                        Spacer(modifier = Modifier.height(1.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = when {
                                 isProtectionActive -> if (activeBlockedNowCount == 1) {
@@ -544,8 +707,12 @@ fun FirewallHeaderCard(
                                 else -> stringResource(R.string.firewall_header_enable_hint)
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            color = if (isQuantumPrism) {
+                                if (isDark) QuantumPrismDarkInkSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -565,16 +732,119 @@ fun FirewallHeaderCard(
                     modifier = Modifier
                         .semantics { contentDescription = masterSwitchLabel }
                         .testTag("master_firewall_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = EmeraldPrimary,
-                        uncheckedThumbColor = BlockedRed,
-                        uncheckedTrackColor = BlockedRed.copy(alpha = 0.28f),
-                        uncheckedBorderColor = BlockedRed.copy(alpha = 0.50f)
-                    ),
+                    colors = if (isQuantumPrism) {
+                        SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = qpCyan,
+                            uncheckedThumbColor = Color(0xFFD8E4F2),
+                            uncheckedTrackColor = Color(0xFF1A2438),
+                            uncheckedBorderColor = QuantumPrismDarkOutline.copy(alpha = 0.45f)
+                        )
+                    } else {
+                        SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = EmeraldPrimary,
+                            uncheckedThumbColor = BlockedRed,
+                            uncheckedTrackColor = BlockedRed.copy(alpha = 0.28f),
+                            uncheckedBorderColor = BlockedRed.copy(alpha = 0.50f)
+                        )
+                    },
                     auroraUncheckedBorderColor = BlockedRed.copy(alpha = 0.55f),
                     auroraUncheckedTrackColor = BlockedRed.copy(alpha = 0.24f)
                 )
+            }
+
+            // Contained real-state warning banner inside the hero (Quantum Prism only, strictly when not active)
+            if (isQuantumPrism && !isProtectionActive) {
+                Spacer(modifier = Modifier.height(14.dp))
+                val warningTitle = when {
+                    isKillSwitchStatus -> stringResource(R.string.firewall_header_kill_switch_title)
+                    firewallVisualState == ProtectionVisualState.PAUSED -> stringResource(R.string.firewall_header_paused_title)
+                    else -> stringResource(R.string.firewall_header_off_title)
+                }
+                val warningSubtitle = when {
+                    isKillSwitchStatus && isFirewallEnabled -> stringResource(R.string.firewall_header_kill_switch_subtitle_enabled)
+                    isKillSwitchStatus -> stringResource(R.string.firewall_header_kill_switch_subtitle)
+                    else -> stringResource(R.string.firewall_header_not_protected)
+                }
+                val bannerShape = RoundedCornerShape(16.dp)
+                val bannerFill = if (isDark) Color(0xFF231320).copy(alpha = 0.72f) else Color(0xFFFFF1F4).copy(alpha = 0.92f)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(bannerShape)
+                        .background(bannerFill)
+                        .border(0.85.dp, qpCoral.copy(alpha = if (isDark) 0.36f else 0.42f), bannerShape)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("firewall_hero_warning_banner")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(qpCoral.copy(alpha = if (isDark) 0.90f else 0.16f))
+                    ) {
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_danger),
+                            contentDescription = null,
+                            primaryColor = if (isDark) QuantumPrismMidnightInk else qpCoral,
+                            secondaryColor = (if (isDark) QuantumPrismMidnightInk else qpCoral).copy(alpha = 0.75f),
+                            iconSize = 18.dp
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = warningTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = qpCoral,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = warningSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isDark) QuantumPrismDarkInkSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!isFirewallEnabled) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            lerp(QuantumPrismMidnightInk, qpCyan, 0.32f),
+                                            lerp(QuantumPrismDeepIndigo, QuantumPrismGlacierBlue, 0.40f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, qpCyan.copy(alpha = 0.78f), CircleShape)
+                                .clickable(
+                                    onClick = {
+                                        haptics.perform(NetGateHapticCue.FIREWALL_POWER)
+                                        onToggleFirewall(true)
+                                    }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("firewall_header_enable_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.firewall_header_turn_on),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isDark) Color.White else QuantumPrismCoolIce,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -582,9 +852,10 @@ fun FirewallHeaderCard(
             // 2. Radio Status Pills (Wi-Fi ON / Data OFF)
             val isWifiOn = connectionDetails.isWifiRadioEnabled || connectionDetails.isWifiConnected
             val isDataOn = connectionDetails.isMobileDataEnabled || connectionDetails.isMobileDataConnected
+            val cellGap = if (isQuantumPrism) 6.dp else 4.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(cellGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioStatusChip(
@@ -631,7 +902,7 @@ fun FirewallHeaderCard(
             // 3. Three Stacked Metric Tiles (WI-FI OFF / DATA OFF / ADS BLK)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(cellGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatMetricTile(
@@ -692,7 +963,7 @@ fun FirewallHeaderCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(cellGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 QuickInfoPill(
@@ -737,8 +1008,18 @@ fun FirewallHeaderCard(
                 val alertColor = if (isGlobalWifiBlocked) BlockedRed else WifiAccent
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = alertColor.copy(alpha = if (isDark) 0.18f else 0.12f),
-                    border = BorderStroke(1.dp, alertColor.copy(alpha = 0.45f)),
+                    color = alertColor.copy(
+                        alpha = when {
+                            isQuantumPrism && isDark -> 0.12f
+                            isQuantumPrism -> 0.08f
+                            isDark -> 0.18f
+                            else -> 0.12f
+                        }
+                    ),
+                    border = BorderStroke(
+                        if (isQuantumPrism) 0.85.dp else 1.dp,
+                        alertColor.copy(alpha = if (isQuantumPrism) 0.28f else 0.45f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
@@ -929,7 +1210,9 @@ private fun RadioStatusChip(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val rawStyle = LocalRawThemeStyle.current
+    val isAurora = rawStyle.isAuroraBubble
+    val isQuantumPrism = rawStyle.isQuantumPrism
     val chipShape = if (isAurora) CircleShape else RoundedCornerShape(14.dp)
     Surface(
         modifier = modifier
@@ -956,14 +1239,24 @@ private fun RadioStatusChip(
         color = when {
             isAurora && isDark -> Color(0xFF242638).copy(alpha = 0.56f)
             isAurora -> Color.White.copy(alpha = 0.78f)
+            isQuantumPrism && isOn -> lerp(
+                if (isDark) QuantumPrismDeepIndigo.copy(alpha = 0.56f) else QuantumPrismLightSurfaceContainer.copy(alpha = 0.72f),
+                activeAccent.copy(alpha = if (isDark) 0.56f else 0.72f),
+                if (isDark) 0.12f else 0.08f
+            )
+            isQuantumPrism && isDark -> QuantumPrismDeepIndigo.copy(alpha = 0.56f)
+            isQuantumPrism -> QuantumPrismLightSurfaceContainer.copy(alpha = 0.72f)
             isOn -> activeAccent.copy(alpha = if (isDark) 0.16f else 0.14f)
             isDark -> Color.White.copy(alpha = 0.05f)
             else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.75f)
         },
         border = BorderStroke(
-            1.dp,
+            if (isQuantumPrism) 0.85.dp else 1.dp,
             when {
                 isAurora -> Color.White.copy(alpha = if (isDark) 0.16f else 0.72f)
+                isQuantumPrism && isOn -> activeAccent.copy(alpha = 0.22f)
+                isQuantumPrism && isDark -> QuantumPrismDarkOutlineVariant.copy(alpha = 0.45f)
+                isQuantumPrism -> QuantumPrismLightOutlineVariant.copy(alpha = 0.55f)
                 isOn -> activeAccent.copy(alpha = 0.55f)
                 isDark -> Color.White.copy(alpha = 0.10f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
@@ -1047,7 +1340,9 @@ private fun StatMetricTile(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val rawStyle = LocalRawThemeStyle.current
+    val isAurora = rawStyle.isAuroraBubble
+    val isQuantumPrism = rawStyle.isQuantumPrism
     val tileShape = RoundedCornerShape(if (isAurora) 16.dp else 14.dp)
     Surface(
         modifier = modifier.then(
@@ -1066,13 +1361,17 @@ private fun StatMetricTile(
         color = when {
             isAurora && isDark -> Color(0xFF232538).copy(alpha = 0.50f)
             isAurora -> Color.White.copy(alpha = 0.78f)
+            isQuantumPrism && isDark -> QuantumPrismDeepIndigo.copy(alpha = 0.56f)
+            isQuantumPrism -> QuantumPrismLightSurfaceContainer.copy(alpha = 0.72f)
             isDark -> Color.Black.copy(alpha = 0.22f)
             else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
         },
         border = BorderStroke(
-            1.dp,
+            if (isQuantumPrism) 0.85.dp else 1.dp,
             when {
                 isAurora -> Color.White.copy(alpha = if (isDark) 0.15f else 0.72f)
+                isQuantumPrism && isDark -> QuantumPrismDarkOutlineVariant.copy(alpha = 0.45f)
+                isQuantumPrism -> QuantumPrismLightOutlineVariant.copy(alpha = 0.55f)
                 isDark -> Color.White.copy(alpha = 0.10f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
             }
@@ -1114,7 +1413,9 @@ private fun QuickInfoPill(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val rawStyle = LocalRawThemeStyle.current
+    val isAurora = rawStyle.isAuroraBubble
+    val isQuantumPrism = rawStyle.isQuantumPrism
     val haptics = LocalNetGateHaptics.current
     val pillShape = if (isAurora) CircleShape else RoundedCornerShape(14.dp)
     val useAuroraPillAura = isAurora && highlighted && !showChevron
@@ -1123,14 +1424,24 @@ private fun QuickInfoPill(
         color = when {
             isAurora && isDark -> Color(0xFF232538).copy(alpha = 0.54f)
             isAurora -> Color.White.copy(alpha = 0.78f)
+            isQuantumPrism && highlighted -> lerp(
+                if (isDark) QuantumPrismDeepIndigo.copy(alpha = 0.56f) else QuantumPrismLightSurfaceContainer.copy(alpha = 0.72f),
+                accent.copy(alpha = if (isDark) 0.56f else 0.72f),
+                if (isDark) 0.10f else 0.07f
+            )
+            isQuantumPrism && isDark -> QuantumPrismDeepIndigo.copy(alpha = 0.56f)
+            isQuantumPrism -> QuantumPrismLightSurfaceContainer.copy(alpha = 0.72f)
             highlighted -> accent.copy(alpha = if (isDark) 0.14f else 0.12f)
             isDark -> Color.Black.copy(alpha = 0.20f)
             else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
         },
         border = BorderStroke(
-            1.dp,
+            if (isQuantumPrism) 0.85.dp else 1.dp,
             when {
                 isAurora -> Color.White.copy(alpha = if (isDark) 0.16f else 0.72f)
+                isQuantumPrism && highlighted -> accent.copy(alpha = 0.22f)
+                isQuantumPrism && isDark -> QuantumPrismDarkOutlineVariant.copy(alpha = 0.45f)
+                isQuantumPrism -> QuantumPrismLightOutlineVariant.copy(alpha = 0.55f)
                 highlighted -> accent.copy(alpha = 0.55f)
                 isDark -> Color.White.copy(alpha = 0.12f)
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
@@ -1205,24 +1516,30 @@ private fun LiveMonitorStripCard(
     primaryColor: Color,
     onClick: () -> Unit
 ) {
-    val isAurora = LocalRawThemeStyle.current.isAuroraBubble
+    val rawStyle = LocalRawThemeStyle.current
+    val isAurora = rawStyle.isAuroraBubble
+    val isQuantumPrism = rawStyle.isQuantumPrism
     val liveTelemetry = liveTelemetryFlow?.collectAsStateWithLifecycle()?.value ?: fallbackTelemetry
     val stripShape = if (isAurora) CircleShape else RoundedCornerShape(14.dp)
     val innerTileColor = when {
         isAurora && isDark -> Color(0xFF232538).copy(alpha = 0.50f)
         isAurora -> Color.White.copy(alpha = 0.78f)
+        isQuantumPrism && isDark -> QuantumPrismDeepIndigo.copy(alpha = 0.56f)
+        isQuantumPrism -> QuantumPrismLightSurfaceContainer.copy(alpha = 0.72f)
         isDark -> Color.Black.copy(alpha = 0.22f)
         else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.80f)
     }
     val innerTileBorder = when {
         isAurora -> Color.White.copy(alpha = if (isDark) 0.15f else 0.72f)
+        isQuantumPrism && isDark -> QuantumPrismDarkOutlineVariant.copy(alpha = 0.45f)
+        isQuantumPrism -> QuantumPrismLightOutlineVariant.copy(alpha = 0.55f)
         isDark -> Color.White.copy(alpha = 0.10f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
     }
     Surface(
         shape = stripShape,
         color = innerTileColor,
-        border = BorderStroke(1.dp, innerTileBorder),
+        border = BorderStroke(if (isQuantumPrism) 0.85.dp else 1.dp, innerTileBorder),
         modifier = Modifier
             .fillMaxWidth()
             .then(

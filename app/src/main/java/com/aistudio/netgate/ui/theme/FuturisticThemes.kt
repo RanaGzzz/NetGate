@@ -14,6 +14,7 @@ internal fun futuristicColorScheme(style: NetGateThemeStyle, dark: Boolean): Col
     NetGateThemeStyle.MIDNIGHT_GLASS -> if (dark) MidnightGlassDark else MidnightGlassLight
     NetGateThemeStyle.COSMIC_NEBULA -> if (dark) CosmicNebulaDark else CosmicNebulaLight
     NetGateThemeStyle.AURORA_BUBBLE -> if (dark) AuroraBubbleDark else AuroraBubbleLight
+    NetGateThemeStyle.QUANTUM_PRISM -> if (dark) QuantumPrismDark else QuantumPrismLight
     else -> if (dark) MidnightGlassDark else MidnightGlassLight
 }
 
@@ -208,3 +209,68 @@ val AuroraBubbleLight = lightColorScheme(
     outline = AuroraBubbleLightOutline,
     outlineVariant = AuroraBubbleLightOutlineVariant
 )
+
+val QuantumPrismDark = darkColorScheme(
+    primary = QuantumPrismGlacialCyan,
+    onPrimary = Color(0xFF002733),
+    primaryContainer = Color(0xFF073A4D),
+    onPrimaryContainer = QuantumPrismCoolIce,
+    secondary = QuantumPrismViolet,
+    onSecondary = Color(0xFFF3EEFF),
+    secondaryContainer = Color(0xFF281C4A),
+    onSecondaryContainer = Color(0xFFE3D8FF),
+    tertiary = QuantumPrismGlacierBlue,
+    onTertiary = Color(0xFF002546),
+    tertiaryContainer = Color(0xFF16274E),
+    onTertiaryContainer = Color(0xFFD6EAFF),
+    error = Color(0xFFFF6B7A),
+    onError = Color(0xFF3B0609),
+    errorContainer = Color(0xFF5A1822),
+    onErrorContainer = Color(0xFFFFD9DD),
+    background = QuantumPrismDarkBg,
+    onBackground = QuantumPrismDarkInk,
+    surface = QuantumPrismDarkSurface,
+    onSurface = QuantumPrismDarkInk,
+    surfaceVariant = QuantumPrismDarkSurfaceContainer,
+    onSurfaceVariant = QuantumPrismDarkInkSecondary,
+    surfaceContainerLowest = QuantumPrismDarkSurfaceLowest,
+    surfaceContainerLow = QuantumPrismDarkSurfaceLow,
+    surfaceContainer = QuantumPrismDarkSurfaceContainer,
+    surfaceContainerHigh = QuantumPrismDarkSurfaceHigh,
+    surfaceContainerHighest = QuantumPrismDarkSurfaceHighest,
+    outline = QuantumPrismDarkOutline,
+    outlineVariant = QuantumPrismDarkOutlineVariant
+)
+
+val QuantumPrismLight = lightColorScheme(
+    primary = QuantumPrismLightCyan,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD1F2FF),
+    onPrimaryContainer = Color(0xFF003647),
+    secondary = QuantumPrismLightViolet,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEDE5FF),
+    onSecondaryContainer = Color(0xFF2E1065),
+    tertiary = QuantumPrismLightGlacierBlue,
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFDCEBFF),
+    onTertiaryContainer = Color(0xFF082E59),
+    error = Color(0xFFDC2626),
+    onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF991B1B),
+    background = QuantumPrismLightBg,
+    onBackground = QuantumPrismLightInk,
+    surface = QuantumPrismLightSurface,
+    onSurface = QuantumPrismLightInk,
+    surfaceVariant = QuantumPrismLightSurfaceContainer,
+    onSurfaceVariant = QuantumPrismLightInkSecondary,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = QuantumPrismLightSurfaceLow,
+    surfaceContainer = QuantumPrismLightSurfaceContainer,
+    surfaceContainerHigh = QuantumPrismLightSurfaceHigh,
+    surfaceContainerHighest = QuantumPrismLightSurfaceHighest,
+    outline = QuantumPrismLightOutline,
+    outlineVariant = QuantumPrismLightOutlineVariant
+)
+

@@ -541,7 +541,7 @@ private fun DataUsageSubTabBar(
         items = tabItems,
         selectedIndex = USAGE_SUB_TABS.indexOf(selectedSubTab).coerceAtLeast(0),
         onSelect = { index -> onSelectSubTab(USAGE_SUB_TABS[index]) },
-        variant = GlassTabVariant.CHIP,
+        variant = GlassTabVariant.TOP_SEGMENTED,
         minScrollableTabWidth = 108.dp,
         modifier = modifier
     )
@@ -628,24 +628,29 @@ private fun UsageAppsGlassHeader(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
+            val glassTokens = com.aistudio.netgate.ui.theme.rememberObsidianGlassTokens()
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = pillBg,
-                border = BorderStroke(1.dp, borderColor)
+                color = glassTokens.trackFill,
+                border = BorderStroke(1.dp, glassTokens.trackBorder)
             ) {
                 Row(modifier = Modifier.padding(2.dp)) {
                     UsageFilterCategory.entries.forEach { category ->
                         val isSelected = selectedCategory == category
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (isSelected) {
-                                if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                Color.Transparent
-                            },
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(999.dp))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier
+                                            .background(glassTokens.activePillFillBrush, RoundedCornerShape(999.dp))
+                                            .border(1.dp, glassTokens.activePillRimBrush, RoundedCornerShape(999.dp))
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clickable(role = Role.Tab) { onSelectCategory(category) }
                                 .semantics { this.selected = isSelected }
                                 .testTag("usage_filter_${category.name.lowercase()}")
@@ -655,7 +660,7 @@ private fun UsageAppsGlassHeader(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isSelected) glassTokens.activeContentColor else glassTokens.inactiveContentColor,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)

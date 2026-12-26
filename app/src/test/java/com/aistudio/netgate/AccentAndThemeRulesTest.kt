@@ -21,7 +21,8 @@ class AccentAndThemeRulesTest {
         listOf(
             NetGateThemeStyle.MIDNIGHT_GLASS,
             NetGateThemeStyle.COSMIC_NEBULA,
-            NetGateThemeStyle.AURORA_BUBBLE
+            NetGateThemeStyle.AURORA_BUBBLE,
+            NetGateThemeStyle.QUANTUM_PRISM
         ).forEach { style ->
             assertEquals(NetGateThemeStyle.CYBER_SLATE, style.behavior)
             assertTrue(style.isFuturisticPalette)

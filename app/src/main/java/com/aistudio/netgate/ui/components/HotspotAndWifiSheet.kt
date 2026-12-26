@@ -74,11 +74,14 @@ import com.aistudio.netgate.data.model.ConnectionDetails
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.HotspotClientInfo
 import com.aistudio.netgate.data.model.HotspotFilterProfile
+import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.theme.AuroraBubbleOrb
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.QuantumPrismSurfaceLevel
 import com.aistudio.netgate.ui.theme.auroraConicRim
 import com.aistudio.netgate.data.model.HotspotProxyRuntimeState
 import com.aistudio.netgate.data.model.WifiIdleStatus
@@ -94,6 +97,8 @@ import com.aistudio.netgate.ui.theme.LocalExpressiveMotion
 import com.aistudio.netgate.ui.theme.LocalAnimationPolicy
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.rememberLifecycleMotionProgress
+import com.aistudio.netgate.ui.theme.rememberReduceTransparencyState
+import com.aistudio.netgate.ui.theme.resolveQuantumPrismSurfaceColors
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WarningAmber
@@ -805,14 +810,30 @@ private fun WifiAutomationCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val isDark = LocalIsDarkTheme.current
+            val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+            val reduceTransparency by rememberReduceTransparencyState()
+            val effectivePriority = LocalEffectivePerformancePriority.current
+            val qpPanelColors = if (isQuantumPrism) {
+                resolveQuantumPrismSurfaceColors(
+                    level = QuantumPrismSurfaceLevel.PANEL,
+                    isDark = isDark,
+                    batteryEfficiency = effectivePriority == VisualPerformancePriority.BATTERY_EFFICIENCY,
+                    reduceTransparency = reduceTransparency
+                )
+            } else null
+
             // Bento Sub-Card 1: Disable Wi-Fi Traffic on Timer
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
+                color = qpPanelColors?.fillTop ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
                 border = BorderStroke(
                     1.dp,
-                    if (hasActiveTimer) WarningAmber.copy(alpha = 0.52f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                    when {
+                        hasActiveTimer -> WarningAmber.copy(alpha = 0.52f)
+                        qpPanelColors != null -> qpPanelColors.borderTop
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                    }
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -935,11 +956,14 @@ private fun WifiAutomationCard(
             // Bento Sub-Card 2: Network-Aware Automation
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
+                color = qpPanelColors?.fillTop ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
                 border = BorderStroke(
                     1.dp,
-                    if (preferences.autoBlockWifiOnWifiEnabled) WifiAccent.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                    when {
+                        preferences.autoBlockWifiOnWifiEnabled -> WifiAccent.copy(alpha = 0.45f)
+                        qpPanelColors != null -> qpPanelColors.borderTop
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                    }
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1003,11 +1027,14 @@ private fun WifiAutomationCard(
             // Bento Sub-Card 3: Auto-Lock Wi-Fi When Idle
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
+                color = qpPanelColors?.fillTop ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
                 border = BorderStroke(
                     1.dp,
-                    if (preferences.autoBlockWifiOnIdleEnabled) WarningAmber.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                    when {
+                        preferences.autoBlockWifiOnIdleEnabled -> WarningAmber.copy(alpha = 0.45f)
+                        qpPanelColors != null -> qpPanelColors.borderTop
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+                    }
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1145,8 +1172,8 @@ private fun WifiAutomationCard(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
+                color = qpPanelColors?.fillBottom ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
+                border = BorderStroke(1.dp, qpPanelColors?.borderBottom ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -1198,11 +1225,11 @@ private fun HotspotClientConfigDialog(
         title = { Text("Manage ${client.clientIp}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(
+                NetGateTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Device Nickname (optional)") },
-                    placeholder = { Text("e.g. Work Laptop") },
+                    label = "Device Nickname (optional)",
+                    placeholder = "e.g. Work Laptop",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1264,10 +1291,10 @@ private fun CustomNumberDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
+            NetGateTextField(
                 value = text,
                 onValueChange = { input -> text = input.filter { it.isDigit() } },
-                label = { Text(label) },
+                label = label,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()

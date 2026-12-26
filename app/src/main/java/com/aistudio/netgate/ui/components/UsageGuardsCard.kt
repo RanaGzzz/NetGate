@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import com.aistudio.netgate.ui.theme.AuroraVioletGlow
 import com.aistudio.netgate.ui.theme.DataAccent
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
+import com.aistudio.netgate.ui.theme.rememberObsidianGlassTokens
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.NetGateSwitch
@@ -115,6 +117,7 @@ fun UsageGuardsCard(
     )
     val pillBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
     val pillBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
+    val glassTokens = rememberObsidianGlassTokens()
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
 
     val capConfigured = limit.limitBytes > 0L
@@ -172,24 +175,29 @@ fun UsageGuardsCard(
                                 color = capHeaderColor,
                                 maxLines = 1
                             )
-                            // Compact Daily | Monthly inline switcher
+                            // Compact Daily | Monthly inline switcher (Obsidian Liquid Glass)
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = pillBg,
-                                border = BorderStroke(1.dp, pillBorder)
+                                color = glassTokens.trackFill,
+                                border = BorderStroke(1.dp, glassTokens.trackBorder)
                             ) {
                                 Row(modifier = Modifier.padding(2.dp)) {
                                     DataUsageLimitPeriod.entries.forEach { period ->
                                         val isPeriodSelected = limit.period == period
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (isPeriodSelected) {
-                                                if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                Color.Transparent
-                                            },
+                                        val pillShape = RoundedCornerShape(999.dp)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
+                                                .clip(pillShape)
+                                                .then(
+                                                    if (isPeriodSelected) {
+                                                        Modifier
+                                                            .background(glassTokens.activePillFillBrush, pillShape)
+                                                            .border(1.dp, glassTokens.activePillRimBrush, pillShape)
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
                                                 .clickable(role = Role.Tab) { onPeriodChange(period) }
                                                 .semantics(mergeDescendants = true) {
                                                     contentDescription = period.label
@@ -203,7 +211,7 @@ fun UsageGuardsCard(
                                                     fontSize = 10.sp,
                                                     fontWeight = if (isPeriodSelected) FontWeight.SemiBold else FontWeight.Medium
                                                 ),
-                                                color = if (isPeriodSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = if (isPeriodSelected) glassTokens.activeContentColor else glassTokens.inactiveContentColor,
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)

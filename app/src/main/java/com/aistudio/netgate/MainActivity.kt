@@ -8,7 +8,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,8 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.aistudio.netgate.data.model.AppDestination
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.service.BackgroundPowerHelper
@@ -55,13 +59,17 @@ class MainActivity : FragmentActivity() {
     private var pendingDestination by mutableStateOf<AppDestination?>(null)
     private var pendingVpnConsentRequest by mutableStateOf(false)
     private var latestExcludeFromRecents by mutableStateOf(false)
+    private var lastAppliedExcludeFromRecents: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Keep the kill switch, auto-reconnect and trusted Wi-Fi automation alive for the whole app.
-        TunnelWatchdog.ensureStarted(applicationContext)
-        BottomNavConfigManager.init(applicationContext)
+        // Move startup IPC & SharedPreferences reads off the main thread so the initial
+        // window frame completes well within Android's SurfaceSyncGroup 1000ms budget.
+        lifecycleScope.launch(Dispatchers.IO) {
+            TunnelWatchdog.ensureStarted(applicationContext)
+            BottomNavConfigManager.init(applicationContext)
+        }
         pendingDestination = parseDestinationExtra(intent)
         pendingVpnConsentRequest = intent?.getBooleanExtra(EXTRA_REQUEST_VPN_CONSENT, false) == true
 
@@ -80,10 +88,13 @@ class MainActivity : FragmentActivity() {
 
             LaunchedEffect(appPreferences.excludeFromRecents) {
                 latestExcludeFromRecents = appPreferences.excludeFromRecents
-                BackgroundPowerHelper.applyExcludeFromRecents(
-                    this@MainActivity,
-                    appPreferences.excludeFromRecents
-                )
+                if (lastAppliedExcludeFromRecents != appPreferences.excludeFromRecents) {
+                    lastAppliedExcludeFromRecents = appPreferences.excludeFromRecents
+                    BackgroundPowerHelper.applyExcludeFromRecents(
+                        this@MainActivity,
+                        appPreferences.excludeFromRecents
+                    )
+                }
             }
 
             NetGateTheme(
@@ -108,17 +119,18 @@ class MainActivity : FragmentActivity() {
                     LocalBottomNavConfig provides bottomNavConfig
                 ) {
                     val activeDarkTheme = com.aistudio.netgate.ui.theme.LocalIsDarkTheme.current
+                    val systemDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+                    var lastSyncedBarDark by remember { mutableStateOf(systemDarkTheme) }
                 LaunchedEffect(activeDarkTheme) {
-                    enableEdgeToEdge(
-                        statusBarStyle = SystemBarStyle.auto(
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT
-                        ) { activeDarkTheme },
-                        navigationBarStyle = SystemBarStyle.auto(
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT
-                        ) { activeDarkTheme }
-                    )
+                    if (lastSyncedBarDark == activeDarkTheme) return@LaunchedEffect
+                    withFrameNanos { }
+                    lastSyncedBarDark = activeDarkTheme
+                    // Update bar icon appearance in-place instead of calling enableEdgeToEdge()
+                    // again, which forces a redundant WindowManager SurfaceSyncGroup relayout.
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !activeDarkTheme
+                        isAppearanceLightNavigationBars = !activeDarkTheme
+                    }
                 }
                 val vpnConsentLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
@@ -212,29 +224,34 @@ class MainActivity : FragmentActivity() {
                 }
 
                 LaunchedEffect(appPreferences.isFirewallEnabled) {
-                    if (appPreferences.isFirewallEnabled &&
-                        !NetGateVpnService.runtimeState.value.isServiceRunning &&
-                        !VpnGuardManager.runtimeState.value.isConnectedOrConnecting &&
-                        VpnService.prepare(this@MainActivity) == null
-                    ) {
-                        // A request being accepted is not a successful start; the service writes the
-                        // persisted state only after it has actually started. On an explicit platform
-                        // refusal, clear the stale request through the service's own stop path.
-                        val accepted = NetGateVpnService.startOrReloadChecked(this@MainActivity)
-                        if (!accepted) {
-                            NetGateVpnService.stop(this@MainActivity)
+                    if (appPreferences.isFirewallEnabled) {
+                        withFrameNanos { }
+                        delay(300L)
+                        if (!NetGateVpnService.runtimeState.value.isServiceRunning &&
+                            !VpnGuardManager.runtimeState.value.isConnectedOrConnecting &&
+                            VpnService.prepare(this@MainActivity) == null
+                        ) {
+                            // A request being accepted is not a successful start; the service writes the
+                            // persisted state only after it has actually started. On an explicit platform
+                            // refusal, clear the stale request through the service's own stop path.
+                            val accepted = NetGateVpnService.startOrReloadChecked(this@MainActivity)
+                            if (!accepted) {
+                                NetGateVpnService.stop(this@MainActivity)
+                            }
                         }
                     }
                 }
 
                 LaunchedEffect(appPreferences.isStatusBarSpeedEnabled) {
                     if (appPreferences.isStatusBarSpeedEnabled && !SystemNetworkMonitor.isServiceActive) {
+                        withFrameNanos { }
+                        delay(300L)
                         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                             ContextCompat.checkSelfPermission(
                                 this@MainActivity,
                                 Manifest.permission.POST_NOTIFICATIONS
                             ) == PackageManager.PERMISSION_GRANTED
-                        if (canNotify) {
+                        if (canNotify && !SystemNetworkMonitor.isServiceActive) {
                             NetworkMonitorService.ensureNotificationChannel(this@MainActivity)
                             runCatching { NetworkMonitorService.start(this@MainActivity) }
                         }
@@ -269,8 +286,11 @@ class MainActivity : FragmentActivity() {
                     if (!showStartupAnimation) {
                         renderMainContent = true
                     } else if (!renderMainContent) {
+                        // Let initial splash frames + WindowManager SurfaceSyncGroup transactions
+                        // settle completely before hydrating the full FirewallScreen hierarchy.
                         withFrameNanos { }
-                        kotlinx.coroutines.delay(48L)
+                        withFrameNanos { }
+                        delay(500L)
                         renderMainContent = true
                     }
                 }
@@ -334,7 +354,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        BackgroundPowerHelper.applyExcludeFromRecents(this, latestExcludeFromRecents)
+        if (lastAppliedExcludeFromRecents != latestExcludeFromRecents) {
+            lastAppliedExcludeFromRecents = latestExcludeFromRecents
+            BackgroundPowerHelper.applyExcludeFromRecents(this, latestExcludeFromRecents)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

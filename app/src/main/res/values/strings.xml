@@ -97,6 +97,8 @@
     <string name="firewall_header_kill_switch_subtitle">Traffic blocked while the tunnel recovers</string>
     <string name="firewall_header_kill_switch_subtitle_enabled">Firewall enabled • traffic blocked while the tunnel recovers</string>
     <string name="firewall_header_enable_hint">Enable to enforce rules</string>
+    <string name="firewall_header_not_protected">Your device is not protected</string>
+    <string name="firewall_header_turn_on">Turn On</string>
     <string name="firewall_header_blocked_one">%1$d app blocked</string>
     <string name="firewall_header_blocked_many">%1$d apps blocked</string>
     <string name="firewall_header_wifi_on">Wi-Fi ON</string>
@@ -292,6 +294,11 @@
     <string name="cd_notifications_unread">Notifications, %1$d unread</string>
     <string name="cd_notifications_critical">Notifications, %1$d unread, %2$d critical</string>
     <string name="cd_close_notifications">Close notifications</string>
+    <string name="cd_dismiss_notification">Dismiss notification</string>
+    <string name="qp_text_field_error_default">Invalid value</string>
+    <string name="cd_loading">Loading</string>
+    <string name="cd_progress">Progress</string>
+    <string name="cd_progress_percent">Progress %1$d%%</string>
 
     <!-- Diagnostics evidence intelligence -->
     <string name="diagnostics_evidence_title">Evidence intelligence (read-only)</string>

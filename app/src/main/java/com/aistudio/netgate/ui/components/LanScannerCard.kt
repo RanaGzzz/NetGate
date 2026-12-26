@@ -90,54 +90,85 @@ fun LanScannerCard(
             "No local network address"
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        val discoveredCount = state.result?.devices?.size ?: 0
+        ToolsTelemetryWell(
+            borderColor = if (state.isScanning) accent.copy(alpha = 0.36f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = toolsPillSurfaceColor(),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.CenterStart,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                LanRadarSweepView(
+                    devices = state.result?.devices.orEmpty(),
+                    isScanning = state.isScanning,
+                    accent = accent,
+                    reducedMotion = reducedMotion,
+                    size = 86.dp
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (state.result != null) {
+                                "$discoveredCount host${if (discoveredCount == 1) "" else "s"}"
+                            } else if (state.isScanning) {
+                                "Scanning…"
+                            } else {
+                                "Ready"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (state.network.prefixLength > 0 && localIp != null) {
+                            Text(
+                                text = "/${state.network.prefixLength}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                     Text(
                         text = subnetLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
-                        softWrap = true,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    ToolsVibrantActionPill(
+                        label = if (state.isScanning) "Stop" else "Scan",
+                        onClick = { if (state.isScanning) viewModel.cancel() else viewModel.scan() },
+                        accent = if (state.isScanning) WarningAmber else defaultAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lan_scanner_action")
                     )
                 }
             }
-            ToolsVibrantActionPill(
-                label = if (state.isScanning) "Stop" else "Scan",
-                onClick = { if (state.isScanning) viewModel.cancel() else viewModel.scan() },
-                accent = if (state.isScanning) WarningAmber else defaultAccent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lan_scanner_action")
-            )
         }
 
         if (state.isScanning) {
             val total = state.totalHosts.coerceAtLeast(1)
             val progress = (state.scannedHosts.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape),
-                color = defaultAccent,
-                trackColor = defaultAccent.copy(alpha = 0.16f)
+            NetGateLinearProgressIndicator(
+                progress = progress,
+                height = 3.dp,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

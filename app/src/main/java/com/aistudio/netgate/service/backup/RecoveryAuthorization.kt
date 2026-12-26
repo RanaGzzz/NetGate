@@ -10,6 +10,7 @@ import java.util.UUID
  * the recovery coordinator. Kotlin cannot make an `internal` factory truly private to one class,
  * so this is a module-level boundary, not a class-level guarantee.
  */
+@ConsistentCopyVisibility
 internal data class RecoveryAuthorization private constructor(
     val requestId: UUID,
     val expiresAtMillis: Long

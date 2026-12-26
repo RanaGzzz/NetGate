@@ -24,18 +24,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -967,25 +967,138 @@ private fun DeviceHealthTimelineCard(
     }
 
     if (showClearDialog) {
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear history?") },
-            text = { Text("This will clear persisted trend history.") },
+            accentColor = BlockedRed,
+            icon = {
+                LiquidGlassIconOrb(
+                    icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_trash),
+                    contentDescription = null,
+                    accent = BlockedRed,
+                    size = 46.dp,
+                    iconSize = 22.dp
+                )
+            },
+            title = {
+                Text(
+                    text = "Clear history?",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            text = {
+                Text(
+                    text = "This will clear persisted trend history.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
             confirmButton = {
-                TextButton(onClick = { showClearDialog = false; onClearHistory() }) { Text("Clear") }
+                LiquidGlassPillButton(
+                    text = "Clear",
+                    accent = BlockedRed,
+                    isPrimary = true,
+                    onClick = { showClearDialog = false; onClearHistory() }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text("Cancel") }
+                LiquidGlassPillButton(
+                    text = "Cancel",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isPrimary = false,
+                    onClick = { showClearDialog = false }
+                )
             }
         )
     }
 
     if (showAllEvents) {
-        ModalBottomSheet(onDismissRequest = { showAllEvents = false }, sheetState = sheetState) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("All Events", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                resolvedEvents.takeLast(100).reversed().forEach { e ->
-                    Text("${SimpleDateFormat("HH:mm", Locale.US).format(Date(e.timestampMs))} ${e.message}", style = MaterialTheme.typography.bodySmall)
+        ModalBottomSheet(
+            onDismissRequest = { showAllEvents = false },
+            sheetState = sheetState,
+            containerColor = Color.Transparent,
+            scrimColor = frostedSheetScrimColor(),
+            tonalElevation = 0.dp,
+            dragHandle = null
+        ) {
+            FrostedSheetContainer(accentColor = DataAccent) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FrostedSheetDragHandle(sheetState = sheetState)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        LiquidGlassIconOrb(
+                            icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_clock),
+                            contentDescription = null,
+                            accent = DataAccent,
+                            size = 42.dp,
+                            iconSize = 20.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "All Events",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${resolvedEvents.size.coerceAtMost(100)} recent system events",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    val recentEvents = remember(resolvedEvents) {
+                        resolvedEvents.takeLast(100).reversed()
+                    }
+                    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.US) }
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(recentEvents.size) { index ->
+                            val e = recentEvents[index]
+                            LiquidGlassAccentCard(
+                                accent = DataAccent,
+                                shape = RoundedCornerShape(14.dp),
+                                showLeftGlowBar = true,
+                                enableBackdropBlur = false,
+                                publishDiagnostics = false
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = timeFormatter.format(Date(e.timestampMs)),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = DataAccent
+                                    )
+                                    Text(
+                                        text = e.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

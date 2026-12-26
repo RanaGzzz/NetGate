@@ -53,14 +53,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntSize
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.haptics.LocalNetGateHaptics
 import com.aistudio.netgate.ui.haptics.NetGateHapticCue
 import com.aistudio.netgate.ui.theme.LocalEffectivePerformancePriority
+import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.LocalRawThemeStyle
 import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.NetGateSwitch
+import com.aistudio.netgate.ui.theme.QuantumPrismSurfaceLevel
 import com.aistudio.netgate.ui.theme.auroraSheenBorder
+import com.aistudio.netgate.ui.theme.resolveQuantumPrismSurfaceColors
 import java.util.Locale
 
 private val SettingsCardCorner = 18.dp
@@ -163,9 +167,19 @@ internal fun SettingsStatusPill(
 
 @Composable
 internal fun SettingsCardDivider() {
+    val isQuantumPrism = LocalRawThemeStyle.current.isQuantumPrism
+    val isDark = LocalIsDarkTheme.current
+    val dividerColor = if (isQuantumPrism) {
+        resolveQuantumPrismSurfaceColors(
+            level = QuantumPrismSurfaceLevel.PANEL,
+            isDark = isDark
+        ).dividerColor
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+    }
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+        color = dividerColor
     )
 }
 
@@ -183,6 +197,7 @@ internal fun SettingsNavigationCard(
     val haptics = LocalNetGateHaptics.current
     FrostedSurface(
         shape = RoundedCornerShape(SettingsCardCorner),
+        surfaceLevel = QuantumPrismSurfaceLevel.CARD,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -285,6 +300,7 @@ internal fun SettingsAccordionCard(
 
     FrostedSurface(
         shape = RoundedCornerShape(SettingsCardCorner),
+        surfaceLevel = QuantumPrismSurfaceLevel.PANEL,
         tintColor = tintColor,
         borderAccent = borderAccent,
         glowAccent = borderAccent,

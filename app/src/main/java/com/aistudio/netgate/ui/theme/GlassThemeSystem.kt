@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.data.model.BackgroundAnimationStyle
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.isFuturisticGlass
 import kotlin.math.PI
@@ -129,6 +130,48 @@ fun glassTokensFor(style: NetGateThemeStyle, dark: Boolean): GlassStyleTokens = 
         )
     }
 
+    NetGateThemeStyle.QUANTUM_PRISM -> if (dark) {
+        GlassStyleTokens(
+            glowOrbPrimary = QuantumPrismGlacialCyan.copy(alpha = 0.16f),
+            glowOrbSecondary = QuantumPrismViolet.copy(alpha = 0.24f),
+            particleTint = androidx.compose.ui.graphics.lerp(
+                QuantumPrismGlacierBlue,
+                QuantumPrismViolet,
+                0.45f
+            ).copy(alpha = 0.18f),
+            glassFillTop = QuantumPrismMidnightInk.copy(alpha = 0.72f),
+            glassFillBottom = QuantumPrismDeepIndigo.copy(alpha = 0.88f),
+            borderTop = androidx.compose.ui.graphics.lerp(
+                QuantumPrismViolet,
+                QuantumPrismGlacialCyan,
+                0.38f
+            ).copy(alpha = 0.11f),
+            borderBottom = QuantumPrismViolet.copy(alpha = 0.055f),
+            ctaGradient = listOf(QuantumPrismGlacialCyan, QuantumPrismGlacierBlue),
+            isGlassTheme = true
+        )
+    } else {
+        GlassStyleTokens(
+            glowOrbPrimary = QuantumPrismGlacialCyan.copy(alpha = 0.09f),
+            glowOrbSecondary = QuantumPrismViolet.copy(alpha = 0.14f),
+            particleTint = androidx.compose.ui.graphics.lerp(
+                QuantumPrismLightGlacierBlue,
+                QuantumPrismLightViolet,
+                0.42f
+            ).copy(alpha = 0.14f),
+            glassFillTop = Color.White.copy(alpha = 0.88f),
+            glassFillBottom = QuantumPrismLightSurfaceContainer.copy(alpha = 0.92f),
+            borderTop = androidx.compose.ui.graphics.lerp(
+                QuantumPrismLightViolet,
+                QuantumPrismLightCyan,
+                0.38f
+            ).copy(alpha = 0.10f),
+            borderBottom = QuantumPrismLightViolet.copy(alpha = 0.05f),
+            ctaGradient = listOf(QuantumPrismLightCyan, QuantumPrismLightGlacierBlue),
+            isGlassTheme = true
+        )
+    }
+
     else -> GlassStyleTokens(
         glowOrbPrimary = Color(0xFF38BDF8).copy(alpha = 0.25f),
         glowOrbSecondary = Color(0xFF10B981).copy(alpha = 0.25f),
@@ -178,9 +221,23 @@ fun GlassBackdrop(
     style: NetGateThemeStyle,
     darkTheme: Boolean,
     animate: Boolean = true,
+    section: QuantumPrismSection = LocalQuantumPrismSection.current,
+    userAnimation: BackgroundAnimationStyle = BackgroundAnimationStyle.NONE,
     modifier: Modifier = Modifier,
     content: @Composable (BoxScope.() -> Unit)? = null
 ) {
+    if (style == NetGateThemeStyle.QUANTUM_PRISM) {
+        QuantumPrismAmbientBackdrop(
+            darkTheme = darkTheme,
+            modifier = modifier,
+            section = section,
+            animate = animate,
+            userAnimation = userAnimation,
+            content = content
+        )
+        return
+    }
+
     val tokens = remember(style, darkTheme) { glassTokensFor(style, darkTheme) }
 
     val isAuroraBubble = style == NetGateThemeStyle.AURORA_BUBBLE

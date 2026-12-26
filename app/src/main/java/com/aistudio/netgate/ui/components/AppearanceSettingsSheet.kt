@@ -169,7 +169,7 @@ fun AppearanceSettingsAccordionBody(
                     },
                     selectedIndex = themeModes.indexOf(preferences.themeMode).coerceAtLeast(0),
                     onSelect = { index -> onThemeModeChange(themeModes[index]) },
-                    variant = GlassTabVariant.CHIP,
+                    variant = GlassTabVariant.TOP_SEGMENTED,
                     forceEqualWidth = true,
                     modifier = Modifier
                         .fillMaxWidth()

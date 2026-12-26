@@ -90,6 +90,7 @@ import com.aistudio.netgate.data.network.VideoPlaybackVerdict
 import com.aistudio.netgate.data.network.VideoResolutionTier
 import com.aistudio.netgate.data.network.VideoTierResult
 import com.aistudio.netgate.data.model.isAuroraBubble
+import com.aistudio.netgate.data.model.isQuantumPrism
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.DataAccent
@@ -1179,14 +1180,21 @@ fun VideoPlaybackTestCard(
                             color = ToolsNeonCyan
                         )
                     }
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(CircleShape),
-                        color = ToolsNeonCyan,
-                        trackColor = ToolsNeonCyan.copy(alpha = 0.20f)
-                    )
+                    if (LocalRawThemeStyle.current.isQuantumPrism) {
+                        NetGateLinearProgressIndicator(
+                            height = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape),
+                            color = ToolsNeonCyan,
+                            trackColor = ToolsNeonCyan.copy(alpha = 0.20f)
+                        )
+                    }
                 }
             }
 
