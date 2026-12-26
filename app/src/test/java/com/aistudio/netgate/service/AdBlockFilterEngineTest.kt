@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -17,6 +18,8 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Regression tests for the AdBlock Stage 1A reliability fixes: snapshot publication, the AdBlock
@@ -282,6 +285,128 @@ class AdBlockFilterEngineTest {
             "a.example.com",
             AdBlockFilterEngine.parseFilterLine("0.0.0.0 a.example.com b.example.com")?.domain
         )
+    }
+
+    @Test
+    fun `first build failure returns EMPTY fallback`() {
+        val ref = cachedMatcherRef()
+        val previous = ref.get()
+        ref.set(null)
+        try {
+            val result = AdBlockFilterEngine.buildMatcherSnapshot(
+                context = context,
+                enabledLists = ThrowingFilterLists(),
+                domainBudget = 10_000
+            )
+            assertSame(AdBlockMatcherSnapshot.EMPTY, result)
+            assertTrue(result.blockedDomains.isEmpty())
+            assertTrue(result.exceptionDomains.isEmpty())
+        } finally {
+            ref.set(previous)
+        }
+    }
+
+    @Test
+    fun `concurrent readers observe only complete old or new snapshots`() {
+        val oldList = cacheList("test_snapshot_readers_old", listOf("old.example.com"))
+        val old = AdBlockFilterEngine.buildMatcherSnapshot(
+            context = context,
+            enabledLists = listOf(oldList),
+            domainBudget = 10_000
+        )
+        val newList = cacheList("test_snapshot_readers_new", listOf("new.example.com"))
+        val stop = AtomicBoolean(false)
+        val sawOld = CountDownLatch(1)
+        val sawNew = CountDownLatch(1)
+        val unexpected = AtomicReference<AdBlockMatcherSnapshot?>(null)
+        val reader = Thread {
+            while (!stop.get()) {
+                val snap = AdBlockFilterEngine.currentMatcherSnapshot()
+                when {
+                    snap === old -> sawOld.countDown()
+                    snap != null && snap.isBlockedByAdFilter("new.example.com") &&
+                        !snap.isBlockedByAdFilter("old.example.com") -> sawNew.countDown()
+                    else -> unexpected.set(snap)
+                }
+            }
+        }
+        reader.start()
+        assertTrue(sawOld.await(5, TimeUnit.SECONDS))
+        val new = AdBlockFilterEngine.buildMatcherSnapshot(
+            context = context,
+            enabledLists = listOf(newList),
+            domainBudget = 10_000
+        )
+        assertTrue(sawNew.await(5, TimeUnit.SECONDS))
+        stop.set(true)
+        reader.join(5000)
+        assertNull(unexpected.get())
+        assertTrue(new.isBlockedByAdFilter("new.example.com"))
+        assertFalse(new.isBlockedByAdFilter("old.example.com"))
+    }
+
+    @Test
+    fun `interrupted rebuild does not publish candidate snapshot`() {
+        val oldList = cacheList("test_interrupt_old", listOf("old.example.com"))
+        val old = AdBlockFilterEngine.buildMatcherSnapshot(
+            context = context,
+            enabledLists = listOf(oldList),
+            domainBudget = 10_000
+        )
+        val newList = cacheList("test_interrupt_new", listOf("new.example.com"))
+        Thread.currentThread().interrupt()
+        try {
+            val result = AdBlockFilterEngine.buildMatcherSnapshot(
+                context = context,
+                enabledLists = listOf(newList),
+                domainBudget = 10_000
+            )
+            assertSame(old, result)
+            assertTrue(Thread.currentThread().isInterrupted)
+            assertSame(old, AdBlockFilterEngine.currentMatcherSnapshot())
+            assertFalse(AdBlockFilterEngine.currentMatcherSnapshot()!!.isBlockedByAdFilter("new.example.com"))
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test
+    fun `mixed valid and invalid cache updates produce deterministic snapshot`() {
+        val validA = cacheList("test_mixed_a", listOf("a.example.com"))
+        val validB = cacheList("test_mixed_b", listOf("b.example.com"))
+        val badId = "test_mixed_bad"
+        createdListIds.add(badId)
+        val badCache = AdBlockFilterEngine.getCacheFile(context, badId)
+        badCache.parentFile?.mkdirs()
+        badCache.writeBytes(byteArrayOf(9, 9, 9))
+        val badList = AdFilterListEntity(
+            id = badId,
+            title = "Bad",
+            description = "",
+            sourceUrl = "https://example.test/bad",
+            category = "ads",
+            isEnabled = true
+        )
+        AdBlockFilterEngine.writeCompressedCache(context, validA.id, listOf("a2.example.com"))
+        AdBlockFilterEngine.writeCompressedCache(context, validB.id, listOf("b2.example.com"))
+
+        val snapshot = AdBlockFilterEngine.buildMatcherSnapshot(
+            context = context,
+            enabledLists = listOf(validA, badList, validB),
+            domainBudget = 10_000
+        )
+
+        assertTrue(snapshot.isBlockedByAdFilter("a2.example.com"))
+        assertTrue(snapshot.isBlockedByAdFilter("b2.example.com"))
+        assertFalse(snapshot.isBlockedByAdFilter("a.example.com"))
+        assertTrue(snapshot.isBlockedByAdFilter("doubleclick.net"))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun cachedMatcherRef(): AtomicReference<AdBlockMatcherSnapshot?> {
+        val field = AdBlockFilterEngine::class.java.getDeclaredField("cachedMatcherRef")
+        field.isAccessible = true
+        return field.get(null) as AtomicReference<AdBlockMatcherSnapshot?>
     }
 
     private class ThrowingFilterLists : AbstractList<AdFilterListEntity>() {

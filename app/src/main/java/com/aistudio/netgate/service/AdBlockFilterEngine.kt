@@ -1820,6 +1820,9 @@ object AdBlockFilterEngine {
         domainBudget: Int = domainBudgetForHeap()
     ): AdBlockMatcherSnapshot {
         val previous = cachedMatcherRef.get()
+        if (Thread.currentThread().isInterrupted) {
+            return previous ?: AdBlockMatcherSnapshot.EMPTY
+        }
         if (!buildLock.tryLock()) {
             // Never allow two matcher builds at once: the second copy doubles peak memory, which is
             // what turned rapid filter syncs / profile switches into crashes. Readers keep using
@@ -1827,6 +1830,9 @@ object AdBlockFilterEngine {
             return previous ?: AdBlockMatcherSnapshot.EMPTY
         }
         try {
+            if (Thread.currentThread().isInterrupted) {
+                return previous ?: AdBlockMatcherSnapshot.EMPTY
+            }
             // Keep cachedMatcherRef pointing at the last good snapshot until the new one is fully
             // built and published at the end of buildMatcherSnapshotLocked.
             return buildMatcherSnapshotLocked(context, enabledLists, customRules, activeProfileId, domainBudget)
@@ -1857,6 +1863,9 @@ object AdBlockFilterEngine {
         activeProfileId: String?,
         domainBudget: Int
     ): AdBlockMatcherSnapshot {
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Matcher build interrupted")
+        }
         val startMs = System.currentTimeMillis()
         val budget = domainBudget.coerceAtLeast(1)
         // A compact hashed set instead of HashSet<String>: the domain strings are the bulk of the
@@ -1891,6 +1900,9 @@ object AdBlockFilterEngine {
         val adult = HashedDomainSet.Builder(minOf(4096, budget))
 
         for (list in enabledLists) {
+            if (Thread.currentThread().isInterrupted) {
+                throw InterruptedException("Matcher build interrupted")
+            }
             if (!list.isEnabled) continue
             if (listCategoryFor(list.id) == AdListCategory.ADULT) continue
             if (!validateCachedList(context, list.id)) {
@@ -1954,7 +1966,13 @@ object AdBlockFilterEngine {
 
         // Adult lists load into a separate index. They are never added to the primary blocked set,
         // so downloading an adult list cannot turn its domains into ordinary AdBlock blocks.
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Matcher build interrupted")
+        }
         for (list in enabledLists) {
+            if (Thread.currentThread().isInterrupted) {
+                throw InterruptedException("Matcher build interrupted")
+            }
             if (!list.isEnabled) continue
             if (listCategoryFor(list.id) != AdListCategory.ADULT) continue
             if (!validateCachedList(context, list.id)) {
@@ -2056,6 +2074,9 @@ object AdBlockFilterEngine {
             }
         }
 
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Matcher build interrupted")
+        }
         val duplicatesRemoved = (rawEntriesCount - blocked.uniqueSize).coerceAtLeast(0)
         val buildDurationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
         val snapshot = AdBlockMatcherSnapshot(
