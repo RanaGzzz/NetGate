@@ -74,7 +74,11 @@ object DiagnosticEvidenceClassifier {
         // Confirmed enforcement takes precedence over any observation attached to
         // the same event, including a CNAME chain.
         if (event.decision == AdBlockDiagnosticDecision.BLOCKED) {
-            return DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT
+            return when (event.enforcementOutcome) {
+                EnforcementOutcome.WRITE_ACCEPTED -> DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT
+                EnforcementOutcome.WRITE_FAILED -> DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE
+                else -> DiagnosticEvidenceCategory.OBSERVED_BEHAVIOR
+            }
         }
         if (event.decision == AdBlockDiagnosticDecision.REWRITTEN ||
             event.decision == AdBlockDiagnosticDecision.PASSTHROUGH

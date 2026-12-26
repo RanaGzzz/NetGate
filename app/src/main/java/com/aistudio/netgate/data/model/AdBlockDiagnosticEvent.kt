@@ -24,7 +24,8 @@ data class AdBlockDiagnosticEvent(
     val filterListName: String = "",
     val latencyMicros: Long = 0L,
     val cnameObservation: CnameObservation = CnameObservation.unavailable(""),
-    val tlsSniStatus: TlsSniInspectionStatus? = null
+    val tlsSniStatus: TlsSniInspectionStatus? = null,
+    val enforcementOutcome: EnforcementOutcome = EnforcementOutcome.DECISION_ONLY
 ) {
     val completeness: AdBlockDiagnosticCompleteness
         get() = AdBlockDiagnosticCompleteness.classify(

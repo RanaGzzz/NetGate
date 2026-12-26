@@ -37,9 +37,15 @@ class SniDiagnosticSourceAdapter : DiagnosticSourceAdapter {
                             else -> DiagnosticEvidenceCompleteness.UNKNOWN
                         }
                     },
-                    enforcementOutcome = when (event.decision) {
-                        AdBlockDiagnosticDecision.BLOCKED -> DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE
-                        else -> DiagnosticEnforcementOutcome.RULE_MATCHED
+                    enforcementOutcome = if (event.decision == AdBlockDiagnosticDecision.BLOCKED) {
+                        when (event.enforcementOutcome) {
+                            com.aistudio.netgate.data.model.EnforcementOutcome.DECISION_ONLY -> DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE
+                            com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_ACCEPTED -> DiagnosticEnforcementOutcome.ENFORCEMENT_ATTEMPTED
+                            com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_FAILED -> DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE
+                            com.aistudio.netgate.data.model.EnforcementOutcome.NOT_APPLICABLE -> DiagnosticEnforcementOutcome.RULE_MATCHED
+                        }
+                    } else {
+                        DiagnosticEnforcementOutcome.RULE_MATCHED
                     },
                     sourceDetails = event.tlsSniStatus?.let { mapOf("tlsSniStatus" to it.name) } ?: emptyMap()
                 )

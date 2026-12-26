@@ -39,6 +39,7 @@ import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
+import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FamilyPolicyResolver
@@ -2573,10 +2574,13 @@ class NetGateVpnService : VpnService() {
                         val flowKey = TlsSniInspector.flowKey(buffer, bytesRead, header)
                         val shouldRecordDiagnostic = flowKey == null ||
                             TlsSniInspector.tryEmitSniDiagnostic(flowKey, sniInspection)
-                        if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
-                            recordSniDiagnostic(sniInspection, owner)
+                        val sniBlocked = sniInspection.status == TlsSniInspectionStatus.BLOCKED &&
+                            !sniInspection.host.isNullOrBlank()
+                        if (!sniBlocked && shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                            recordSniDiagnostic(sniInspection, owner, EnforcementOutcome.NOT_APPLICABLE)
                         }
-                        if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
+                        if (sniBlocked) {
+                            var sniEnforcementOutcome = EnforcementOutcome.DECISION_ONLY
                             val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
                             if (shouldRecord) {
                                 recordInterceptedAppPacket(
@@ -2587,9 +2591,19 @@ class NetGateVpnService : VpnService() {
                                     resolveOwner = true
                                 )
                                 val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
-                                if (rstPacket != null) {
+                                val writeAccepted = if (rstPacket != null) {
                                     output.write(rstPacket)
+                                } else {
+                                    false
                                 }
+                                sniEnforcementOutcome = if (writeAccepted) {
+                                    EnforcementOutcome.WRITE_ACCEPTED
+                                } else {
+                                    EnforcementOutcome.WRITE_FAILED
+                                }
+                            }
+                            if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                                recordSniDiagnostic(sniInspection, owner, sniEnforcementOutcome)
                             }
                             continue
                         }
@@ -3156,7 +3170,7 @@ class NetGateVpnService : VpnService() {
 
         when (outcome) {
             is DnsOutcome.Blocked -> {
-                writeToTun(outcome.responsePacket, output)
+                val dnsWriteAccepted = writeToTun(outcome.responsePacket, output)
                 when (outcome.category) {
                     PolicyDecision.BlockCategory.APP_FIREWALL -> {
                         if (!isCanary) {
@@ -3171,7 +3185,8 @@ class NetGateVpnService : VpnService() {
 appAttribution = ownerAttribution,
                                 filterListName = "App Firewall",
                                 blockReason = AdBlockReason.CUSTOM_RULE,
-                                latencyMicros = outcome.latencyMicros
+                                latencyMicros = outcome.latencyMicros,
+                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -3204,7 +3219,8 @@ appAttribution = ownerAttribution,
                                 filterListName = outcome.filterListName.ifBlank { "Custom Website Rule" },
                                 blockReason = AdBlockReason.CUSTOM_RULE,
                                 latencyMicros = outcome.latencyMicros,
-                                provenance = outcome.provenance
+                                provenance = outcome.provenance,
+                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -3246,7 +3262,8 @@ appAttribution = ownerAttribution,
                                 AdBlockReason.ADS
                             },
                             latencyMicros = outcome.latencyMicros,
-                            provenance = outcome.provenance
+                            provenance = outcome.provenance,
+                            enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED
                         )
                         if (latestIsDeepMonitorEnabled) {
                             ConnectionMonitorHub.recordConnection(
@@ -3387,8 +3404,8 @@ appAttribution = ownerAttribution,
         )
     }
 
-    private fun writeToTun(packet: ByteArray, output: TunOutput) {
-        output.write(packet)
+    private fun writeToTun(packet: ByteArray, output: TunOutput): Boolean {
+        return output.write(packet)
     }
 
     /**
@@ -3501,7 +3518,11 @@ appAttribution = ownerAttribution,
         }
     }
 
-    private fun recordSniDiagnostic(inspection: TlsSniInspection, owner: PacketOwner?) {
+    private fun recordSniDiagnostic(
+        inspection: TlsSniInspection,
+        owner: PacketOwner?,
+        enforcementOutcome: EnforcementOutcome = EnforcementOutcome.DECISION_ONLY
+    ) {
         val host = inspection.host?.trim()?.trimEnd('.')?.lowercase().orEmpty()
         val exactPackage = if (owner?.attribution?.type == AppAttributionType.EXACT) {
             owner.primaryPackage.orEmpty()
@@ -3534,7 +3555,8 @@ appAttribution = ownerAttribution,
                 appAttribution = owner?.attribution,
                 filterListName = inspection.filterListName,
                 latencyMicros = inspection.latencyMicros,
-                tlsSniStatus = inspection.status
+                tlsSniStatus = inspection.status,
+                enforcementOutcome = enforcementOutcome
             )
         )
     }
@@ -3552,7 +3574,8 @@ appAttribution = ownerAttribution,
         provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
         diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS,
         cnameObservation: CnameObservation = CnameObservation.unavailable(""),
-        appAttribution: AppAttribution? = null
+        appAttribution: AppAttribution? = null,
+        enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE
     ) {
         val timestampMs = System.currentTimeMillis()
         val hitCount = AdBlockAnalyticsHub.recordEvent(
@@ -3603,7 +3626,8 @@ appAttribution = ownerAttribution,
                 appAttribution = appAttribution,
                 filterListName = filterListName,
                 latencyMicros = latencyMicros,
-                cnameObservation = cnameObservation
+                cnameObservation = cnameObservation,
+                enforcementOutcome = enforcementOutcome
             )
         )
         synchronized(dnsLogLock) {
