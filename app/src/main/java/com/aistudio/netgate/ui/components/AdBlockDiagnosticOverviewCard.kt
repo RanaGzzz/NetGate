@@ -130,7 +130,8 @@ fun AdBlockDiagnosticOverviewCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clickable { expanded = !expanded },
+                        .clickable { expanded = !expanded }
+                        .testTag("diagnostic_overview_header"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -169,16 +170,22 @@ fun AdBlockDiagnosticOverviewCard(
                         )
                     }
                 }
+                Text(
+                    text = "Diagnostic evidence only. Not session analytics. Retained up to 200 events / 24 hours.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("diagnostic_overview_scope")
+                )
                 if (allEvents.isEmpty()) {
                     Text(
-                        text = "No diagnostic activity yet.",
+                        text = "No diagnostic evidence yet.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("diagnostic_overview_empty")
                     )
                 } else {
                     Text(
-                        text = "Recent diagnostic events: ${allEvents.size}",
+                        text = "Diagnostic events: ${allEvents.size}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("diagnostic_overview_total")
@@ -219,6 +226,12 @@ fun AdBlockDiagnosticOverviewCard(
                 SourceStatusPill("CNAME (embedded)", true, cnameObservedCount, isDark)
                 SourceStatusPill("Direct SNI", true, sniInspectionCount, isDark)
             }
+            Text(
+                text = "Source availability is diagnostic evidence only. It does not mean enforcement is active.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("diagnostic_overview_source_scope")
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
 
@@ -279,7 +292,7 @@ fun AdBlockDiagnosticOverviewCard(
                             .testTag("direct_sni_deterministic_matches")
                     )
                     DiagnosticMetricTile(
-                        label = "Confirmed NetGate blocks: $sniConfirmedBlocks",
+                        label = "Blocked decisions: $sniConfirmedBlocks",
                         accent = if (sniConfirmedBlocks > 0) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant,
                         highlighted = sniConfirmedBlocks > 0,
                         isDark = isDark,
@@ -334,7 +347,7 @@ fun AdBlockDiagnosticOverviewCard(
             }
 
             Text(
-                text = "Direct TLS SNI applies only to inspectable TCP TLS ClientHello traffic.",
+                text = "Direct TLS SNI applies only to inspectable TCP TLS ClientHello traffic. Blocked decisions are diagnostic records, not proof of remote delivery prevention.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("direct_sni_disclosure")
@@ -368,12 +381,18 @@ fun AdBlockDiagnosticOverviewCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
 
             Text(
-                text = "EVIDENCE CATEGORIES",
+                text = "EVIDENCE CATEGORIES (diagnostic)",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Diagnostic events only. Separate from session analytics totals.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("diagnostic_overview_evidence_scope")
             )
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -432,6 +451,11 @@ fun AdBlockDiagnosticOverviewCard(
                             text = "Primary host: ${correlation.primaryHost}",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.testTag("diagnostic_overview_correlation_host")
+                        )
+                        Text(
+                            text = "Correlation uses diagnostic evidence only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         correlation.sourceStatuses.forEach { status ->
                             Text(
