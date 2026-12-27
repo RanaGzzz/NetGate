@@ -311,7 +311,7 @@ class LocalFilteringProxyServer(
                 onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
             }
             val initialWriteAccepted = writeBlockResponse(clientOut, initialDecision.reason)
-            onBlockResponseWritten(host, initialDecision, initialWriteAccepted)
+            onBlockResponseWritten(host, logged, initialWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -336,7 +336,7 @@ class LocalFilteringProxyServer(
                     onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
                 }
                 val refusalWriteAccepted = writeBlockResponse(clientOut, refusal)
-                onBlockResponseWritten(host, blockedDecision, refusalWriteAccepted)
+                onBlockResponseWritten(host, logged, refusalWriteAccepted)
                 runCatching { client.close() }
                 return
             }
@@ -860,7 +860,7 @@ class LocalFilteringProxyServer(
                 onClientTraffic(clientIp, host, cleanedTarget.length.toLong(), 0L, false)
             }
             val plainBlockWriteAccepted = writeBlockResponse(clientOut, decision.reason)
-            onBlockResponseWritten(host, decision, plainBlockWriteAccepted)
+            onBlockResponseWritten(host, enrichedDecision, plainBlockWriteAccepted)
             runCatching { client.close() }
             return
         }
