@@ -54,6 +54,7 @@ import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.BrowserDiagnosticsHub
 import com.aistudio.netgate.service.DiagnosticCorrelationEngine
 import com.aistudio.netgate.diagnostics.SniCoverageAggregator
+import com.aistudio.netgate.diagnostics.DnsQuicCoverageAggregator
 import com.aistudio.netgate.service.StreamingDiagnosticsHub
 import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.dns.CnameObservationStatus
@@ -71,7 +72,8 @@ import io.eyram.iconsax.R as IconsaxR
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdBlockDiagnosticOverviewCard(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vpnRuntimeState: com.aistudio.netgate.service.VpnRuntimeState? = null
 ) {
     val isDark = LocalIsDarkTheme.current
     val adEvents = AdBlockDiagnosticsHub.snapshot()
@@ -91,6 +93,7 @@ fun AdBlockDiagnosticOverviewCard(
     val sniIncompleteCount = sniCoverage.incomplete
     val sniUnsupportedCount = sniCoverage.unsupported
     val sniNotTlsCount = sniCoverage.notTls
+    val dnsQuicCoverage = DnsQuicCoverageAggregator.aggregate(vpnRuntimeState)
 
     val allEvents = adEvents + familyEvents + adultEvents + streamingEvents + browserEvents
     val maxCategoryCount = DiagnosticEvidenceCategory.values().maxOfOrNull { category ->
@@ -372,6 +375,43 @@ fun AdBlockDiagnosticOverviewCard(
                     )
                 }
             }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DiagnosticMetricTile(
+                    label = "DNS allowed queries: ${dnsQuicCoverage.dnsAllowedQueries ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("dns_allowed_queries")
+                )
+                DiagnosticMetricTile(
+                    label = "DNS blocked queries: ${dnsQuicCoverage.dnsBlockedQueries ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("dns_blocked_queries")
+                )
+                DiagnosticMetricTile(
+                    label = "DNS observed queries: ${dnsQuicCoverage.dnsObservedQueries ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("dns_observed_queries")
+                )
+                DiagnosticMetricTile(
+                    label = "QUIC stripping events: ${dnsQuicCoverage.quicStrippedEvents ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("quic_stripping_events")
+                )
+            }
+            Text(
+                text = "Cached-IP, direct-IP and per-connection QUIC inspection: unavailable.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("coverage_unavailable_note")
+            )
 
             Text(
                 text = "Direct TLS SNI applies only to inspectable TCP TLS ClientHello traffic. Blocked decisions are diagnostic records, not proof of remote delivery prevention.",

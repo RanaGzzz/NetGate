@@ -1220,6 +1220,7 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                 AppDestination.WEBSITES -> {
                                     WebsiteBlockerContent(
                                         state = uiState.websiteBlockerState,
+                                        vpnRuntimeState = uiState.vpnRuntimeState,
                                         allManagedApps = uiState.allManagedApps,
                                         isFirewallActive = isFirewallActive,
                                         connectionDetails = uiState.connectionDetails,

@@ -133,6 +133,7 @@ fun WebsiteBlockerContent(
     onToggleAdFilterList: (String, Boolean) -> Unit,
     onSyncAdFilterLists: () -> Unit,
     familyProtectionState: FamilyProtectionUiState = FamilyProtectionUiState(),
+    vpnRuntimeState: com.aistudio.netgate.service.VpnRuntimeState? = null,
     customAdRules: List<com.aistudio.netgate.data.local.AdCustomRuleEntity> = emptyList(),
     customAdRuleOperation: CustomAdRuleOperation? = null,
     onAddCustomAdRule: (String, String?, String?) -> Unit = { _, _, _ -> },
@@ -638,7 +639,7 @@ fun WebsiteBlockerContent(
                                         )
                                     }
                                     item(key = "ad_block_diagnostic_overview_card") {
-                                        AdBlockDiagnosticOverviewCard()
+                                        AdBlockDiagnosticOverviewCard(vpnRuntimeState = vpnRuntimeState)
                                     }
                                 }
                             }
