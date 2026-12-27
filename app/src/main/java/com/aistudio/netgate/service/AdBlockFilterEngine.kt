@@ -67,6 +67,13 @@ enum class AdListCategory(val fallbackReason: AdBlockReason) {
     UNKNOWN(AdBlockReason.ADS)
 }
 
+enum class AdAllowEvidence {
+    NONE,
+    NO_MATCHING_RULE,
+    CUSTOM_ALLOW_RULE,
+    FILTER_EXCEPTION
+}
+
 data class AdLookupResult(
     val isBlocked: Boolean,
     val matchedRuleDomain: String = "",
@@ -74,7 +81,9 @@ data class AdLookupResult(
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val latencyMicros: Long = 0L,
     val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
-    val allowReason: String = ""
+    val allowReason: String = "",
+    val allowEvidence: AdAllowEvidence = AdAllowEvidence.NONE,
+    val allowMatchedDomain: String = ""
 )
 
 data class AdEnginePerfStats(
@@ -182,11 +191,21 @@ class AdBlockMatcherSnapshot(
                 (normalizedApp != null && customAppAllowedDomains[normalizedApp]?.contains(candidate) == true)
             if (customAllowed) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
-                return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+                return AdLookupResult(
+                    isBlocked = false,
+                    latencyMicros = elapsedNs / 1_000L,
+                    allowEvidence = AdAllowEvidence.CUSTOM_ALLOW_RULE,
+                    allowMatchedDomain = candidate
+                )
             }
             if (candidate in exceptionDomains) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
-                return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+                return AdLookupResult(
+                    isBlocked = false,
+                    latencyMicros = elapsedNs / 1_000L,
+                    allowEvidence = AdAllowEvidence.FILTER_EXCEPTION,
+                    allowMatchedDomain = candidate
+                )
             }
             val customBlockedRuleId = if (normalizedApp != null) {
                 customAppBlockedDomains[normalizedApp]?.get(candidate)
@@ -283,14 +302,28 @@ class AdBlockMatcherSnapshot(
             customAllowedDomains.isEmpty() && customBlockedDomains.isEmpty() &&
             customAppAllowedDomains.isEmpty() && customAppBlockedDomains.isEmpty()
         ) {
-            return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
+            return AdLookupResult(
+                isBlocked = false,
+                allowReason = "No matching rule",
+                allowEvidence = AdAllowEvidence.NO_MATCHING_RULE
+            )
         }
         var candidate = normalized
         while (true) {
             val customAllowed = candidate in customAllowedDomains ||
                 (appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true)
-            if (customAllowed) return AdLookupResult(isBlocked = false, allowReason = "Custom allow rule")
-            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false, allowReason = "Filter exception")
+            if (customAllowed) return AdLookupResult(
+                isBlocked = false,
+                allowReason = "Custom allow rule",
+                allowEvidence = AdAllowEvidence.CUSTOM_ALLOW_RULE,
+                allowMatchedDomain = candidate
+            )
+            if (candidate in exceptionDomains) return AdLookupResult(
+                isBlocked = false,
+                allowReason = "Filter exception",
+                allowEvidence = AdAllowEvidence.FILTER_EXCEPTION,
+                allowMatchedDomain = candidate
+            )
             val customBlockedRuleId = (if (appPackage != null) {
                 customAppBlockedDomains[appPackage]?.get(candidate)
             } else {
@@ -323,7 +356,11 @@ class AdBlockMatcherSnapshot(
             if (dotIdx < 0 || dotIdx == candidate.lastIndex) break
             candidate = candidate.substring(dotIdx + 1)
         }
-        return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
+        return AdLookupResult(
+            isBlocked = false,
+            allowReason = "No matching rule",
+            allowEvidence = AdAllowEvidence.NO_MATCHING_RULE
+        )
     }
 
     /**

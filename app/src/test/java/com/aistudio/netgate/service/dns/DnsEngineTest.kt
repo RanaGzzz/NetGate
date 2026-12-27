@@ -955,4 +955,59 @@ class DnsEngineTest {
         assertEquals("adult.example.test", outcome.provenance.matchedRuleDomain)
     }
 
+    @Test
+    fun `blocked dns outcome carries winning policy stage evidence`() {
+        val query = parseQuery("ads.example.com")
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = AdBlockMatcherSnapshot(
+                blockedDomains = setOf("ads.example.com"),
+                exceptionDomains = emptySet()
+            ),
+            isAdBlockerEnabled = true
+        )
+        val outcome = DnsEngine().process(
+            query = query,
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = false
+        )
+        assertTrue(outcome is DnsOutcome.Blocked)
+        outcome as DnsOutcome.Blocked
+        assertEquals(com.aistudio.netgate.service.policy.PolicyStage.AD_TRACKER, outcome.evidence?.stage)
+        assertNull(outcome.evidence?.exception)
+    }
+
+    @Test
+    fun `answered dns outcome carries allow decision evidence`() {
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ -> answerFor(payload, aRecord) }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+        val outcome = engine.process(
+            query = parseQuery("example.com"),
+            policy = NetworkPolicy(),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = false
+        )
+        assertTrue(outcome is DnsOutcome.Answered)
+        outcome as DnsOutcome.Answered
+        assertEquals(com.aistudio.netgate.service.policy.PolicyStage.DEFAULT_ALLOW, outcome.evidence?.stage)
+        assertNull(outcome.evidence?.exception)
+    }
+
+    @Test
+    fun `dns outcome evidence stays null when not supplied`() {
+        val outcome = DnsOutcome.Blocked(
+            category = PolicyDecision.BlockCategory.GENERIC,
+            reason = "test",
+            responsePacket = ByteArray(0)
+        )
+        assertNull(outcome.evidence)
+    }
+
 }

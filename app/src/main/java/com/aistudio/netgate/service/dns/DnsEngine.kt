@@ -159,7 +159,8 @@ class DnsEngine(
                 filterListName = decision.filterListName,
                 blockReason = decision.blockReason,
                 latencyMicros = decision.lookupLatencyMicros,
-                provenance = decision.provenance
+                provenance = decision.provenance,
+                evidence = decision.evidence
             )
         }
 
@@ -167,6 +168,7 @@ class DnsEngine(
         val isWhitelisted = allow?.isWhitelisted ?: false
         val isPassthrough = allow?.isPassthrough ?: false
         val lookupLatencyMicros = allow?.lookupLatencyMicros ?: 0L
+        val decisionEvidence = allow?.evidence
 
         // Strip HTTP/3 QUIC SVCB/HTTPS records so browsers downgrade onto TLS/TCP for SNI DPI bypass.
         if (!isWhitelisted &&
@@ -174,7 +176,8 @@ class DnsEngine(
             DnsPacketParser.extractQueryType(query) == DnsRecordType.SVCB_HTTPS
         ) {
             return DnsOutcome.QuicDowngraded(
-                responsePacket = responder.buildNoDataDnsResponsePacket(query)
+                responsePacket = responder.buildNoDataDnsResponsePacket(query),
+                evidence = decisionEvidence
             )
         }
 
@@ -233,7 +236,8 @@ class DnsEngine(
                             providerName = safeRewrite.providerName,
                             selectedMode = safeRewrite.selectedMode,
                             sourceHostname = safeRewrite.sourceHostname,
-                            decisionReason = safeRewrite.decisionReason
+                            decisionReason = safeRewrite.decisionReason,
+                            evidence = decisionEvidence
                         )
                     }
                 }
@@ -266,7 +270,8 @@ class DnsEngine(
                     transportLabel = "DNS cache",
                     isPassthrough = isPassthrough,
                     latencyMicros = lookupLatencyMicros,
-                    cnameObservation = aliasObservation
+                    cnameObservation = aliasObservation,
+                    evidence = decisionEvidence
                 )
             }
         }
@@ -302,7 +307,8 @@ class DnsEngine(
             isPassthrough = isPassthrough,
             antiPoisonTrips = upstream.antiPoisonTrips,
             latencyMicros = lookupLatencyMicros,
-            cnameObservation = cnameObservation
+            cnameObservation = cnameObservation,
+            evidence = decisionEvidence
         )
     }
 }

@@ -6,6 +6,7 @@ import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
+import com.aistudio.netgate.service.AdAllowEvidence
 import com.aistudio.netgate.service.AdBlockFilterEngine
 import com.aistudio.netgate.service.DnsPacketFilter
 
@@ -62,14 +63,18 @@ object NetworkPolicyEngine {
                 return PolicyDecision.Block(
                     reason = clientBlockReason,
                     isAdBlock = false,
-                    category = category
+                    category = category,
+                    evidence = PolicyDecisionEvidence(stage = PolicyStage.HOTSPOT_CLIENT_CONTROL)
                 )
             }
         }
 
         // 2. Hotspot Direct Relay override (Bypasses DoH canary, website, ad, and SafeSearch filtering when disabled)
         if (context.isHotspot && !policy.hotspotApplyNetGateFilters) {
-            return PolicyDecision.Allow(reason = "Hotspot Direct Relay")
+            return PolicyDecision.Allow(
+                reason = "Hotspot Direct Relay",
+                evidence = PolicyDecisionEvidence(stage = PolicyStage.HOTSPOT_DIRECT_RELAY)
+            )
         }
 
         // 3. Local Firewall UID / Package Blocking
@@ -77,7 +82,8 @@ object NetworkPolicyEngine {
             return PolicyDecision.Block(
                 reason = "App Firewall",
                 isAdBlock = false,
-                category = PolicyDecision.BlockCategory.APP_FIREWALL
+                category = PolicyDecision.BlockCategory.APP_FIREWALL,
+                evidence = PolicyDecisionEvidence(stage = PolicyStage.APP_FIREWALL)
             )
         }
 
@@ -87,7 +93,8 @@ object NetworkPolicyEngine {
             return PolicyDecision.Block(
                 reason = reason,
                 isAdBlock = false,
-                category = PolicyDecision.BlockCategory.DOH_BYPASS_CANARY
+                category = PolicyDecision.BlockCategory.DOH_BYPASS_CANARY,
+                evidence = PolicyDecisionEvidence(stage = PolicyStage.DOH_BYPASS_CANARY)
             )
         }
 
@@ -96,6 +103,17 @@ object NetworkPolicyEngine {
         val websiteRule = policy.resolveNormalizedRule(domain)
         val websiteAction = websiteRule?.action
         val isWhitelisted = websiteAction == NetworkPolicy.ResolvedRuleAction.ALLOW
+        val websiteAllowEvidence = if (isWhitelisted) {
+            PolicyDecisionEvidence(
+                stage = PolicyStage.WEBSITE_RULE,
+                exception = PolicyExceptionEvidence(
+                    kind = PolicyExceptionKind.WEBSITE_ALLOW_RULE,
+                    matchedRuleDomain = websiteRule?.matchedDomain?.takeIf { it.isNotBlank() }
+                )
+            )
+        } else {
+            null
+        }
 
         if (!isWhitelisted && policy.websiteFilterMode != WebsiteFilterMode.OFF) {
             val isBlockedByMode = when (policy.websiteFilterMode) {
@@ -133,7 +151,8 @@ object NetworkPolicyEngine {
                     category = category,
                     filterListName = "Custom Website Rule",
                     blockReason = AdBlockReason.CUSTOM_RULE,
-                    provenance = provenance
+                    provenance = provenance,
+                    evidence = PolicyDecisionEvidence(stage = PolicyStage.WEBSITE_RULE)
                 )
             }
         }
@@ -146,7 +165,11 @@ object NetworkPolicyEngine {
             return PolicyDecision.Allow(
                 reason = reason,
                 isWhitelisted = isWhitelisted,
-                isPassthrough = true
+                isPassthrough = true,
+                evidence = websiteAllowEvidence ?: PolicyDecisionEvidence(
+                    stage = PolicyStage.ESSENTIAL_PASSTHROUGH,
+                    exception = PolicyExceptionEvidence(kind = PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
+                )
             )
         }
 
@@ -167,7 +190,8 @@ object NetworkPolicyEngine {
                     category = PolicyDecision.BlockCategory.YOUTUBE_AD,
                     filterListName = "YouTube Ad Blocker",
                     blockReason = AdBlockReason.ADS,
-                    provenance = provenance
+                    provenance = provenance,
+                    evidence = PolicyDecisionEvidence(stage = PolicyStage.YOUTUBE_AD)
                 )
             }
         }
@@ -180,6 +204,7 @@ object NetworkPolicyEngine {
         }
 
         var adLookupLatencyMicros = 0L
+        var pendingAllowEvidence: PolicyDecisionEvidence? = null
         if (!isWhitelisted && isAdBlockEvaluated) {
             val adMatch = policy.adMatcherSnapshot.matchBlockedRule(domain, context.appPackage)
             adLookupLatencyMicros = adMatch.latencyMicros
@@ -219,8 +244,26 @@ object NetworkPolicyEngine {
                     filterListName = listName,
                     blockReason = resolvedReason,
                     lookupLatencyMicros = adLookupLatencyMicros,
-                    provenance = provenance
+                    provenance = provenance,
+                    evidence = PolicyDecisionEvidence(stage = PolicyStage.AD_TRACKER)
                 )
+            }
+            pendingAllowEvidence = when (adMatch.allowEvidence) {
+                AdAllowEvidence.FILTER_EXCEPTION -> PolicyDecisionEvidence(
+                    stage = PolicyStage.AD_TRACKER,
+                    exception = PolicyExceptionEvidence(
+                        kind = PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                        matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
+                    )
+                )
+                AdAllowEvidence.CUSTOM_ALLOW_RULE -> PolicyDecisionEvidence(
+                    stage = PolicyStage.AD_TRACKER,
+                    exception = PolicyExceptionEvidence(
+                        kind = PolicyExceptionKind.CUSTOM_ALLOW_RULE,
+                        matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
+                    )
+                )
+                else -> null
             }
         }
 
@@ -230,7 +273,18 @@ object NetworkPolicyEngine {
         if (!isWhitelisted) {
             val adultResult = AdultContentFilterEvaluator.evaluate(domain, context, policy)
             recordAdultFilterDiagnostics(adultResult, context)
-            adultResult.blockDecision?.let { return it }
+            adultResult.blockDecision?.let {
+                return it.copy(evidence = PolicyDecisionEvidence(stage = PolicyStage.ADULT_CONTENT))
+            }
+            if (adultResult.outcome == AdultFilterOutcome.EXCEPTION_ALLOWED) {
+                pendingAllowEvidence = PolicyDecisionEvidence(
+                    stage = PolicyStage.ADULT_CONTENT,
+                    exception = PolicyExceptionEvidence(
+                        kind = PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                        matchedRuleDomain = adultResult.matchedExceptionDomain.takeIf { it.isNotBlank() }
+                    )
+                )
+            }
         }
 
         // 11. Default Allow
@@ -244,7 +298,10 @@ object NetworkPolicyEngine {
             reason = defaultReason,
             isWhitelisted = isWhitelisted,
             isPassthrough = false,
-            lookupLatencyMicros = adLookupLatencyMicros
+            lookupLatencyMicros = adLookupLatencyMicros,
+            evidence = websiteAllowEvidence ?: pendingAllowEvidence ?: PolicyDecisionEvidence(
+                stage = PolicyStage.DEFAULT_ALLOW
+            )
         )
     }
 

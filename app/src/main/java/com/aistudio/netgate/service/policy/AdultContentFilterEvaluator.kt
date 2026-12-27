@@ -180,7 +180,8 @@ data class AdultContentFilterResult(
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val filterListName: String = "",
     val reason: String = "",
-    val blockDecision: PolicyDecision.Block? = null
+    val blockDecision: PolicyDecision.Block? = null,
+    val matchedExceptionDomain: String = ""
 )
 
 /**
@@ -223,13 +224,15 @@ object AdultContentFilterEvaluator {
             )
         }
 
-        if (isFamilyException(host, familyPolicy)) {
+        val matchedExceptionDomain = familyExceptionDomain(host, familyPolicy)
+        if (matchedExceptionDomain != null) {
             return AdultContentFilterResult(
                 outcome = AdultFilterOutcome.EXCEPTION_ALLOWED,
                 profileId = profileId,
                 selectedListIds = selectedListIds,
                 sourceHostname = host,
-                reason = "Allowed by family policy exception domain"
+                reason = "Allowed by family policy exception domain",
+                matchedExceptionDomain = matchedExceptionDomain
             )
         }
 
@@ -321,11 +324,11 @@ object AdultContentFilterEvaluator {
         )
     }
 
-    private fun isFamilyException(host: String, familyPolicy: ResolvedFamilyPolicy): Boolean {
+    private fun familyExceptionDomain(host: String, familyPolicy: ResolvedFamilyPolicy): String? {
         val exceptions = familyPolicy.allowedExceptionDomains
         for (allowed in exceptions) {
-            if (host == allowed || DomainNormalizer.matchesRule(host, allowed)) return true
+            if (host == allowed || DomainNormalizer.matchesRule(host, allowed)) return allowed
         }
-        return false
+        return null
     }
 }
