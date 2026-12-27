@@ -358,48 +358,4 @@ class NetGateVpnPacketBookkeepingTest {
         assertEquals(1, dnsLogs().size)
     }
 
-    @Test
-    fun `header and parsed owner resolution are equivalent`() {
-        val service = createService(false)
-        val (header, packet) = makeHeaderAndPacket()
-        val blocked = listOf("com.example.app", "com.example.other")
-
-        val headerMethod = NetGateVpnService::class.java.getDeclaredMethod(
-            "resolveInterceptedPacketPackage",
-            IpHeaderView::class.java,
-            ByteArray::class.java,
-            List::class.java
-        )
-        headerMethod.isAccessible = true
-        val parsedMethod = NetGateVpnService::class.java.getDeclaredMethod(
-            "resolveInterceptedPacketPackage",
-            ParsedIpPacket::class.java,
-            List::class.java
-        )
-        parsedMethod.isAccessible = true
-        val parsed = TunPacketInspector.toParsedIpPacket(packet, header)
-
-        val headerResult = headerMethod.invoke(service, header, packet, blocked) as String
-        val parsedResult = parsedMethod.invoke(service, parsed, blocked) as String
-
-        assertEquals(parsedResult, headerResult)
-    }
-
-    @Test
-    fun `single app owner resolution returns blocked package`() {
-        val service = createService(false)
-        val (header, packet) = makeHeaderAndPacket()
-        val blocked = listOf("com.example.app")
-
-        val headerMethod = NetGateVpnService::class.java.getDeclaredMethod(
-            "resolveInterceptedPacketPackage",
-            IpHeaderView::class.java,
-            ByteArray::class.java,
-            List::class.java
-        )
-        headerMethod.isAccessible = true
-        val result = headerMethod.invoke(service, header, packet, blocked) as String
-
-        assertEquals("com.example.app", result)
-    }
 }

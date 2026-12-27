@@ -588,10 +588,10 @@ class NetGateVpnService : VpnService() {
     private val appLabelCache = ConcurrentHashMap<String, String>(64)
 
     /**
-     * Memoises `getConnectionOwnerUid` per 4-tuple for the two packet-thread call sites
-     * ([resolveInterceptedPacketPackage] and [resolveDnsQueryOwner]). Each lookup is a binder round
-     * trip to netd; the owner of a live socket never changes, so repeating it per packet or per DNS
-     * query only stalls the TUN read loop. Bounded (128 entries, 10 s) and cleared on teardown.
+     * Memoises `getConnectionOwnerUid` per 4-tuple for packet attribution, DNS owner lookup, and
+     * SNI diagnostics. Each lookup is a binder round trip to netd; the owner of a live socket never
+     * changes, so repeating it per packet or per DNS query only stalls the TUN read loop. Bounded
+     * (128 entries, 10 s) and cleared on teardown.
      */
     private val flowOwnerCache = BoundedFlowCache<PacketOwner>()
     /** Bounded, short-TTL cache for definitive owner-lookup misses (uid <= 0). */
@@ -2798,45 +2798,6 @@ class NetGateVpnService : VpnService() {
             )
         }
         publishDnsStatsOnly()
-    }
-
-    private fun resolveInterceptedPacketPackage(
-        header: IpHeaderView,
-        packet: ByteArray,
-        blockedPackages: List<String>
-    ): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
-        if (header.protocol != TunPacketInspector.IPPROTO_TCP &&
-            header.protocol != TunPacketInspector.IPPROTO_UDP
-        ) {
-            return ""
-        }
-        if (header.srcPort <= 0 || header.dstPort <= 0) return ""
-        val srcIp = runCatching {
-            packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
-        }.getOrNull() ?: return ""
-        val dstIp = runCatching {
-            packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-        }.getOrNull() ?: return ""
-        val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
-        if (owner != null) return owner.primaryPackage
-        return if (blockedPackages.size == 1) blockedPackages.first() else ""
-    }
-
-    private fun resolveInterceptedPacketPackage(
-        parsed: ParsedIpPacket,
-        blockedPackages: List<String>
-    ): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
-        if (parsed.protocol != TunPacketInspector.IPPROTO_TCP &&
-            parsed.protocol != TunPacketInspector.IPPROTO_UDP
-        ) {
-            return ""
-        }
-        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) return ""
-        val owner = resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
-        if (owner != null) return owner.primaryPackage
-        return if (blockedPackages.size == 1) blockedPackages.first() else ""
     }
 
     @Suppress("UNUSED_PARAMETER")
