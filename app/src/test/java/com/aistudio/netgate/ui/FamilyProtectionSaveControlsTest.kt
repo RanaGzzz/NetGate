@@ -62,7 +62,7 @@ class FamilyProtectionSaveControlsTest {
     }
 
     @Test
-    fun `adult content filter save button is enabled when not saving`() {
+    fun `adult content filter card no longer renders inline save button`() {
         composeRule.setContent {
             MaterialTheme {
                 AdultContentFilterCard(
@@ -75,26 +75,9 @@ class FamilyProtectionSaveControlsTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("adult_content_filter_save_button").assertIsEnabled()
-        composeRule.onNodeWithText("Save Changes").assertIsDisplayed()
-    }
-
-    @Test
-    fun `adult content filter save button is disabled and shows progress while saving`() {
-        composeRule.setContent {
-            MaterialTheme {
-                AdultContentFilterCard(
-                    state = WebsiteBlockerUiState(),
-                    familyState = FamilyProtectionUiState(isSaving = true, draftPolicy = FamilyProtectionPolicy(profileId = SmartProtectionProfile.BALANCED.name)),
-                    onSetConfig = {},
-                    onToggleAdFilterList = { _, _ -> },
-                    onSyncAdFilterLists = {},
-                    onSaveFamilyPolicy = {}
-                )
-            }
-        }
-        composeRule.onNodeWithTag("adult_content_filter_save_button").assertIsNotEnabled()
-        composeRule.onNodeWithTag("adult_content_filter_save_progress").assertIsDisplayed()
+        org.junit.Assert.assertTrue(
+            runCatching { composeRule.onNodeWithTag("adult_content_filter_save_button").assertIsDisplayed() }.isFailure
+        )
         org.junit.Assert.assertTrue(
             runCatching { composeRule.onNodeWithText("Save Changes").assertIsDisplayed() }.isFailure
         )

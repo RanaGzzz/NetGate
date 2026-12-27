@@ -406,10 +406,10 @@ class FamilyPolicyViewModelStateTest {
         vm.saveFamilyPolicy()
         assertTrue(
             waitFor {
-                vm.familyProtectionState.value.isSaving
+                counter.get() == 1
             }
         )
-        assertEquals(1, counter.get())
+        assertTrue(vm.familyProtectionState.value.isSaving)
 
         vm.saveFamilyPolicy()
         assertEquals(1, counter.get())

@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdultContentFilterMode
@@ -35,6 +34,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AdultContentFilterCard(
     state: WebsiteBlockerUiState,
@@ -49,7 +49,6 @@ fun AdultContentFilterCard(
     val draft = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
     val config = draft?.adultContentFiltering ?: AdultContentFilteringConfig()
     val adultLists = state.adFilterLists.filter { it.category == "Adult" }
-    val hasUnsavedChanges = familyState.draftPolicy != null
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -187,23 +186,7 @@ fun AdultContentFilterCard(
                 ) {
                     Text("Sync / Download Lists")
                 }
-                if (hasUnsavedChanges) {
-                    Button(
-                        onClick = onSaveFamilyPolicy,
-                        enabled = !familyState.isSaving,
-                        shape = CircleShape,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("adult_content_filter_save_button")
-                    ) {
-                        if (familyState.isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp).testTag("adult_content_filter_save_progress"),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("Save Changes")
-                        }
-                    }
-                }
+
             }
         }
     }
