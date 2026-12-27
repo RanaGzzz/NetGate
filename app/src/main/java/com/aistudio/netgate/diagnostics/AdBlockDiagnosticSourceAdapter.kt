@@ -9,7 +9,7 @@ class AdBlockDiagnosticSourceAdapter : DiagnosticSourceAdapter {
 
     override fun collect(): List<DiagnosticEvidenceEvent> =
         AdBlockDiagnosticsHub.snapshot()
-            .filter { it.origin != AdBlockDiagnosticOrigin.TLS_SNI }
+            .filter { it.origin != AdBlockDiagnosticOrigin.TLS_SNI && it.origin != AdBlockDiagnosticOrigin.DNS }
             .map { event ->
                 DiagnosticEvidenceEvent(
                     id = event.id,
