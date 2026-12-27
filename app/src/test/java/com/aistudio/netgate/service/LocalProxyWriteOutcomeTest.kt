@@ -8,6 +8,7 @@ import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.data.model.DiagnosticEvidenceCategory
 import com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier
+import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -363,6 +364,109 @@ class LocalProxyWriteOutcomeTest {
             val eventB = events.first { it.domain == domainB }
             assertEquals(EnforcementOutcome.WRITE_ACCEPTED, eventA.enforcementOutcome)
             assertEquals(EnforcementOutcome.WRITE_FAILED, eventB.enforcementOutcome)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    private fun enrichedDecision() = ProxyFilterDecision(
+        allow = false,
+        reason = "Ad & Tracker Filter",
+        isAdBlock = true,
+        filterListName = "Enriched List",
+        blockReason = AdBlockReason.ADS,
+        appPackage = "com.enriched.test.app",
+        appName = "Enriched Test App",
+        fullUrl = "https://enriched.example.test/path?x=1",
+        provenance = AdBlockProvenance(
+            source = AdRuleSource.FILTER_LIST,
+            sourceListId = "enriched_list",
+            sourceListTitle = "Enriched List",
+            matchedRuleDomain = "enriched-proxy.example.test"
+        )
+    )
+
+    private fun dnsLogEntries(domain: String): List<DnsQueryLogEntry> {
+        val lockField = NetGateVpnService::class.java.getDeclaredField("dnsLogLock")
+        lockField.isAccessible = true
+        val queueField = NetGateVpnService::class.java.getDeclaredField("dnsLogQueue")
+        queueField.isAccessible = true
+        return synchronized(lockField.get(null)) {
+            @Suppress("UNCHECKED_CAST")
+            (queueField.get(null) as kotlin.collections.ArrayDeque<DnsQueryLogEntry>).toList()
+        }.filter { it.domain == domain }
+    }
+
+    @Test
+    fun `handleProxyBlockResponseWritten diagnostic event retains enriched attribution on WRITE_ACCEPTED`() {
+        val controller = Robolectric.buildService(NetGateVpnService::class.java).create()
+        try {
+            val service = controller.get()
+            val domain = "enriched-proxy.example.test"
+            com.aistudio.netgate.service.AdBlockDiagnosticsHub.clear()
+            val method = NetGateVpnService::class.java.getDeclaredMethod(
+                "handleProxyBlockResponseWritten",
+                String::class.java,
+                ProxyFilterDecision::class.java,
+                Boolean::class.javaPrimitiveType
+            )
+            method.isAccessible = true
+            method.invoke(service, domain, enrichedDecision(), true)
+
+            val events = com.aistudio.netgate.service.AdBlockDiagnosticsHub.snapshot()
+                .filter { it.domain == domain && it.origin == AdBlockDiagnosticOrigin.HTTPS_PROXY }
+            assertEquals(1, events.size)
+            val event = events.first()
+            assertEquals(AdBlockDiagnosticDecision.BLOCKED, event.decision)
+            assertEquals(AdBlockDiagnosticOrigin.HTTPS_PROXY, event.origin)
+            assertEquals("com.enriched.test.app", event.appPackage)
+            assertEquals("Enriched Test App", event.appName)
+            assertEquals(EnforcementOutcome.WRITE_ACCEPTED, event.enforcementOutcome)
+
+            val entries = dnsLogEntries(domain)
+            assertEquals(1, entries.size)
+            val entry = entries.first()
+            assertEquals("https://enriched.example.test/path?x=1", entry.fullUrl)
+            assertEquals("com.enriched.test.app", entry.appPackage)
+            assertEquals("Enriched Test App", entry.appName)
+            assertEquals("enriched_list", entry.provenance.sourceListId)
+            assertEquals("Enriched List", entry.filterListName)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun `handleProxyBlockResponseWritten diagnostic event retains enriched attribution on WRITE_FAILED`() {
+        val controller = Robolectric.buildService(NetGateVpnService::class.java).create()
+        try {
+            val service = controller.get()
+            val domain = "enriched-proxy-failed.example.test"
+            val decision = enrichedDecision().copy(fullUrl = "https://enriched-failed.example.test/path")
+            com.aistudio.netgate.service.AdBlockDiagnosticsHub.clear()
+            val method = NetGateVpnService::class.java.getDeclaredMethod(
+                "handleProxyBlockResponseWritten",
+                String::class.java,
+                ProxyFilterDecision::class.java,
+                Boolean::class.javaPrimitiveType
+            )
+            method.isAccessible = true
+            method.invoke(service, domain, decision, false)
+
+            val events = com.aistudio.netgate.service.AdBlockDiagnosticsHub.snapshot()
+                .filter { it.domain == domain && it.origin == AdBlockDiagnosticOrigin.HTTPS_PROXY }
+            assertEquals(1, events.size)
+            val event = events.first()
+            assertEquals(AdBlockDiagnosticDecision.BLOCKED, event.decision)
+            assertEquals(AdBlockDiagnosticOrigin.HTTPS_PROXY, event.origin)
+            assertEquals("com.enriched.test.app", event.appPackage)
+            assertEquals("Enriched Test App", event.appName)
+            assertEquals(EnforcementOutcome.WRITE_FAILED, event.enforcementOutcome)
+
+            val entries = dnsLogEntries(domain)
+            assertEquals(1, entries.size)
+            val entry = entries.first()
+            assertEquals("https://enriched-failed.example.test/path", entry.fullUrl)
         } finally {
             controller.destroy()
         }
