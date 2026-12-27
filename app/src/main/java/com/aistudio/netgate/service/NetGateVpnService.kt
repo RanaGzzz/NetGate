@@ -67,6 +67,7 @@ import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
+import com.aistudio.netgate.service.policy.PolicyDecisionEvidence
 import com.aistudio.netgate.service.proxy.ProxyConfiguration
 import com.aistudio.netgate.service.proxy.ProxyCoordinator
 import com.aistudio.netgate.service.proxy.ProxyRole
@@ -3224,7 +3225,8 @@ appAttribution = ownerAttribution,
                                 filterListName = "App Firewall",
                                 blockReason = AdBlockReason.CUSTOM_RULE,
                                 latencyMicros = outcome.latencyMicros,
-                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED
+                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED,
+                                evidence = outcome.evidence
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -3258,7 +3260,8 @@ appAttribution = ownerAttribution,
                                 blockReason = AdBlockReason.CUSTOM_RULE,
                                 latencyMicros = outcome.latencyMicros,
                                 provenance = outcome.provenance,
-                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED
+                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED,
+                                evidence = outcome.evidence
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -3301,7 +3304,8 @@ appAttribution = ownerAttribution,
                             },
                             latencyMicros = outcome.latencyMicros,
                             provenance = outcome.provenance,
-                            enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED
+                            enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED,
+                            evidence = outcome.evidence
                         )
                         if (latestIsDeepMonitorEnabled) {
                             ConnectionMonitorHub.recordConnection(
@@ -3336,7 +3340,8 @@ appAttribution = ownerAttribution,
                     appName = ownerAppName,
                     appPackage = ownerPackage,
 appAttribution = ownerAttribution,
-                    filterListName = "DPI Bypass Engine"
+                    filterListName = "DPI Bypass Engine",
+                    evidence = outcome.evidence
                 )
                 publishDnsStatsOnly()
             }
@@ -3358,7 +3363,8 @@ appAttribution = ownerAttribution,
                     appPackage = ownerPackage,
 appAttribution = ownerAttribution,
                     filterListName = "SafeSearch Rewrite",
-                    latencyMicros = outcome.latencyMicros
+                    latencyMicros = outcome.latencyMicros,
+                    evidence = outcome.evidence
                 )
                 publishDnsStatsOnly()
             }
@@ -3381,7 +3387,8 @@ appAttribution = ownerAttribution,
 appAttribution = ownerAttribution,
                     filterListName = if (outcome.isPassthrough) "Essential Passthrough" else outcome.transportLabel,
                     latencyMicros = outcome.latencyMicros,
-                    cnameObservation = outcome.cnameObservation
+                    cnameObservation = outcome.cnameObservation,
+                    evidence = outcome.evidence
                 )
                 if (latestIsDeepMonitorEnabled && !isCanary) {
                     val resolvedIps = DnsPacketFilter.extractResolvedIpsFromDnsResponse(outcome.upstreamPayload)
@@ -3622,6 +3629,42 @@ appAttribution = ownerAttribution,
         appAttribution: AppAttribution? = null,
         enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE
     ) {
+        recordDnsLog(
+            domain = domain,
+            status = status,
+            reason = reason,
+            fullUrl = fullUrl,
+            appName = appName,
+            appPackage = appPackage,
+            filterListName = filterListName,
+            blockReason = blockReason,
+            latencyMicros = latencyMicros,
+            provenance = provenance,
+            diagnosticOrigin = diagnosticOrigin,
+            cnameObservation = cnameObservation,
+            appAttribution = appAttribution,
+            enforcementOutcome = enforcementOutcome,
+            evidence = null
+        )
+    }
+
+    private fun recordDnsLog(
+        domain: String,
+        status: DnsQueryStatus,
+        reason: String,
+        fullUrl: String = "",
+        appName: String = "",
+        appPackage: String = "",
+        filterListName: String = "",
+        blockReason: AdBlockReason = AdBlockReason.NONE,
+        latencyMicros: Long = 0L,
+        provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+        diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS,
+        cnameObservation: CnameObservation = CnameObservation.unavailable(""),
+        appAttribution: AppAttribution? = null,
+        enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
+        evidence: PolicyDecisionEvidence?
+    ) {
         val timestampMs = System.currentTimeMillis()
         val hitCount = AdBlockAnalyticsHub.recordEvent(
             domain = domain,
@@ -3672,7 +3715,8 @@ appAttribution = ownerAttribution,
                 filterListName = filterListName,
                 latencyMicros = latencyMicros,
                 cnameObservation = cnameObservation,
-                enforcementOutcome = enforcementOutcome
+                enforcementOutcome = enforcementOutcome,
+                evidence = evidence
             )
         )
         synchronized(dnsLogLock) {

@@ -10,6 +10,7 @@ import com.aistudio.netgate.service.AppAttributionType
 import com.aistudio.netgate.data.model.EnforcementOutcome
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,7 +31,8 @@ class DnsDiagnosticSourceAdapterTest {
         id: Long = 10L,
         origin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS,
         decision: AdBlockDiagnosticDecision = AdBlockDiagnosticDecision.BLOCKED,
-        enforcement: EnforcementOutcome = EnforcementOutcome.WRITE_ACCEPTED
+        enforcement: EnforcementOutcome = EnforcementOutcome.WRITE_ACCEPTED,
+        evidence: com.aistudio.netgate.service.policy.PolicyDecisionEvidence? = null
     ): AdBlockDiagnosticEvent = AdBlockDiagnosticEvent(
         id = id,
         timestampMs = System.currentTimeMillis(),
@@ -42,7 +44,8 @@ class DnsDiagnosticSourceAdapterTest {
         appPackage = "com.example.app",
         appAttribution = AppAttribution(uid = 1, type = AppAttributionType.EXACT, primaryPackage = "com.example.app", resolved = true),
         filterListName = "Custom Rule",
-        enforcementOutcome = enforcement
+        enforcementOutcome = enforcement,
+        evidence = evidence
     )
 
     @Test
@@ -99,5 +102,138 @@ class DnsDiagnosticSourceAdapterTest {
         val snap = AdBlockDiagnosticsHub.snapshot()
         assertEquals(original.domain, snap.first().domain)
         assertEquals(original.id, snap.first().id)
+    }
+
+    private fun evidence(
+        stage: com.aistudio.netgate.service.policy.PolicyStage?,
+        vararg exceptions: com.aistudio.netgate.service.policy.PolicyExceptionEvidence
+    ) = com.aistudio.netgate.service.policy.PolicyDecisionEvidence(
+        stage = stage,
+        exceptions = exceptions.toList()
+    )
+
+    @Test
+    fun `explicit stage maps to fixed precedence id`() {
+        AdBlockDiagnosticsHub.recordEvent(
+            dnsEvent(
+                evidence = evidence(com.aistudio.netgate.service.policy.PolicyStage.AD_TRACKER)
+            )
+        )
+        val event = DnsDiagnosticSourceAdapter().collect().first()
+        assertEquals("POLICY_STAGE_AD_TRACKER", event.precedence)
+        assertTrue(event.exceptions.isEmpty())
+    }
+
+    @Test
+    fun `every explicit stage maps to a fixed unique precedence id`() {
+        val ids = com.aistudio.netgate.service.policy.PolicyStage.entries.map {
+            DiagnosticPolicyEvidenceMapper.precedenceId(it)
+        }
+        assertEquals(
+            com.aistudio.netgate.service.policy.PolicyStage.entries.map { "POLICY_STAGE_${it.name}" },
+            ids
+        )
+        assertEquals(ids.size, ids.toSet().size)
+        assertNull(DiagnosticPolicyEvidenceMapper.precedenceId(null))
+    }
+
+    @Test
+    fun `every exception entry survives with kind and domain and stable order`() {
+        val policyEvidence = evidence(
+            com.aistudio.netgate.service.policy.PolicyStage.ADULT_CONTENT,
+            com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                "safe.example.com"
+            ),
+            com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                "safe.example.com"
+            )
+        )
+        AdBlockDiagnosticsHub.recordEvent(dnsEvent(evidence = policyEvidence))
+        val first = DnsDiagnosticSourceAdapter().collect().single()
+        val second = DnsDiagnosticSourceAdapter().collect().single()
+        assertEquals(first, second)
+        assertEquals("POLICY_STAGE_ADULT_CONTENT", first.precedence)
+        assertEquals(
+            listOf(
+                DiagnosticExceptionEvidence(
+                    com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                    "safe.example.com"
+                ),
+                DiagnosticExceptionEvidence(
+                    com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                    "safe.example.com"
+                )
+            ),
+            first.exceptions
+        )
+        assertEquals(10L, first.id)
+        assertEquals("example.com", first.domain)
+    }
+
+    @Test
+    fun `null stage stays null and absent exceptions stay empty`() {
+        AdBlockDiagnosticsHub.recordEvent(dnsEvent(evidence = evidence(null)))
+        val event = DnsDiagnosticSourceAdapter().collect().single()
+        assertNull(event.precedence)
+        assertTrue(event.exceptions.isEmpty())
+
+        AdBlockDiagnosticsHub.clear()
+        AdBlockDiagnosticsHub.recordEvent(dnsEvent())
+        val noEvidence = DnsDiagnosticSourceAdapter().collect().single()
+        assertNull(noEvidence.precedence)
+        assertTrue(noEvidence.exceptions.isEmpty())
+    }
+
+    @Test
+    fun `legacy exception field remains unchanged`() {
+        val legacy = DiagnosticEvidenceEvent(
+            id = 1L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exception = "legacy-exception"
+        )
+        assertEquals("legacy-exception", legacy.exception)
+        assertTrue(legacy.exceptions.isEmpty())
+    }
+
+    @Test
+    fun `sni and https proxy evidence stays unavailable`() {
+        val policyEvidence = evidence(
+            com.aistudio.netgate.service.policy.PolicyStage.WEBSITE_RULE,
+            com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.WEBSITE_ALLOW_RULE,
+                "example.com"
+            )
+        )
+        AdBlockDiagnosticsHub.recordEvent(
+            dnsEvent(origin = AdBlockDiagnosticOrigin.TLS_SNI, evidence = policyEvidence)
+        )
+        AdBlockDiagnosticsHub.recordEvent(
+            dnsEvent(origin = AdBlockDiagnosticOrigin.HTTPS_PROXY, evidence = policyEvidence)
+        )
+        val sni = SniDiagnosticSourceAdapter().collect().single()
+        assertNull(sni.precedence)
+        assertTrue(sni.exceptions.isEmpty())
+        val proxy = AdBlockDiagnosticSourceAdapter().collect().single()
+        assertNull(proxy.precedence)
+        assertTrue(proxy.exceptions.isEmpty())
+    }
+
+    @Test
+    fun `source event evidence is not mutated by collection`() {
+        val policyEvidence = evidence(
+            com.aistudio.netgate.service.policy.PolicyStage.AD_TRACKER,
+            com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.CUSTOM_ALLOW_RULE,
+                "allow.example.com"
+            )
+        )
+        val original = dnsEvent(evidence = policyEvidence)
+        AdBlockDiagnosticsHub.recordEvent(original)
+        DnsDiagnosticSourceAdapter().collect()
+        assertEquals(original, AdBlockDiagnosticsHub.snapshot().first())
     }
 }

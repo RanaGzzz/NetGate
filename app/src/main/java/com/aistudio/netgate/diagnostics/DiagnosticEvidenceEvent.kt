@@ -25,7 +25,8 @@ data class DiagnosticEvidenceEvent(
     val provenance: AdBlockProvenance? = null,
     val completeness: DiagnosticEvidenceCompleteness = DiagnosticEvidenceCompleteness.UNKNOWN,
     val enforcementOutcome: DiagnosticEnforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE,
-    val sourceDetails: Map<String, String> = emptyMap()
+    val sourceDetails: Map<String, String> = emptyMap(),
+    val exceptions: List<DiagnosticExceptionEvidence> = emptyList()
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1

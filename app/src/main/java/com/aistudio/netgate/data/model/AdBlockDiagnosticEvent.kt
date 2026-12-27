@@ -25,7 +25,8 @@ data class AdBlockDiagnosticEvent(
     val latencyMicros: Long = 0L,
     val cnameObservation: CnameObservation = CnameObservation.unavailable(""),
     val tlsSniStatus: TlsSniInspectionStatus? = null,
-    val enforcementOutcome: EnforcementOutcome = EnforcementOutcome.DECISION_ONLY
+    val enforcementOutcome: EnforcementOutcome = EnforcementOutcome.DECISION_ONLY,
+    val evidence: com.aistudio.netgate.service.policy.PolicyDecisionEvidence? = null
 ) {
     val completeness: AdBlockDiagnosticCompleteness
         get() = AdBlockDiagnosticCompleteness.classify(

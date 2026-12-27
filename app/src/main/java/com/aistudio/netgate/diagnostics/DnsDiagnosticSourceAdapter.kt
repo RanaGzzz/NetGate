@@ -31,7 +31,9 @@ class DnsDiagnosticSourceAdapter : DiagnosticSourceAdapter {
                     enforcementOutcome = DiagnosticEnforcementMapper.map(
                         outcome = event.enforcementOutcome,
                         blocked = event.decision == AdBlockDiagnosticDecision.BLOCKED
-                    )
+                    ),
+                    precedence = DiagnosticPolicyEvidenceMapper.precedenceId(event.evidence?.stage),
+                    exceptions = DiagnosticPolicyEvidenceMapper.exceptions(event.evidence)
                 )
             }
 
