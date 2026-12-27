@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -187,10 +189,18 @@ fun AdultContentFilterCard(
                 if (hasUnsavedChanges) {
                     Button(
                         onClick = onSaveFamilyPolicy,
+                        enabled = !familyState.isSaving,
                         shape = CircleShape,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Save Changes")
+                        if (familyState.isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Save Changes")
+                        }
                     }
                 }
             }

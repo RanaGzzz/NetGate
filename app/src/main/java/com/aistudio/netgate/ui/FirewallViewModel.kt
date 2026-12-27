@@ -379,6 +379,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     val customAdRuleOperation: StateFlow<CustomAdRuleOperation?> = _customAdRuleOperation.asStateFlow()
     fun clearCustomAdRuleOperation() { _customAdRuleOperation.value = null }
     private val familyPolicyStateFlow = MutableStateFlow(FamilyProtectionUiState())
+    private val familyPolicySaveInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
     val familyProtectionState: StateFlow<FamilyProtectionUiState> = familyPolicyStateFlow.asStateFlow()
     @Volatile
     private var activeFamilyProfileId: String = SmartProtectionProfile.BALANCED.name
@@ -3362,8 +3363,12 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveFamilyPolicy(policy: FamilyProtectionPolicy) {
+        if (!familyPolicySaveInProgress.compareAndSet(false, true)) {
+            return
+        }
         viewModelScope.launch {
             val activeProfile = activeFamilyProfileId
+            try {
             if (policy.profileId != activeProfile) {
                 val latest = familyPolicyStateFlow.value
                 if (latest.activeProfileId == activeProfile) {
@@ -3412,6 +3417,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 _snackbarMessages.tryEmit(error.message ?: "Unable to save family policy")
+            }
+            } finally {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(isSaving = false)
+                }
+                familyPolicySaveInProgress.set(false)
             }
         }
     }

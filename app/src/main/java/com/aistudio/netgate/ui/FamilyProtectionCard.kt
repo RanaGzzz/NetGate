@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -458,7 +459,8 @@ fun FamilyProtectionCard(
                         accent = accent,
                         isDark = isDark,
                         onDiscard = onDiscard,
-                        onSave = onSave
+                        onSave = onSave,
+                        isSaving = familyState.isSaving
                     )
                 }
             }
@@ -530,6 +532,7 @@ internal fun UnsavedPolicyBarContent(
     isDark: Boolean,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    isSaving: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val onAccentColor = if (accent.luminance() > 0.45f) Color(0xFF0A1420) else Color.White
@@ -568,23 +571,31 @@ internal fun UnsavedPolicyBarContent(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
-                    .clickable(onClick = onSave)
+                    .clickable(enabled = !isSaving, onClick = onSave)
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = accent,
+                    color = accent.copy(alpha = if (isSaving) 0.6f else 1f),
                     modifier = Modifier.height(34.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     ) {
-                        Text(
-                            text = "Save Policy",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = onAccentColor,
-                            maxLines = 1
-                        )
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = onAccentColor
+                            )
+                        } else {
+                            Text(
+                                text = "Save Policy",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = onAccentColor,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

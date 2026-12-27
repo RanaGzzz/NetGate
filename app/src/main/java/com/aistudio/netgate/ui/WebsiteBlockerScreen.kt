@@ -606,6 +606,7 @@ fun WebsiteBlockerContent(
                                     isDark = isDark,
                                     onDiscard = onDiscardFamilyPolicyDraft,
                                     onSave = onSaveFamilyPolicy,
+                                    isSaving = familyProtectionState.isSaving,
                                     modifier = Modifier.testTag("floating_unsaved_policy_bar")
                                 )
                             }

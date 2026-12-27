@@ -387,6 +387,97 @@ class FamilyPolicyViewModelStateTest {
         )
     }
 
+    @Test
+    fun `concurrent saves produce only one persistence operation`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val counter = java.util.concurrent.atomic.AtomicInteger(0)
+        val delayedDao = object : FamilyPolicyDao by db.familyPolicyDao() {
+            override suspend fun upsertPolicy(policy: FamilyPolicyEntity) {
+                counter.incrementAndGet()
+                gate.await()
+                db.familyPolicyDao().upsertPolicy(policy)
+            }
+        }
+        vm.familyPolicyRepository = FamilyPolicyRepository(delayedDao)
+
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                vm.familyProtectionState.value.isSaving
+            }
+        )
+        assertEquals(1, counter.get())
+
+        vm.saveFamilyPolicy()
+        assertEquals(1, counter.get())
+
+        gate.complete(Unit)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving && state.draftPolicy == null && state.errorMessage == null
+            }
+        )
+        assertEquals(1, counter.get())
+    }
+
+    @Test
+    fun `failed save can be retried successfully`() {
+        val initial = awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.familyPolicyRepository = FamilyPolicyRepository(
+            FailingSaveDao(db.familyPolicyDao())
+        )
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving && state.errorMessage != null
+            }
+        )
+        val draftAfterFailure = vm.familyProtectionState.value.draftPolicy
+        assertNotNull(draftAfterFailure)
+
+        vm.familyPolicyRepository = FamilyPolicyRepository(db.familyPolicyDao())
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving && state.draftPolicy == null && state.errorMessage == null
+            }
+        )
+    }
+
+    @Test
+    fun `cancelled save does not report success and retains draft`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.familyPolicyRepository = FamilyPolicyRepository(
+            CancellingSaveDao(db.familyPolicyDao())
+        )
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving
+            }
+        )
+        val state = vm.familyProtectionState.value
+        assertNotNull(state.draftPolicy)
+        assertEquals(null, state.errorMessage)
+    }
+
+    private class CancellingSaveDao(
+        private val delegate: FamilyPolicyDao
+    ) : FamilyPolicyDao by delegate {
+        override suspend fun upsertPolicy(policy: FamilyPolicyEntity) {
+            throw kotlinx.coroutines.CancellationException("forced cancellation")
+        }
+    }
+
     private class FailingSaveDao(
         private val delegate: FamilyPolicyDao
     ) : FamilyPolicyDao by delegate {
