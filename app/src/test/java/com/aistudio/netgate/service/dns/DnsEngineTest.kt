@@ -976,7 +976,7 @@ class DnsEngineTest {
         assertTrue(outcome is DnsOutcome.Blocked)
         outcome as DnsOutcome.Blocked
         assertEquals(com.aistudio.netgate.service.policy.PolicyStage.AD_TRACKER, outcome.evidence?.stage)
-        assertNull(outcome.evidence?.exception)
+        assertTrue(outcome.evidence?.exceptions.isNullOrEmpty())
     }
 
     @Test
@@ -997,7 +997,7 @@ class DnsEngineTest {
         assertTrue(outcome is DnsOutcome.Answered)
         outcome as DnsOutcome.Answered
         assertEquals(com.aistudio.netgate.service.policy.PolicyStage.DEFAULT_ALLOW, outcome.evidence?.stage)
-        assertNull(outcome.evidence?.exception)
+        assertTrue(outcome.evidence?.exceptions.isNullOrEmpty())
     }
 
     @Test

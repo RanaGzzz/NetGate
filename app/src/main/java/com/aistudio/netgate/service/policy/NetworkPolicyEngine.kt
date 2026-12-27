@@ -106,9 +106,11 @@ object NetworkPolicyEngine {
         val websiteAllowEvidence = if (isWhitelisted) {
             PolicyDecisionEvidence(
                 stage = PolicyStage.WEBSITE_RULE,
-                exception = PolicyExceptionEvidence(
-                    kind = PolicyExceptionKind.WEBSITE_ALLOW_RULE,
-                    matchedRuleDomain = websiteRule?.matchedDomain?.takeIf { it.isNotBlank() }
+                exceptions = listOf(
+                    PolicyExceptionEvidence(
+                        kind = PolicyExceptionKind.WEBSITE_ALLOW_RULE,
+                        matchedRuleDomain = websiteRule?.matchedDomain?.takeIf { it.isNotBlank() }
+                    )
                 )
             )
         } else {
@@ -168,7 +170,9 @@ object NetworkPolicyEngine {
                 isPassthrough = true,
                 evidence = websiteAllowEvidence ?: PolicyDecisionEvidence(
                     stage = PolicyStage.ESSENTIAL_PASSTHROUGH,
-                    exception = PolicyExceptionEvidence(kind = PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
+                    exceptions = listOf(
+                        PolicyExceptionEvidence(kind = PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
+                    )
                 )
             )
         }
@@ -204,7 +208,8 @@ object NetworkPolicyEngine {
         }
 
         var adLookupLatencyMicros = 0L
-        var pendingAllowEvidence: PolicyDecisionEvidence? = null
+        var pendingAllowStage: PolicyStage? = null
+        val pendingAllowExceptions = mutableListOf<PolicyExceptionEvidence>()
         if (!isWhitelisted && isAdBlockEvaluated) {
             val adMatch = policy.adMatcherSnapshot.matchBlockedRule(domain, context.appPackage)
             adLookupLatencyMicros = adMatch.latencyMicros
@@ -248,22 +253,20 @@ object NetworkPolicyEngine {
                     evidence = PolicyDecisionEvidence(stage = PolicyStage.AD_TRACKER)
                 )
             }
-            pendingAllowEvidence = when (adMatch.allowEvidence) {
-                AdAllowEvidence.FILTER_EXCEPTION -> PolicyDecisionEvidence(
-                    stage = PolicyStage.AD_TRACKER,
-                    exception = PolicyExceptionEvidence(
-                        kind = PolicyExceptionKind.AD_FILTER_EXCEPTION,
-                        matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
-                    )
+            val adException = when (adMatch.allowEvidence) {
+                AdAllowEvidence.FILTER_EXCEPTION -> PolicyExceptionEvidence(
+                    kind = PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                    matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
                 )
-                AdAllowEvidence.CUSTOM_ALLOW_RULE -> PolicyDecisionEvidence(
-                    stage = PolicyStage.AD_TRACKER,
-                    exception = PolicyExceptionEvidence(
-                        kind = PolicyExceptionKind.CUSTOM_ALLOW_RULE,
-                        matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
-                    )
+                AdAllowEvidence.CUSTOM_ALLOW_RULE -> PolicyExceptionEvidence(
+                    kind = PolicyExceptionKind.CUSTOM_ALLOW_RULE,
+                    matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
                 )
                 else -> null
+            }
+            if (adException != null) {
+                pendingAllowStage = PolicyStage.AD_TRACKER
+                pendingAllowExceptions.add(adException)
             }
         }
 
@@ -277,9 +280,9 @@ object NetworkPolicyEngine {
                 return it.copy(evidence = PolicyDecisionEvidence(stage = PolicyStage.ADULT_CONTENT))
             }
             if (adultResult.outcome == AdultFilterOutcome.EXCEPTION_ALLOWED) {
-                pendingAllowEvidence = PolicyDecisionEvidence(
-                    stage = PolicyStage.ADULT_CONTENT,
-                    exception = PolicyExceptionEvidence(
+                pendingAllowStage = PolicyStage.ADULT_CONTENT
+                pendingAllowExceptions.add(
+                    PolicyExceptionEvidence(
                         kind = PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
                         matchedRuleDomain = adultResult.matchedExceptionDomain.takeIf { it.isNotBlank() }
                     )
@@ -299,9 +302,14 @@ object NetworkPolicyEngine {
             isWhitelisted = isWhitelisted,
             isPassthrough = false,
             lookupLatencyMicros = adLookupLatencyMicros,
-            evidence = websiteAllowEvidence ?: pendingAllowEvidence ?: PolicyDecisionEvidence(
-                stage = PolicyStage.DEFAULT_ALLOW
-            )
+            evidence = websiteAllowEvidence ?: if (pendingAllowExceptions.isNotEmpty()) {
+                PolicyDecisionEvidence(
+                    stage = pendingAllowStage,
+                    exceptions = pendingAllowExceptions.toList()
+                )
+            } else {
+                PolicyDecisionEvidence(stage = PolicyStage.DEFAULT_ALLOW)
+            }
         )
     }
 
