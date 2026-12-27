@@ -323,6 +323,20 @@ object TlsSniInspector {
     ): AdLookupResult {
         val normalized = DomainNormalizer.normalizeHost(host)
         if (normalized.isEmpty()) return AdLookupResult(isBlocked = false)
+        // Anti-DoH canaries use the DNS classifier and stay ahead of website rules and
+        // essential passthrough, matching NetworkPolicyEngine.evaluate.
+        if (DnsPacketFilter.isInternalBypassCanary(normalized)) {
+            return AdLookupResult(
+                isBlocked = true,
+                matchedRuleDomain = normalized,
+                filterListTitle = "DoH Bypass Canary",
+                provenance = AdBlockProvenance(
+                    source = AdRuleSource.BUILTIN_CORE,
+                    matchedRuleDomain = normalized,
+                    ruleIdentifier = "doh_bypass_canary"
+                )
+            )
+        }
         // Website BLOCK and whitelist lockdown take precedence over essential passthrough,
         // matching NetworkPolicyEngine.evaluate. A website ALLOW skips the ad matcher below.
         val websiteRule = policy?.resolveNormalizedRule(normalized)
