@@ -2564,7 +2564,8 @@ class NetGateVpnService : VpnService() {
                         val sniInspection = TlsSniInspector.completeInspection(
                             parsed = baseInspection,
                             snapshot = snapshot,
-                            appPackage = appPackage
+                            appPackage = appPackage,
+                            isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled
                         )
                         if (StreamingDiagnostics.enabled) {
                             StreamingDiagnostics.observeTlsSni(
@@ -3011,7 +3012,8 @@ class NetGateVpnService : VpnService() {
                             val sniInspection = TlsSniInspector.completeInspection(
                                 parsed = baseInspection,
                                 snapshot = snapshot,
-                                appPackage = appPackage
+                                appPackage = appPackage,
+                                isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled
                             )
                             if (StreamingDiagnostics.enabled) {
                                 StreamingDiagnostics.observeTlsSni(

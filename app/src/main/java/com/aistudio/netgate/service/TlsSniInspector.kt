@@ -67,10 +67,18 @@ object TlsSniInspector {
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
         appPackage: String? = null,
+        isEssentialPassthroughEnabled: Boolean = false,
         @Suppress("UNUSED_PARAMETER") nowMillis: Long = System.currentTimeMillis()
     ): TlsSniInspection {
         val parsed = parseSniPacket(packet, length)
-        return completeInspection(parsed, snapshot, blockedDomains, exceptionDomains, appPackage)
+        return completeInspection(
+            parsed,
+            snapshot,
+            blockedDomains,
+            exceptionDomains,
+            appPackage,
+            isEssentialPassthroughEnabled
+        )
     }
 
     /**
@@ -126,7 +134,8 @@ object TlsSniInspector {
         snapshot: AdBlockMatcherSnapshot? = AdBlockFilterEngine.currentMatcherSnapshot(),
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
-        appPackage: String? = null
+        appPackage: String? = null,
+        isEssentialPassthroughEnabled: Boolean = false
     ): TlsSniInspection {
         val host = parsed.host
         if (host.isNullOrBlank() ||
@@ -134,7 +143,14 @@ object TlsSniInspector {
         ) {
             return parsed
         }
-        val match = matchHost(host, snapshot, blockedDomains, exceptionDomains, appPackage)
+        val match = matchHost(
+            host,
+            snapshot,
+            blockedDomains,
+            exceptionDomains,
+            appPackage,
+            isEssentialPassthroughEnabled
+        )
         return parsed.copy(
             status = if (match.isBlocked) TlsSniInspectionStatus.BLOCKED else TlsSniInspectionStatus.ALLOWED,
             evidence = if (match.isBlocked) "Direct TLS SNI matched an AdBlock rule." else "Direct TLS SNI is allowed.",
@@ -154,12 +170,20 @@ object TlsSniInspector {
         snapshot: AdBlockMatcherSnapshot? = AdBlockFilterEngine.currentMatcherSnapshot(),
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
-        appPackage: String? = null
+        appPackage: String? = null,
+        isEssentialPassthroughEnabled: Boolean = false
     ): TlsSniInspection {
         val safeLen = length.coerceIn(0, payload.size)
         val tcpSegment = payload.copyOfRange(0, safeLen)
         val parsed = parseTcpSegment(tcpSegment, 0)
-        return completeInspection(parsed, snapshot, blockedDomains, exceptionDomains, appPackage)
+        return completeInspection(
+            parsed,
+            snapshot,
+            blockedDomains,
+            exceptionDomains,
+            appPackage,
+            isEssentialPassthroughEnabled
+        )
     }
 
     private fun parseTcpSegment(tcpSegment: ByteArray, ipVersion: Int): TlsSniInspection {
@@ -211,7 +235,8 @@ object TlsSniInspector {
         appPackage: String?,
         snapshot: AdBlockMatcherSnapshot? = AdBlockFilterEngine.currentMatcherSnapshot(),
         blockedDomains: Set<String> = emptySet(),
-        exceptionDomains: Set<String> = emptySet()
+        exceptionDomains: Set<String> = emptySet(),
+        isEssentialPassthroughEnabled: Boolean = false
     ): TlsSniInspection {
         if (appPackage == null) return inspection
         val host = inspection.host
@@ -225,7 +250,14 @@ object TlsSniInspector {
                 it.customAppBlockedDomains.containsKey(appPackage)
         } == true
         if (!hasRulesForApp) return inspection.copy(appPackage = appPackage)
-        val match = matchHost(host, snapshot, blockedDomains, exceptionDomains, appPackage)
+        val match = matchHost(
+            host,
+            snapshot,
+            blockedDomains,
+            exceptionDomains,
+            appPackage,
+            isEssentialPassthroughEnabled
+        )
         return inspection.copy(
             status = if (match.isBlocked) TlsSniInspectionStatus.BLOCKED else TlsSniInspectionStatus.ALLOWED,
             evidence = if (match.isBlocked) "Direct TLS SNI matched an AdBlock rule." else "Direct TLS SNI is allowed.",
@@ -254,21 +286,33 @@ object TlsSniInspector {
         snapshot: AdBlockMatcherSnapshot? = AdBlockFilterEngine.currentMatcherSnapshot(),
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
-        appPackage: String? = null
-    ): Boolean = matchHost(host, snapshot, blockedDomains, exceptionDomains, appPackage).isBlocked
+        appPackage: String? = null,
+        isEssentialPassthroughEnabled: Boolean = true
+    ): Boolean = matchHost(
+        host,
+        snapshot,
+        blockedDomains,
+        exceptionDomains,
+        appPackage,
+        isEssentialPassthroughEnabled
+    ).isBlocked
 
     fun matchHost(
         host: String,
         snapshot: AdBlockMatcherSnapshot? = AdBlockFilterEngine.currentMatcherSnapshot(),
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
-        appPackage: String? = null
+        appPackage: String? = null,
+        isEssentialPassthroughEnabled: Boolean = true
     ): AdLookupResult {
         val normalized = DomainNormalizer.normalizeHost(host)
         if (normalized.isEmpty()) return AdLookupResult(isBlocked = false)
-        // Essential-service passthrough must win over the optional legacy blockedDomains set.
+        // Essential-service passthrough must win over the optional legacy blockedDomains set
+        // only while the policy preference enables it.
         val matcher = snapshot
-        if ((matcher ?: AdBlockMatcherSnapshot.EMPTY).isEssentialPassthrough(normalized)) {
+        if (isEssentialPassthroughEnabled &&
+            (matcher ?: AdBlockMatcherSnapshot.EMPTY).isEssentialPassthrough(normalized)
+        ) {
             return AdLookupResult(isBlocked = false, allowReason = "Essential passthrough")
         }
         val normalizedExceptions = exceptionDomains.map { DomainNormalizer.normalizeHost(it) }.toSet()

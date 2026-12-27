@@ -131,7 +131,7 @@ object DnsPacketFilter {
         EncryptedDnsDetector.isEncryptedDnsPort(port, host)
 
     fun inspectTlsSniPacket(packet: ByteArray, length: Int): TlsSniInspection =
-        TlsSniInspector.inspectPacket(packet, length)
+        TlsSniInspector.inspectPacket(packet, length, isEssentialPassthroughEnabled = true)
 
     fun inspectTlsSniPacket(
         packet: ByteArray,
@@ -139,7 +139,13 @@ object DnsPacketFilter {
         blockedDomains: Set<String>,
         exceptionDomains: Set<String> = emptySet()
     ): TlsSniInspection =
-        TlsSniInspector.inspectPacket(packet, length, blockedDomains = blockedDomains, exceptionDomains = exceptionDomains)
+        TlsSniInspector.inspectPacket(
+            packet,
+            length,
+            blockedDomains = blockedDomains,
+            exceptionDomains = exceptionDomains,
+            isEssentialPassthroughEnabled = true
+        )
 
     fun extractTlsSniHostname(packet: ByteArray, length: Int): String? =
         TlsSniInspector.extractSni(packet, length)
