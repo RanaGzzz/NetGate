@@ -2319,6 +2319,7 @@ class NetGateVpnService : VpnService() {
                 // Passive write telemetry; it is separate from the session counters above.
                 dpiTelemetry = DpiTelemetry,
                 onRequestLogged = ::handleProxyLogged,
+                onBlockResponseWritten = ::handleProxyBlockResponseWritten,
                 onTrafficRelayed = { host, targetPort, protocol, remoteIp, bytesSent, bytesReceived, decision ->
                     if (latestIsDeepMonitorEnabled) {
                         ConnectionMonitorHub.recordConnection(
@@ -2507,25 +2508,9 @@ class NetGateVpnService : VpnService() {
                 scheduleFlushLifetimeAds()
             }
             recordBlockedDomain(host)
-            recordDnsLog(
-                domain = host,
-                status = DnsQueryStatus.BLOCKED_HTTPS,
-                reason = decision.reason,
-                fullUrl = decision.fullUrl,
-                appName = decision.appName,
-                appPackage = decision.appPackage,
-                filterListName = decision.filterListName.ifBlank { "HTTPS Proxy Filter" },
-                blockReason = if (decision.blockReason != AdBlockReason.NONE) {
-                    decision.blockReason
-                } else if (decision.isAdBlock) {
-                    AdBlockReason.ADS
-                } else {
-                    AdBlockReason.CUSTOM_RULE
-                },
-                latencyMicros = decision.latencyMicros,
-                provenance = decision.provenance,
-                diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY
-            )
+            // The confirmed diagnostic is recorded by handleProxyBlockResponseWritten after the
+            // block response has actually been written, so a decision alone never claims
+            // enforcement. Counters above still reflect the policy decision.
         } else {
             allowedProxyCount.incrementAndGet()
             if (decision.fullUrl.isNotBlank()) {
@@ -2544,6 +2529,39 @@ class NetGateVpnService : VpnService() {
             }
         }
         publishDnsStatsOnly()
+    }
+
+    private fun handleProxyBlockResponseWritten(
+        host: String,
+        decision: ProxyFilterDecision,
+        writeAccepted: Boolean
+    ) {
+        val outcome = if (writeAccepted) {
+            EnforcementOutcome.WRITE_ACCEPTED
+        } else {
+            EnforcementOutcome.WRITE_FAILED
+        }
+        val blockReason = if (decision.blockReason != AdBlockReason.NONE) {
+            decision.blockReason
+        } else if (decision.isAdBlock) {
+            AdBlockReason.ADS
+        } else {
+            AdBlockReason.CUSTOM_RULE
+        }
+        recordDnsLog(
+            domain = host,
+            status = DnsQueryStatus.BLOCKED_HTTPS,
+            reason = decision.reason,
+            fullUrl = decision.fullUrl,
+            appName = decision.appName,
+            appPackage = decision.appPackage,
+            filterListName = decision.filterListName.ifBlank { "HTTPS Proxy Filter" },
+            blockReason = blockReason,
+            latencyMicros = decision.latencyMicros,
+            provenance = decision.provenance,
+            diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY,
+            enforcementOutcome = outcome
+        )
     }
 
     private fun drainPackets(
