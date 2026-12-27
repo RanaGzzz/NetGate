@@ -55,6 +55,9 @@ data class NetworkPolicy(
     private val hasWebsiteRules: Boolean
         get() = whitelistedDomains.isNotEmpty() || blockedDomains.isNotEmpty()
 
+    private val hasValidBlockedWebsiteRule: Boolean =
+        blockedDomains.any { DomainNormalizer.normalize(it) != null }
+
     /**
      * Website-rule answers for hosts already looked up against this snapshot.
      *
@@ -107,6 +110,16 @@ data class NetworkPolicy(
         if (ruleActionMemo.size >= MAX_MEMO_ENTRIES) ruleActionMemo.clear()
         ruleActionMemo[cleanDomain] = resolved ?: NoRule
         return resolved
+    }
+
+    /**
+     * True when website policy alone requires direct TLS SNI inspection.
+     * WHITELIST_ONLY always applies; BLOCKLIST applies only with a valid enabled BLOCK rule.
+     */
+    internal fun requiresWebsiteSniInspection(): Boolean = when (websiteFilterMode) {
+        WebsiteFilterMode.WHITELIST_ONLY -> true
+        WebsiteFilterMode.BLOCKLIST -> hasValidBlockedWebsiteRule
+        WebsiteFilterMode.OFF -> false
     }
 
     private fun walkNormalizedRule(cleanDomain: String): WebsiteRuleMatch? {

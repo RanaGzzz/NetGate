@@ -193,6 +193,16 @@ internal object TunnelRetryPolicy {
     fun delayBeforeRetry(retriesSoFar: Int): Long? = delaysMs.getOrNull(retriesSoFar)
 }
 
+/** Shared activation gate for direct TLS SNI filtering in both packet loops. */
+internal fun shouldInspectDirectTlsSni(
+    isAdBlockerEnabled: Boolean,
+    policy: NetworkPolicy
+): Boolean =
+    isAdBlockerEnabled ||
+        policy.isYoutubeAdBlockEnabled ||
+        AdultContentFilterEvaluator.isActive(policy) ||
+        policy.requiresWebsiteSniInspection()
+
 class NetGateVpnService : VpnService() {
 
     /**
@@ -2574,9 +2584,7 @@ class NetGateVpnService : VpnService() {
                     // immediately; all other inspection results fall through to normal handling.
                     val currentPolicy = policyRef.get()
                     val inspectDirectTlsSni = header.protocol == TunPacketInspector.IPPROTO_TCP &&
-                        (latestIsAdBlockerEnabled ||
-                            currentPolicy.isYoutubeAdBlockEnabled ||
-                            AdultContentFilterEvaluator.isActive(currentPolicy))
+                        shouldInspectDirectTlsSni(latestIsAdBlockerEnabled, currentPolicy)
                     if (inspectDirectTlsSni) {
                         val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
                         val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
@@ -3027,10 +3035,7 @@ class NetGateVpnService : VpnService() {
                         header.protocol == TunPacketInspector.IPPROTO_TCP
                     ) {
                         val currentPolicy = policyRef.get()
-                        if (latestIsAdBlockerEnabled ||
-                            currentPolicy.isYoutubeAdBlockEnabled ||
-                            AdultContentFilterEvaluator.isActive(currentPolicy)
-                        ) {
+                        if (shouldInspectDirectTlsSni(latestIsAdBlockerEnabled, currentPolicy)) {
                             val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
                             val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
                             val extractedHost = baseInspection.host
