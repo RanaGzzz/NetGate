@@ -2,9 +2,7 @@ package com.aistudio.netgate.service
 
 import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
-import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
-import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 
@@ -17,12 +15,9 @@ import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
-import com.aistudio.netgate.service.policy.PolicyDecision
-import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,8 +70,7 @@ class LocalProxyPolicyCoverageTest {
     private fun policyProxy(
         policy: NetworkPolicy,
         logged: MutableList<ProxyFilterDecision>,
-        attribution: AppAttribution? = null,
-        upstream: ServerSocket? = null
+        attribution: AppAttribution? = null
     ): LocalFilteringProxyServer {
         val resolveAttribution: ((Socket) -> AppAttribution?)? = if (attribution == null) null else ({ attribution })
         val evaluateForAttribution: ((AppAttribution?, String, String?) -> ProxyFilterDecision)? =
@@ -263,7 +257,7 @@ class LocalProxyPolicyCoverageTest {
             assertTrue("expected 403, got '$resp'", resp.contains("403"))
             val d = synchronized(logged) { logged.toList() }.firstOrNull()
             assertNotNull(d)
-            assertTrue(resp.lowercase().contains("whitelist") || (d!!.reason.contains("Whitelist")))
+            assertTrue(d!!.reason.contains("Whitelist"))
         } finally {
             proxy.stop()
         }

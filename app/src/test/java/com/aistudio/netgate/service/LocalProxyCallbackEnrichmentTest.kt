@@ -12,7 +12,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -72,9 +71,9 @@ class LocalProxyCallbackEnrichmentTest {
         )
         assertTrue(proxy.start())
         try {
-            val client = sendConnect(proxy.boundPort, "tracker.example.test")
-            readResponse(client)
-            client.close()
+            sendConnect(proxy.boundPort, "tracker.example.test").use { client ->
+                readResponse(client)
+            }
             assertTrue(latch.await(5, TimeUnit.SECONDS))
             val (decision, accepted) = captured.get()!!
             assertTrue(accepted)
@@ -106,9 +105,9 @@ class LocalProxyCallbackEnrichmentTest {
         )
         assertTrue(proxy.start())
         try {
-            val client = sendConnect(proxy.boundPort, "tracker.example.test")
-            runCatching { readResponse(client) }
-            client.close()
+            sendConnect(proxy.boundPort, "tracker.example.test").use { client ->
+                runCatching { readResponse(client) }
+            }
             assertTrue(latch.await(5, TimeUnit.SECONDS))
             val (decision, accepted) = captured.get()!!
             assertFalse(accepted)
@@ -139,14 +138,14 @@ class LocalProxyCallbackEnrichmentTest {
         )
         assertTrue(proxy.start())
         try {
-            val client = Socket("127.0.0.1", proxy.boundPort)
-            client.soTimeout = 4_000
-            client.getOutputStream().write(
-                "GET /ad.js HTTP/1.1\r\nHost: tracker.example.test\r\n\r\n".toByteArray()
-            )
-            client.getOutputStream().flush()
-            runCatching { readResponse(client) }
-            client.close()
+            Socket("127.0.0.1", proxy.boundPort).use { client ->
+                client.soTimeout = 4_000
+                client.getOutputStream().write(
+                    "GET /ad.js HTTP/1.1\r\nHost: tracker.example.test\r\n\r\n".toByteArray()
+                )
+                client.getOutputStream().flush()
+                runCatching { readResponse(client) }
+            }
             assertTrue(latch.await(5, TimeUnit.SECONDS))
             val (decision, accepted) = captured.get()!!
             assertTrue(accepted)

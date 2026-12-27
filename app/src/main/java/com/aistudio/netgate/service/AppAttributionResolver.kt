@@ -53,18 +53,6 @@ object AppAttributionResolver {
         return if (cleanPackages.size == 1) AppAttributionType.EXACT else AppAttributionType.SHARED_UID
     }
 
-    fun knownSinglePackage(packageName: String): AppAttribution {
-        val clean = packageName.trim()
-        return AppAttribution(
-            uid = 0,
-            type = AppAttributionType.EXACT,
-            packages = if (clean.isEmpty()) emptyList() else listOf(clean),
-            labels = emptyMap(),
-            primaryPackage = if (clean.isEmpty()) null else clean,
-            resolved = clean.isNotEmpty()
-        )
-    }
-
     fun resolve(uid: Int, packages: Array<String>? = null, context: Context? = null): AppAttribution {
         if (context != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return AppAttribution(uid = uid, type = AppAttributionType.UNRESOLVED, resolved = false)
