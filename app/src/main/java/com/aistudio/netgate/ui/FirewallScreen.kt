@@ -330,36 +330,54 @@ fun FirewallScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var showFamilyNavigationConfirm by rememberSaveable { mutableStateOf(false) }
-    var pendingFamilyNavigation by remember { mutableStateOf<AppDestination?>(null) }
+        var showFamilyNavigationConfirm by rememberSaveable { mutableStateOf(false) }
+    var pendingFamilyNavigation by rememberSaveable { mutableStateOf<AppDestination?>(null) }
     var isFamilyNavigationSaving by remember { mutableStateOf(false) }
     var familyNavSaveRequested by remember { mutableStateOf(false) }
+    var familyNavSavingProfileId by remember { mutableStateOf<String?>(null) }
+    var pendingSniDpi by remember { mutableStateOf(false) }
 
-    LaunchedEffect(familyNavSaveRequested, uiState.familyProtectionState.isSaving, uiState.familyProtectionState.draftPolicy) {
+    val dismissFamilyNavigationConfirm: () -> Unit = {
+        if (!uiState.familyProtectionState.isSaving) {
+            showFamilyNavigationConfirm = false
+            pendingFamilyNavigation = null
+            pendingSniDpi = false
+            familyNavSaveRequested = false
+            familyNavSavingProfileId = null
+            isFamilyNavigationSaving = false
+        }
+    }
+
+    LaunchedEffect(familyNavSaveRequested, uiState.familyProtectionState.isSaving, uiState.familyProtectionState.draftPolicy, uiState.familyProtectionState.activeProfileId) {
         if (familyNavSaveRequested && !uiState.familyProtectionState.isSaving) {
+            val result = FamilyNavigationSaveResult(
+                saveRequested = true,
+                isSaving = false,
+                draftCleared = uiState.familyProtectionState.draftPolicy == null,
+                activeProfileId = uiState.familyProtectionState.activeProfileId,
+                savingProfileId = familyNavSavingProfileId
+            )
             familyNavSaveRequested = false
             isFamilyNavigationSaving = false
-            if (uiState.familyProtectionState.draftPolicy == null) {
+            familyNavSavingProfileId = null
+            if (result.shouldNavigate) {
                 showFamilyNavigationConfirm = false
                 val dest = pendingFamilyNavigation
+                val openSni = pendingSniDpi
                 pendingFamilyNavigation = null
+                pendingSniDpi = false
                 if (dest != null) {
-                    isSniDpiSelected = false
+                    isSniDpiSelected = openSni
                     viewModel.selectDestination(dest)
                 }
             }
         }
-        }
+    }
 
     if (showFamilyNavigationConfirm) {
         val isSaving = uiState.familyProtectionState.isSaving
         FrostedAlertDialog(
-            onDismissRequest = {
-                if (!isSaving) {
-                    showFamilyNavigationConfirm = false
-                    pendingFamilyNavigation = null
-                }
-            },
+            onDismissRequest = { dismissFamilyNavigationConfirm() },
             title = { Text("Unsaved family protection changes") },
             text = { Text("Save your changes, discard them, or stay on this screen.") },
             confirmButton = {
@@ -368,6 +386,7 @@ fun FirewallScreen(
                         if (isFamilyNavigationSaving || familyNavSaveRequested) return@Button
                         isFamilyNavigationSaving = true
                         familyNavSaveRequested = true
+                        familyNavSavingProfileId = uiState.familyProtectionState.activeProfileId
                         viewModel.saveFamilyPolicy()
                     },
                     enabled = !isSaving && !isFamilyNavigationSaving,
@@ -389,11 +408,11 @@ fun FirewallScreen(
                         onClick = {
                             if (isSaving) return@TextButton
                             viewModel.discardFamilyPolicyDraft()
-                            showFamilyNavigationConfirm = false
                             val dest = pendingFamilyNavigation
-                            pendingFamilyNavigation = null
+                            val openSni = pendingSniDpi
+                            dismissFamilyNavigationConfirm()
                             if (dest != null) {
-                                isSniDpiSelected = false
+                                isSniDpiSelected = openSni
                                 viewModel.selectDestination(dest)
                             }
                         },
@@ -405,8 +424,7 @@ fun FirewallScreen(
                     TextButton(
                         onClick = {
                             if (isSaving) return@TextButton
-                            showFamilyNavigationConfirm = false
-                            pendingFamilyNavigation = null
+                            dismissFamilyNavigationConfirm()
                         },
                         enabled = !isSaving,
                         modifier = Modifier.testTag("family_nav_stay_button")
@@ -418,23 +436,30 @@ fun FirewallScreen(
         )
     }
 
-     val selectAppDestination: (AppDestination) -> Unit = { dest ->
-        val hasDraft = uiState.currentDestination == AppDestination.WEBSITES &&
-            uiState.familyProtectionState.draftPolicy != null
-        if (hasDraft && dest != AppDestination.WEBSITES) {
+          val selectAppDestination: (AppDestination) -> Unit = { dest ->
+        val hasDraft = uiState.familyProtectionState.draftPolicy != null
+        if (shouldGuardFamilyNavigation(uiState.currentDestination, hasDraft, dest)) {
             pendingFamilyNavigation = dest
             showFamilyNavigationConfirm = true
         } else {
             isSniDpiSelected = false
             viewModel.selectDestination(dest)
         }
-    }
+     }
     val selectSniDpi: () -> Unit = {
         if (uiState.isSelectionMode) {
             viewModel.exitSelectionMode()
         }
-        viewModel.selectDestination(AppDestination.FIREWALL)
-        isSniDpiSelected = true
+        val hasDraft = uiState.currentDestination == AppDestination.WEBSITES &&
+            uiState.familyProtectionState.draftPolicy != null
+        if (hasDraft) {
+            pendingFamilyNavigation = AppDestination.FIREWALL
+            pendingSniDpi = true
+            showFamilyNavigationConfirm = true
+        } else {
+            viewModel.selectDestination(AppDestination.FIREWALL)
+            isSniDpiSelected = true
+        }
     }
 
     LaunchedEffect(uiState.currentDestination) {
@@ -496,8 +521,13 @@ fun FirewallScreen(
             uiState.currentDestination == AppDestination.FIREWALL &&
             uiState.familyProtectionState.draftPolicy != null
     ) {
-        pendingFamilyNavigation = null
-        showFamilyNavigationConfirm = true
+        if (!showFamilyNavigationConfirm) {
+            pendingFamilyNavigation = null
+            pendingSniDpi = false
+            showFamilyNavigationConfirm = true
+        } else {
+            dismissFamilyNavigationConfirm()
+        }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -1572,11 +1602,11 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                     onOpenConnectionInfo = viewModel::openConnectionInfo,
                                                     onOpenDnsProtection = viewModel::openDnsProtection,
                                                     onOpenSpeedTest = viewModel::openSpeedTest,
-                                                    onOpenAdBlocker = { viewModel.selectDestination(AppDestination.WEBSITES) },
+                                                    onOpenAdBlocker = { selectAppDestination(AppDestination.WEBSITES) },
                                                     onOpenWebsitesTab = openWebsitesTab,
-                                                    onOpenNetworkMonitor = { viewModel.selectDestination(AppDestination.DATA_USAGE) },
-                                                    onOpenHotspot = { viewModel.selectDestination(AppDestination.HOTSPOT) },
-                                                    onOpenVpnGuard = { viewModel.selectDestination(AppDestination.VPN_GUARD) }
+                                                    onOpenNetworkMonitor = { selectAppDestination(AppDestination.DATA_USAGE) },
+                                                    onOpenHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                                                    onOpenVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) }
                                                 )
                                                 Spacer(modifier = Modifier.height(12.dp))
                                                 FirewallSegmentedTabToggle(
@@ -1704,11 +1734,11 @@ tint = androidx.compose.material3.LocalContentColor.current,
                                                             onOpenConnectionInfo = viewModel::openConnectionInfo,
                                                             onOpenDnsProtection = viewModel::openDnsProtection,
                                                             onOpenSpeedTest = viewModel::openSpeedTest,
-                                                            onOpenAdBlocker = { viewModel.selectDestination(AppDestination.WEBSITES) },
+                                                            onOpenAdBlocker = { selectAppDestination(AppDestination.WEBSITES) },
                                                             onOpenWebsitesTab = openWebsitesTab,
-                                                            onOpenNetworkMonitor = { viewModel.selectDestination(AppDestination.DATA_USAGE) },
-                                                            onOpenHotspot = { viewModel.selectDestination(AppDestination.HOTSPOT) },
-                                                            onOpenVpnGuard = { viewModel.selectDestination(AppDestination.VPN_GUARD) }
+                                                            onOpenNetworkMonitor = { selectAppDestination(AppDestination.DATA_USAGE) },
+                                                            onOpenHotspot = { selectAppDestination(AppDestination.HOTSPOT) },
+                                                            onOpenVpnGuard = { selectAppDestination(AppDestination.VPN_GUARD) }
                                                         )
                                                         Spacer(
                                                             modifier = Modifier.height(
