@@ -277,6 +277,10 @@ fun FamilyProtectionCard(
                     state = WebsiteBlockerUiState(adFilterLists = adultLists),
                     familyState = familyState,
                     onSetConfig = onSetAdultConfig,
+                    // Intentional no-op: Family Protection selection updates only the
+                    // profile-scoped draft filterListIds. Global ad-filter enablement is
+                    // separately owned by the general AdBlock filter-list state, and
+                    // this editor must not toggle global enablement.
                     onToggleAdFilterList = { _, _ -> },
                     onSyncAdFilterLists = onSyncAdFilterLists,
                     onSaveFamilyPolicy = onSave,
