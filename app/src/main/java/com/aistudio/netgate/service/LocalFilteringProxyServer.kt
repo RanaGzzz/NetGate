@@ -89,6 +89,11 @@ class LocalFilteringProxyServer(
         decision: ProxyFilterDecision
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     private val resolveClientApp: ((Socket) -> Pair<String, String>?)? = null,
+    /** Verified EXACT attribution for the accepted client socket, or null. */
+    private val resolveClientAttribution: ((Socket) -> AppAttribution?)? = null,
+    /** Evaluation with verified client attribution; falls back to [evaluateRequest]. */
+    private val evaluateRequestForAttribution:
+        ((appAttribution: AppAttribution?, host: String, pathAndQuery: String?) -> ProxyFilterDecision)? = null,
     /**
      * How long a CONNECT client may take to send its first tunnel payload. Without a bound a client
      * could hold one of the [MAX_CONCURRENT_TUNNEL_THREADS] relay slots forever by never writing.
@@ -288,7 +293,7 @@ class LocalFilteringProxyServer(
             return
         }
 
-        val initialDecision = decisionFor(clientIp, host, null)
+        val initialDecision = decisionFor(client, clientIp, host, null)
         val connectFullUrl = "https://$host${if (targetPort != 443) ":$targetPort" else ""}"
         if (!initialDecision.allow) {
             val logged = enrichDecisionForLog(client, initialDecision, connectFullUrl)
@@ -369,7 +374,7 @@ class LocalFilteringProxyServer(
                 val isClientHello = hello != null
                 val sniHost = hello?.sniHost
                 if (!sniHost.isNullOrEmpty() && !sniHost.equals(host, ignoreCase = true)) {
-                    val sniDecision = decisionFor(clientIp, sniHost, null)
+                    val sniDecision = decisionFor(client, clientIp, sniHost, null)
                     val sniFullUrl = "https://$sniHost${if (targetPort != 443) ":$targetPort" else ""}"
                     if (!sniDecision.allow) {
                         val logged = enrichDecisionForLog(client, sniDecision, sniFullUrl)
@@ -733,12 +738,17 @@ class LocalFilteringProxyServer(
     }
 
     private fun decisionFor(
+        client: Socket,
         clientIp: String,
         host: String,
         pathAndQuery: String?
-    ): ProxyFilterDecision =
-        evaluateRequestForClient?.invoke(clientIp, host, pathAndQuery)
+    ): ProxyFilterDecision {
+        val attribution = runCatching { resolveClientAttribution?.invoke(client) }.getOrNull()
+            ?.takeIf { it.type == AppAttributionType.EXACT && !it.primaryPackage.isNullOrBlank() }
+        return evaluateRequestForClient?.invoke(clientIp, host, pathAndQuery)
+            ?: evaluateRequestForAttribution?.invoke(attribution, host, pathAndQuery)
             ?: evaluateRequest(host, pathAndQuery)
+    }
 
     private fun enrichDecisionForLog(
         client: Socket,
@@ -832,7 +842,7 @@ class LocalFilteringProxyServer(
             return
         }
 
-        val decision = decisionFor(clientIp, host, pathAndQuery)
+        val decision = decisionFor(client, clientIp, host, pathAndQuery)
         val fullUrl = "http://$host${if (targetPort != 80) ":$targetPort" else ""}$cleanedTarget"
         val enrichedDecision = enrichDecisionForLog(client, decision, fullUrl)
         onRequestLogged(host, enrichedDecision)

@@ -2290,6 +2290,7 @@ class NetGateVpnService : VpnService() {
                 protectSocket = { socket -> protect(socket) || isSelfDisallowedOnTunnel },
                 isClientBlocked = ::isProxyClientSocketBlocked,
                 evaluateRequest = ::evaluateProxyRequest,
+                evaluateRequestForAttribution = ::evaluateProxyRequestForAttribution,
                 resolveTargetHost = ::resolveProxyTargetHost,
                 resolveTargetAddresses = ::resolveProxyTargetAddresses,
                 upstreamProxyProvider = ::provideUpstreamSniProxy,
@@ -2324,7 +2325,8 @@ class NetGateVpnService : VpnService() {
                         )
                     }
                 },
-                resolveClientApp = ::resolveProxyClientApp
+                resolveClientApp = ::resolveProxyClientApp,
+                resolveClientAttribution = ::resolveProxyClientAttribution
             )
         }
         return result.isRunning
@@ -2433,12 +2435,36 @@ class NetGateVpnService : VpnService() {
         ProxyCoordinator.instance.stop(ProxyRole.LOCAL_FIREWALL)
     }
 
-    private fun evaluateProxyRequest(host: String, pathAndQuery: String?): ProxyFilterDecision {
+    private fun evaluateProxyRequest(host: String, pathAndQuery: String?): ProxyFilterDecision =
+        evaluateProxyRequest(host, pathAndQuery, null)
+
+    private fun evaluateProxyRequestForAttribution(
+        appAttribution: AppAttribution?,
+        host: String,
+        pathAndQuery: String?
+    ): ProxyFilterDecision = evaluateProxyRequest(host, pathAndQuery, appAttribution)
+
+    private fun evaluateProxyRequest(
+        host: String,
+        pathAndQuery: String?,
+        appAttribution: AppAttribution?
+    ): ProxyFilterDecision {
+        // App-specific rules require verified EXACT socket ownership. Non-EXACT attribution keeps
+        // the package empty so only global rules apply.
+        val exactPackage = appAttribution
+            ?.takeIf { it.type == AppAttributionType.EXACT }
+            ?.primaryPackage
+            ?.takeIf { it.isNotBlank() }
         // Policy evaluation remains authoritative. Passive DNS endpoint evidence is retained for
         // diagnostics, but it cannot authorize blocking or override allowlists/exceptions.
         return NetworkPolicyEngine.evaluate(
             rawDomain = host,
-            context = PolicyContext.forFirewall(pathAndQuery = pathAndQuery, protocol = "HTTPS"),
+            context = PolicyContext.forFirewall(
+                appPackage = exactPackage,
+                appUid = if (exactPackage != null) appAttribution.uid else null,
+                pathAndQuery = pathAndQuery,
+                protocol = "HTTPS"
+            ),
             policy = policyRef.get()
         ).toProxyFilterDecision()
     }
@@ -3483,11 +3509,17 @@ appAttribution = ownerAttribution,
         return resolved
     }
 
-    private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {
+    private fun resolveProxyClientAttribution(client: java.net.Socket): AppAttribution? {
         val owner = resolveClientSocketOwner(client) ?: return null
         val attribution = AppAttributionResolver.resolve(owner.uid, owner.packages)
         if (attribution.type != AppAttributionType.EXACT) return null
-        val pkg = attribution.primaryPackage?.takeIf { it.isNotEmpty() } ?: return null
+        if (attribution.primaryPackage.isNullOrBlank()) return null
+        return attribution
+    }
+
+    private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {
+        val attribution = resolveProxyClientAttribution(client) ?: return null
+        val pkg = attribution.primaryPackage ?: return null
         return pkg to resolveAppLabel(pkg)
     }
 
