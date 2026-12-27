@@ -20,7 +20,10 @@ data class DiagnosticPolicyExplanation(
 )
 
 object DiagnosticPolicyExplainer {
-    fun explain(event: DiagnosticEvidenceEvent): DiagnosticPolicyExplanation {
+    fun explain(
+        event: DiagnosticEvidenceEvent,
+        privacy: DiagnosticPresentationPrivacy = DiagnosticPresentationPrivacy.DEFAULT
+    ): DiagnosticPolicyExplanation {
         val subsystem = event.decisionSource ?: event.source.name
         val ruleSupplier = event.ruleListIdentity
         val enforcementConfirmed = event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_CONFIRMED
@@ -33,14 +36,25 @@ object DiagnosticPolicyExplainer {
             if (event.provenance == null) add("provenance")
         }
         val plain = buildString {
-            append("Subsystem ${subsystem} evaluated ${event.domain ?: "this request"}. ")
+            append("Subsystem ${subsystem} evaluated this request. ")
             append("Decision: ${event.decision}. ")
-            if (!event.matchedRule.isNullOrBlank()) append("Matched rule: ${event.matchedRule}. ") else append("No matched rule is recorded. ")
-            if (!ruleSupplier.isNullOrBlank()) append("Rule supplied by: $ruleSupplier. ")
-            if (!event.exception.isNullOrBlank()) append("Exception or override: ${event.exception}. ")
+            if (privacy == DiagnosticPresentationPrivacy.DETAILED) {
+                if (!event.domain.isNullOrBlank()) append("Domain: ${event.domain}. ")
+                if (!event.matchedRule.isNullOrBlank()) append("Matched rule: ${event.matchedRule}. ") else append("No matched rule is recorded. ")
+                if (!ruleSupplier.isNullOrBlank()) append("Rule supplied by: $ruleSupplier. ")
+                if (!event.exception.isNullOrBlank()) append("Exception or override: ${event.exception}. ")
+            } else {
+                if (!event.matchedRule.isNullOrBlank()) append("A matched rule is recorded. ") else append("No matched rule is recorded. ")
+                if (!ruleSupplier.isNullOrBlank()) append("A rule or list identity is recorded. ")
+                if (!event.exception.isNullOrBlank()) append("An exception or override is recorded. ")
+            }
             if (!event.precedence.isNullOrBlank()) append("Precedence: ${event.precedence}. ")
             val app = event.appAttribution?.primaryPackage
-            if (!app.isNullOrBlank()) append("Attributed app: $app. ") else append("Attributed app: unknown. ")
+            if (privacy == DiagnosticPresentationPrivacy.DETAILED) {
+                if (!app.isNullOrBlank()) append("Attributed app: $app. ") else append("Attributed app: unavailable. ")
+            } else {
+                if (!app.isNullOrBlank()) append("An attributed app is recorded. ") else append("Attributed app: unavailable. ")
+            }
             append("Enforcement attempted: ${event.enforcementOutcome}. ")
             when (event.enforcementOutcome) {
                 DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED -> append("The local enforcement operation failed. ")

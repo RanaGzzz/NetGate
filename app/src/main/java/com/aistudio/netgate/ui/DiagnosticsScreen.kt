@@ -35,6 +35,7 @@ import com.aistudio.netgate.diagnostics.DiagnosticCorrelationEngine
 import com.aistudio.netgate.diagnostics.DiagnosticDecisionTimelineBuilder
 import com.aistudio.netgate.diagnostics.DiagnosticExportFileManager
 import com.aistudio.netgate.diagnostics.DiagnosticExportPrivacyProfile
+import com.aistudio.netgate.diagnostics.DiagnosticPresentationPrivacy
 import com.aistudio.netgate.diagnostics.DiagnosticExportRedactor
 import com.aistudio.netgate.diagnostics.DiagnosticCorrelationKind
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceAvailability
@@ -761,6 +762,11 @@ private fun DiagnosticsDetail(
     val allEvents = remember { DiagnosticSourceAdapters.all().flatMap { it.collect() } }
     val status = adapter.status()
     var showTechnical by remember { mutableStateOf(false) }
+    var showSensitiveDetails by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(showTechnical) {
+        if (!showTechnical) showSensitiveDetails = false
+    }
+    val privacy = if (showSensitiveDetails) DiagnosticPresentationPrivacy.DETAILED else DiagnosticPresentationPrivacy.DEFAULT
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -799,7 +805,7 @@ private fun DiagnosticsDetail(
                 Text("No policy explanation available.")
             } else {
                 events.forEach { ev ->
-                    val explanation = remember(ev.id, ev.source) { DiagnosticPolicyExplainer.explain(ev) }
+                    val explanation = remember(ev.id, ev.source, privacy) { DiagnosticPolicyExplainer.explain(ev, privacy) }
                     Text(explanation.plainLanguage, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -810,7 +816,7 @@ private fun DiagnosticsDetail(
                 Text("No decision timeline available.")
             } else {
                 events.forEach { ev ->
-                    val timeline = remember(ev.id, ev.source) { DiagnosticDecisionTimelineBuilder.build(ev) }
+                    val timeline = remember(ev.id, ev.source, privacy) { DiagnosticDecisionTimelineBuilder.build(ev, privacy) }
                     timeline.steps.forEach { step ->
                         Text("${step.stage}: ${step.detail}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -858,12 +864,26 @@ private fun DiagnosticsDetail(
             Text(if (showTechnical) "Hide technical details" else "Show technical details")
         }
         if (showTechnical) {
+            TextButton(
+                onClick = { showSensitiveDetails = !showSensitiveDetails },
+                modifier = Modifier.semantics {
+                    contentDescription = if (showSensitiveDetails) "Hide sensitive details" else "Reveal sensitive diagnostic details"
+                }
+            ) {
+                Text(if (showSensitiveDetails) "Hide sensitive details" else "Reveal sensitive diagnostic details")
+            }
+            if (showSensitiveDetails) {
+                Text(
+                    "This may expose domains, app identifiers and rule information.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             Column(Modifier.padding(top = 4.dp).testTag("diagnostics_technical_details")) {
                 if (events.isEmpty()) {
                     Text("No technical details available.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     events.forEach { ev ->
-                        val explanation = remember(ev.id, ev.source) { DiagnosticPolicyExplainer.explain(ev) }
+                        val explanation = remember(ev.id, ev.source, privacy) { DiagnosticPolicyExplainer.explain(ev, privacy) }
                         explanation.technicalDetails.forEach { (key, value) ->
                             Text("$key: $value", style = MaterialTheme.typography.bodySmall)
                         }
