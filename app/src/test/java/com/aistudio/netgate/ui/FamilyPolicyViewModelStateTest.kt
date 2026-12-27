@@ -179,6 +179,7 @@ class FamilyPolicyViewModelStateTest {
         assertEquals("restrict.youtube.com", resolved.youtubeTarget?.alias)
         assertEquals(setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID), resolved.bestEffortProviderIds)
         assertEquals(setOf("safe.example.com"), resolved.allowedExceptionDomains)
+        assertEquals(setOf("netapi_adult_strict"), resolved.adultContentFiltering.filterListIds)
 
         val stored = runBlocking {
             FamilyPolicyRepository(db.familyPolicyDao())
@@ -188,6 +189,7 @@ class FamilyPolicyViewModelStateTest {
         assertEquals(SafeSearchMode.STRICT, stored?.safeSearchMode)
         assertEquals(YouTubeRestrictedMode.STRICT, stored?.youtubeRestrictionMode)
         assertEquals(setOf("safe.example.com"), stored?.exceptions?.allowedDomains)
+        assertEquals(setOf("netapi_adult_strict"), stored?.adultContentFiltering?.filterListIds)
     }
 
     @Test
@@ -468,6 +470,112 @@ class FamilyPolicyViewModelStateTest {
         val state = vm.familyProtectionState.value
         assertNotNull(state.draftPolicy)
         assertEquals(null, state.errorMessage)
+    }
+
+    @Test
+    fun `discard clears draft and error without persistence`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        val beforeResolved = vm.familyProtectionState.value.resolvedPolicy
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.setFamilyAdultContentFiltering(
+            AdultContentFilteringConfig(
+                isEnabled = true,
+                mode = AdultContentFilterMode.FILTER,
+                filterListIds = setOf("netapi_adult_strict")
+            )
+        )
+        // establish an error state via a mismatched-profile save attempt
+        val foreign = FamilyProtectionPolicy(
+            profileId = SmartProtectionProfile.GAMING_MODE.name,
+            safeSearchMode = SafeSearchMode.STRICT
+        )
+        vm.saveFamilyPolicy(foreign)
+        assertTrue(
+            waitFor {
+                vm.familyProtectionState.value.errorMessage != null
+            }
+        )
+        assertNotNull(vm.familyProtectionState.value.draftPolicy)
+
+        val countBefore = runBlocking { db.familyPolicyDao().getAllPoliciesOnce().size }
+
+        vm.discardFamilyPolicyDraft()
+
+        val after = vm.familyProtectionState.value
+        assertNull(after.draftPolicy)
+        assertNull(after.errorMessage)
+        assertEquals(beforeResolved, after.resolvedPolicy)
+
+        val countAfter = runBlocking { db.familyPolicyDao().getAllPoliciesOnce().size }
+        assertEquals(countBefore, countAfter)
+    }
+
+    @Test
+    fun `family adult filter edits update draft filterListIds without touching global ad filters`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        val globalBefore = runBlocking { db.adFilterListDao().getAllFilterListsOnce() }
+
+        val config = AdultContentFilteringConfig(
+            isEnabled = true,
+            mode = AdultContentFilterMode.FILTER,
+            filterListIds = setOf("netapi_adult_strict", "netapi_adult_moderate")
+        )
+        vm.setFamilyAdultContentFiltering(config)
+
+        val draft = vm.familyProtectionState.value.draftPolicy
+        assertNotNull(draft)
+        assertEquals(config.filterListIds, draft!!.adultContentFiltering.filterListIds)
+
+        val globalAfter = runBlocking { db.adFilterListDao().getAllFilterListsOnce() }
+        assertEquals(globalBefore.map { it.id to it.isEnabled }, globalAfter.map { it.id to it.isEnabled })
+    }
+
+    @Test
+    fun `older save cannot overwrite newer profile state`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val delayedDao = object : FamilyPolicyDao by db.familyPolicyDao() {
+            override suspend fun upsertPolicy(policy: FamilyPolicyEntity) {
+                gate.await()
+                db.familyPolicyDao().upsertPolicy(policy)
+            }
+        }
+        vm.familyPolicyRepository = FamilyPolicyRepository(delayedDao)
+
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                vm.familyProtectionState.value.isSaving
+            }
+        )
+
+        // switch to a different profile while the old save is suspended
+        switchProfile(SmartProtectionProfile.GAMING_MODE)
+        runBlocking { FirewallPreferences(app).setSmartProtectionProfile(SmartProtectionProfile.GAMING_MODE) }
+        // trigger reload by re-creating vm? Instead rely on vm observing profile changes via preferences.
+        // Wait for active profile to change
+        assertTrue(
+            waitFor {
+                vm.familyProtectionState.value.activeProfileId == SmartProtectionProfile.GAMING_MODE.name
+            }
+        )
+
+        val strictStateBefore = vm.familyProtectionState.value
+
+        gate.complete(Unit)
+        assertTrue(
+            waitFor {
+                !vm.familyProtectionState.value.isSaving
+            }
+        )
+
+        val strictStateAfter = vm.familyProtectionState.value
+        assertEquals(strictStateBefore.activeProfileId, strictStateAfter.activeProfileId)
+        assertEquals(strictStateBefore.resolvedPolicy, strictStateAfter.resolvedPolicy)
+        assertEquals(strictStateBefore.draftPolicy, strictStateAfter.draftPolicy)
+        assertEquals(false, strictStateAfter.isSaving)
     }
 
     private class CancellingSaveDao(
