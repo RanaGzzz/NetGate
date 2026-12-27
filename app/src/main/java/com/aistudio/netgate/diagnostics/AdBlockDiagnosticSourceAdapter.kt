@@ -28,16 +28,10 @@ class AdBlockDiagnosticSourceAdapter : DiagnosticSourceAdapter {
                     matchedRule = event.provenance.matchedRuleDomain.takeIf { it.isNotBlank() },
                     ruleListIdentity = event.filterListName.takeIf { it.isNotBlank() },
                     provenance = event.provenance,
-                    enforcementOutcome = if (event.decision == com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED) {
-                        when (event.enforcementOutcome) {
-                            com.aistudio.netgate.data.model.EnforcementOutcome.DECISION_ONLY -> DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE
-                            com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_ACCEPTED -> DiagnosticEnforcementOutcome.ENFORCEMENT_ATTEMPTED
-                            com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_FAILED -> DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE
-                            com.aistudio.netgate.data.model.EnforcementOutcome.NOT_APPLICABLE -> DiagnosticEnforcementOutcome.RULE_MATCHED
-                        }
-                    } else {
-                        DiagnosticEnforcementOutcome.RULE_MATCHED
-                    }
+                    enforcementOutcome = DiagnosticEnforcementMapper.map(
+                        outcome = event.enforcementOutcome,
+                        blocked = event.decision == com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED
+                    )
                 )
             }
 
