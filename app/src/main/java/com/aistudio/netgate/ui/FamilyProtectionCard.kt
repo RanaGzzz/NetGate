@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -572,6 +573,7 @@ internal fun UnsavedPolicyBarContent(
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .clickable(enabled = !isSaving, onClick = onSave)
+                    .testTag("family_policy_save_button")
             ) {
                 Surface(
                     shape = CircleShape,
@@ -584,7 +586,7 @@ internal fun UnsavedPolicyBarContent(
                     ) {
                         if (isSaving) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(16.dp).testTag("family_policy_save_progress"),
                                 strokeWidth = 2.dp,
                                 color = onAccentColor
                             )

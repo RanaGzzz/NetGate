@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdultContentFilterMode
@@ -191,11 +192,11 @@ fun AdultContentFilterCard(
                         onClick = onSaveFamilyPolicy,
                         enabled = !familyState.isSaving,
                         shape = CircleShape,
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("adult_content_filter_save_button")
                     ) {
                         if (familyState.isSaving) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(16.dp).testTag("adult_content_filter_save_progress"),
                                 strokeWidth = 2.dp
                             )
                         } else {
