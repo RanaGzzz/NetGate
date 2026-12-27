@@ -60,6 +60,7 @@ import com.aistudio.netgate.service.dns.DnsResolutionContextCache
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.dns.DnsSingleFlightStats
 import com.aistudio.netgate.service.dns.DnsSocketPolicy
+import com.aistudio.netgate.service.policy.AdultContentFilterEvaluator
 import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
 import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicy
@@ -2545,7 +2546,12 @@ class NetGateVpnService : VpnService() {
 
                     // Direct TLS SNI filtering for captured TCP traffic. Blocked hostnames are reset
                     // immediately; all other inspection results fall through to normal handling.
-                    if (latestIsAdBlockerEnabled && header.protocol == TunPacketInspector.IPPROTO_TCP) {
+                    val currentPolicy = policyRef.get()
+                    val inspectDirectTlsSni = header.protocol == TunPacketInspector.IPPROTO_TCP &&
+                        (latestIsAdBlockerEnabled ||
+                            currentPolicy.isYoutubeAdBlockEnabled ||
+                            AdultContentFilterEvaluator.isActive(currentPolicy))
+                    if (inspectDirectTlsSni) {
                         val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
                         val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
                         val extractedHost = baseInspection.host
@@ -2566,7 +2572,7 @@ class NetGateVpnService : VpnService() {
                             snapshot = snapshot,
                             appPackage = appPackage,
                             isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled,
-                            policy = policyRef.get()
+                            policy = currentPolicy
                         )
                         if (StreamingDiagnostics.enabled) {
                             StreamingDiagnostics.observeTlsSni(
@@ -2994,7 +3000,11 @@ class NetGateVpnService : VpnService() {
                         TunPacketInspector.parseIpHeader(buffer, bytesRead, header) &&
                         header.protocol == TunPacketInspector.IPPROTO_TCP
                     ) {
-                        if (latestIsAdBlockerEnabled) {
+                        val currentPolicy = policyRef.get()
+                        if (latestIsAdBlockerEnabled ||
+                            currentPolicy.isYoutubeAdBlockEnabled ||
+                            AdultContentFilterEvaluator.isActive(currentPolicy)
+                        ) {
                             val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
                             val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
                             val extractedHost = baseInspection.host
@@ -3015,7 +3025,7 @@ class NetGateVpnService : VpnService() {
                                 snapshot = snapshot,
                                 appPackage = appPackage,
                                 isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled,
-                                policy = policyRef.get()
+                                policy = currentPolicy
                             )
                             if (StreamingDiagnostics.enabled) {
                                 StreamingDiagnostics.observeTlsSni(

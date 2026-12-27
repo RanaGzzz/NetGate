@@ -193,6 +193,15 @@ data class AdultContentFilterResult(
  */
 object AdultContentFilterEvaluator {
 
+    fun isActive(policy: NetworkPolicy): Boolean = isActive(policy.familyPolicy)
+
+    fun isActive(familyPolicy: ResolvedFamilyPolicy?): Boolean {
+        val config = familyPolicy?.adultContentFiltering ?: return false
+        return config.mode == AdultContentFilterMode.FILTER &&
+            config.isEnabled &&
+            config.filterListIds.isNotEmpty()
+    }
+
     fun evaluate(
         rawHost: String,
         context: PolicyContext,
@@ -204,8 +213,7 @@ object AdultContentFilterEvaluator {
         val profileId = familyPolicy?.profileId.orEmpty()
         val selectedListIds = config?.filterListIds?.sorted().orEmpty()
         if (host.isEmpty() || familyPolicy == null || config == null ||
-            config.mode != AdultContentFilterMode.FILTER || !config.isEnabled ||
-            selectedListIds.isEmpty()
+            !isActive(familyPolicy)
         ) {
             return AdultContentFilterResult(
                 outcome = AdultFilterOutcome.DISABLED,

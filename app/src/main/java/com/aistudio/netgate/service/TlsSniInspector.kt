@@ -4,8 +4,10 @@ import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.WebsiteFilterMode
+import com.aistudio.netgate.service.policy.AdultContentFilterEvaluator
 import com.aistudio.netgate.service.policy.DomainNormalizer
 import com.aistudio.netgate.service.policy.NetworkPolicy
+import com.aistudio.netgate.service.policy.PolicyContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -367,6 +369,21 @@ object TlsSniInspector {
         if (isWhitelisted) {
             return AdLookupResult(isBlocked = false, allowReason = "Website allow rule")
         }
+        if (policy != null && policy.isYoutubeAdBlockEnabled &&
+            AdBlockFilterEngine.isYoutubeAdDomain(normalized)
+        ) {
+            return AdLookupResult(
+                isBlocked = true,
+                matchedRuleDomain = normalized,
+                filterListTitle = "YouTube Ad Blocker",
+                blockReason = AdBlockReason.ADS,
+                provenance = AdBlockProvenance(
+                    source = AdRuleSource.YOUTUBE_RULE,
+                    matchedRuleDomain = normalized,
+                    ruleIdentifier = "youtube_domain"
+                )
+            )
+        }
         val normalizedExceptions = exceptionDomains.map { DomainNormalizer.normalizeHost(it) }.toSet()
         val normalizedBlocked = blockedDomains.map { DomainNormalizer.normalizeHost(it) }.toSet()
         var directCandidate = normalized
@@ -388,8 +405,28 @@ object TlsSniInspector {
             if (dotIdx < 0 || dotIdx == directCandidate.lastIndex) break
             directCandidate = directCandidate.substring(dotIdx + 1)
         }
-        val activeMatcher = matcher ?: return AdLookupResult(isBlocked = false)
-        return activeMatcher.matchBlockedRule(normalized, appPackage)
+        val adResult = matcher?.matchBlockedRule(normalized, appPackage)
+            ?: AdLookupResult(isBlocked = false)
+        if (adResult.isBlocked) return adResult
+        if (policy != null) {
+            val adultResult = AdultContentFilterEvaluator.evaluate(
+                normalized,
+                PolicyContext.forFirewall(appPackage = appPackage, protocol = "TLS SNI"),
+                policy
+            )
+            val adultBlock = adultResult.blockDecision
+            if (adultBlock != null) {
+                return AdLookupResult(
+                    isBlocked = true,
+                    matchedRuleDomain = adultResult.matchedRuleDomain,
+                    filterListTitle = adultResult.filterListName,
+                    blockReason = adultResult.blockReason,
+                    latencyMicros = adultBlock.lookupLatencyMicros,
+                    provenance = adultResult.provenance
+                )
+            }
+        }
+        return adResult
     }
 
     fun flowKey(packet: ByteArray, length: Int): TlsSniFlowKey? {
