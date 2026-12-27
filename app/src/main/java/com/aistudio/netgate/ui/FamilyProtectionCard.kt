@@ -686,13 +686,6 @@ fun FamilyProtectionSummaryCard(
                 SummaryStatusChip("YouTube", ytMode.name, ytMode != YouTubeRestrictedMode.OFF, isDark)
                 SummaryStatusChip("Adult Filter", adultMode.name, adultMode != AdultContentFilterMode.OFF, isDark)
             }
-            if (familyState.draftPolicy != null) {
-                Text(
-                    text = "Unsaved changes",
-                    color = WarningAmber,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
-                )
-            }
         }
     }
 }
