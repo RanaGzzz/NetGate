@@ -2,7 +2,10 @@ package com.aistudio.netgate.service
 
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.service.policy.DomainNormalizer
+import com.aistudio.netgate.service.policy.NetworkPolicy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -68,6 +71,7 @@ object TlsSniInspector {
         exceptionDomains: Set<String> = emptySet(),
         appPackage: String? = null,
         isEssentialPassthroughEnabled: Boolean = false,
+        policy: NetworkPolicy? = null,
         @Suppress("UNUSED_PARAMETER") nowMillis: Long = System.currentTimeMillis()
     ): TlsSniInspection {
         val parsed = parseSniPacket(packet, length)
@@ -77,7 +81,8 @@ object TlsSniInspector {
             blockedDomains,
             exceptionDomains,
             appPackage,
-            isEssentialPassthroughEnabled
+            isEssentialPassthroughEnabled,
+            policy
         )
     }
 
@@ -135,7 +140,8 @@ object TlsSniInspector {
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
         appPackage: String? = null,
-        isEssentialPassthroughEnabled: Boolean = false
+        isEssentialPassthroughEnabled: Boolean = false,
+        policy: NetworkPolicy? = null
     ): TlsSniInspection {
         val host = parsed.host
         if (host.isNullOrBlank() ||
@@ -149,7 +155,8 @@ object TlsSniInspector {
             blockedDomains,
             exceptionDomains,
             appPackage,
-            isEssentialPassthroughEnabled
+            isEssentialPassthroughEnabled,
+            policy
         )
         return parsed.copy(
             status = if (match.isBlocked) TlsSniInspectionStatus.BLOCKED else TlsSniInspectionStatus.ALLOWED,
@@ -171,7 +178,8 @@ object TlsSniInspector {
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
         appPackage: String? = null,
-        isEssentialPassthroughEnabled: Boolean = false
+        isEssentialPassthroughEnabled: Boolean = false,
+        policy: NetworkPolicy? = null
     ): TlsSniInspection {
         val safeLen = length.coerceIn(0, payload.size)
         val tcpSegment = payload.copyOfRange(0, safeLen)
@@ -182,7 +190,8 @@ object TlsSniInspector {
             blockedDomains,
             exceptionDomains,
             appPackage,
-            isEssentialPassthroughEnabled
+            isEssentialPassthroughEnabled,
+            policy
         )
     }
 
@@ -236,7 +245,8 @@ object TlsSniInspector {
         snapshot: AdBlockMatcherSnapshot? = AdBlockFilterEngine.currentMatcherSnapshot(),
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
-        isEssentialPassthroughEnabled: Boolean = false
+        isEssentialPassthroughEnabled: Boolean = false,
+        policy: NetworkPolicy? = null
     ): TlsSniInspection {
         if (appPackage == null) return inspection
         val host = inspection.host
@@ -256,7 +266,8 @@ object TlsSniInspector {
             blockedDomains,
             exceptionDomains,
             appPackage,
-            isEssentialPassthroughEnabled
+            isEssentialPassthroughEnabled,
+            policy
         )
         return inspection.copy(
             status = if (match.isBlocked) TlsSniInspectionStatus.BLOCKED else TlsSniInspectionStatus.ALLOWED,
@@ -287,14 +298,16 @@ object TlsSniInspector {
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
         appPackage: String? = null,
-        isEssentialPassthroughEnabled: Boolean = true
+        isEssentialPassthroughEnabled: Boolean = true,
+        policy: NetworkPolicy? = null
     ): Boolean = matchHost(
         host,
         snapshot,
         blockedDomains,
         exceptionDomains,
         appPackage,
-        isEssentialPassthroughEnabled
+        isEssentialPassthroughEnabled,
+        policy
     ).isBlocked
 
     fun matchHost(
@@ -303,10 +316,46 @@ object TlsSniInspector {
         blockedDomains: Set<String> = emptySet(),
         exceptionDomains: Set<String> = emptySet(),
         appPackage: String? = null,
-        isEssentialPassthroughEnabled: Boolean = true
+        isEssentialPassthroughEnabled: Boolean = true,
+        policy: NetworkPolicy? = null
     ): AdLookupResult {
         val normalized = DomainNormalizer.normalizeHost(host)
         if (normalized.isEmpty()) return AdLookupResult(isBlocked = false)
+        // Website BLOCK and whitelist lockdown take precedence over essential passthrough,
+        // matching NetworkPolicyEngine.evaluate. A website ALLOW skips the ad matcher below.
+        val websiteRule = policy?.resolveNormalizedRule(normalized)
+        val websiteAction = websiteRule?.action
+        val isWhitelisted = websiteAction == NetworkPolicy.ResolvedRuleAction.ALLOW
+        if (!isWhitelisted && policy != null && policy.websiteFilterMode != WebsiteFilterMode.OFF) {
+            val isBlockedByMode = when (policy.websiteFilterMode) {
+                WebsiteFilterMode.OFF -> false
+                WebsiteFilterMode.BLOCKLIST -> websiteAction == NetworkPolicy.ResolvedRuleAction.BLOCK
+                WebsiteFilterMode.WHITELIST_ONLY -> true
+            }
+            if (isBlockedByMode) {
+                val isLockdown = policy.websiteFilterMode == WebsiteFilterMode.WHITELIST_ONLY
+                val matchedDomain = websiteRule?.matchedDomain.orEmpty()
+                return AdLookupResult(
+                    isBlocked = true,
+                    matchedRuleDomain = matchedDomain,
+                    filterListTitle = "Custom Website Rule",
+                    blockReason = AdBlockReason.CUSTOM_RULE,
+                    provenance = if (isLockdown) {
+                        AdBlockProvenance(
+                            source = AdRuleSource.CUSTOM_RULE,
+                            ruleIdentifier = "whitelist_lockdown"
+                        )
+                    } else {
+                        AdBlockProvenance(
+                            source = AdRuleSource.CUSTOM_RULE,
+                            matchedRuleDomain = matchedDomain,
+                            ruleIdentifier = "website_block_rule"
+                        )
+                    },
+                    allowReason = ""
+                )
+            }
+        }
         // Essential-service passthrough must win over the optional legacy blockedDomains set
         // only while the policy preference enables it.
         val matcher = snapshot
@@ -314,6 +363,9 @@ object TlsSniInspector {
             (matcher ?: AdBlockMatcherSnapshot.EMPTY).isEssentialPassthrough(normalized)
         ) {
             return AdLookupResult(isBlocked = false, allowReason = "Essential passthrough")
+        }
+        if (isWhitelisted) {
+            return AdLookupResult(isBlocked = false, allowReason = "Website allow rule")
         }
         val normalizedExceptions = exceptionDomains.map { DomainNormalizer.normalizeHost(it) }.toSet()
         val normalizedBlocked = blockedDomains.map { DomainNormalizer.normalizeHost(it) }.toSet()

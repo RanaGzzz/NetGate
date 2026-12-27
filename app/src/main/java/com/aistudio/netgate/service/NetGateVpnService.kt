@@ -2565,7 +2565,8 @@ class NetGateVpnService : VpnService() {
                             parsed = baseInspection,
                             snapshot = snapshot,
                             appPackage = appPackage,
-                            isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled
+                            isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled,
+                            policy = policyRef.get()
                         )
                         if (StreamingDiagnostics.enabled) {
                             StreamingDiagnostics.observeTlsSni(
@@ -3013,7 +3014,8 @@ class NetGateVpnService : VpnService() {
                                 parsed = baseInspection,
                                 snapshot = snapshot,
                                 appPackage = appPackage,
-                                isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled
+                                isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled,
+                                policy = policyRef.get()
                             )
                             if (StreamingDiagnostics.enabled) {
                                 StreamingDiagnostics.observeTlsSni(
