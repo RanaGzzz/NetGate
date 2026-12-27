@@ -70,6 +70,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -329,9 +330,104 @@ fun FirewallScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val selectAppDestination: (AppDestination) -> Unit = { dest ->
-        isSniDpiSelected = false
-        viewModel.selectDestination(dest)
+    var showFamilyNavigationConfirm by rememberSaveable { mutableStateOf(false) }
+    var pendingFamilyNavigation by remember { mutableStateOf<AppDestination?>(null) }
+    var isFamilyNavigationSaving by remember { mutableStateOf(false) }
+    var familyNavSaveRequested by remember { mutableStateOf(false) }
+
+    LaunchedEffect(familyNavSaveRequested, uiState.familyProtectionState.isSaving, uiState.familyProtectionState.draftPolicy) {
+        if (familyNavSaveRequested && !uiState.familyProtectionState.isSaving) {
+            familyNavSaveRequested = false
+            isFamilyNavigationSaving = false
+            if (uiState.familyProtectionState.draftPolicy == null) {
+                showFamilyNavigationConfirm = false
+                val dest = pendingFamilyNavigation
+                pendingFamilyNavigation = null
+                if (dest != null) {
+                    isSniDpiSelected = false
+                    viewModel.selectDestination(dest)
+                }
+            }
+        }
+        }
+
+    if (showFamilyNavigationConfirm) {
+        val isSaving = uiState.familyProtectionState.isSaving
+        FrostedAlertDialog(
+            onDismissRequest = {
+                if (!isSaving) {
+                    showFamilyNavigationConfirm = false
+                    pendingFamilyNavigation = null
+                }
+            },
+            title = { Text("Unsaved family protection changes") },
+            text = { Text("Save your changes, discard them, or stay on this screen.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isFamilyNavigationSaving || familyNavSaveRequested) return@Button
+                        isFamilyNavigationSaving = true
+                        familyNavSaveRequested = true
+                        viewModel.saveFamilyPolicy()
+                    },
+                    enabled = !isSaving && !isFamilyNavigationSaving,
+                    modifier = Modifier.testTag("family_nav_save_button")
+                ) {
+                    if (isSaving || isFamilyNavigationSaving) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Save")
+                    }
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            if (isSaving) return@TextButton
+                            viewModel.discardFamilyPolicyDraft()
+                            showFamilyNavigationConfirm = false
+                            val dest = pendingFamilyNavigation
+                            pendingFamilyNavigation = null
+                            if (dest != null) {
+                                isSniDpiSelected = false
+                                viewModel.selectDestination(dest)
+                            }
+                        },
+                        enabled = !isSaving,
+                        modifier = Modifier.testTag("family_nav_discard_button")
+                    ) {
+                        Text("Discard")
+                    }
+                    TextButton(
+                        onClick = {
+                            if (isSaving) return@TextButton
+                            showFamilyNavigationConfirm = false
+                            pendingFamilyNavigation = null
+                        },
+                        enabled = !isSaving,
+                        modifier = Modifier.testTag("family_nav_stay_button")
+                    ) {
+                        Text("Stay")
+                    }
+                }
+            }
+        )
+    }
+
+     val selectAppDestination: (AppDestination) -> Unit = { dest ->
+        val hasDraft = uiState.currentDestination == AppDestination.WEBSITES &&
+            uiState.familyProtectionState.draftPolicy != null
+        if (hasDraft && dest != AppDestination.WEBSITES) {
+            pendingFamilyNavigation = dest
+            showFamilyNavigationConfirm = true
+        } else {
+            isSniDpiSelected = false
+            viewModel.selectDestination(dest)
+        }
     }
     val selectSniDpi: () -> Unit = {
         if (uiState.isSelectionMode) {
@@ -392,6 +488,16 @@ fun FirewallScreen(
             uiState.currentDestination != AppDestination.FIREWALL
     ) {
         selectAppDestination(AppDestination.FIREWALL)
+    }
+
+    BackHandler(
+        enabled = !uiState.isSelectionMode &&
+            !isSniDpiSelected &&
+            uiState.currentDestination == AppDestination.FIREWALL &&
+            uiState.familyProtectionState.draftPolicy != null
+    ) {
+        pendingFamilyNavigation = null
+        showFamilyNavigationConfirm = true
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
