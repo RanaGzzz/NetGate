@@ -53,6 +53,7 @@ import com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.BrowserDiagnosticsHub
 import com.aistudio.netgate.service.DiagnosticCorrelationEngine
+import com.aistudio.netgate.diagnostics.SniCoverageAggregator
 import com.aistudio.netgate.service.StreamingDiagnosticsHub
 import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.dns.CnameObservationStatus
@@ -78,23 +79,18 @@ fun AdBlockDiagnosticOverviewCard(
     val adultEvents = AdultContentFilterDiagnosticsHub.snapshot()
     val streamingEvents = StreamingDiagnosticsHub.snapshot()
     val browserEvents = BrowserDiagnosticsHub.snapshot()
-    val sniEvents = adEvents.filter { it.origin == AdBlockDiagnosticOrigin.TLS_SNI }
-    val sniInspectionCount = sniEvents.size
-    val sniHostnamesExtracted = sniEvents.count { it.domain.isNotBlank() }
-    val sniDeterministicMatches = sniEvents.count {
-        it.blockReason != AdBlockReason.NONE || it.provenance.matchedRuleDomain.isNotBlank()
-    }
-    val sniConfirmedBlocks = sniEvents.count { it.decision == AdBlockDiagnosticDecision.BLOCKED }
-    val sniExplicitAllows = sniEvents.count { it.decision == AdBlockDiagnosticDecision.ALLOWED }
-    val sniNonMatches = sniEvents.count {
-        it.decision == AdBlockDiagnosticDecision.PASSTHROUGH && it.domain.isNotBlank()
-    }
-    val sniFailOpenCount = sniEvents.count {
-        it.tlsSniStatus == TlsSniInspectionStatus.NO_SNI ||
-            it.tlsSniStatus == TlsSniInspectionStatus.INCOMPLETE ||
-            it.tlsSniStatus == TlsSniInspectionStatus.UNSUPPORTED ||
-            it.tlsSniStatus == TlsSniInspectionStatus.NOT_TLS
-    }
+    val sniCoverage = SniCoverageAggregator.aggregate(adEvents)
+    val sniInspectionCount = sniCoverage.inspectionEvents
+    val sniHostnamesExtracted = sniCoverage.hostnamesExtracted
+    val sniDeterministicMatches = sniCoverage.deterministicMatches
+    val sniConfirmedBlocks = sniCoverage.confirmedBlocks
+    val sniExplicitAllows = sniCoverage.explicitAllows
+    val sniNonMatches = sniCoverage.nonMatches
+    val sniFailOpenCount = sniCoverage.failOpen
+    val sniNoSniCount = sniCoverage.noSni
+    val sniIncompleteCount = sniCoverage.incomplete
+    val sniUnsupportedCount = sniCoverage.unsupported
+    val sniNotTlsCount = sniCoverage.notTls
 
     val allEvents = adEvents + familyEvents + adultEvents + streamingEvents + browserEvents
     val maxCategoryCount = DiagnosticEvidenceCategory.values().maxOfOrNull { category ->
@@ -344,6 +340,37 @@ fun AdBlockDiagnosticOverviewCard(
                             .testTag("direct_sni_fail_open")
                     )
                 }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DiagnosticMetricTile(
+                        label = "No SNI: $sniNoSniCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_no_sni")
+                    )
+                    DiagnosticMetricTile(
+                        label = "Incomplete: $sniIncompleteCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_incomplete")
+                    )
+                    DiagnosticMetricTile(
+                        label = "Unsupported: $sniUnsupportedCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_unsupported")
+                    )
+                    DiagnosticMetricTile(
+                        label = "Not TLS: $sniNotTlsCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_not_tls")
+                    )
+                }
             }
 
             Text(
@@ -352,6 +379,7 @@ fun AdBlockDiagnosticOverviewCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("direct_sni_disclosure")
             )
+            val sniEvents = adEvents.filter { it.origin == AdBlockDiagnosticOrigin.TLS_SNI }
             if (sniEvents.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
