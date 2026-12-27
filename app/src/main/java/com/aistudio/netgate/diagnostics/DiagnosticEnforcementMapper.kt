@@ -17,7 +17,7 @@ object DiagnosticEnforcementMapper {
             when (outcome) {
                 EnforcementOutcome.DECISION_ONLY -> DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE
                 EnforcementOutcome.WRITE_ACCEPTED -> DiagnosticEnforcementOutcome.ENFORCEMENT_ATTEMPTED
-                EnforcementOutcome.WRITE_FAILED -> DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE
+                EnforcementOutcome.WRITE_FAILED -> DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED
                 EnforcementOutcome.NOT_APPLICABLE -> DiagnosticEnforcementOutcome.RULE_MATCHED
             }
         }

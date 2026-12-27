@@ -42,7 +42,13 @@ object DiagnosticPolicyExplainer {
             val app = event.appAttribution?.primaryPackage
             if (!app.isNullOrBlank()) append("Attributed app: $app. ") else append("Attributed app: unknown. ")
             append("Enforcement attempted: ${event.enforcementOutcome}. ")
-            append(if (enforcementConfirmed) "Enforcement was confirmed." else "Enforcement was not confirmed.")
+            when (event.enforcementOutcome) {
+                DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED -> append("The local enforcement operation failed. ")
+                DiagnosticEnforcementOutcome.ENFORCEMENT_CONFIRMED -> append("Enforcement was confirmed. ")
+                DiagnosticEnforcementOutcome.ENFORCEMENT_ATTEMPTED -> append("This records local write acceptance only, not remote receipt or prevention. ")
+                DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE -> append("This is a policy decision, not confirmed enforcement. ")
+                else -> append("Enforcement was not confirmed. ")
+            }
             if (unavailable.isNotEmpty()) append(" Unavailable: ${unavailable.joinToString()}.")
         }
         return DiagnosticPolicyExplanation(

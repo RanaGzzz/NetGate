@@ -319,4 +319,15 @@ class DiagnosticExplainabilityAggregatorTest {
         val agg = DiagnosticExplainabilityAggregator.aggregate(snap)
         assertEquals(1, agg.eventCountWithException)
     }
+
+    @Test
+    fun failedEnforcementIsCountedSeparatelyFromMissingAndConfirmed() {
+        val failed = event(id = 1L, enforcementOutcome = DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED)
+        val unavailable = event(id = 2L, enforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE)
+        val snap = snapshot(listOf(failed, unavailable))
+        val agg = DiagnosticExplainabilityAggregator.aggregate(snap)
+        assertEquals(1, agg.eventCountWithFailedEnforcement)
+        assertEquals(0, agg.eventCountWithConfirmedEnforcement)
+        assertEquals(1, agg.missingEnforcementOutcomeCount)
+    }
 }

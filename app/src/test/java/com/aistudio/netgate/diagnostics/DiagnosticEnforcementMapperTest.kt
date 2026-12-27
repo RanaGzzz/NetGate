@@ -33,9 +33,9 @@ class DiagnosticEnforcementMapperTest {
     }
 
     @Test
-    fun `blocked WRITE_FAILED maps to OUTCOME_UNAVAILABLE`() {
+    fun `blocked WRITE_FAILED maps to ENFORCEMENT_FAILED`() {
         assertEquals(
-            DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE,
+            DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED,
             DiagnosticEnforcementMapper.map(EnforcementOutcome.WRITE_FAILED, blocked = true)
         )
     }

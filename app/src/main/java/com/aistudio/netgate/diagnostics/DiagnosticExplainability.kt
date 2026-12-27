@@ -30,6 +30,7 @@ data class DiagnosticExplainabilityAggregate(
     val eventCountWithAppAttribution: Int,
     val eventCountWithEnforcementAttempt: Int,
     val eventCountWithConfirmedEnforcement: Int,
+    val eventCountWithFailedEnforcement: Int,
     val unknownAttributionCount: Int,
     val missingDecisionSourceCount: Int,
     val missingMatchedRuleCount: Int,
@@ -62,6 +63,7 @@ object DiagnosticExplainabilityAggregator {
         var withException = 0
         var withEnforcementAttempt = 0
         var withConfirmedEnforcement = 0
+        var withFailedEnforcement = 0
         var missingEnforcementOutcome = 0
 
         snapshot.events.forEach { event ->
@@ -78,6 +80,9 @@ object DiagnosticExplainabilityAggregator {
             }
             if (event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_CONFIRMED) {
                 withConfirmedEnforcement++
+            }
+            if (event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED) {
+                withFailedEnforcement++
             }
             if (event.enforcementOutcome == DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE) {
                 missingEnforcementOutcome++
@@ -138,6 +143,7 @@ object DiagnosticExplainabilityAggregator {
             eventCountWithAppAttribution = intelligence.attributedEventCount,
             eventCountWithEnforcementAttempt = withEnforcementAttempt,
             eventCountWithConfirmedEnforcement = withConfirmedEnforcement,
+            eventCountWithFailedEnforcement = withFailedEnforcement,
             unknownAttributionCount = intelligence.unknownAttributionEventCount,
             missingDecisionSourceCount = total - withDecisionSource,
             missingMatchedRuleCount = total - withMatchedRule,
