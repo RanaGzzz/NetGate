@@ -2725,8 +2725,6 @@ class NetGateVpnService : VpnService() {
     ) {
         val ownerAttribution = if (resolveOwner) {
             resolveInterceptedPacketAttribution(header, packet, blockedPackages)
-        } else if (blockedPackages.size == 1) {
-            AppAttributionResolver.knownSinglePackage(blockedPackages.first())
         } else {
             null
         }
@@ -2807,7 +2805,6 @@ class NetGateVpnService : VpnService() {
         packet: ByteArray,
         blockedPackages: List<String>
     ): String {
-        if (blockedPackages.size == 1) return blockedPackages.first()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
         if (header.protocol != TunPacketInspector.IPPROTO_TCP &&
             header.protocol != TunPacketInspector.IPPROTO_UDP
@@ -2815,19 +2812,21 @@ class NetGateVpnService : VpnService() {
             return ""
         }
         if (header.srcPort <= 0 || header.dstPort <= 0) return ""
-        val srcIp = packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
-        val dstIp = packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-        return resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
-            ?.primaryPackage
-            .orEmpty()
+        val srcIp = runCatching {
+            packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
+        }.getOrNull() ?: return ""
+        val dstIp = runCatching {
+            packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+        }.getOrNull() ?: return ""
+        val owner = resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
+        if (owner != null) return owner.primaryPackage
+        return if (blockedPackages.size == 1) blockedPackages.first() else ""
     }
 
     private fun resolveInterceptedPacketPackage(
         parsed: ParsedIpPacket,
         blockedPackages: List<String>
     ): String {
-        // The sinkhole routes exactly one app, so its owner is known without asking netd at all.
-        if (blockedPackages.size == 1) return blockedPackages.first()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
         if (parsed.protocol != TunPacketInspector.IPPROTO_TCP &&
             parsed.protocol != TunPacketInspector.IPPROTO_UDP
@@ -2835,49 +2834,61 @@ class NetGateVpnService : VpnService() {
             return ""
         }
         if (parsed.srcPort <= 0 || parsed.dstPort <= 0) return ""
-        return resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
-            ?.primaryPackage
-            .orEmpty()
+        val owner = resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
+        if (owner != null) return owner.primaryPackage
+        return if (blockedPackages.size == 1) blockedPackages.first() else ""
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun resolveInterceptedPacketAttribution(
         header: IpHeaderView,
         packet: ByteArray,
         blockedPackages: List<String>
     ): AppAttribution {
-        if (blockedPackages.size == 1) return AppAttributionResolver.knownSinglePackage(blockedPackages.first())
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return unresolvedAttribution()
         if (header.protocol != TunPacketInspector.IPPROTO_TCP &&
             header.protocol != TunPacketInspector.IPPROTO_UDP
         ) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+            return unresolvedAttribution()
         }
-        if (header.srcPort <= 0 || header.dstPort <= 0) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
-        }
-        val srcIp = packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
-        val dstIp = packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-        return resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)?.attribution
-            ?: AppAttribution(uid = 0, type = AppAttributionType.UNKNOWN, resolved = false)
+        if (header.srcPort <= 0 || header.dstPort <= 0) return unresolvedAttribution()
+        val srcIp = runCatching {
+            packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
+        }.getOrNull() ?: return unresolvedAttribution()
+        val dstIp = runCatching {
+            packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+        }.getOrNull() ?: return unresolvedAttribution()
+        return resolvePacketAttributionForFlow(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun resolveInterceptedPacketAttribution(
         parsed: ParsedIpPacket,
         blockedPackages: List<String>
     ): AppAttribution {
-        if (blockedPackages.size == 1) return AppAttributionResolver.knownSinglePackage(blockedPackages.first())
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return unresolvedAttribution()
         if (parsed.protocol != TunPacketInspector.IPPROTO_TCP &&
             parsed.protocol != TunPacketInspector.IPPROTO_UDP
         ) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+            return unresolvedAttribution()
         }
-        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
-        }
-        return resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)?.attribution
-            ?: AppAttribution(uid = 0, type = AppAttributionType.UNKNOWN, resolved = false)
+        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) return unresolvedAttribution()
+        return resolvePacketAttributionForFlow(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
     }
+
+    private fun resolvePacketAttributionForFlow(
+        protocol: Int,
+        srcIp: ByteArray,
+        srcPort: Int,
+        dstIp: ByteArray,
+        dstPort: Int
+    ): AppAttribution {
+        val attribution = resolvePacketOwner(protocol, srcIp, srcPort, dstIp, dstPort)?.attribution
+        return attribution ?: unresolvedAttribution()
+    }
+
+    private fun unresolvedAttribution(): AppAttribution =
+        AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
 
     /**
      * Single memoised implementation of the "which app owns this socket" lookup shared by the
@@ -2891,8 +2902,8 @@ class NetGateVpnService : VpnService() {
         dstIp: ByteArray,
         dstPort: Int
     ): PacketOwner? {
-        // Socket-to-UID attribution only exists from Android 10; older releases fall back to the
-        // sinkhole's package list at the call site.
+        // Socket-to-UID attribution only exists from Android 10; older releases return null, and
+        // callers must not turn a missing lookup into an exact package attribution.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         synchronized(flowOwnerCacheLock) {
             flowOwnerCache.get(protocol, srcIp, srcPort, dstIp, dstPort)
@@ -3499,8 +3510,9 @@ appAttribution = ownerAttribution,
 
     private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {
         val owner = resolveClientSocketOwner(client) ?: return null
-        val pkg = owner.packages.firstOrNull().orEmpty()
-        if (pkg.isEmpty()) return null
+        val attribution = AppAttributionResolver.resolve(owner.uid, owner.packages)
+        if (attribution.type != AppAttributionType.EXACT) return null
+        val pkg = attribution.primaryPackage?.takeIf { it.isNotEmpty() } ?: return null
         return pkg to resolveAppLabel(pkg)
     }
 

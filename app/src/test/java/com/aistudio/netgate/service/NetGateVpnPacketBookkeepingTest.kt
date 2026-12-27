@@ -305,10 +305,11 @@ class NetGateVpnPacketBookkeepingTest {
     }
 
     @Test
-    fun `different owners targeting same destination are throttled independently`() {
+    fun `different destinations are throttled independently`() {
         val service = createService(false)
         val (headerA, packetA) = makeHeaderAndPacket()
         val (headerB, packetB) = makeHeaderAndPacket()
+        headerB.dstPort = 81
 
         invokeHeaderRecord(service, headerA, packetA, listOf("com.example.appA"), null, true)
         invokeHeaderRecord(service, headerB, packetB, listOf("com.example.appB"), null, true)
@@ -325,8 +326,8 @@ class NetGateVpnPacketBookkeepingTest {
         invokeHeaderRecord(service, header, packet, blocked, null, true)
         assertEquals(1, dnsLogs().size)
 
-        val key = "com.example.app|192.168.1.1|80"
         val map = throttleMap(service)
+        val key = map.keys.single()
         synchronized(map) { map[key] = 0L }
 
         invokeHeaderRecord(service, header, packet, blocked, null, true)
