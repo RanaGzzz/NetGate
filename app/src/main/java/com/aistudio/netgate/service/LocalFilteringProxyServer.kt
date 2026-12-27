@@ -72,6 +72,11 @@ class LocalFilteringProxyServer(
     private val onRequestLogged: (host: String, decision: ProxyFilterDecision) -> Unit,
     /** Optional callback invoked after a blocked HTTP response is written to the client. */
     private val onBlockResponseWritten: (host: String, decision: ProxyFilterDecision, writeAccepted: Boolean) -> Unit = { _, _, _ -> },
+    /**
+     * Test-only seam for forcing a failed or partial block-response write. Production callers omit it
+     * and use the default implementation, which preserves the response bytes and status.
+     */
+    private val blockResponseWriterOverride: ((out: OutputStream, reason: String) -> Boolean)? = null,
     private val onClientTraffic: (
         clientIp: String,
         host: String,
@@ -100,6 +105,9 @@ class LocalFilteringProxyServer(
      */
     private val connectPrefaceTimeoutMs: Int = 10_000
 ) {
+    private fun writeBlockResponse(out: OutputStream, reason: String): Boolean =
+        runCatching { blockResponseWriterOverride?.invoke(out, reason) ?: writeForbiddenResponse(out, reason) }.getOrDefault(false)
+
     private val running = AtomicBoolean(false)
     private val threadCounter = AtomicInteger(0)
     private var serverSocket: ServerSocket? = null
@@ -244,7 +252,7 @@ class LocalFilteringProxyServer(
                 if (clientIp.isNotEmpty()) {
                     onClientTraffic(clientIp, blockedHost, 0L, 0L, false)
                 }
-                val clientBlockedWriteAccepted = writeForbiddenResponse(clientOut, decision.reason)
+                val clientBlockedWriteAccepted = writeBlockResponse(clientOut, decision.reason)
                 onBlockResponseWritten(blockedHost, decision, clientBlockedWriteAccepted)
                 runCatching { client.close() }
                 return
@@ -287,7 +295,7 @@ class LocalFilteringProxyServer(
     ) {
         val (host, targetPort) = parseAuthority(authority, defaultPort = 443)
         if (host.isEmpty()) {
-            val invalidHostWriteAccepted = writeForbiddenResponse(clientOut, "Invalid target host")
+            val invalidHostWriteAccepted = writeBlockResponse(clientOut, "Invalid target host")
             onBlockResponseWritten(host, ProxyFilterDecision(allow = false, reason = "Invalid target host"), invalidHostWriteAccepted)
             runCatching { client.close() }
             return
@@ -302,7 +310,7 @@ class LocalFilteringProxyServer(
             if (clientIp.isNotEmpty()) {
                 onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
             }
-            val initialWriteAccepted = writeForbiddenResponse(clientOut, initialDecision.reason)
+            val initialWriteAccepted = writeBlockResponse(clientOut, initialDecision.reason)
             onBlockResponseWritten(host, initialDecision, initialWriteAccepted)
             runCatching { client.close() }
             return
@@ -327,7 +335,7 @@ class LocalFilteringProxyServer(
                 if (clientIp.isNotEmpty()) {
                     onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
                 }
-                val refusalWriteAccepted = writeForbiddenResponse(clientOut, refusal)
+                val refusalWriteAccepted = writeBlockResponse(clientOut, refusal)
                 onBlockResponseWritten(host, blockedDecision, refusalWriteAccepted)
                 runCatching { client.close() }
                 return
@@ -647,7 +655,7 @@ class LocalFilteringProxyServer(
                         .substringBefore("\r\n")
                     if (!statusLine.contains(" 200")) {
                         if (clientOut != null) {
-                            writeForbiddenResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
+                            writeBlockResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
                         }
                         runCatching { candidate.close() }
                         return null
@@ -683,7 +691,7 @@ class LocalFilteringProxyServer(
                     .substringBefore("\r\n")
                 if (!statusLine.contains(" 200")) {
                     if (clientOut != null) {
-                        writeForbiddenResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
+                        writeBlockResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
                     }
                     runCatching { fallbackProxySocket.close() }
                     return null
@@ -826,7 +834,7 @@ class LocalFilteringProxyServer(
 
         val (host, targetPort) = parseAuthority(authority, defaultPort = 80)
         if (host.isEmpty()) {
-            val missingHostWriteAccepted = writeForbiddenResponse(clientOut, "Missing Host header")
+            val missingHostWriteAccepted = writeBlockResponse(clientOut, "Missing Host header")
             onBlockResponseWritten(host, ProxyFilterDecision(allow = false, reason = "Missing Host header"), missingHostWriteAccepted)
             runCatching { client.close() }
             return
@@ -851,7 +859,7 @@ class LocalFilteringProxyServer(
             if (clientIp.isNotEmpty()) {
                 onClientTraffic(clientIp, host, cleanedTarget.length.toLong(), 0L, false)
             }
-            val plainBlockWriteAccepted = writeForbiddenResponse(clientOut, decision.reason)
+            val plainBlockWriteAccepted = writeBlockResponse(clientOut, decision.reason)
             onBlockResponseWritten(host, decision, plainBlockWriteAccepted)
             runCatching { client.close() }
             return
