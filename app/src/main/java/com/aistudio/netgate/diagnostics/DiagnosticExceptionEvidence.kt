@@ -1,5 +1,6 @@
 package com.aistudio.netgate.diagnostics
 
+import com.aistudio.netgate.data.model.RuleScope
 import com.aistudio.netgate.service.policy.PolicyExceptionKind
 
 /**
@@ -10,5 +11,6 @@ import com.aistudio.netgate.service.policy.PolicyExceptionKind
  */
 data class DiagnosticExceptionEvidence(
     val kind: PolicyExceptionKind,
-    val matchedRuleDomain: String? = null
+    val matchedRuleDomain: String? = null,
+    val ruleScope: RuleScope = RuleScope.UNKNOWN
 )

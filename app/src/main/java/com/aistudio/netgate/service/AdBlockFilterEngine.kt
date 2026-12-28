@@ -8,6 +8,7 @@ import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.RuleScope
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +84,8 @@ data class AdLookupResult(
     val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
     val allowReason: String = "",
     val allowEvidence: AdAllowEvidence = AdAllowEvidence.NONE,
-    val allowMatchedDomain: String = ""
+    val allowMatchedDomain: String = "",
+    val allowRuleScope: RuleScope = RuleScope.UNKNOWN
 )
 
 data class AdEnginePerfStats(
@@ -187,15 +189,17 @@ class AdBlockMatcherSnapshot(
 
         var candidate = normalized
         while (true) {
-            val customAllowed = candidate in customAllowedDomains ||
-                (normalizedApp != null && customAppAllowedDomains[normalizedApp]?.contains(candidate) == true)
+            val appSpecificAllowed = normalizedApp != null && customAppAllowedDomains[normalizedApp]?.contains(candidate) == true
+            val globalAllowed = candidate in customAllowedDomains
+            val customAllowed = globalAllowed || appSpecificAllowed
             if (customAllowed) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
                 return AdLookupResult(
                     isBlocked = false,
                     latencyMicros = elapsedNs / 1_000L,
                     allowEvidence = AdAllowEvidence.CUSTOM_ALLOW_RULE,
-                    allowMatchedDomain = candidate
+                    allowMatchedDomain = candidate,
+                    allowRuleScope = if (appSpecificAllowed) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
                 )
             }
             if (candidate in exceptionDomains) {
@@ -207,11 +211,13 @@ class AdBlockMatcherSnapshot(
                     allowMatchedDomain = candidate
                 )
             }
-            val customBlockedRuleId = if (normalizedApp != null) {
+            val appSpecificBlockedRuleId = if (normalizedApp != null) {
                 customAppBlockedDomains[normalizedApp]?.get(candidate)
             } else {
                 null
-            } ?: customBlockedDomains[candidate]
+            }
+            val globalBlockedRuleId = customBlockedDomains[candidate]
+            val customBlockedRuleId = appSpecificBlockedRuleId ?: globalBlockedRuleId
             if (customBlockedRuleId != null) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
                 return AdLookupResult(
@@ -223,7 +229,8 @@ class AdBlockMatcherSnapshot(
                     provenance = AdBlockProvenance(
                         source = AdRuleSource.CUSTOM_RULE,
                         matchedRuleDomain = candidate,
-                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId",
+                        ruleScope = if (appSpecificBlockedRuleId != null) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
                     )
                 )
             }
@@ -246,7 +253,8 @@ class AdBlockMatcherSnapshot(
                         source = AdRuleSource.FILTER_LIST,
                         sourceListId = meta?.listId.orEmpty(),
                         sourceListTitle = meta?.listTitle.orEmpty(),
-                        matchedRuleDomain = candidate
+                        matchedRuleDomain = candidate,
+                        ruleScope = RuleScope.NOT_APPLICABLE
                     )
                 )
             }
@@ -310,13 +318,15 @@ class AdBlockMatcherSnapshot(
         }
         var candidate = normalized
         while (true) {
-            val customAllowed = candidate in customAllowedDomains ||
-                (appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true)
+            val appSpecificAllowed = appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true
+            val globalAllowed = candidate in customAllowedDomains
+            val customAllowed = globalAllowed || appSpecificAllowed
             if (customAllowed) return AdLookupResult(
                 isBlocked = false,
                 allowReason = "Custom allow rule",
                 allowEvidence = AdAllowEvidence.CUSTOM_ALLOW_RULE,
-                allowMatchedDomain = candidate
+                allowMatchedDomain = candidate,
+                allowRuleScope = if (appSpecificAllowed) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
             )
             if (candidate in exceptionDomains) return AdLookupResult(
                 isBlocked = false,
@@ -324,11 +334,13 @@ class AdBlockMatcherSnapshot(
                 allowEvidence = AdAllowEvidence.FILTER_EXCEPTION,
                 allowMatchedDomain = candidate
             )
-            val customBlockedRuleId = (if (appPackage != null) {
+            val appSpecificBlockedRuleId = if (appPackage != null) {
                 customAppBlockedDomains[appPackage]?.get(candidate)
             } else {
                 null
-            }) ?: customBlockedDomains[candidate]
+            }
+            val globalBlockedRuleId = customBlockedDomains[candidate]
+            val customBlockedRuleId = appSpecificBlockedRuleId ?: globalBlockedRuleId
             if (customBlockedRuleId != null) {
                 return AdLookupResult(
                     isBlocked = true,
@@ -338,7 +350,8 @@ class AdBlockMatcherSnapshot(
                     provenance = AdBlockProvenance(
                         source = AdRuleSource.CUSTOM_RULE,
                         matchedRuleDomain = candidate,
-                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId",
+                        ruleScope = if (appSpecificBlockedRuleId != null) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
                     )
                 )
             }
@@ -372,20 +385,23 @@ class AdBlockMatcherSnapshot(
         if (meta == null) {
             return AdBlockProvenance(
                 source = AdRuleSource.UNKNOWN,
-                matchedRuleDomain = domain
+                matchedRuleDomain = domain,
+                ruleScope = RuleScope.NOT_APPLICABLE
             )
         }
         if (meta.listId == AdBlockFilterEngine.CORE_LIST_ID) {
             return AdBlockProvenance(
                 source = AdRuleSource.BUILTIN_CORE,
-                matchedRuleDomain = domain
+                matchedRuleDomain = domain,
+                ruleScope = RuleScope.NOT_APPLICABLE
             )
         }
         return AdBlockProvenance(
             source = AdRuleSource.FILTER_LIST,
             sourceListId = meta.listId,
             sourceListTitle = meta.listTitle,
-            matchedRuleDomain = domain
+            matchedRuleDomain = domain,
+            ruleScope = RuleScope.NOT_APPLICABLE
         )
     }
 

@@ -1,5 +1,6 @@
 package com.aistudio.netgate.diagnostics
 
+import com.aistudio.netgate.data.model.RuleScope
 import com.aistudio.netgate.service.policy.PolicyDecisionEvidence
 import com.aistudio.netgate.service.policy.PolicyStage
 
@@ -28,7 +29,8 @@ object DiagnosticPolicyEvidenceMapper {
             ?.map { exception ->
                 DiagnosticExceptionEvidence(
                     kind = exception.kind,
-                    matchedRuleDomain = exception.matchedRuleDomain?.takeIf { it.isNotBlank() }
+                    matchedRuleDomain = exception.matchedRuleDomain?.takeIf { it.isNotBlank() },
+                    ruleScope = exception.ruleScope
                 )
             }
             ?: emptyList()

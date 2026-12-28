@@ -1,6 +1,7 @@
 package com.aistudio.netgate.service.policy
 
 import com.aistudio.netgate.data.model.AdBlockProvenance
+import com.aistudio.netgate.data.model.RuleScope
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.AdultContentFilterMode
@@ -138,13 +139,15 @@ object NetworkPolicyEngine {
                 val provenance = if (policy.websiteFilterMode == WebsiteFilterMode.WHITELIST_ONLY) {
                     AdBlockProvenance(
                         source = AdRuleSource.CUSTOM_RULE,
-                        ruleIdentifier = "whitelist_lockdown"
+                        ruleIdentifier = "whitelist_lockdown",
+                        ruleScope = RuleScope.GLOBAL
                     )
                 } else {
                     AdBlockProvenance(
                         source = AdRuleSource.CUSTOM_RULE,
                         matchedRuleDomain = websiteRule?.matchedDomain.orEmpty(),
-                        ruleIdentifier = "website_block_rule"
+                        ruleIdentifier = "website_block_rule",
+                        ruleScope = RuleScope.GLOBAL
                     )
                 }
                 return PolicyDecision.Block(
@@ -191,7 +194,8 @@ object NetworkPolicyEngine {
                 val provenance = AdBlockProvenance(
                     source = AdRuleSource.YOUTUBE_RULE,
                     matchedRuleDomain = if (isYtDomain) domain else "",
-                    ruleIdentifier = if (isYtDomain) "youtube_domain" else "youtube_path"
+                    ruleIdentifier = if (isYtDomain) "youtube_domain" else "youtube_path",
+                    ruleScope = RuleScope.NOT_APPLICABLE
                 )
                 return PolicyDecision.Block(
                     reason = reason,
@@ -244,7 +248,8 @@ object NetworkPolicyEngine {
                 } else {
                     AdBlockProvenance(
                         source = AdRuleSource.URL_PATH,
-                        ruleIdentifier = "ad_tracker_url_path"
+                        ruleIdentifier = "ad_tracker_url_path",
+                        ruleScope = RuleScope.NOT_APPLICABLE
                     )
                 }
                 return PolicyDecision.Block(
@@ -265,7 +270,8 @@ object NetworkPolicyEngine {
                 )
                 AdAllowEvidence.CUSTOM_ALLOW_RULE -> PolicyExceptionEvidence(
                     kind = PolicyExceptionKind.CUSTOM_ALLOW_RULE,
-                    matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() }
+                    matchedRuleDomain = adMatch.allowMatchedDomain.takeIf { it.isNotBlank() },
+                    ruleScope = adMatch.allowRuleScope
                 )
                 else -> null
             }

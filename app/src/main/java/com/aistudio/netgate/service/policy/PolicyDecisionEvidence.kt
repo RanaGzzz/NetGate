@@ -1,5 +1,7 @@
 package com.aistudio.netgate.service.policy
 
+import com.aistudio.netgate.data.model.RuleScope
+
 /**
  * Metadata only. Describes which policy stage produced a decision and every matched exception or
  * explicit allow rule, in evaluation order. It never changes enforcement or precedence.
@@ -68,5 +70,6 @@ enum class PolicyExceptionKind {
  */
 data class PolicyExceptionEvidence(
     val kind: PolicyExceptionKind,
-    val matchedRuleDomain: String? = null
+    val matchedRuleDomain: String? = null,
+    val ruleScope: RuleScope = RuleScope.UNKNOWN
 )

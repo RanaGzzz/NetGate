@@ -3,6 +3,7 @@ package com.aistudio.netgate.service
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.RuleScope
 import com.aistudio.netgate.data.model.WebsiteFilterMode
 import com.aistudio.netgate.service.policy.AdultContentFilterEvaluator
 import com.aistudio.netgate.service.policy.DomainNormalizer
@@ -359,13 +360,15 @@ object TlsSniInspector {
                     provenance = if (isLockdown) {
                         AdBlockProvenance(
                             source = AdRuleSource.CUSTOM_RULE,
-                            ruleIdentifier = "whitelist_lockdown"
+                            ruleIdentifier = "whitelist_lockdown",
+                            ruleScope = RuleScope.GLOBAL
                         )
                     } else {
                         AdBlockProvenance(
                             source = AdRuleSource.CUSTOM_RULE,
                             matchedRuleDomain = matchedDomain,
-                            ruleIdentifier = "website_block_rule"
+                            ruleIdentifier = "website_block_rule",
+                            ruleScope = RuleScope.GLOBAL
                         )
                     },
                     allowReason = ""

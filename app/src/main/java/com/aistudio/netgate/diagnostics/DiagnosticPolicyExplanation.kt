@@ -1,5 +1,9 @@
 package com.aistudio.netgate.diagnostics
 
+import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.RuleScope
+import com.aistudio.netgate.service.policy.PolicyExceptionKind
+
 /**
  * Plain-language and technical explanation of one diagnostic decision.
  */
@@ -14,6 +18,7 @@ data class DiagnosticPolicyExplanation(
     val structuredExceptions: List<DiagnosticExceptionEvidence> = emptyList(),
     val precedence: String? = null,
     val attributedApp: String? = null,
+    val ruleScope: String? = null,
     val enforcementAttempted: DiagnosticEnforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE,
     val enforcementConfirmed: Boolean = false,
     val unavailable: List<String> = emptyList(),
@@ -31,6 +36,7 @@ object DiagnosticPolicyExplainer {
         val enforcementConfirmed = event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_CONFIRMED
         val legacyExceptionPresent = !event.exception.isNullOrBlank()
         val exceptionCount = event.exceptions.size + if (legacyExceptionPresent) 1 else 0
+        val scopeLabel = ruleScopeLabel(event)
         val unavailable = buildList {
             if (event.matchedRule.isNullOrBlank()) add("matched rule")
             if (ruleSupplier.isNullOrBlank()) add("rule or list identity")
@@ -38,6 +44,7 @@ object DiagnosticPolicyExplainer {
             if (event.appAttribution?.primaryPackage.isNullOrBlank()) add("app attribution")
             if (event.enforcementOutcome == DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE) add("enforcement result")
             if (event.provenance == null) add("provenance")
+            if (event.provenance?.source == AdRuleSource.CUSTOM_RULE && scopeLabel == null) add("rule scope")
         }
         val plain = buildString {
             append("Subsystem ${subsystem} evaluated this request. ")
@@ -46,6 +53,7 @@ object DiagnosticPolicyExplainer {
                 if (!event.domain.isNullOrBlank()) append("Domain: ${event.domain}. ")
                 if (!event.matchedRule.isNullOrBlank()) append("Matched rule: ${event.matchedRule}. ") else append("No matched rule is recorded. ")
                 if (!ruleSupplier.isNullOrBlank()) append("Rule supplied by: $ruleSupplier. ")
+                append("Rule scope: ${scopeLabel ?: "unknown or unavailable"}. ")
                 if (legacyExceptionPresent) append("Exception or override: ${event.exception}. ")
                 event.exceptions.forEach { exception ->
                     append("Structured exception: ${exception.kind.name}")
@@ -57,6 +65,7 @@ object DiagnosticPolicyExplainer {
             } else {
                 if (!event.matchedRule.isNullOrBlank()) append("A matched rule is recorded. ") else append("No matched rule is recorded. ")
                 if (!ruleSupplier.isNullOrBlank()) append("A rule or list identity is recorded. ")
+                append("Rule scope: ${scopeLabel ?: "unknown or unavailable"}. ")
                 if (exceptionCount > 0) append("Exceptions or overrides recorded: $exceptionCount. ")
             }
             if (!event.precedence.isNullOrBlank()) append("Precedence: ${event.precedence}. ")
@@ -95,6 +104,7 @@ object DiagnosticPolicyExplainer {
             },
             precedence = event.precedence,
             attributedApp = event.appAttribution?.primaryPackage,
+            ruleScope = scopeLabel,
             enforcementAttempted = event.enforcementOutcome,
             enforcementConfirmed = enforcementConfirmed,
             unavailable = unavailable,
@@ -109,6 +119,31 @@ object DiagnosticPolicyExplainer {
         )
     }
 }
+
+    private fun ruleScopeLabel(event: DiagnosticEvidenceEvent): String? {
+        val provenance = event.provenance
+        val allowScope = event.exceptions
+            .firstOrNull { it.kind == PolicyExceptionKind.CUSTOM_ALLOW_RULE }
+            ?.ruleScope
+        if (allowScope == RuleScope.APP_SPECIFIC) return "App-specific custom rule"
+        if (allowScope == RuleScope.GLOBAL) return "Global custom rule"
+        if (event.exceptions.any { it.kind == PolicyExceptionKind.WEBSITE_ALLOW_RULE }) return "Website rule"
+        provenance ?: return null
+        return when (provenance.source) {
+            AdRuleSource.FILTER_LIST,
+            AdRuleSource.BUILTIN_CORE -> "Filter-list rule"
+            AdRuleSource.URL_PATH -> "URL path rule"
+            AdRuleSource.YOUTUBE_RULE -> "YouTube rule"
+            AdRuleSource.CUSTOM_RULE -> when {
+                provenance.ruleIdentifier == "website_block_rule" ||
+                    provenance.ruleIdentifier == "whitelist_lockdown" -> "Website rule"
+                provenance.ruleScope == RuleScope.APP_SPECIFIC -> "App-specific custom rule"
+                provenance.ruleScope == RuleScope.GLOBAL -> "Global custom rule"
+                else -> null
+            }
+            else -> null
+        }
+    }
 
 typealias DiagnosticExplanation = DiagnosticPolicyExplanation
 typealias DiagnosticPolicyExplainability = DiagnosticPolicyExplanation
