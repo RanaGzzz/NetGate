@@ -353,4 +353,134 @@ class AndroidDnsSniComponentBenchmarkTest {
         assertTrue(first.evidenceId != second.evidenceId)
         assertTrue(first.runId != second.runId)
     }
+
+    @Test
+    fun sniIpv6ValidClientHelloParsesHost() {
+        val packet = buildIpv6TcpPacket(buildClientHello("allowed.example.test"), 443)
+        val inspection = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = emptySet())
+        assertEquals("allowed.example.test", inspection.host)
+        assertEquals(6, inspection.ipVersion)
+    }
+
+    @Test
+    fun sniIpv6BlockedHostIsObserved() {
+        val packet = buildIpv6TcpPacket(buildClientHello("ads.example.test"), 443)
+        val inspection = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = setOf("ads.example.test"))
+        assertEquals("ads.example.test", inspection.host)
+        assertEquals(TlsSniInspectionStatus.BLOCKED, inspection.status)
+        assertEquals(6, inspection.ipVersion)
+    }
+
+    @Test
+    fun sniIpv6MissingSniFailsOpen() {
+        val packet = buildIpv6TcpPacket(buildClientHello("allowed.example.test", includeSni = false), 443)
+        val inspection = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = setOf("ads.example.test"))
+        assertEquals(TlsSniInspectionStatus.NO_SNI, inspection.status)
+    }
+
+    @Test
+    fun sniIpv6IncompleteInputIsNonConfirmatory() {
+        val packet = buildIpv6TcpPacket(buildClientHello("ads.example.test"), 443).copyOf(30)
+        val inspection = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = setOf("ads.example.test"))
+        assertTrue(
+            inspection.status == TlsSniInspectionStatus.INCOMPLETE ||
+                inspection.status == TlsSniInspectionStatus.UNSUPPORTED ||
+                inspection.status == TlsSniInspectionStatus.NOT_TLS
+        )
+    }
+
+    @Test
+    fun sniIpv6ExtensionHeaderIsUnsupportedNotBlocked() {
+        val base = buildIpv6TcpPacket(buildClientHello("ads.example.test"), 443)
+        // Change next header to 43 (routing extension) so it is not direct TCP.
+        val packet = base.copyOf()
+        packet[6] = 43
+        val inspection = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = setOf("ads.example.test"))
+        assertTrue(inspection.status != TlsSniInspectionStatus.BLOCKED)
+    }
+
+    @Test
+    fun sniIpv6ComponentBlockedObservationIsNotSuccessfulBlock() {
+        val observation = DnsSniComponentObservation(
+            runId = runId(),
+            scenarioId = "sni-ipv6-blocked-component",
+            component = "SNI",
+            host = "ads.example.test",
+            observation = "POLICY_BLOCKED",
+            policyResult = "BLOCKED",
+            unsupported = false,
+            error = false,
+            evidenceId = "${runId()}:sni-ipv6-blocked-component"
+        )
+        assertEquals(BenchmarkClassification.INCONCLUSIVE, componentClassification(observation))
+    }
+
+    @Test
+    fun dnsIpv6ValidQueryParsesSyntheticHostname() {
+        val packet = buildIpv6DnsPacket("allowed.example.test")
+        val parsed = DnsPacketParser.parseUdpDnsQuery(packet, packet.size)
+        assertNotNull(parsed)
+        assertEquals("allowed.example.test", parsed!!.domain)
+        assertTrue(parsed.isIpv6)
+    }
+
+    private fun buildIpv6DnsPacket(domain: String): ByteArray {
+        val dns = java.io.ByteArrayOutputStream()
+        val labels = domain.trimEnd('.').split('.')
+        dns.write(byteArrayOf(0x12, 0x34))
+        dns.write(byteArrayOf(0x01, 0x00))
+        dns.write(byteArrayOf(0x00, 0x01))
+        dns.write(ByteArray(6))
+        for (label in labels) {
+            val bytes = label.toByteArray(Charsets.US_ASCII)
+            dns.write(bytes.size)
+            dns.write(bytes)
+        }
+        dns.write(0)
+        dns.write(byteArrayOf(0x00, 0x01))
+        dns.write(byteArrayOf(0x00, 0x01))
+        val dnsBytes = dns.toByteArray()
+        val udpLen = 8 + dnsBytes.size
+        val ipHeaderLen = 40
+        val total = ipHeaderLen + udpLen
+        val packet = ByteArray(total)
+        packet[0] = 0x60
+        packet[4] = ((udpLen) ushr 8).toByte()
+        packet[5] = (udpLen).toByte()
+        packet[6] = 17
+        packet[7] = 64
+        for (i in 0 until 16) packet[8 + i] = 0x20.toByte()
+        for (i in 0 until 16) packet[24 + i] = 0x26.toByte()
+        val udp = ipHeaderLen
+        packet[udp] = (12345 ushr 8).toByte(); packet[udp + 1] = 12345.toByte()
+        packet[udp + 2] = 0; packet[udp + 3] = 53
+        packet[udp + 4] = (udpLen ushr 8).toByte()
+        packet[udp + 5] = udpLen.toByte()
+        System.arraycopy(dnsBytes, 0, packet, udp + 8, dnsBytes.size)
+        return packet
+    }
+
+    private fun buildIpv6TcpPacket(payload: ByteArray, dstPort: Int): ByteArray {
+        val tcpHeaderLen = 20
+        val ipHeaderLen = 40
+        val total = ipHeaderLen + tcpHeaderLen + payload.size
+        val packet = ByteArray(total)
+        packet[0] = 0x60
+        val payloadLen = tcpHeaderLen + payload.size
+        packet[4] = (payloadLen ushr 8).toByte()
+        packet[5] = payloadLen.toByte()
+        packet[6] = 6 // TCP
+        packet[7] = 64
+        for (i in 0 until 16) packet[8 + i] = 0x20.toByte()
+        for (i in 0 until 16) packet[24 + i] = 0x26.toByte()
+        val tcp = ipHeaderLen
+        packet[tcp] = 0x12
+        packet[tcp + 1] = 0x34
+        packet[tcp + 2] = (dstPort ushr 8).toByte()
+        packet[tcp + 3] = dstPort.toByte()
+        packet[tcp + 12] = 0x50
+        packet[tcp + 13] = 0x02
+        System.arraycopy(payload, 0, packet, tcp + tcpHeaderLen, payload.size)
+        return packet
+    }
 }

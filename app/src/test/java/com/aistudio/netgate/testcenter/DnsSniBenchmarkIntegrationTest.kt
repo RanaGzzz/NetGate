@@ -335,6 +335,64 @@ class DnsSniBenchmarkIntegrationTest {
         assertEquals(BenchmarkClassification.UNSUPPORTED, BenchmarkMeasurementModel.classify(case))
     }
 
+    @Test
+    fun `sni ipv6 blocked hostname without independent prevention is missed block`() {
+        val packet = buildIpv6TcpPacket(buildClientHello("ads.tracker.example"), 443)
+        val result = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = setOf("ads.tracker.example"))
+        assertEquals(TlsSniInspectionStatus.BLOCKED, result.status)
+
+        val httpServer = ControlledHttpsBenchmarkServer()
+        assertTrue(httpServer.start())
+        try {
+            httpServer.registerFixture("/blocked", ControlledHttpFixture("blocked-1", 200, "ok"))
+            val runId = "sni-ipv6-blocked-run"
+            val requestId = "sni-ipv6-blocked-request"
+            val fetch = ControlledHttpsClient.fetch("${httpServer.baseUrl()}/blocked", httpServer.sslContext(), runId, requestId)
+            assertTrue(fetch.succeeded)
+
+            val case = BenchmarkTestCase(
+                testId = "sni-ipv6-blocked",
+                runId = runId,
+                scenarioCategory = "sni",
+                expectedPolicy = BenchmarkPolicyResult.BLOCKED,
+                resourceKind = BenchmarkResourceKind.TEST_RESOURCE,
+                protocol = "https",
+                inspectionCapability = BenchmarkInspectionCapability.SNI,
+                observation = BenchmarkObservation.DETECTED,
+                policy = BenchmarkPolicyResult.BLOCKED,
+                enforcementOutcome = EnforcementOutcome.WRITE_ACCEPTED,
+                externalResult = BenchmarkExternalResult.REQUEST_COMPLETED,
+                evidence = BenchmarkEvidence()
+            )
+            assertEquals(BenchmarkClassification.MISSED_BLOCK, BenchmarkMeasurementModel.classify(case))
+        } finally {
+            httpServer.stop()
+        }
+    }
+
+    @Test
+    fun `sni ipv6 missing sni is not a successful block`() {
+        val packet = buildIpv6TcpPacket(buildClientHello("example.com", includeSni = false), 443)
+        val result = TlsSniInspector.inspectPacket(packet, packet.size, blockedDomains = setOf("example.com"))
+        assertEquals(TlsSniInspectionStatus.NO_SNI, result.status)
+
+        val case = BenchmarkTestCase(
+            testId = "sni-ipv6-no-sni",
+            runId = "sni-ipv6-no-sni-run",
+            scenarioCategory = "sni",
+            expectedPolicy = BenchmarkPolicyResult.BLOCKED,
+            resourceKind = BenchmarkResourceKind.TEST_RESOURCE,
+            protocol = "https",
+            inspectionCapability = BenchmarkInspectionCapability.SNI,
+            observation = BenchmarkObservation.DETECTED,
+            policy = BenchmarkPolicyResult.BLOCKED,
+            enforcementOutcome = EnforcementOutcome.WRITE_ACCEPTED,
+            externalResult = BenchmarkExternalResult.UNDETERMINED,
+            evidence = BenchmarkEvidence()
+        )
+        assertEquals(BenchmarkClassification.INCONCLUSIVE, BenchmarkMeasurementModel.classify(case))
+    }
+
     private fun buildClientHello(host: String, includeSni: Boolean = true): ByteArray {
         val hostBytes = host.toByteArray(Charsets.US_ASCII)
         val extensions = ByteArrayOutputStream().apply {
@@ -381,6 +439,30 @@ class DnsSniBenchmarkIntegrationTest {
             write(body)
         }.toByteArray()
         return handshake
+    }
+
+    private fun buildIpv6TcpPacket(payload: ByteArray, dstPort: Int): ByteArray {
+        val tcpHeaderLen = 20
+        val ipHeaderLen = 40
+        val total = ipHeaderLen + tcpHeaderLen + payload.size
+        val packet = ByteArray(total)
+        packet[0] = 0x60
+        val payloadLen = tcpHeaderLen + payload.size
+        packet[4] = (payloadLen ushr 8).toByte()
+        packet[5] = payloadLen.toByte()
+        packet[6] = 6
+        packet[7] = 64
+        for (i in 0 until 16) packet[8 + i] = 0x20.toByte()
+        for (i in 0 until 16) packet[24 + i] = 0x26.toByte()
+        val tcp = ipHeaderLen
+        packet[tcp] = 0x12
+        packet[tcp + 1] = 0x34
+        packet[tcp + 2] = (dstPort ushr 8).toByte()
+        packet[tcp + 3] = dstPort.toByte()
+        packet[tcp + 12] = 0x50
+        packet[tcp + 13] = 0x02
+        System.arraycopy(payload, 0, packet, tcp + tcpHeaderLen, payload.size)
+        return packet
     }
 
     private fun buildIpv4TcpPacket(payload: ByteArray, dstPort: Int): ByteArray {

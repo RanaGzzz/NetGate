@@ -62,6 +62,11 @@ They measure:
 
 They do not claim end-to-end prevention without independent evidence.
 
+Synthetic IPv6 coverage is limited to component-level parser and policy observations.
+It reuses existing IPv6 packet builders and production parsers.
+IPv6 blocked observations remain `INCONCLUSIVE`.
+No IPv6 loopback fixture or real IPv6 traversal is claimed.
+
 ## DNS Receipt Semantics
 
 DNS benchmark fixtures record resolver queries only.
