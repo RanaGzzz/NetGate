@@ -15,6 +15,7 @@ import com.aistudio.netgate.data.local.AdvancedPreferences
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryStatus
+import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import com.aistudio.netgate.service.NetGateVpnService
 import com.aistudio.netgate.service.VpnRuntimeState
@@ -101,7 +102,8 @@ class AdBlockDashboardTelemetryRegressionTest {
             AdBlockProvenance::class.java,
             com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java,
             com.aistudio.netgate.service.dns.CnameObservation::class.java,
-            com.aistudio.netgate.service.AppAttribution::class.java
+            com.aistudio.netgate.service.AppAttribution::class.java,
+            com.aistudio.netgate.data.model.EnforcementOutcome::class.java
         )
         record.isAccessible = true
         record.invoke(
@@ -121,7 +123,8 @@ class AdBlockDashboardTelemetryRegressionTest {
             ),
             com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
             com.aistudio.netgate.service.dns.CnameObservation.unavailable(""),
-            null
+            null,
+            EnforcementOutcome.NOT_APPLICABLE
         )
     }
 
