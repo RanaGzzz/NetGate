@@ -1,5 +1,6 @@
 package com.aistudio.netgate.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -405,6 +406,37 @@ class DiagnosticsScreenTest {
         org.junit.Assert.assertTrue(defaultLines.any { it.contains("Exceptions recorded: 1") })
         val detailedLines = diagnosticExceptionLines(ev, DiagnosticPresentationPrivacy.DETAILED)
         org.junit.Assert.assertTrue(detailedLines.any { it.contains("SENTINEL_LEGACY_EXCEPTION") })
+    }
+
+    @Test
+    fun `legacy exception card hides identifier in default and shows it in detailed`() {
+        val sentinel = "SENTINEL_LEGACY_EXCEPTION"
+        val ev = DiagnosticEvidenceEvent(
+            id = 1L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exception = sentinel
+        )
+        val privacy = mutableStateOf(DiagnosticPresentationPrivacy.DEFAULT)
+        composeRule.setContent {
+            NetGateTheme { DiagnosticEventCard(ev, privacy.value) }
+        }
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinel, substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("Exceptions recorded: 1", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        composeRule.runOnIdle { privacy.value = DiagnosticPresentationPrivacy.DETAILED }
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinel, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
     }
 
     @Test

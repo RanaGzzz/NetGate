@@ -774,6 +774,27 @@ internal fun diagnosticExceptionLines(
 }
 
 @Composable
+internal fun DiagnosticEventCard(
+    ev: DiagnosticEvidenceEvent,
+    privacy: DiagnosticPresentationPrivacy
+) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Decision: ${ev.decision}")
+            Text("Decision source: ${ev.decisionSource ?: "unknown"}")
+            Text("Matched rule: ${ev.matchedRule ?: "none"}")
+            diagnosticExceptionLines(ev, privacy).forEach { line ->
+                Text(line)
+            }
+            Text("App: ${ev.appAttribution?.primaryPackage ?: "unknown"}")
+            Text("Completeness: ${ev.completeness}")
+            Text("Enforcement: ${ev.enforcementOutcome}")
+            Text("Provenance: ${ev.provenance?.source?.name ?: "unknown"}")
+        }
+    }
+}
+
+@Composable
 private fun DiagnosticsDetail(
     modifier: Modifier,
     source: DiagnosticEvidenceSource,
@@ -809,20 +830,7 @@ private fun DiagnosticsDetail(
         }
 
         events.forEach { ev ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Decision: ${ev.decision}")
-                    Text("Decision source: ${ev.decisionSource ?: "unknown"}")
-                    Text("Matched rule: ${ev.matchedRule ?: "none"}")
-                    diagnosticExceptionLines(ev, privacy).forEach { line ->
-                        Text(line)
-                    }
-                    Text("App: ${ev.appAttribution?.primaryPackage ?: "unknown"}")
-                    Text("Completeness: ${ev.completeness}")
-                    Text("Enforcement: ${ev.enforcementOutcome}")
-                    Text("Provenance: ${ev.provenance?.source?.name ?: "unknown"}")
-                }
-            }
+            DiagnosticEventCard(ev, privacy)
         }
 
         Column(Modifier.padding(top = 8.dp).testTag("diagnostics_policy_explanation")) {

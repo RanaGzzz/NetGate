@@ -21,7 +21,8 @@ class DiagnosticExportJsonSerializerTest {
         app: String? = "com.secret.app",
         timestampMs: Long = 123456789L,
         id: Long = 42L,
-        exceptions: List<DiagnosticExceptionEvidence> = emptyList()
+        exceptions: List<DiagnosticExceptionEvidence> = emptyList(),
+        exception: String? = "none"
     ): DiagnosticEvidenceEvent =
         DiagnosticEvidenceEvent(
             id = id,
@@ -34,7 +35,7 @@ class DiagnosticExportJsonSerializerTest {
             matchedRule = matchedRule,
             ruleListIdentity = ruleList,
             precedence = "first-match",
-            exception = "none",
+            exception = exception,
             appAttribution = if (app.isNullOrBlank()) null else AppAttribution(
                 uid = 7,
                 type = AppAttributionType.EXACT,
@@ -269,6 +270,42 @@ class DiagnosticExportJsonSerializerTest {
         assertEquals("CUSTOM_ALLOW_RULE", detailedParsed.events[0].exceptions[1].kind.value)
         assertEquals("SENTINEL_STRUCTURED_DOMAIN", detailedParsed.events[0].exceptions[0].matchedRuleDomain.value)
         assertEquals(DiagnosticExportFieldClassification.UNAVAILABLE, detailedParsed.events[0].exceptions[1].matchedRuleDomain.classification)
+    }
+
+    @Test
+    fun structuredExceptionsSerializationIsDeterministic() {
+        val batch = singleEventBatch(
+            DiagnosticExportPrivacyProfile.DEFAULT,
+            structuredExceptions()
+        )
+        val first = DiagnosticExportJsonSerializer.serialize(batch)
+        val second = DiagnosticExportJsonSerializer.serialize(batch)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun defaultJsonDoesNotExposeLegacyExceptionSentinel() {
+        val sentinel = "SENTINEL_LEGACY_EXCEPTION"
+        val exported = DiagnosticExportRedactor.redactEvent(
+            event(exception = sentinel),
+            DiagnosticExportPrivacyProfile.DEFAULT,
+            "e1"
+        )
+        val batch = DiagnosticExportBatch(
+            profile = DiagnosticExportPrivacyProfile.DEFAULT,
+            events = listOf(exported),
+            correlations = emptyList(),
+            timelines = emptyList(),
+            idMap = emptyMap()
+        )
+        val json = DiagnosticExportJsonSerializer.serialize(batch)
+        assertTrue(!json.contains(sentinel))
+        val exceptionField = JSONObject(json)
+            .getJSONArray("events")
+            .getJSONObject(0)
+            .getJSONObject("exception")
+        assertEquals("REDACTED", exceptionField.getString("classification"))
+        assertTrue(exceptionField.isNull("value"))
     }
 
     @Test

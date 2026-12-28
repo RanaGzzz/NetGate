@@ -82,7 +82,11 @@ object DiagnosticPolicyExplainer {
             subsystem = subsystem,
             matchedRule = event.matchedRule,
             ruleSupplier = ruleSupplier,
-            exceptionApplied = event.exception,
+            exceptionApplied = if (privacy == DiagnosticPresentationPrivacy.DETAILED) {
+                event.exception
+            } else {
+                null
+            },
             exceptionCount = exceptionCount,
             structuredExceptions = if (privacy == DiagnosticPresentationPrivacy.DETAILED) {
                 event.exceptions.toList()
