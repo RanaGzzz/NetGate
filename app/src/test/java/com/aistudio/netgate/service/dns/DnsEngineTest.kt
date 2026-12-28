@@ -20,6 +20,9 @@ import com.aistudio.netgate.service.policy.PolicyDecision
 import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
 import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
+import com.aistudio.netgate.service.policy.PolicyExceptionEvidence
+import com.aistudio.netgate.service.policy.PolicyExceptionKind
+import com.aistudio.netgate.service.policy.PolicyStage
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1002,12 +1005,276 @@ class DnsEngineTest {
 
     @Test
     fun `dns outcome evidence stays null when not supplied`() {
-        val outcome = DnsOutcome.Blocked(
+        val blocked = DnsOutcome.Blocked(
             category = PolicyDecision.BlockCategory.GENERIC,
             reason = "test",
             responsePacket = ByteArray(0)
         )
-        assertNull(outcome.evidence)
+        assertNull(blocked.evidence)
+        assertNull(
+            DnsOutcome.QuicDowngraded(responsePacket = ByteArray(0)).evidence
+        )
+        assertNull(
+            DnsOutcome.SafeRewrite(
+                responsePacket = ByteArray(0),
+                label = "test",
+                aliasDomain = "alias.example.com"
+            ).evidence
+        )
+        assertNull(
+            DnsOutcome.Answered(
+                responsePacket = ByteArray(0),
+                upstreamPayload = ByteArray(0),
+                transportLabel = "test",
+                isPassthrough = false
+            ).evidence
+        )
+    }
+
+    // ---- Policy evidence propagation ------------------------------------------------------
+
+    private fun adultEvidenceSnapshot(
+        adultDomains: Set<String>,
+        exceptionDomains: Set<String> = emptySet(),
+        blockedDomains: Set<String> = emptySet()
+    ): AdBlockMatcherSnapshot = AdBlockMatcherSnapshot(
+        blockedDomains = blockedDomains,
+        exceptionDomains = exceptionDomains,
+        adultBlockedDomains = adultDomains,
+        adultOwnerListIndex = adultDomains.mapIndexed { index, domain -> domain to index.toByte() }.toMap(),
+        adultOwnerListMeta = if (adultDomains.isEmpty()) emptyList() else listOf(
+            AdRuleMatchMeta("netapi_adult_strict", "Adult List", AdBlockReason.ADS)
+        ),
+        adultLoadComplete = true,
+        adultComplete = true
+    )
+
+    private fun adultExceptionFamilyPolicy(domain: String) =
+        FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                adultContentFiltering = AdultContentFilteringConfig(
+                    isEnabled = true,
+                    mode = AdultContentFilterMode.FILTER,
+                    filterListIds = setOf("netapi_adult_strict")
+                ),
+                exceptions = FamilyPolicyExceptions(allowedDomains = setOf(domain))
+            )
+        ).getOrThrow()
+
+    private fun answeringEngine(): DnsEngine {
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ -> answerFor(payload, aRecord) }
+        return DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+    }
+
+    @Test
+    fun `blocked dns outcome keeps earlier exception evidence in evaluation order`() {
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = adultEvidenceSnapshot(
+                adultDomains = setOf("safe.example.com"),
+                exceptionDomains = setOf("example.com")
+            ),
+            isAdBlockerEnabled = true,
+            familyPolicy = adultExceptionFamilyPolicy("other.example.com")
+        )
+        val outcome = DnsEngine().process(
+            query = parseQuery("safe.example.com"),
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.Blocked)
+        outcome as DnsOutcome.Blocked
+        assertEquals(PolicyDecision.BlockCategory.ADULT_CONTENT, outcome.category)
+        assertEquals(PolicyStage.ADULT_CONTENT, outcome.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "example.com")
+            ),
+            outcome.evidence?.exceptions
+        )
+    }
+
+    @Test
+    fun `answered dns outcome preserves website allow and passthrough evidence`() {
+        val policy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            whitelistedDomains = setOf("gstatic.com"),
+            blockedDomains = setOf("ads.example.com"),
+            isEssentialPassthroughEnabled = true
+        )
+        val engine = answeringEngine()
+        val outcome = engine.process(
+            query = parseQuery("connectivitycheck.gstatic.com"),
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.Answered)
+        outcome as DnsOutcome.Answered
+        assertEquals(PolicyStage.WEBSITE_RULE, outcome.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.WEBSITE_ALLOW_RULE, "gstatic.com"),
+                PolicyExceptionEvidence(PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
+            ),
+            outcome.evidence?.exceptions
+        )
+    }
+
+    @Test
+    fun `cached answered dns outcome carries decision evidence`() {
+        DnsResponseCache.clear()
+        val query = parseQuery("cache.example.com")
+        val cachedAnswer = answerFor(query.dnsPayload, aRecord, ttl = 300)
+        assertTrue(
+            DnsResponseCache.put(
+                qname = "cache.example.com",
+                qtype = DnsRecordType.A,
+                responsePayload = cachedAnswer,
+                nowMs = System.currentTimeMillis()
+            )
+        )
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = adultEvidenceSnapshot(
+                adultDomains = emptySet(),
+                exceptionDomains = setOf("example.com")
+            ),
+            isAdBlockerEnabled = true
+        )
+
+        val outcome = DnsEngine().process(
+            query = query,
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = true
+        )
+        DnsResponseCache.clear()
+
+        assertTrue(outcome is DnsOutcome.Answered)
+        outcome as DnsOutcome.Answered
+        assertEquals("DNS cache", outcome.transportLabel)
+        assertEquals(PolicyStage.AD_TRACKER, outcome.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "example.com")
+            ),
+            outcome.evidence?.exceptions
+        )
+    }
+
+    @Test
+    fun `quic downgrade preserves allow decision evidence`() {
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = adultEvidenceSnapshot(
+                adultDomains = emptySet(),
+                exceptionDomains = setOf("youtube.com")
+            ),
+            isAdBlockerEnabled = true
+        )
+        val outcome = DnsEngine(
+            DnsTransportManager(
+                DnsUpstreamResolver(FakeDohClient(), FakeTcpClient(), FakeUdpClient())
+            )
+        ).process(
+            query = parseQuery("youtube.com", DnsRecordType.SVCB_HTTPS),
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = true
+        )
+
+        assertTrue(outcome is DnsOutcome.QuicDowngraded)
+        outcome as DnsOutcome.QuicDowngraded
+        assertEquals(PolicyStage.AD_TRACKER, outcome.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "youtube.com")
+            ),
+            outcome.evidence?.exceptions
+        )
+    }
+
+    @Test
+    fun `safe rewrite preserves allow decision evidence`() {
+        FamilyRewriteDiagnosticsHub.clear()
+        val outcome = answeringEngine().process(
+            query = parseQuery("www.google.com"),
+            policy = familySafePolicy(),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.SafeRewrite)
+        outcome as DnsOutcome.SafeRewrite
+        assertEquals(PolicyStage.DEFAULT_ALLOW, outcome.evidence?.stage)
+        assertTrue(outcome.evidence?.exceptions?.isEmpty() == true)
+    }
+
+    @Test
+    fun `failed safe rewrite falling through to answered keeps allow evidence`() {
+        FamilyRewriteDiagnosticsHub.clear()
+        val doh = FakeDohClient()
+        doh.responder = { payload, _ ->
+            if (String(payload, Charsets.ISO_8859_1).contains("forcesafesearch")) {
+                null
+            } else {
+                answerFor(payload, aRecord)
+            }
+        }
+        val engine = DnsEngine(
+            DnsTransportManager(DnsUpstreamResolver(doh, FakeTcpClient(), FakeUdpClient()))
+        )
+        val policy = familySafePolicy().copy(
+            adMatcherSnapshot = adultEvidenceSnapshot(
+                adultDomains = emptySet(),
+                exceptionDomains = setOf("google.com")
+            ),
+            isAdBlockerEnabled = true
+        )
+
+        val outcome = engine.process(
+            query = parseQuery("www.google.com"),
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.Answered)
+        outcome as DnsOutcome.Answered
+        assertEquals(PolicyStage.AD_TRACKER, outcome.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "google.com")
+            ),
+            outcome.evidence?.exceptions
+        )
+    }
+
+    @Test
+    fun `answered dns outcome keeps evidence null when policy decision has none`() {
+        val query = parseQuery("example.com").copy(domain = "")
+        val outcome = answeringEngine().process(
+            query = query,
+            policy = NetworkPolicy(),
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = context(),
+            quicDowngradeEnabled = false
+        )
+
+        assertTrue(outcome is DnsOutcome.Answered)
+        assertNull((outcome as DnsOutcome.Answered).evidence)
     }
 
 }
