@@ -7,10 +7,12 @@ import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.TlsSniInspector
 import com.aistudio.netgate.service.dns.DnsPacketParser
 import com.aistudio.netgate.service.DnsPacketFilter
+import com.aistudio.netgate.testcenter.BenchmarkClassification
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -23,12 +25,30 @@ data class DnsSniComponentObservation(
     val observation: String,
     val policyResult: String,
     val unsupported: Boolean,
-    val error: Boolean
+    val error: Boolean,
+    val evidenceId: String = ""
 )
 
 class AndroidDnsSniComponentBenchmarkTest {
 
+    @Before
+    fun clearComponentState() {
+        com.aistudio.netgate.service.TlsSniInspector.clearFlowStates()
+    }
+
     private fun runId(): String = UUID.randomUUID().toString()
+
+    private fun componentClassification(
+        observation: DnsSniComponentObservation
+    ): BenchmarkClassification {
+        return if (observation.unsupported || observation.error) {
+            if (observation.unsupported) BenchmarkClassification.UNSUPPORTED
+            else BenchmarkClassification.INCONCLUSIVE
+        } else {
+            // Component-level observations have no independent connection evidence.
+            BenchmarkClassification.INCONCLUSIVE
+        }
+    }
 
     private fun dnsPacket(domain: String, qtype: Int = 1): ByteArray {
         val labels = domain.trimEnd('.').split('.')
@@ -152,9 +172,12 @@ class AndroidDnsSniComponentBenchmarkTest {
             observation = "DNS_QUERY_PARSED",
             policyResult = "NOT_EVALUATED",
             unsupported = false,
-            error = false
+            error = false,
+            evidenceId = "$currentRunId:$scenarioId"
         )
         assertEquals("allowed.example.test", observation.host)
+        assertTrue(observation.runId.isNotBlank())
+        assertTrue(observation.evidenceId.isNotBlank())
     }
 
     @Test
@@ -259,8 +282,75 @@ class AndroidDnsSniComponentBenchmarkTest {
             observation = "UNSUPPORTED_PROTOCOL",
             policyResult = "NOT_APPLICABLE",
             unsupported = true,
-            error = false
+            error = false,
+            evidenceId = "${runId()}:sni-quic-unsupported"
         )
         assertTrue(observation.unsupported)
+        assertEquals(
+            BenchmarkClassification.UNSUPPORTED,
+            componentClassification(observation)
+        )
+    }
+
+    @Test
+    fun componentBlockedObservationIsNotSuccessfulBlock() {
+        val currentRunId = runId()
+        val dnsObservation = DnsSniComponentObservation(
+            runId = currentRunId,
+            scenarioId = "dns-blocked-component",
+            component = "DNS",
+            host = "ads.example.test",
+            observation = "POLICY_BLOCKED",
+            policyResult = "BLOCKED",
+            unsupported = false,
+            error = false,
+            evidenceId = "$currentRunId:dns-blocked-component"
+        )
+        val sniObservation = DnsSniComponentObservation(
+            runId = currentRunId,
+            scenarioId = "sni-blocked-component",
+            component = "SNI",
+            host = "ads.example.test",
+            observation = "POLICY_BLOCKED",
+            policyResult = "BLOCKED",
+            unsupported = false,
+            error = false,
+            evidenceId = "$currentRunId:sni-blocked-component"
+        )
+        assertTrue(componentClassification(dnsObservation) != BenchmarkClassification.SUCCESSFUL_BLOCK)
+        assertTrue(componentClassification(sniObservation) != BenchmarkClassification.SUCCESSFUL_BLOCK)
+        assertEquals(BenchmarkClassification.INCONCLUSIVE, componentClassification(dnsObservation))
+        assertEquals(BenchmarkClassification.INCONCLUSIVE, componentClassification(sniObservation))
+    }
+
+    @Test
+    fun componentDistinctRunsDoNotShareEvidenceId() {
+        val firstRunId = runId()
+        val secondRunId = runId()
+        assertTrue(firstRunId != secondRunId)
+        val first = DnsSniComponentObservation(
+            runId = firstRunId,
+            scenarioId = "dns-valid-query",
+            component = "DNS",
+            host = "allowed.example.test",
+            observation = "DNS_QUERY_PARSED",
+            policyResult = "NOT_EVALUATED",
+            unsupported = false,
+            error = false,
+            evidenceId = "$firstRunId:dns-valid-query"
+        )
+        val second = DnsSniComponentObservation(
+            runId = secondRunId,
+            scenarioId = "dns-valid-query",
+            component = "DNS",
+            host = "allowed.example.test",
+            observation = "DNS_QUERY_PARSED",
+            policyResult = "NOT_EVALUATED",
+            unsupported = false,
+            error = false,
+            evidenceId = "$secondRunId:dns-valid-query"
+        )
+        assertTrue(first.evidenceId != second.evidenceId)
+        assertTrue(first.runId != second.runId)
     }
 }
