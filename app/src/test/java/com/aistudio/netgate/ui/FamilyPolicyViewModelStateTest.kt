@@ -156,6 +156,16 @@ class FamilyPolicyViewModelStateTest {
             )
         )
 
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT &&
+                    state.resolvedPolicy?.adultContentFiltering?.isEnabled == true &&
+                    state.draftPolicy != null &&
+                    state.errorMessage == null &&
+                    !state.isSaving
+            }
+        )
         val draft = vm.familyProtectionState.value.draftPolicy
         assertNotNull(draft)
         assertEquals(SmartProtectionProfile.BALANCED.name, draft!!.profileId)
@@ -310,7 +320,12 @@ class FamilyPolicyViewModelStateTest {
         vm.familyPolicyRepository = FamilyPolicyRepository(
             FailingSaveDao(db.familyPolicyDao())
         )
-        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.setFamilyEnabledProviders(
+            setOf(
+                FamilyProviderRegistry.GOOGLE_SEARCH_ID,
+                FamilyProviderRegistry.BING_ID
+            )
+        )
         val draftBefore = vm.familyProtectionState.value.draftPolicy
         assertNotNull(draftBefore)
 
@@ -392,7 +407,9 @@ class FamilyPolicyViewModelStateTest {
     @Test
     fun `concurrent saves produce only one persistence operation`() {
         awaitResolved(SmartProtectionProfile.BALANCED)
-        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.setFamilyEnabledProviders(
+            setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+        )
 
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val counter = java.util.concurrent.atomic.AtomicInteger(0)
@@ -433,22 +450,21 @@ class FamilyPolicyViewModelStateTest {
             FailingSaveDao(db.familyPolicyDao())
         )
         vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
-        vm.saveFamilyPolicy()
         assertTrue(
             waitFor {
                 val state = vm.familyProtectionState.value
                 !state.isSaving && state.errorMessage != null
             }
         )
-        val draftAfterFailure = vm.familyProtectionState.value.draftPolicy
-        assertNotNull(draftAfterFailure)
+        assertEquals(SafeSearchMode.OFF, vm.familyProtectionState.value.resolvedPolicy?.safeSearchMode)
 
         vm.familyPolicyRepository = FamilyPolicyRepository(db.familyPolicyDao())
-        vm.saveFamilyPolicy()
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
         assertTrue(
             waitFor {
                 val state = vm.familyProtectionState.value
-                !state.isSaving && state.draftPolicy == null && state.errorMessage == null
+                !state.isSaving && state.errorMessage == null &&
+                    state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT
             }
         )
     }
@@ -456,7 +472,9 @@ class FamilyPolicyViewModelStateTest {
     @Test
     fun `cancelled save does not report success and retains draft`() {
         awaitResolved(SmartProtectionProfile.BALANCED)
-        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.setFamilyEnabledProviders(
+            setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+        )
         vm.familyPolicyRepository = FamilyPolicyRepository(
             CancellingSaveDao(db.familyPolicyDao())
         )
@@ -476,12 +494,12 @@ class FamilyPolicyViewModelStateTest {
     fun `discard clears draft and error without persistence`() {
         awaitResolved(SmartProtectionProfile.BALANCED)
         val beforeResolved = vm.familyProtectionState.value.resolvedPolicy
-        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
-        vm.setFamilyAdultContentFiltering(
-            AdultContentFilteringConfig(
-                isEnabled = true,
-                mode = AdultContentFilterMode.FILTER,
-                filterListIds = setOf("netapi_adult_strict")
+        vm.setFamilyEnabledProviders(
+            setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+        )
+        vm.setFamilyPolicyExceptions(
+            FamilyPolicyExceptions(
+                allowedDomains = setOf("example.com")
             )
         )
         // establish an error state via a mismatched-profile save attempt
@@ -518,13 +536,20 @@ class FamilyPolicyViewModelStateTest {
         val config = AdultContentFilteringConfig(
             isEnabled = true,
             mode = AdultContentFilterMode.FILTER,
-            filterListIds = setOf("netapi_adult_strict", "netapi_adult_moderate")
+            filterListIds = setOf("netapi_adult_strict")
         )
         vm.setFamilyAdultContentFiltering(config)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.adultContentFiltering?.filterListIds == config.filterListIds &&
+                    !state.isSaving && state.errorMessage == null
+            }
+        )
 
-        val draft = vm.familyProtectionState.value.draftPolicy
-        assertNotNull(draft)
-        assertEquals(config.filterListIds, draft!!.adultContentFiltering.filterListIds)
+        val resolved = vm.familyProtectionState.value.resolvedPolicy
+        assertNotNull(resolved)
+        assertEquals(config.filterListIds, resolved!!.adultContentFiltering.filterListIds)
 
         val globalAfter = runBlocking { db.adFilterListDao().getAllFilterListsOnce() }
         assertEquals(globalBefore.map { it.id to it.isEnabled }, globalAfter.map { it.id to it.isEnabled })
@@ -533,7 +558,9 @@ class FamilyPolicyViewModelStateTest {
     @Test
     fun `older save cannot overwrite newer profile state`() {
         awaitResolved(SmartProtectionProfile.BALANCED)
-        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        vm.setFamilyEnabledProviders(
+            setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+        )
 
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val delayedDao = object : FamilyPolicyDao by db.familyPolicyDao() {

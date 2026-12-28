@@ -3301,27 +3301,131 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun setFamilySafeSearchMode(mode: SafeSearchMode) {
-        updateFamilyPolicyDraft {
-            it.copy(
-                safeSearchEnabled = mode != SafeSearchMode.OFF,
-                safeSearchMode = mode
+    private fun applyFamilyPolicyImmediate(
+        transform: (FamilyProtectionPolicy) -> FamilyProtectionPolicy,
+        successMessage: String? = null
+    ) {
+        val activeProfile = activeFamilyProfileId
+        val current = familyPolicyStateFlow.value
+        if (current.activeProfileId != activeProfile) return
+        val base = current.draftPolicy ?: current.resolvedPolicy?.effectivePolicy
+            ?: FamilyPolicyValidator.defaultPolicy(activeProfile).getOrNull()
+            ?: run {
+                _snackbarMessages.tryEmit("Unable to resolve family policy")
+                return
+            }
+        val updated = transform(base.copy(profileId = activeProfile))
+        if (updated.profileId != activeProfile) {
+            familyPolicyStateFlow.value = current.copy(
+                errorMessage = "Policy profile does not match the active profile"
             )
+            _snackbarMessages.tryEmit("Family policy profile does not match the active profile")
+            return
         }
+        val hadDraft = current.draftPolicy != null
+        val previousResolved = current.resolvedPolicy
+        val previousDraft = current.draftPolicy
+        // Optimistically reflect the change in memory so subsequent edits see it.
+        val optimisticResolved = if (!hadDraft) {
+            FamilyPolicyResolver.resolveForProfile(activeProfile, updated).getOrNull()
+                ?: current.resolvedPolicy
+        } else {
+            current.resolvedPolicy
+        }
+        val optimisticDraft = if (hadDraft) {
+            transform(current.draftPolicy!!.copy(profileId = activeProfile))
+        } else {
+            null
+        }
+        familyPolicyStateFlow.value = current.copy(
+            resolvedPolicy = optimisticResolved,
+            draftPolicy = optimisticDraft,
+            isSaving = true,
+            errorMessage = null
+        )
+
+        viewModelScope.launch {
+            while (!familyPolicySaveInProgress.compareAndSet(false, true)) {
+                kotlinx.coroutines.delay(10)
+            }
+            try {
+                val outcome = try {
+                    familyPolicyRepository.savePolicy(updated)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                if (activeFamilyProfileId != activeProfile) return@launch
+                outcome.onSuccess { saved ->
+                    val latest = familyPolicyStateFlow.value
+                    if (latest.activeProfileId == activeProfile) {
+                        familyPolicyStateFlow.value = latest.copy(
+                            isSaving = false,
+                            errorMessage = null
+                        )
+                    }
+                    _snackbarMessages.tryEmit(
+                        successMessage ?: "Family policy saved for $activeProfile"
+                    )
+                }.onFailure { error ->
+                    val latest = familyPolicyStateFlow.value
+                    if (latest.activeProfileId == activeProfile) {
+                        familyPolicyStateFlow.value = latest.copy(
+                            resolvedPolicy = previousResolved,
+                            draftPolicy = previousDraft,
+                            isSaving = false,
+                            errorMessage = error.message ?: "Unable to save family policy"
+                        )
+                    }
+                    _snackbarMessages.tryEmit(
+                        error.message ?: "Unable to save family policy"
+                    )
+                }
+            } finally {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(isSaving = false)
+                }
+                familyPolicySaveInProgress.set(false)
+            }
+        }
+    }
+
+    fun setFamilySafeSearchMode(mode: SafeSearchMode) {
+        applyFamilyPolicyImmediate(
+            transform = { policy ->
+                policy.copy(
+                    safeSearchEnabled = mode != SafeSearchMode.OFF,
+                    safeSearchMode = mode
+                )
+            },
+            successMessage = "Safe Search set to ${mode.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        )
     }
 
     fun setFamilyYoutubeRestrictionMode(mode: YouTubeRestrictedMode) {
-        updateFamilyPolicyDraft { it.copy(youtubeRestrictionMode = mode) }
+        applyFamilyPolicyImmediate(
+            transform = { policy -> policy.copy(youtubeRestrictionMode = mode) },
+            successMessage = "YouTube Restricted Mode set to ${mode.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        )
     }
 
     fun setFamilyAdultContentFiltering(config: AdultContentFilteringConfig) {
-        updateFamilyPolicyDraft {
-            it.copy(
-                adultContentFiltering = config.copy(
-                    isEnabled = config.mode != AdultContentFilterMode.OFF
+        applyFamilyPolicyImmediate(
+            transform = { policy ->
+                policy.copy(
+                    adultContentFiltering = config.copy(
+                        isEnabled = config.mode != AdultContentFilterMode.OFF
+                    )
                 )
-            )
-        }
+            },
+            successMessage = if (config.mode != AdultContentFilterMode.OFF) {
+                "Adult Content Filtering enabled"
+            } else {
+                "Adult Content Filtering disabled"
+            }
+        )
     }
 
     fun setFamilyEnabledProviders(providerIds: Set<String>) {

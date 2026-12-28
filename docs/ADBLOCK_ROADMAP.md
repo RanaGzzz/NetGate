@@ -126,6 +126,7 @@ Completed groups:
 - Group 6.5 correction: isolated NetAPI Adult Strict secondary index, catalog ID `netapi_adult_strict`, `ADULT` category, catalog validation, family UI card, shared memory budget accounting, and attribution.
 - Group 6.6: Family Protection UI consolidation, custom AdBlock rules UI, backup and recovery transparency, analytics dashboard, chart interaction, and history transparency (accepted).
 - Group 6.7: Final Phase 6 validation and closure-readiness review (accepted). Deferred physical-device, Samsung Internet, and Firefox real-browser validation remains under Phase 10.
+- Group 6.8: Advanced tab family-protection simple settings (Safe Search, YouTube Restricted Mode, YouTube Ad Blocker, Adult Content Filtering) apply immediately with per-setting persistence and feedback; search-provider and exception changes retain grouped draft save/discard; the global unsaved bar appears only for those grouped changes.
 
 Remaining scope:
 - None. Phase 6 is closed. Deferred physical-device, Samsung Internet, and Firefox real-browser validation remains under Phase 10.
