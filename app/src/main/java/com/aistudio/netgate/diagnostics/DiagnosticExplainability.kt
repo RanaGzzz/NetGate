@@ -72,7 +72,7 @@ object DiagnosticExplainabilityAggregator {
             if (!event.decisionSource.isNullOrBlank()) withDecisionSource++
             if (!explanation.matchedRule.isNullOrBlank()) withMatchedRule++
             if (!explanation.precedence.isNullOrBlank()) withPrecedence++
-            if (!explanation.exceptionApplied.isNullOrBlank()) withException++
+            if (!event.exception.isNullOrBlank() || event.exceptions.isNotEmpty()) withException++
             if (event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_ATTEMPTED ||
                 event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_CONFIRMED
             ) {

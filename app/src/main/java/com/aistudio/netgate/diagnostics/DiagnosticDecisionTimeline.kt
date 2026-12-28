@@ -39,6 +39,7 @@ object DiagnosticDecisionTimelineBuilder {
             !event.matchedRule.isNullOrBlank() ||
             !event.precedence.isNullOrBlank() ||
             !event.exception.isNullOrBlank() ||
+            event.exceptions.isNotEmpty() ||
             event.provenance != null
         if (hasPolicyEvaluation) {
             steps += DiagnosticTimelineStep(

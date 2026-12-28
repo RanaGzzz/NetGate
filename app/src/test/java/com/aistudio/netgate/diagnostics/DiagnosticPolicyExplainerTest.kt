@@ -1,6 +1,7 @@
 package com.aistudio.netgate.diagnostics
 
 import com.aistudio.netgate.data.model.DiagnosticEvidenceCategory
+import com.aistudio.netgate.service.policy.PolicyExceptionKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +104,111 @@ class DiagnosticPolicyExplainerTest {
         val ev = sensitiveEvent()
         val timeline = DiagnosticDecisionTimelineBuilder.build(ev, DiagnosticPresentationPrivacy.DETAILED)
         assertTrue(timeline.steps.any { it.detail.contains(sentinelRule) })
+    }
+
+    private val structuredDomainOne = "structured-one.example"
+    private val structuredDomainTwo = "structured-two.example"
+
+    private fun structuredExceptions() = listOf(
+        DiagnosticExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, structuredDomainOne),
+        DiagnosticExceptionEvidence(PolicyExceptionKind.ADULT_CONTENT_EXCEPTION, structuredDomainTwo)
+    )
+
+    @Test
+    fun `structured only exception is count in default and hidden identifiers`() {
+        val ev = DiagnosticEvidenceEvent(
+            id = 100L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exceptions = structuredExceptions()
+        )
+        val explanation = DiagnosticPolicyExplainer.explain(ev, DiagnosticPresentationPrivacy.DEFAULT)
+        assertTrue(explanation.plainLanguage.contains("Exceptions or overrides recorded: 2"))
+        assertFalse(explanation.plainLanguage.contains(structuredDomainOne))
+        assertFalse(explanation.plainLanguage.contains(structuredDomainTwo))
+        assertFalse(explanation.plainLanguage.contains("AD_FILTER_EXCEPTION"))
+        assertTrue(explanation.structuredExceptions.isEmpty())
+        assertEquals(2, explanation.exceptionCount)
+    }
+
+    @Test
+    fun `structured only exception reveals kind and domain in detailed`() {
+        val ev = DiagnosticEvidenceEvent(
+            id = 101L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exceptions = structuredExceptions()
+        )
+        val explanation = DiagnosticPolicyExplainer.explain(ev, DiagnosticPresentationPrivacy.DETAILED)
+        assertTrue(explanation.plainLanguage.contains("AD_FILTER_EXCEPTION"))
+        assertTrue(explanation.plainLanguage.contains(structuredDomainOne))
+        assertTrue(explanation.plainLanguage.contains("ADULT_CONTENT_EXCEPTION"))
+        assertTrue(explanation.plainLanguage.contains(structuredDomainTwo))
+        assertEquals(structuredExceptions(), explanation.structuredExceptions)
+    }
+
+    @Test
+    fun `legacy only exception keeps legacy wording in detailed`() {
+        val ev = DiagnosticEvidenceEvent(
+            id = 102L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exception = sentinelException
+        )
+        val default = DiagnosticPolicyExplainer.explain(ev, DiagnosticPresentationPrivacy.DEFAULT)
+        assertFalse(default.plainLanguage.contains(sentinelException))
+        assertTrue(default.plainLanguage.contains("Exceptions or overrides recorded: 1"))
+        assertTrue(default.structuredExceptions.isEmpty())
+        val detailed = DiagnosticPolicyExplainer.explain(ev, DiagnosticPresentationPrivacy.DETAILED)
+        assertTrue(detailed.plainLanguage.contains("Exception or override: $sentinelException"))
+        assertTrue(detailed.structuredExceptions.isEmpty())
+        assertEquals(sentinelException, detailed.exceptionApplied)
+    }
+
+    @Test
+    fun `combined legacy and structured exceptions hide identifiers in default and show both in detailed`() {
+        val ev = DiagnosticEvidenceEvent(
+            id = 103L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exception = sentinelException,
+            exceptions = listOf(
+                DiagnosticExceptionEvidence(PolicyExceptionKind.CUSTOM_ALLOW_RULE, structuredDomainOne)
+            )
+        )
+        val default = DiagnosticPolicyExplainer.explain(ev, DiagnosticPresentationPrivacy.DEFAULT)
+        assertTrue(default.plainLanguage.contains("Exceptions or overrides recorded: 2"))
+        assertFalse(default.plainLanguage.contains(sentinelException))
+        assertFalse(default.plainLanguage.contains(structuredDomainOne))
+        assertFalse(default.plainLanguage.contains("CUSTOM_ALLOW_RULE"))
+        assertTrue(default.structuredExceptions.isEmpty())
+        val detailed = DiagnosticPolicyExplainer.explain(ev, DiagnosticPresentationPrivacy.DETAILED)
+        assertTrue(detailed.plainLanguage.contains(sentinelException))
+        assertTrue(detailed.plainLanguage.contains("CUSTOM_ALLOW_RULE"))
+        assertTrue(detailed.plainLanguage.contains(structuredDomainOne))
+        assertEquals(1, detailed.structuredExceptions.size)
+        assertEquals(sentinelException, detailed.exceptionApplied)
+    }
+
+    @Test
+    fun `timeline recognizes structured exception presence without exposing identifiers in default`() {
+        val ev = DiagnosticEvidenceEvent(
+            id = 104L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exceptions = structuredExceptions()
+        )
+        val timeline = DiagnosticDecisionTimelineBuilder.build(ev, DiagnosticPresentationPrivacy.DEFAULT)
+        assertTrue(timeline.steps.any { it.stage == DiagnosticTimelineStage.POLICY_EVALUATION })
+        timeline.steps.forEach { step ->
+            assertFalse(step.detail.contains(structuredDomainOne))
+            assertFalse(step.detail.contains(structuredDomainTwo))
+            assertFalse(step.detail.contains("AD_FILTER_EXCEPTION"))
+        }
     }
 }

@@ -43,6 +43,7 @@ import com.aistudio.netgate.diagnostics.DiagnosticEvidenceCompleteness
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource
 import com.aistudio.netgate.diagnostics.DiagnosticDecision
 import com.aistudio.netgate.diagnostics.DiagnosticEnforcementOutcome
+import com.aistudio.netgate.diagnostics.DiagnosticEvidenceEvent
 import com.aistudio.netgate.diagnostics.DiagnosticPolicyExplainer
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendation
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendationCategory
@@ -750,6 +751,28 @@ internal fun EvidenceIntelligenceSection(
     }
 }
 
+internal fun diagnosticExceptionLines(
+    event: DiagnosticEvidenceEvent,
+    privacy: DiagnosticPresentationPrivacy
+): List<String> {
+    val legacyException = event.exception
+    val legacyPresent = !legacyException.isNullOrBlank()
+    if (privacy == DiagnosticPresentationPrivacy.DEFAULT) {
+        val count = event.exceptions.size + if (legacyPresent) 1 else 0
+        return listOf(if (count == 0) "Exception: none" else "Exceptions recorded: $count")
+    }
+    val lines = mutableListOf("Exception: ${legacyException ?: "none"}")
+    event.exceptions.forEach { exception ->
+        val domain = exception.matchedRuleDomain
+        lines += if (domain.isNullOrBlank()) {
+            "Structured exception: ${exception.kind.name}"
+        } else {
+            "Structured exception: ${exception.kind.name} (matched domain: $domain)"
+        }
+    }
+    return lines
+}
+
 @Composable
 private fun DiagnosticsDetail(
     modifier: Modifier,
@@ -791,7 +814,9 @@ private fun DiagnosticsDetail(
                     Text("Decision: ${ev.decision}")
                     Text("Decision source: ${ev.decisionSource ?: "unknown"}")
                     Text("Matched rule: ${ev.matchedRule ?: "none"}")
-                    Text("Exception: ${ev.exception ?: "none"}")
+                    diagnosticExceptionLines(ev, privacy).forEach { line ->
+                        Text(line)
+                    }
                     Text("App: ${ev.appAttribution?.primaryPackage ?: "unknown"}")
                     Text("Completeness: ${ev.completeness}")
                     Text("Enforcement: ${ev.enforcementOutcome}")

@@ -10,6 +10,8 @@ data class DiagnosticPolicyExplanation(
     val matchedRule: String? = null,
     val ruleSupplier: String? = null,
     val exceptionApplied: String? = null,
+    val exceptionCount: Int = 0,
+    val structuredExceptions: List<DiagnosticExceptionEvidence> = emptyList(),
     val precedence: String? = null,
     val attributedApp: String? = null,
     val enforcementAttempted: DiagnosticEnforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE,
@@ -27,6 +29,8 @@ object DiagnosticPolicyExplainer {
         val subsystem = event.decisionSource ?: event.source.name
         val ruleSupplier = event.ruleListIdentity
         val enforcementConfirmed = event.enforcementOutcome == DiagnosticEnforcementOutcome.ENFORCEMENT_CONFIRMED
+        val legacyExceptionPresent = !event.exception.isNullOrBlank()
+        val exceptionCount = event.exceptions.size + if (legacyExceptionPresent) 1 else 0
         val unavailable = buildList {
             if (event.matchedRule.isNullOrBlank()) add("matched rule")
             if (ruleSupplier.isNullOrBlank()) add("rule or list identity")
@@ -42,11 +46,18 @@ object DiagnosticPolicyExplainer {
                 if (!event.domain.isNullOrBlank()) append("Domain: ${event.domain}. ")
                 if (!event.matchedRule.isNullOrBlank()) append("Matched rule: ${event.matchedRule}. ") else append("No matched rule is recorded. ")
                 if (!ruleSupplier.isNullOrBlank()) append("Rule supplied by: $ruleSupplier. ")
-                if (!event.exception.isNullOrBlank()) append("Exception or override: ${event.exception}. ")
+                if (legacyExceptionPresent) append("Exception or override: ${event.exception}. ")
+                event.exceptions.forEach { exception ->
+                    append("Structured exception: ${exception.kind.name}")
+                    if (!exception.matchedRuleDomain.isNullOrBlank()) {
+                        append(" matched domain: ${exception.matchedRuleDomain}")
+                    }
+                    append(". ")
+                }
             } else {
                 if (!event.matchedRule.isNullOrBlank()) append("A matched rule is recorded. ") else append("No matched rule is recorded. ")
                 if (!ruleSupplier.isNullOrBlank()) append("A rule or list identity is recorded. ")
-                if (!event.exception.isNullOrBlank()) append("An exception or override is recorded. ")
+                if (exceptionCount > 0) append("Exceptions or overrides recorded: $exceptionCount. ")
             }
             if (!event.precedence.isNullOrBlank()) append("Precedence: ${event.precedence}. ")
             val app = event.appAttribution?.primaryPackage
@@ -72,6 +83,12 @@ object DiagnosticPolicyExplainer {
             matchedRule = event.matchedRule,
             ruleSupplier = ruleSupplier,
             exceptionApplied = event.exception,
+            exceptionCount = exceptionCount,
+            structuredExceptions = if (privacy == DiagnosticPresentationPrivacy.DETAILED) {
+                event.exceptions.toList()
+            } else {
+                emptyList()
+            },
             precedence = event.precedence,
             attributedApp = event.appAttribution?.primaryPackage,
             enforcementAttempted = event.enforcementOutcome,

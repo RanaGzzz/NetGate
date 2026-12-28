@@ -19,8 +19,19 @@ import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSnapshot
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSourceSnapshot
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSummary
+import com.aistudio.netgate.diagnostics.DiagnosticExceptionEvidence
 import com.aistudio.netgate.diagnostics.DiagnosticDecision
 import com.aistudio.netgate.diagnostics.DiagnosticEnforcementOutcome
+import com.aistudio.netgate.diagnostics.DiagnosticPresentationPrivacy
+import com.aistudio.netgate.data.model.AdBlockDiagnosticDecision
+import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
+import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
+import com.aistudio.netgate.data.model.AdBlockReason
+import com.aistudio.netgate.service.AdBlockDiagnosticsHub
+import com.aistudio.netgate.service.policy.PolicyDecisionEvidence
+import com.aistudio.netgate.service.policy.PolicyExceptionEvidence
+import com.aistudio.netgate.service.policy.PolicyExceptionKind
+import com.aistudio.netgate.service.policy.PolicyStage
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendation
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendationCategory
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendationEngine
@@ -378,6 +389,80 @@ class DiagnosticsScreenTest {
         composeRule.onNodeWithTag("diagnostics_evidence_refresh_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("diagnostics_evidence_section").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `legacy exception is hidden in default and shown in detailed card lines`() {
+        val ev = DiagnosticEvidenceEvent(
+            id = 1L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            exception = "SENTINEL_LEGACY_EXCEPTION"
+        )
+        val defaultLines = diagnosticExceptionLines(ev, DiagnosticPresentationPrivacy.DEFAULT)
+        org.junit.Assert.assertTrue(defaultLines.none { it.contains("SENTINEL_LEGACY_EXCEPTION") })
+        org.junit.Assert.assertTrue(defaultLines.any { it.contains("Exceptions recorded: 1") })
+        val detailedLines = diagnosticExceptionLines(ev, DiagnosticPresentationPrivacy.DETAILED)
+        org.junit.Assert.assertTrue(detailedLines.any { it.contains("SENTINEL_LEGACY_EXCEPTION") })
+    }
+
+    @Test
+    fun `structured exception identifiers are default hidden and detailed visible`() {
+        val sentinelDomain = "SENTINEL_STRUCTURED_EXCEPTION_DOMAIN"
+        AdBlockDiagnosticsHub.clear()
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = 501L,
+                timestampMs = System.currentTimeMillis(),
+                origin = AdBlockDiagnosticOrigin.DNS,
+                domain = "safe.example.com",
+                decision = AdBlockDiagnosticDecision.ALLOWED,
+                blockReason = AdBlockReason.NONE,
+                evidence = PolicyDecisionEvidence(
+                    stage = PolicyStage.ADULT_CONTENT,
+                    exceptions = listOf(
+                        PolicyExceptionEvidence(
+                            PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                            sentinelDomain
+                        )
+                    )
+                )
+            )
+        )
+        try {
+            composeRule.setContent {
+                NetGateTheme { ToolsContent() }
+            }
+            composeRule.onNodeWithTag("tools_tab_diagnostics").performClick()
+            composeRule.onNodeWithTag("diagnostics_details_DNS").performScrollTo().performClick()
+            composeRule.onNodeWithTag("diagnostics_detail").assertIsDisplayed()
+            composeRule.waitForIdle()
+            val kindName = PolicyExceptionKind.ADULT_CONTENT_EXCEPTION.name
+            org.junit.Assert.assertTrue(
+                composeRule.onAllNodesWithText(sentinelDomain, substring = true)
+                    .fetchSemanticsNodes().isEmpty()
+            )
+            org.junit.Assert.assertTrue(
+                composeRule.onAllNodesWithText(kindName, substring = true)
+                    .fetchSemanticsNodes().isEmpty()
+            )
+            composeRule.onAllNodesWithText("Exceptions recorded: 1", substring = true)[0].assertExists()
+
+            composeRule.onNodeWithText("Show technical details").performScrollTo().performClick()
+            composeRule.onNodeWithText("Reveal sensitive diagnostic details").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            org.junit.Assert.assertTrue(
+                composeRule.onAllNodesWithText(sentinelDomain, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            )
+            org.junit.Assert.assertTrue(
+                composeRule.onAllNodesWithText(kindName, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            )
+        } finally {
+            AdBlockDiagnosticsHub.clear()
+        }
     }
 
     @Test

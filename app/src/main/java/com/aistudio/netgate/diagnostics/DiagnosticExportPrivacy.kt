@@ -46,6 +46,15 @@ data class DiagnosticExportValue<T>(
 }
 
 /**
+ * Strictly allowlisted structured exception entry. Kind and matched domain keep
+ * separate privacy classifications and order is preserved by the containing list.
+ */
+data class DiagnosticExportException(
+    val kind: DiagnosticExportValue<String>,
+    val matchedRuleDomain: DiagnosticExportValue<String>
+)
+
+/**
  * Strictly allowlisted export event. It cannot carry arbitrary source fields.
  */
 data class DiagnosticExportEvent(
@@ -65,7 +74,8 @@ data class DiagnosticExportEvent(
     val attributedApp: DiagnosticExportValue<String>,
     val provenanceSource: DiagnosticExportValue<String>,
     val provenanceDetail: DiagnosticExportValue<String>,
-    val sourceDetails: Map<String, DiagnosticExportValue<String>>
+    val sourceDetails: Map<String, DiagnosticExportValue<String>>,
+    val exceptions: List<DiagnosticExportException> = emptyList()
 )
 
 data class DiagnosticExportCorrelationRelationship(
@@ -171,7 +181,13 @@ object DiagnosticExportRedactor {
             },
             sourceDetails = event.sourceDetails
                 .filterKeys { it in allowedSourceDetailKeys }
-                .mapValues { (_, value) -> DiagnosticExportValue.allowed(value) }
+                .mapValues { (_, value) -> DiagnosticExportValue.allowed(value) },
+            exceptions = event.exceptions.map { exception ->
+                DiagnosticExportException(
+                    kind = redactText(profile, exception.kind.name),
+                    matchedRuleDomain = redactText(profile, exception.matchedRuleDomain)
+                )
+            }
         )
     }
 
