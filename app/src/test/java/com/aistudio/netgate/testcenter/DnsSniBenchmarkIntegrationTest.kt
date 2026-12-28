@@ -4,7 +4,6 @@ import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.TlsSniInspector
 import com.aistudio.netgate.service.dns.DnsEngine
-import com.aistudio.netgate.service.dns.DnsRecordType
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
@@ -78,6 +77,10 @@ class DnsSniBenchmarkIntegrationTest {
             val queryName = dnsServer.benchmarkQueryName(runId, requestId)
             assertTrue(dnsServer.query(dnsServer.boundPort, queryName))
 
+            // The DNS fixture only records the query. It does not establish that a
+            // destination connection completed or was prevented.
+            val external = BenchmarkExternalResult.UNDETERMINED
+
             val case = BenchmarkTestCase(
                 testId = "dns-blocked",
                 runId = runId,
@@ -89,10 +92,10 @@ class DnsSniBenchmarkIntegrationTest {
                 observation = BenchmarkObservation.DETECTED,
                 policy = BenchmarkPolicyResult.BLOCKED,
                 enforcementOutcome = EnforcementOutcome.WRITE_ACCEPTED,
-                externalResult = BenchmarkExternalResult.REQUEST_COMPLETED,
+                externalResult = external,
                 evidence = BenchmarkEvidence()
             )
-            assertEquals(BenchmarkClassification.MISSED_BLOCK, BenchmarkMeasurementModel.classify(case))
+            assertEquals(BenchmarkClassification.INCONCLUSIVE, BenchmarkMeasurementModel.classify(case))
         } finally {
             dnsServer.stop()
         }
@@ -226,6 +229,36 @@ class DnsSniBenchmarkIntegrationTest {
             evidence = BenchmarkEvidence()
         )
         assertEquals(BenchmarkClassification.INCONCLUSIVE, BenchmarkMeasurementModel.classify(blockedWithoutEvidence))
+    }
+
+    @Test
+    fun `unknown sni is allowed and not a successful block`() {
+        val packet = buildIpv4TcpPacket(buildClientHello("unknown.example"), 443)
+        val result = TlsSniInspector.inspectPacket(packet, packet.size)
+        assertEquals(TlsSniInspectionStatus.ALLOWED, result.status)
+        assertEquals("unknown.example", result.host)
+
+        val case = BenchmarkTestCase(
+            testId = "sni-unknown",
+            runId = "sni-unknown-run",
+            scenarioCategory = "sni",
+            expectedPolicy = BenchmarkPolicyResult.ALLOWED,
+            resourceKind = BenchmarkResourceKind.LEGITIMATE_CONTROL,
+            protocol = "https",
+            inspectionCapability = BenchmarkInspectionCapability.SNI,
+            observation = BenchmarkObservation.DETECTED,
+            policy = BenchmarkPolicyResult.ALLOWED,
+            enforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
+            externalResult = BenchmarkExternalResult.REQUEST_COMPLETED,
+            evidence = BenchmarkEvidence(
+                hasUniqueRequestId = true,
+                hasServerRecord = true,
+                hasBaselineSuccess = true,
+                hasClientEvidence = true,
+                correlationMatched = true
+            )
+        )
+        assertEquals(BenchmarkClassification.EXPECTED_ALLOW, BenchmarkMeasurementModel.classify(case))
     }
 
     @Test
