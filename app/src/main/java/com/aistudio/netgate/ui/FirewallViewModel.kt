@@ -3355,7 +3355,18 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 outcome.onSuccess { saved ->
                     val latest = familyPolicyStateFlow.value
                     if (latest.activeProfileId == activeProfile) {
+                        // Reconcile normalized saved values without overwriting newer edits.
+                        val normalizedResolved = FamilyPolicyResolver.resolveForProfile(activeProfile, saved).getOrNull()
+                        val nextResolved = if (latest.resolvedPolicy == optimisticResolved) {
+                            normalizedResolved ?: latest.resolvedPolicy
+                        } else {
+                            latest.resolvedPolicy
+                        }
+                        // Simple settings never mutate the pending draft; preserve newer draft edits.
+                        val nextDraft = latest.draftPolicy
                         familyPolicyStateFlow.value = latest.copy(
+                            resolvedPolicy = nextResolved,
+                            draftPolicy = nextDraft,
                             isSaving = false,
                             errorMessage = null
                         )
@@ -3366,9 +3377,20 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 }.onFailure { error ->
                     val latest = familyPolicyStateFlow.value
                     if (latest.activeProfileId == activeProfile) {
+                        // Merge with the latest state instead of replacing it.
+                        val nextResolved = if (latest.resolvedPolicy == optimisticResolved) {
+                            previousResolved
+                        } else {
+                            latest.resolvedPolicy
+                        }
+                        val nextDraft = if (latest.draftPolicy == optimisticDraft) {
+                            previousDraft
+                        } else {
+                            latest.draftPolicy
+                        }
                         familyPolicyStateFlow.value = latest.copy(
-                            resolvedPolicy = previousResolved,
-                            draftPolicy = previousDraft,
+                            resolvedPolicy = nextResolved,
+                            draftPolicy = nextDraft,
                             isSaving = false,
                             errorMessage = error.message ?: "Unable to save family policy"
                         )
@@ -3380,9 +3402,19 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             } catch (e: kotlinx.coroutines.CancellationException) {
                 val latest = familyPolicyStateFlow.value
                 if (latest.activeProfileId == activeProfile) {
+                    val nextResolved = if (latest.resolvedPolicy == optimisticResolved) {
+                        previousResolved
+                    } else {
+                        latest.resolvedPolicy
+                    }
+                    val nextDraft = if (latest.draftPolicy == optimisticDraft) {
+                        previousDraft
+                    } else {
+                        latest.draftPolicy
+                    }
                     familyPolicyStateFlow.value = latest.copy(
-                        resolvedPolicy = previousResolved,
-                        draftPolicy = previousDraft,
+                        resolvedPolicy = nextResolved,
+                        draftPolicy = nextDraft,
                         isSaving = false,
                         errorMessage = null
                     )
