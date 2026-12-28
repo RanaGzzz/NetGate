@@ -10,6 +10,11 @@ import java.net.InetSocketAddress
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+
 
 data class ControlledHttpRequest(
     val runId: String,
@@ -306,4 +311,191 @@ class ControlledDnsBenchmarkServer {
         output.write(byteArrayOf(0x00, 0x01)) // class IN
         return output.toByteArray()
     }
+}
+
+class ControlledHttpsBenchmarkServer(
+    private val bindHost: String = "127.0.0.1"
+) {
+    private val sslContext: SSLContext
+    private val server: com.sun.net.httpserver.HttpsServer
+    private val records = ConcurrentLinkedQueue<ControlledHttpRequest>()
+    private val fixtures = mutableMapOf<String, ControlledHttpFixture>()
+    private val lock = Any()
+
+    init {
+        sslContext = createTestSslContext()
+        server = com.sun.net.httpserver.HttpsServer.create(
+            InetSocketAddress(InetAddress.getByName(bindHost), 0),
+            0
+        )
+        server.httpsConfigurator = object : com.sun.net.httpserver.HttpsConfigurator(sslContext) {
+            override fun configure(params: com.sun.net.httpserver.HttpsParameters) {
+                params.setSSLParameters(sslContext.defaultSSLParameters)
+            }
+        }
+        registerFixtureInternal("/baseline", ControlledHttpFixture("baseline", 200, "ok"))
+        server.createContext("/") { exchange ->
+            try {
+                exchange.requestBody.use { it.readBytes() }
+                val path = exchange.requestURI.path.ifBlank { "/" }
+                val runId = exchange.requestHeaders.getFirst("X-Run-Id") ?: "unknown"
+                val requestId = exchange.requestHeaders.getFirst("X-Request-Id") ?: UUID.randomUUID().toString()
+                val fixture = synchronized(lock) { fixtures[path] }
+                val fixtureId = fixture?.fixtureId
+                records.add(
+                    ControlledHttpRequest(
+                        runId = runId,
+                        requestId = requestId,
+                        method = exchange.requestMethod,
+                        path = path,
+                        fixtureId = fixtureId,
+                        receivedAtMs = System.currentTimeMillis()
+                    )
+                )
+                if (fixture != null) {
+                    val bytes = fixture.body.toByteArray(Charsets.UTF_8)
+                    exchange.responseHeaders.set("Content-Type", fixture.contentType)
+                    exchange.sendResponseHeaders(fixture.statusCode, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                } else {
+                    val bytes = "not found".toByteArray(Charsets.UTF_8)
+                    exchange.responseHeaders.set("Content-Type", "text/plain; charset=utf-8")
+                    exchange.sendResponseHeaders(404, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
+            } finally {
+                exchange.close()
+            }
+        }
+    }
+
+    fun start(): Boolean {
+        return try {
+            server.start()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun stop() {
+        server.stop(0)
+    }
+
+    val boundPort: Int
+        get() = server.address.port
+
+    fun baseUrl(): String = "https://localhost:$boundPort"
+
+    fun sslContext(): SSLContext = sslContext
+
+    fun registerFixture(path: String, fixture: ControlledHttpFixture) {
+        registerFixtureInternal(path, fixture)
+    }
+
+    private fun registerFixtureInternal(path: String, fixture: ControlledHttpFixture) {
+        synchronized(lock) {
+            fixtures[path] = fixture
+        }
+    }
+
+    fun requests(runId: String? = null, requestId: String? = null): List<ControlledHttpRequest> {
+        return records.filter { record ->
+            (runId == null || record.runId == runId) &&
+                (requestId == null || record.requestId == requestId)
+        }.toList()
+    }
+
+    fun clearRecords() {
+        records.clear()
+    }
+
+    fun reset() {
+        clearRecords()
+        synchronized(lock) {
+            fixtures.clear()
+            registerFixtureInternal("/baseline", ControlledHttpFixture("baseline", 200, "ok"))
+        }
+    }
+}
+
+object ControlledHttpsClient {
+    fun fetch(
+        url: String,
+        sslContext: SSLContext,
+        runId: String,
+        requestId: String,
+        connectTimeoutMs: Int = 2_000,
+        readTimeoutMs: Int = 2_000,
+        verifyHostname: Boolean = true
+    ): ClientFetchResult {
+        var connection: HttpsURLConnection? = null
+        return try {
+            connection = URL(url).openConnection() as HttpsURLConnection
+            connection.sslSocketFactory = sslContext.socketFactory
+            if (!verifyHostname) {
+                connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+            }
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("X-Run-Id", runId)
+            connection.setRequestProperty("X-Request-Id", requestId)
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            ClientFetchResult(
+                statusCode = statusCode,
+                body = body,
+                succeeded = statusCode in 200..299,
+                timedOut = false,
+                errorMessage = null
+            )
+        } catch (e: java.net.SocketTimeoutException) {
+            ClientFetchResult(null, null, false, true, e.message)
+        } catch (e: Throwable) {
+            ClientFetchResult(null, null, false, false, e.message)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}
+
+private fun createTestSslContext(): SSLContext {
+    val keytool = java.io.File(System.getProperty("java.home"), "bin/keytool.exe")
+        .takeIf { it.exists() }
+        ?: java.io.File(System.getProperty("java.home"), "bin/keytool").takeIf { it.exists() }
+        ?: throw IllegalStateException("keytool not found")
+    val keyStoreFile = java.io.File.createTempFile("netgate-test-", ".p12")
+    keyStoreFile.delete()
+    val process = ProcessBuilder(
+        keytool.absolutePath,
+        "-genkeypair",
+        "-alias", "netgate-test",
+        "-keyalg", "RSA",
+        "-keysize", "2048",
+        "-validity", "365",
+        "-keystore", keyStoreFile.absolutePath,
+        "-storetype", "PKCS12",
+        "-storepass", "changeit",
+        "-keypass", "changeit",
+        "-dname", "CN=localhost",
+        "-ext", "SAN=dns:localhost,ip:127.0.0.1"
+    ).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    if (process.waitFor() != 0) {
+        throw IllegalStateException("keytool failed: $output")
+    }
+    val keyStore = java.security.KeyStore.getInstance("PKCS12")
+    keyStoreFile.inputStream().use { input ->
+        keyStore.load(input, "changeit".toCharArray())
+    }
+    val keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+    keyManagerFactory.init(keyStore, "changeit".toCharArray())
+    val trustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+    trustManagerFactory.init(keyStore)
+    val sslContext = SSLContext.getInstance("TLS")
+    sslContext.init(keyManagerFactory.keyManagers, trustManagerFactory.trustManagers, java.security.SecureRandom())
+    keyStoreFile.delete()
+    return sslContext
 }
