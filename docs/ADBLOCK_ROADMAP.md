@@ -299,6 +299,51 @@ Acceptance criteria:
 - Documentation matches implementation.
 - Explicit user acceptance recorded.
 
+### Phase 10.8 — IPv6/SNI Reliability
+
+Status: Automated JVM coverage complete; physical-device acceptance pending.
+
+Scope:
+- IPv6 base-header parsing and TCP ClientHello inspection.
+- IPv4/IPv6 parity for supported direct TCP SNI packets.
+- Extension-header and fragment fail-open coverage.
+- Flow-state isolation, expiry, capacity, and reset behavior.
+- Passive IPv6 AAAA association safety.
+
+Subphases:
+
+- Phase 10.8.1 — IPv6 Base Header and TCP ClientHello Regression Tests: Complete (automated). Added `Ipv6SniBaseRegressionTest.kt` (14 tests).
+- Phase 10.8.2 — IPv6 Extension-Header and Fragment Fail-Open Regression Tests: Complete (automated). Added `Ipv6ExtensionFragmentFailOpenTest.kt` (10 tests).
+- Phase 10.8.3 — IPv6 Flow-State Isolation, Expiry and Capacity Regression Tests: Complete (automated). Added `Ipv6FlowStateLifecycleTest.kt` (10 tests).
+- Phase 10.8.4 — Passive IPv6 AAAA Association Safety Tests: Complete (automated). Added `Ipv6AaaaAssociationSafetyTest.kt` (11 tests).
+- Phase 10.8.5 — Final IPv6/SNI Reliability Acceptance Review: Complete (automated review).
+- Phase 10.8.6 — Document Phase 10.8 IPv6/SNI Reliability Status: Complete (documentation only).
+
+Automated coverage only:
+- Focused IPv6/SNI regression tests passed on JVM.
+- Existing IPv4 SNI, IPv6 header, DNS association, attribution, and reset-deduplication tests passed.
+- `:app:compileDebugKotlin` passed.
+- `git diff --check` passed.
+
+Explicitly unsupported or not implemented:
+- Extension-header traversal is not implemented.
+- Fragment reassembly is not implemented.
+- Full IPv6 canonicalization is not implemented.
+- Unsupported IPv6 packet forms remain fail-open; they are not blocked.
+
+Deferred physical-device validation (OPEN / PENDING):
+- No live IPv6 TUN validation.
+- No dual-stack or IPv6-only device validation.
+- No physical OnePlus NE2213 / Android 16 validation.
+- No real-device packet capture or long-running stability validation.
+
+Acceptance criteria:
+- Automated IPv6/SNI regression coverage is complete.
+- Unsupported IPv6 packet forms fail open.
+- No IP-based fallback blocking is introduced.
+- No TLS MITM or decrypted traffic inspection is introduced.
+- Physical-device acceptance remains open and pending.
+
 ## Deferred validation
 
 This work is not complete. It must not be labeled as complete.
