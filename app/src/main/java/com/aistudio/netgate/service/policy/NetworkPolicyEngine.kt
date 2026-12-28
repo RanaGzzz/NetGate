@@ -277,7 +277,12 @@ object NetworkPolicyEngine {
             val adultResult = AdultContentFilterEvaluator.evaluate(domain, context, policy)
             recordAdultFilterDiagnostics(adultResult, context)
             adultResult.blockDecision?.let {
-                return it.copy(evidence = PolicyDecisionEvidence(stage = PolicyStage.ADULT_CONTENT))
+                return it.copy(
+                    evidence = PolicyDecisionEvidence(
+                        stage = PolicyStage.ADULT_CONTENT,
+                        exceptions = pendingAllowExceptions.toList()
+                    )
+                )
             }
             if (adultResult.outcome == AdultFilterOutcome.EXCEPTION_ALLOWED) {
                 pendingAllowStage = PolicyStage.ADULT_CONTENT

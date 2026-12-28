@@ -33,7 +33,8 @@ class PolicyDecisionEvidenceTest {
         adultOwnerListMeta = if (adultDomains.isEmpty()) emptyList() else listOf(
             AdRuleMatchMeta("netapi_adult_strict", "Adult List", AdBlockReason.ADS)
         ),
-        adultLoadComplete = true
+        adultLoadComplete = true,
+        adultComplete = true
     )
 
     private fun adultExceptionFamilyPolicy(domain: String = "safe.example.com") =
@@ -140,6 +141,42 @@ class PolicyDecisionEvidenceTest {
             first.evidence?.exceptions
         )
         assertEquals(first.evidence, second.evidence)
+    }
+
+    @Test
+    fun `ad exception is preserved when later adult filter blocks`() {
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = snapshot(
+                exceptionDomains = setOf("example.com"),
+                adultDomains = setOf("safe.example.com")
+            ),
+            isAdBlockerEnabled = true,
+            familyPolicy = adultExceptionFamilyPolicy(domain = "other.example.com")
+        )
+        val decision = NetworkPolicyEngine.evaluate("safe.example.com", dnsContext, policy) as PolicyDecision.Block
+
+        assertEquals(PolicyDecision.BlockCategory.ADULT_CONTENT, decision.category)
+        assertEquals(PolicyStage.ADULT_CONTENT, decision.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "example.com")
+            ),
+            decision.evidence?.exceptions
+        )
+    }
+
+    @Test
+    fun `adult block without an earlier exception keeps exceptions empty`() {
+        val policy = NetworkPolicy(
+            adMatcherSnapshot = snapshot(adultDomains = setOf("adult.example.com")),
+            isAdBlockerEnabled = true,
+            familyPolicy = adultExceptionFamilyPolicy(domain = "other.example.com")
+        )
+        val decision = NetworkPolicyEngine.evaluate("adult.example.com", dnsContext, policy) as PolicyDecision.Block
+
+        assertEquals(PolicyDecision.BlockCategory.ADULT_CONTENT, decision.category)
+        assertEquals(PolicyStage.ADULT_CONTENT, decision.evidence?.stage)
+        assertTrue(decision.evidence?.exceptions?.isEmpty() == true)
     }
 
     @Test
