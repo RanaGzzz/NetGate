@@ -164,16 +164,21 @@ object NetworkPolicyEngine {
             policy.adMatcherSnapshot.isEssentialPassthrough(domain)
         if (isPassthrough) {
             val reason = if (context.isHotspot) "Hotspot Passthrough" else "Essential Passthrough"
+            val passthroughException = PolicyExceptionEvidence(kind = PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
             return PolicyDecision.Allow(
                 reason = reason,
                 isWhitelisted = isWhitelisted,
                 isPassthrough = true,
-                evidence = websiteAllowEvidence ?: PolicyDecisionEvidence(
-                    stage = PolicyStage.ESSENTIAL_PASSTHROUGH,
-                    exceptions = listOf(
-                        PolicyExceptionEvidence(kind = PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
+                evidence = if (websiteAllowEvidence != null) {
+                    websiteAllowEvidence.copy(
+                        exceptions = websiteAllowEvidence.exceptions + passthroughException
                     )
-                )
+                } else {
+                    PolicyDecisionEvidence(
+                        stage = PolicyStage.ESSENTIAL_PASSTHROUGH,
+                        exceptions = listOf(passthroughException)
+                    )
+                }
             )
         }
 

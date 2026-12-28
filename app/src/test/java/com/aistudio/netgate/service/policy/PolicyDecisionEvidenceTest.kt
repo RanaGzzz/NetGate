@@ -66,6 +66,49 @@ class PolicyDecisionEvidenceTest {
     }
 
     @Test
+    fun `website allow and essential passthrough keep both evidence items in evaluation order`() {
+        val policy = NetworkPolicy(
+            websiteFilterMode = WebsiteFilterMode.BLOCKLIST,
+            whitelistedDomains = setOf("gstatic.com"),
+            blockedDomains = setOf("ads.example.com"),
+            isEssentialPassthroughEnabled = true
+        )
+        val first = NetworkPolicyEngine.evaluate("connectivitycheck.gstatic.com", dnsContext, policy) as PolicyDecision.Allow
+        val second = NetworkPolicyEngine.evaluate("connectivitycheck.gstatic.com", dnsContext, policy) as PolicyDecision.Allow
+
+        assertTrue(first.isWhitelisted)
+        assertTrue(first.isPassthrough)
+        assertEquals(PolicyStage.WEBSITE_RULE, first.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.WEBSITE_ALLOW_RULE, "gstatic.com"),
+                PolicyExceptionEvidence(PolicyExceptionKind.ESSENTIAL_PASSTHROUGH)
+            ),
+            first.evidence?.exceptions
+        )
+        assertEquals(first.evidence, second.evidence)
+    }
+
+    @Test
+    fun `website allow without essential passthrough keeps only website evidence`() {
+        val policy = NetworkPolicy(
+            whitelistedDomains = setOf("gstatic.com"),
+            isEssentialPassthroughEnabled = false
+        )
+        val decision = NetworkPolicyEngine.evaluate("connectivitycheck.gstatic.com", dnsContext, policy) as PolicyDecision.Allow
+
+        assertTrue(decision.isWhitelisted)
+        assertTrue(!decision.isPassthrough)
+        assertEquals(PolicyStage.WEBSITE_RULE, decision.evidence?.stage)
+        assertEquals(
+            listOf(
+                PolicyExceptionEvidence(PolicyExceptionKind.WEBSITE_ALLOW_RULE, "gstatic.com")
+            ),
+            decision.evidence?.exceptions
+        )
+    }
+
+    @Test
     fun `essential passthrough records passthrough stage and evidence`() {
         val policy = NetworkPolicy(
             adMatcherSnapshot = snapshot(blockedDomains = setOf("connectivitycheck.gstatic.com")),
