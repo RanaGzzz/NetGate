@@ -346,7 +346,8 @@ Acceptance criteria:
 
 ### Phase 10.9.10 — Protection Test Center validation
 
-Status: Automated validation complete; physical-device validation deferred.
+Status: CLOSED — ACCEPT WITH NOTES. Automated validation complete;
+physical-device validation deferred.
 Canonical record: this section. Detailed evidence is in
 `docs/architecture/PROTECTION_TEST_CENTER.md`.
 
@@ -359,7 +360,7 @@ Completed checkpoints:
   ACCEPT WITH NOTES.
 - 10.9.10.3.2 — Correct DNS cache benchmark evidence: ACCEPT WITH NOTES.
 - 10.9.10.4 — Final documentation and closure review: ACCEPT WITH NOTES.
-- 10.9.10.4.1 — Documentation corrections and phase status: complete.
+- 10.9.10.4.1 — Documentation corrections and phase status: DOCUMENTATION COMPLETE.
 
 Recorded limits:
 
@@ -370,8 +371,8 @@ Recorded limits:
   demonstrated.
 - Cache tests are test-only and do not establish production resolver cache
   integration.
-- Phase 10.9.10 remains pending documentation acceptance until this
-  checkpoint is reviewed.
+- Documentation acceptance is complete. Phase 10.9.10 is CLOSED — ACCEPT
+  WITH NOTES.
 
 ## Deferred validation
 
