@@ -136,4 +136,230 @@ class ThreatCapabilityAssessmentTest {
         assertEquals(0, aggregate.inconclusive)
         assertEquals(10, aggregate.sourceScenarioIds.toSet().size)
     }
+
+    @Test
+    fun `trace ids are defensively copied`() {
+        val ids = mutableListOf("one")
+        val record = ThreatAssessmentRecord(
+            runId = "run-trace",
+            scenarioId = "scenario-trace",
+            catalogVersion = THREAT_CAPABILITY_CATALOG_VERSION,
+            category = ThreatCategory.MALWARE,
+            indicatorType = ThreatIndicatorType.MALWARE_SIGNATURE_MARKER,
+            syntheticProvenance = "Inert synthetic marker string only.",
+            detectionSource = null,
+            result = ThreatDetectionResult.UNSUPPORTED,
+            evidenceComplete = false,
+            unsupportedReason = "No detector exists.",
+            traceIds = ids
+        )
+        ids.add("two")
+        assertEquals(listOf("one"), record.traceIds)
+        var thrown = false
+        try {
+            (record.traceIds as MutableList<String>).add("three")
+        } catch (e: Exception) {
+            thrown = true
+        }
+        assertTrue(thrown)
+        assertEquals(listOf("one"), record.traceIds)
+    }
+
+    @Test
+    fun `invalid record constructors throw`() {
+        val scenario = catalog.first()
+        var thrown: Boolean
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = null,
+                result = ThreatDetectionResult.UNSUPPORTED,
+                evidenceComplete = false,
+                unsupportedReason = scenario.capabilityAssessment
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = "",
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = null,
+                result = ThreatDetectionResult.UNSUPPORTED,
+                evidenceComplete = false,
+                unsupportedReason = scenario.capabilityAssessment
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = 0,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = null,
+                result = ThreatDetectionResult.UNSUPPORTED,
+                evidenceComplete = false,
+                unsupportedReason = scenario.capabilityAssessment
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = "",
+                detectionSource = null,
+                result = ThreatDetectionResult.UNSUPPORTED,
+                evidenceComplete = false,
+                unsupportedReason = scenario.capabilityAssessment
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = null,
+                result = ThreatDetectionResult.UNSUPPORTED,
+                evidenceComplete = false,
+                unsupportedReason = " "
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = null,
+                result = ThreatDetectionResult.NOT_DETECTED,
+                evidenceComplete = true,
+                unsupportedReason = null
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = "detector",
+                result = ThreatDetectionResult.NOT_DETECTED,
+                evidenceComplete = false,
+                unsupportedReason = null
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = null,
+                result = ThreatDetectionResult.DETECTED,
+                evidenceComplete = true,
+                unsupportedReason = null
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+
+        thrown = false
+        try {
+            ThreatAssessmentRecord(
+                runId = "run",
+                scenarioId = scenario.id,
+                catalogVersion = scenario.catalogVersion,
+                category = scenario.category,
+                indicatorType = scenario.indicatorType,
+                syntheticProvenance = scenario.syntheticProvenance,
+                detectionSource = "detector",
+                result = ThreatDetectionResult.DETECTED,
+                evidenceComplete = false,
+                unsupportedReason = null
+            )
+        } catch (e: IllegalArgumentException) { thrown = true }
+        assertTrue(thrown)
+    }
+
+    @Test
+    fun `threat and adblock aggregates remain separate`() {
+        val threatRecords = catalog.map { ThreatCapabilityAssessment.assess(it) }
+        val threatReport = ThreatAssessmentReport.create(
+            runId = "threat-run",
+            catalogVersion = THREAT_CAPABILITY_CATALOG_VERSION,
+            records = threatRecords
+        )
+        val threatAggregate = ThreatAssessmentAggregator.aggregate(threatReport)
+
+        val adblockRecord = com.aistudio.netgate.testcenter.BenchmarkScenarioEvidenceRecord(
+            runId = "adblock-run",
+            scenarioId = "adblock-scenario",
+            catalogVersion = com.aistudio.netgate.testcenter.AD_TRACKER_SCENARIO_CATALOG_VERSION,
+            observation = com.aistudio.netgate.testcenter.BenchmarkObservation.DETECTED,
+            policyDecision = com.aistudio.netgate.testcenter.BenchmarkPolicyResult.BLOCKED,
+            localDeliveryOutcome = com.aistudio.netgate.testcenter.BenchmarkExternalResult.UNDETERMINED,
+            externalResult = com.aistudio.netgate.testcenter.BenchmarkExternalResult.UNDETERMINED,
+            classification = com.aistudio.netgate.testcenter.BenchmarkClassification.UNSUPPORTED,
+            evidence = com.aistudio.netgate.testcenter.BenchmarkEvidence(),
+            traceIds = listOf("adblock-scenario")
+        )
+        val adblockReport = com.aistudio.netgate.testcenter.BenchmarkRunEvidenceReport(
+            "adblock-run",
+            com.aistudio.netgate.testcenter.AD_TRACKER_SCENARIO_CATALOG_VERSION,
+            listOf(adblockRecord)
+        )
+        val adblockAggregate = com.aistudio.netgate.testcenter.BenchmarkEvidenceAggregator.aggregate(adblockReport)
+
+        assertEquals(10, threatAggregate.totalUniqueRecords)
+        assertEquals(1, adblockAggregate.totalUniqueRecords)
+        assertEquals(10, threatAggregate.unsupported)
+        assertEquals(1, adblockAggregate.unsupported)
+        assertEquals(0, threatAggregate.detected)
+        assertEquals(0, adblockAggregate.successfulBlocks)
+        assertEquals(listOf("threat-malware-signature-marker"), threatAggregate.sourceScenarioIds.take(1))
+        assertEquals(listOf("adblock-scenario"), adblockAggregate.sourceScenarioIds)
+    }
 }

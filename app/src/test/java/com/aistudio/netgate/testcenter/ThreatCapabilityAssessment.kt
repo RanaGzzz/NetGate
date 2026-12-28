@@ -77,7 +77,7 @@ object ThreatCapabilityCatalog {
             id = "threat-malware-command-and-control-hostname",
             category = ThreatCategory.MALWARE,
             indicatorType = ThreatIndicatorType.COMMAND_AND_CONTROL_HOSTNAME,
-            syntheticProvenance = "Reserved synthetic hostname metadata only; no DNS query or connection was made.",
+            syntheticProvenance = "Reserved synthetic hostname metadata only (c2.example.test); no DNS query or connection was made.",
             capabilityAssessment = "A configured hostname block is policy enforcement, not malware detection."
         ),
         ThreatScenario(
@@ -98,7 +98,7 @@ object ThreatCapabilityCatalog {
             id = "threat-phishing-lookalike-domain",
             category = ThreatCategory.PHISHING,
             indicatorType = ThreatIndicatorType.LOOKALIKE_DOMAIN,
-            syntheticProvenance = "Synthetic lookalike hostname metadata only.",
+            syntheticProvenance = "Synthetic lookalike hostname metadata only (login.example.test).",
             capabilityAssessment = "No lookalike or brand-impersonation detection exists."
         ),
         ThreatScenario(
@@ -166,7 +166,7 @@ object ThreatCapabilityAssessment {
     }
 }
 
-data class ThreatAssessmentRecord(
+data class ThreatAssessmentRecord private constructor(
     val runId: String,
     val scenarioId: String,
     val catalogVersion: Int,
@@ -177,8 +177,34 @@ data class ThreatAssessmentRecord(
     val result: ThreatDetectionResult,
     val evidenceComplete: Boolean,
     val unsupportedReason: String?,
-    val traceIds: List<String> = emptyList()
+    val traceIds: List<String>
 ) {
+    constructor(
+        runId: String,
+        scenarioId: String,
+        catalogVersion: Int,
+        category: ThreatCategory,
+        indicatorType: ThreatIndicatorType,
+        syntheticProvenance: String,
+        detectionSource: String?,
+        result: ThreatDetectionResult,
+        evidenceComplete: Boolean,
+        unsupportedReason: String?,
+        traceIds: Iterable<String> = emptyList()
+    ) : this(
+        runId,
+        scenarioId,
+        catalogVersion,
+        category,
+        indicatorType,
+        syntheticProvenance,
+        detectionSource,
+        result,
+        evidenceComplete,
+        unsupportedReason,
+        listOf(*traceIds.toList().toTypedArray())
+    )
+
     init {
         require(runId.isNotBlank()) { "Run ID must not be blank." }
         require(scenarioId.isNotBlank()) { "Scenario ID must not be blank." }
