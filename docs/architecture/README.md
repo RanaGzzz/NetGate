@@ -1,6 +1,6 @@
 # NetGate Architecture Knowledge Base
 
-Last verified commit: `5be7689b7c4fb31e80a281cb49a504587271855b`
+Last verified commit: `ba37cc3008947f6cd19c90c3755d87cdfdf49dcd`
 Last reviewed date: 2026-12-28
 
 ## Purpose

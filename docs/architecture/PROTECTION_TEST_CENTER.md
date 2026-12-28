@@ -13,6 +13,9 @@ Last reviewed date: 2026-12-28
 - `app/src/test/java/com/aistudio/netgate/testcenter/BenchmarkMeasurementModelTest.kt`
 - `app/src/test/java/com/aistudio/netgate/testcenter/BenchmarkEvidenceReportContractTest.kt`
 - `app/src/test/java/com/aistudio/netgate/testcenter/DnsSniCorrelationModelTest.kt`
+- `app/src/test/java/com/aistudio/netgate/testcenter/EncryptedDnsCacheBenchmarkTest.kt`
+- `app/src/test/java/com/aistudio/netgate/testcenter/DnsSniBenchmarkIntegrationTest.kt`
+- `app/src/test/java/com/aistudio/netgate/testcenter/ControlledBenchmarkEnvironment.kt`
 
 ## Measurement Model
 
@@ -195,6 +198,29 @@ Correlation does not prove connection prevention.
 - Physical-device validation is still required for some scenarios.
 - Automated tests cannot prove all real-world network behavior.
 - DNS and SNI observations can overlap without sharing one connection.
+- The 10.9.10.1 Android emulator VPN-consent probe has a known limitation:
+  `vpnConsentProbeClassifiesNullIntentAsAlreadyAvailable` can fail on a fresh
+  emulator that requires consent because the test seam's Elvis fallback makes
+  explicit null indistinguishable from no override.
+- Synthetic IPv6 coverage is component-level parser and policy evidence only;
+  no real IPv6 TUN traversal has been demonstrated.
+- No live DoH or DoT transaction was completed and no production
+  encrypted-DNS bypass was exercised.
+- DNS cache tests demonstrate test-only cache operations and independent
+  resolver receipts; they do not establish integration into a production
+  resolver path.
+- Parser decisions, resolver receipts, cache hits, and `WRITE_ACCEPTED`
+  alone do not establish confirmed prevention.
+
+## Planned / Unimplemented
+
+The following capabilities are planned and are not implemented:
+
+- Synthetic malware/phishing detection benchmark.
+- Test Center UI.
+
+Neither capability should be represented as current protection or production
+functionality.
 
 ## Related Documents
 

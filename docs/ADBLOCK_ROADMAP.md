@@ -344,6 +344,35 @@ Acceptance criteria:
 - No TLS MITM or decrypted traffic inspection is introduced.
 - Physical-device acceptance remains open and pending.
 
+### Phase 10.9.10 — Protection Test Center validation
+
+Status: Automated validation complete; physical-device validation deferred.
+Canonical record: this section. Detailed evidence is in
+`docs/architecture/PROTECTION_TEST_CENTER.md`.
+
+Completed checkpoints:
+
+- 10.9.10.0 — Readiness audit: READY WITH PREREQUISITES.
+- 10.9.10.1 — Android emulator component validation: ACCEPT WITH NOTES.
+- 10.9.10.2.1 — Synthetic IPv6 component coverage: ACCEPT WITH NOTES.
+- 10.9.10.3 — Encrypted-DNS/cache feasibility and component coverage:
+  ACCEPT WITH NOTES.
+- 10.9.10.3.2 — Correct DNS cache benchmark evidence: ACCEPT WITH NOTES.
+- 10.9.10.4 — Final documentation and closure review: ACCEPT WITH NOTES.
+- 10.9.10.4.1 — Documentation corrections and phase status: complete.
+
+Recorded limits:
+
+- Automated software validation is complete for these checkpoints.
+- Physical-device validation remains deferred.
+- No real IPv6 TUN traversal has been demonstrated.
+- No live DoH/DoT transaction or production encrypted-DNS bypass has been
+  demonstrated.
+- Cache tests are test-only and do not establish production resolver cache
+  integration.
+- Phase 10.9.10 remains pending documentation acceptance until this
+  checkpoint is reviewed.
+
 ## Deferred validation
 
 This work is not complete. It must not be labeled as complete.
