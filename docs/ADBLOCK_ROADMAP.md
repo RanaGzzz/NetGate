@@ -381,7 +381,7 @@ Recorded limits:
 
 Status: UI foundation implemented (automated validation). In-app test execution pending.
 
-- Readiness and catalog destination added under the AdBlock Analytics tab.
+- Readiness and catalog destination promoted to the fourth top-level AdBlock tab alongside Dashboard, Advanced, and Analytics.
 - Production code has no executable in-app test APIs; catalog entries are shown with honest capability labels and disabled Run controls.
 - Readiness comes from live VPN, AdBlock, filter-list, family policy, and custom rule state.
 - No persistent test history is stored.

@@ -111,12 +111,11 @@ import com.aistudio.netgate.ui.theme.WifiAccentDeep
 enum class AdBlockerTab(val label: String) {
     DASHBOARD("Dashboard"),
     ADVANCED("Advanced"),
-    ANALYTICS("Analytics")
+    ANALYTICS("Analytics"),
+    TEST_CENTER("Protection Test Center")
 }
 
 enum class AdvancedDestination { HOME, PER_APP, FILTER_LISTS }
-
-enum class AnalyticsDestination { HOME, TEST_CENTER }
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -190,18 +189,15 @@ fun WebsiteBlockerContent(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
     var advancedDestination by rememberSaveable { mutableStateOf(AdvancedDestination.HOME) }
-    var analyticsDestination by rememberSaveable { mutableStateOf(AnalyticsDestination.HOME) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
     var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME || analyticsDestination != AnalyticsDestination.HOME) {
+    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME) {
         if (isBlockedActivityInspectorOpen) {
             isBlockedActivityInspectorOpen = false
         } else if (advancedDestination != AdvancedDestination.HOME) {
             advancedDestination = AdvancedDestination.HOME
-        } else if (analyticsDestination != AnalyticsDestination.HOME) {
-            analyticsDestination = AnalyticsDestination.HOME
         } else {
             selectedTab = AdBlockerTab.DASHBOARD
         }
@@ -697,21 +693,6 @@ fun WebsiteBlockerContent(
                         } // close else (HOME)
                     }
                     AdBlockerTab.ANALYTICS -> {
-                        if (analyticsDestination == AnalyticsDestination.TEST_CENTER) {
-                            val testCenterState = buildProtectionTestCenterState(
-                                state = state,
-                                isFirewallActive = isFirewallActive,
-                                vpnRuntimeState = vpnRuntimeState,
-                                familyProtectionState = familyProtectionState,
-                                customAdRules = customAdRules
-                            )
-                            ProtectionTestCenterContent(
-                                state = testCenterState,
-                                onRunScenario = {},
-                                onBack = { analyticsDestination = AnalyticsDestination.HOME },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
                         Box(modifier = Modifier.fillMaxSize()) {
                             LazyColumn(
                                 modifier = Modifier
@@ -737,20 +718,24 @@ fun WebsiteBlockerContent(
                                             onOpenBlockedActivity = { isBlockedActivityInspectorOpen = true }
                                         )
                                     }
-                                    item(key = "protection_test_center_entry") {
-                                        OutlinedButton(
-                                            onClick = { analyticsDestination = AnalyticsDestination.TEST_CENTER },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("open_protection_test_center")
-                                        ) {
-                                            Text("Open Protection Test Center")
-                                        }
-                                    }
                                 }
                             }
                         }
-                        }
+                    }
+                    AdBlockerTab.TEST_CENTER -> {
+                        val testCenterState = buildProtectionTestCenterState(
+                            state = state,
+                            isFirewallActive = isFirewallActive,
+                            vpnRuntimeState = vpnRuntimeState,
+                            familyProtectionState = familyProtectionState,
+                            customAdRules = customAdRules
+                        )
+                        ProtectionTestCenterContent(
+                            state = testCenterState,
+                            onRunScenario = {},
+                            onBack = { selectedTab = AdBlockerTab.DASHBOARD },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
@@ -789,6 +774,7 @@ private fun AdBlockerTopPillTabs(
             AdBlockerTab.DASHBOARD -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
             AdBlockerTab.ADVANCED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting)
             AdBlockerTab.ANALYTICS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart)
+            AdBlockerTab.TEST_CENTER -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_shield_tick)
         }
         GlassTabItem(
             label = tab.label,

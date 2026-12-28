@@ -222,8 +222,10 @@ Source references:
 - `app/src/main/java/com/aistudio/netgate/ui/WebsiteBlockerScreen.kt` (Analytics tab entry)
 - `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterContentTest.kt`
 
-The Protection Test Center is reachable from the AdBlock Analytics tab. The
-entry opens a dedicated destination inside the existing AdBlock screen.
+The Protection Test Center is the fourth top-level AdBlock tab:
+Dashboard, Advanced, Analytics, Protection Test Center. It reuses the existing
+`ProtectionTestCenterContent` destination and does not create a second screen.
+The Analytics CTA was removed because the tab is the single entry point.
 
 Implemented UI foundation:
 - Protection readiness summary from live configuration: VPN state, AdBlock engine state, filter-list availability, family protection configuration, custom rule count, and exact attribution status.
