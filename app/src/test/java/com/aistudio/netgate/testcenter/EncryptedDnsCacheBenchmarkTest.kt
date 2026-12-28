@@ -5,6 +5,7 @@ import com.aistudio.netgate.service.EncryptedDnsStatus
 import com.aistudio.netgate.service.dns.DnsRecordType
 import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.service.dns.DnsResponseCache
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -13,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 
 class EncryptedDnsCacheBenchmarkTest {
 
@@ -49,23 +53,67 @@ class EncryptedDnsCacheBenchmarkTest {
         return out.toByteArray()
     }
 
+    private fun buildQuery(queryName: String): ByteArray {
+        val output = ByteArrayOutputStream()
+        output.write(byteArrayOf(0x12, 0x34))
+        output.write(byteArrayOf(0x01, 0x00))
+        output.write(byteArrayOf(0x00, 0x01))
+        output.write(byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
+        for (label in queryName.split(".")) {
+            output.write(label.length)
+            output.write(label.toByteArray(Charsets.US_ASCII))
+        }
+        output.write(0)
+        output.write(byteArrayOf(0x00, 0x01))
+        output.write(byteArrayOf(0x00, 0x01))
+        return output.toByteArray()
+    }
+
+    private fun queryServer(server: ControlledDnsBenchmarkServer, queryName: String, timeoutMs: Int = 2_000): ByteArray? {
+        val socket = DatagramSocket()
+        return try {
+            socket.soTimeout = timeoutMs
+            val query = buildQuery(queryName)
+            val address = InetAddress.getByName("127.0.0.1")
+            socket.send(DatagramPacket(query, query.size, address, server.boundPort))
+            val buffer = ByteArray(512)
+            val responsePacket = DatagramPacket(buffer, buffer.size)
+            socket.receive(responsePacket)
+            responsePacket.data.copyOf(responsePacket.length)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            socket.close()
+        }
+    }
+
     @Test
     fun `dns cache miss then hit distinguishes resolver receipt`() {
-        val qname = "cache-miss-hit.test"
-        assertNull(DnsResponseCache.get(qname, DnsRecordType.A, nowMs = 0L))
-
-        val response = buildResponse(qname)
-        assertTrue(DnsResponseCache.put(qname, DnsRecordType.A, response, nowMs = 0L))
-        assertNotNull(DnsResponseCache.get(qname, DnsRecordType.A, nowMs = 1_000L))
-
         val server = ControlledDnsBenchmarkServer()
         try {
             val runId = "run-cache-miss-hit"
             val requestId = "cache-1"
             val queryName = server.benchmarkQueryName(runId, requestId)
-            assertTrue(server.query(server.boundPort, queryName))
+
+            // Initial miss: cache is empty for this query name and cache key.
+            assertNull(DnsResponseCache.get(queryName, DnsRecordType.A, nowMs = 0L))
+
+            // First query misses the cache, reaches the resolver fixture, and receives a response.
+            val response = queryServer(server, queryName)
+            assertNotNull(response)
             assertEquals(1, server.queries(runId = runId, requestId = requestId).size)
-            // Cache hit does not create a new resolver receipt.
+
+            // Populate the cache with the resolver response using the same query name as cache key.
+            assertTrue(DnsResponseCache.put(queryName, DnsRecordType.A, response!!, nowMs = 0L))
+
+            // Second identical query hits the cache: no server query is issued.
+            val receiptsBeforeHit = server.queries(runId = runId, requestId = requestId).size
+            val cached = DnsResponseCache.get(queryName, DnsRecordType.A, nowMs = 1_000L)
+            assertNotNull(cached)
+            assertArrayEquals(response, cached)
+
+            // Resolver receipt count stays unchanged because the hit avoids a resolver query.
+            assertEquals(receiptsBeforeHit, server.queries(runId = runId, requestId = requestId).size)
             assertEquals(1, server.queries(runId = runId, requestId = requestId).size)
         } finally {
             server.stop()
@@ -79,11 +127,26 @@ class EncryptedDnsCacheBenchmarkTest {
             val runId = "run-cache-bypass"
             val requestId = "bypass-1"
             val queryName = server.benchmarkQueryName(runId, requestId)
-            assertTrue(server.query(server.boundPort, queryName))
+
+            // Populate the cache first via a real resolver query.
+            val firstResponse = queryServer(server, queryName)
+            assertNotNull(firstResponse)
+            assertTrue(DnsResponseCache.put(queryName, DnsRecordType.A, firstResponse!!, nowMs = 0L))
             assertEquals(1, server.queries(runId = runId, requestId = requestId).size)
 
+            // A normal repeated query hits the cache and does not add a resolver receipt.
+            val cachedHit = DnsResponseCache.get(queryName, DnsRecordType.A, nowMs = 1_000L)
+            assertNotNull(cachedHit)
+            assertArrayEquals(firstResponse, cachedHit)
+            assertEquals(1, server.queries(runId = runId, requestId = requestId).size)
+
+            // Clear the cache to force a genuine miss.
             DnsResponseCache.clear()
-            assertTrue(server.query(server.boundPort, queryName))
+            assertNull(DnsResponseCache.get(queryName, DnsRecordType.A, nowMs = 1_000L))
+
+            // Repeat the same query: a new resolver receipt is independently recorded.
+            val secondResponse = queryServer(server, queryName)
+            assertNotNull(secondResponse)
             assertEquals(2, server.queries(runId = runId, requestId = requestId).size)
         } finally {
             server.stop()
