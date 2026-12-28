@@ -377,6 +377,16 @@ Recorded limits:
 - Documentation acceptance is complete. Phase 10.9.10 is CLOSED — ACCEPT
   WITH NOTES.
 
+### Phase 10.11.1 — Protection Test Center Runtime Capability Audit and UI Foundation
+
+Status: UI foundation implemented (automated validation). In-app test execution pending.
+
+- Readiness and catalog destination added under the AdBlock Analytics tab.
+- Production code has no executable in-app test APIs; catalog entries are shown with honest capability labels and disabled Run controls.
+- Readiness comes from live VPN, AdBlock, filter-list, family policy, and custom rule state.
+- No persistent test history is stored.
+- Detailed capability inventory is in `docs/architecture/PROTECTION_TEST_CENTER.md`.
+
 ### Phase 10.9.11 — Synthetic Threat Capability Assessment
 
 Status: COMPLETE — ACCEPT WITH NOTES (test-only; no production

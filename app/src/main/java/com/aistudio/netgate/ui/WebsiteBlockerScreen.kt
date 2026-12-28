@@ -116,6 +116,8 @@ enum class AdBlockerTab(val label: String) {
 
 enum class AdvancedDestination { HOME, PER_APP, FILTER_LISTS }
 
+enum class AnalyticsDestination { HOME, TEST_CENTER }
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun WebsiteBlockerContent(
@@ -188,15 +190,18 @@ fun WebsiteBlockerContent(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
     var advancedDestination by rememberSaveable { mutableStateOf(AdvancedDestination.HOME) }
+    var analyticsDestination by rememberSaveable { mutableStateOf(AnalyticsDestination.HOME) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
     var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME) {
+    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME || analyticsDestination != AnalyticsDestination.HOME) {
         if (isBlockedActivityInspectorOpen) {
             isBlockedActivityInspectorOpen = false
         } else if (advancedDestination != AdvancedDestination.HOME) {
             advancedDestination = AdvancedDestination.HOME
+        } else if (analyticsDestination != AnalyticsDestination.HOME) {
+            analyticsDestination = AnalyticsDestination.HOME
         } else {
             selectedTab = AdBlockerTab.DASHBOARD
         }
@@ -692,6 +697,21 @@ fun WebsiteBlockerContent(
                         } // close else (HOME)
                     }
                     AdBlockerTab.ANALYTICS -> {
+                        if (analyticsDestination == AnalyticsDestination.TEST_CENTER) {
+                            val testCenterState = buildProtectionTestCenterState(
+                                state = state,
+                                isFirewallActive = isFirewallActive,
+                                vpnRuntimeState = vpnRuntimeState,
+                                familyProtectionState = familyProtectionState,
+                                customAdRules = customAdRules
+                            )
+                            ProtectionTestCenterContent(
+                                state = testCenterState,
+                                onRunScenario = {},
+                                onBack = { analyticsDestination = AnalyticsDestination.HOME },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
                         Box(modifier = Modifier.fillMaxSize()) {
                             LazyColumn(
                                 modifier = Modifier
@@ -717,8 +737,19 @@ fun WebsiteBlockerContent(
                                             onOpenBlockedActivity = { isBlockedActivityInspectorOpen = true }
                                         )
                                     }
+                                    item(key = "protection_test_center_entry") {
+                                        OutlinedButton(
+                                            onClick = { analyticsDestination = AnalyticsDestination.TEST_CENTER },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("open_protection_test_center")
+                                        ) {
+                                            Text("Open Protection Test Center")
+                                        }
+                                    }
                                 }
                             }
+                        }
                         }
                     }
                 }

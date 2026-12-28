@@ -1,0 +1,391 @@
+package com.aistudio.netgate.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.ui.components.FrostedSurface
+import com.aistudio.netgate.ui.theme.BlockedRed
+import com.aistudio.netgate.ui.theme.EmeraldPrimary
+import com.aistudio.netgate.ui.theme.WarningAmber
+
+private fun capabilityLabel(capability: ProtectionTestCapability): String = when (capability) {
+    ProtectionTestCapability.RUNNABLE_IN_APP -> "Runnable in app"
+    ProtectionTestCapability.SAFE_SYNTHETIC_ONLY -> "Synthetic only"
+    ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC -> "Needs live traffic"
+    ProtectionTestCapability.REQUIRES_VPN_PERMISSION -> "Needs VPN permission"
+    ProtectionTestCapability.REQUIRES_USER_APPROVAL -> "Needs user approval"
+    ProtectionTestCapability.TEST_HARNESS_ONLY -> "Test harness only"
+    ProtectionTestCapability.UNSUPPORTED -> "Unsupported"
+}
+
+private fun resultLabel(result: ProtectionTestResult): String = when (result) {
+    ProtectionTestResult.NOT_RUN -> "Not run"
+    ProtectionTestResult.RUNNING -> "Running"
+    ProtectionTestResult.PASSED -> "Passed"
+    ProtectionTestResult.FAILED -> "Failed"
+    ProtectionTestResult.INCONCLUSIVE -> "Inconclusive"
+    ProtectionTestResult.UNSUPPORTED -> "Unsupported"
+}
+
+@Composable
+private fun statusColor(label: String): androidx.compose.ui.graphics.Color = when (label) {
+    "Passed", "Active", "Running", "Configured" -> EmeraldPrimary
+    "Failed", "Not running", "Off" -> BlockedRed
+    "Inconclusive", "Needs live traffic", "Needs VPN permission", "Needs user approval", "Test harness only" -> WarningAmber
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+fun ProtectionTestCenterContent(
+    state: ProtectionTestCenterUiState,
+    onRunScenario: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .testTag("protection_test_center"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Protection Test Center",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                OutlinedButton(onClick = onBack, modifier = Modifier.testTag("test_center_back")) {
+                    Text("Back")
+                }
+            }
+            Text(
+                text = "Check readiness and understand which protection checks can run in this build.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        item {
+            FrostedSurface(
+                shape = RoundedCornerShape(20.dp),
+                borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                modifier = Modifier.fillMaxWidth().testTag("test_center_readiness")
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Protection readiness",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ReadinessRow(
+                        "VPN",
+                        if (state.readiness.vpnRunning) "Running" else "Not running",
+                        testTag = "readiness_vpn"
+                    )
+                    ReadinessRow(
+                        "AdBlock engine",
+                        when {
+                            state.readiness.adBlockActive -> "Active"
+                            state.readiness.adBlockConfigured -> "Configured"
+                            else -> "Off"
+                        },
+                        testTag = "readiness_adblock"
+                    )
+                    ReadinessRow(
+                        "Filter lists",
+                        "${state.readiness.filterListsEnabled} of ${state.readiness.filterListsAvailable} enabled",
+                        testTag = "readiness_filter_lists"
+                    )
+                    ReadinessRow(
+                        "Family protection",
+                        if (state.readiness.familyProtectionConfigured) "Configured" else "Off",
+                        testTag = "readiness_family"
+                    )
+                    ReadinessRow(
+                        "Custom rules",
+                        "${state.readiness.customRulesCount} configured",
+                        testTag = "readiness_custom_rules"
+                    )
+                    ReadinessRow(
+                        "Exact attribution",
+                        "Not scored",
+                        testTag = "readiness_attribution"
+                    )
+                }
+            }
+        }
+
+        if (state.isRunning) {
+            item {
+                FrostedSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    borderAccent = WarningAmber.copy(alpha = 0.30f),
+                    modifier = Modifier.fillMaxWidth().testTag("test_center_progress")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = state.progressLabel ?: "Running test...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Test categories",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("test_center_catalog")
+            )
+        }
+
+        if (state.scenarios.isEmpty()) {
+            item {
+                Text(
+                    text = "No tests are available yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("test_center_empty_catalog")
+                )
+            }
+        } else {
+            items(state.scenarios.groupBy { it.category }.toList()) { (category, scenarios) ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = category,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    scenarios.forEach { scenario ->
+                        ScenarioCard(
+                            scenario = scenario,
+                            isRunning = state.isRunning,
+                            onRun = { onRunScenario(scenario.id) }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            FrostedSurface(
+                shape = RoundedCornerShape(20.dp),
+                borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                modifier = Modifier.fillMaxWidth().testTag("test_center_results")
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Results and history",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (state.scenarios.isEmpty()) {
+                        Text(
+                            text = "No test catalog is available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (state.results.isEmpty()) {
+                        Text(
+                            text = "No tests have been run yet. Test history is session-only and no persistent history is stored.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("test_center_empty_results")
+                        )
+                    } else {
+                        state.results.forEach { scenario ->
+                            ResultRow(scenario)
+                        }
+                    }
+                    Text(
+                        text = "A blocked policy decision is not confirmed prevention. WRITE_ACCEPTED means a local write succeeded, not that remote delivery stopped. Unsupported and inconclusive results never count as passed.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessRow(label: String, value: String, testTag: String) {
+    val color = statusColor(value)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Surface(
+            shape = CircleShape,
+            color = color.copy(alpha = 0.12f),
+            border = BorderStroke(0.7.dp, color.copy(alpha = 0.32f)),
+            modifier = Modifier.testTag(testTag)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScenarioCard(
+    scenario: ProtectionTestScenario,
+    isRunning: Boolean,
+    onRun: () -> Unit
+) {
+    val resultColor = statusColor(resultLabel(scenario.result))
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
+        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth().testTag("test_scenario_${scenario.id}")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = scenario.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = resultColor.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = resultLabel(scenario.result),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = resultColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = capabilityLabel(scenario.capability),
+                style = MaterialTheme.typography.labelSmall,
+                color = statusColor(capabilityLabel(scenario.capability))
+            )
+            Text(
+                text = scenario.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Expected: ${scenario.expectedOutcome}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Limitation: ${scenario.limitation}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (scenario.actualObservation != null) {
+                Text(
+                    text = "Observed: ${scenario.actualObservation}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (scenario.reason != null) {
+                Text(
+                    text = "Reason: ${scenario.reason}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Button(
+                onClick = onRun,
+                enabled = scenario.executable && !isRunning,
+                modifier = Modifier.testTag("run_test_${scenario.id}")
+            ) {
+                Text(if (scenario.executable) "Run test" else "Not executable in app")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultRow(scenario: ProtectionTestScenario) {
+    val color = statusColor(resultLabel(scenario.result))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = scenario.title,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = resultLabel(scenario.result),
+            style = MaterialTheme.typography.labelSmall,
+            color = color
+        )
+    }
+}

@@ -212,12 +212,47 @@ Correlation does not prove connection prevention.
 - Parser decisions, resolver receipts, cache hits, and `WRITE_ACCEPTED`
   alone do not establish confirmed prevention.
 
+## Phase 10.11.1 — Runtime Capability Audit and UI Foundation
+
+Status: UI foundation implemented (automated validation). In-app test execution is not implemented yet.
+
+Source references:
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/WebsiteBlockerScreen.kt` (Analytics tab entry)
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterContentTest.kt`
+
+The Protection Test Center is reachable from the AdBlock Analytics tab. The
+entry opens a dedicated destination inside the existing AdBlock screen.
+
+Implemented UI foundation:
+- Protection readiness summary from live configuration: VPN state, AdBlock engine state, filter-list availability, family protection configuration, custom rule count, and exact attribution status.
+- Test catalog grouped by category with capability labels, expected outcomes, limitations, and disabled Run controls when no runner exists.
+- Progress state, result labels (not run, running, passed, failed, inconclusive, unsupported), empty catalog state, empty results state, and safety disclosure.
+- No persistent test history. Results are session-only and no history storage exists.
+
+Runtime capability inventory:
+- VPN readiness: RUNNABLE_IN_APP (readiness computed from `VpnRuntimeState` and firewall state).
+- AdBlock and filter-list readiness: RUNNABLE_IN_APP (readiness computed from `WebsiteBlockerUiState`).
+- Family protection readiness: RUNNABLE_IN_APP (readiness computed from resolved family policy).
+- Ad and tracker blocking policy check: TEST_HARNESS_ONLY.
+- DNS filtering check: TEST_HARNESS_ONLY.
+- TLS SNI filtering check: TEST_HARNESS_ONLY.
+- Family rewrite policy check: TEST_HARNESS_ONLY.
+- Per-app exact attribution check: REQUIRES_LIVE_TRAFFIC.
+- Custom rule and filter-list execution check: TEST_HARNESS_ONLY.
+- Synthetic threat / malware / phishing detection: UNSUPPORTED.
+
+No executable in-app test APIs exist in production code. The test harness,
+fixtures, and scenarios remain in test sources. The UI does not invoke them.
+
 ## Planned / Unimplemented
 
 The following capabilities are planned and are not implemented:
 
 - Synthetic malware/phishing detection benchmark.
-- Test Center UI.
+- In-app test execution runner and real result generation for Protection Test Center.
+- Persistent test history storage.
 
 Neither capability should be represented as current protection or production
 functionality.
