@@ -17,7 +17,7 @@ import java.io.ByteArrayOutputStream
 class DnsSniBenchmarkIntegrationTest {
 
     @Test
-    fun `dns allowed hostname is expected allow`() {
+    fun `dns allowed hostname without destination is inconclusive`() {
         val domain = "allowed.example"
         val packet = buildDnsQueryPacket(domain)
         val query = DnsEngine().parseUdpQuery(packet, packet.size)
@@ -32,7 +32,10 @@ class DnsSniBenchmarkIntegrationTest {
             val requestId = "dns-allowed-request"
             val queryName = dnsServer.benchmarkQueryName(runId, requestId)
             assertTrue(dnsServer.query(dnsServer.boundPort, queryName))
-            val external = BenchmarkExternalResult.REQUEST_COMPLETED
+            // The DNS fixture records a resolver query. It is not a destination
+            // server receipt and it does not imply a completed destination request.
+            assertEquals(1, dnsServer.queries(runId = runId, requestId = requestId).size)
+            val external = BenchmarkExternalResult.UNDETERMINED
 
             val case = BenchmarkTestCase(
                 testId = "dns-allowed",
@@ -48,6 +51,55 @@ class DnsSniBenchmarkIntegrationTest {
                 externalResult = external,
                 evidence = BenchmarkEvidence(
                     hasUniqueRequestId = true,
+                    hasClientEvidence = true
+                )
+            )
+            assertEquals(BenchmarkClassification.INCONCLUSIVE, BenchmarkMeasurementModel.classify(case))
+        } finally {
+            dnsServer.stop()
+        }
+    }
+
+    @Test
+    fun `dns allowed hostname with destination request is expected allow`() {
+        val domain = "allowed.example"
+        val packet = buildDnsQueryPacket(domain)
+        val query = DnsEngine().parseUdpQuery(packet, packet.size)
+        assertTrue(query != null)
+        val policy = NetworkPolicy()
+        val decision = NetworkPolicyEngine.evaluate(domain, PolicyContext.forFirewall(protocol = "DNS"), policy)
+        assertTrue(decision is PolicyDecision.Allow)
+
+        val dnsServer = ControlledDnsBenchmarkServer()
+        val httpServer = ControlledHttpBenchmarkServer()
+        assertTrue(httpServer.start())
+        try {
+            httpServer.registerFixture("/allowed", ControlledHttpFixture("allowed-1", 200, "ok"))
+            val runId = "dns-destination-run"
+            val requestId = "dns-destination-request"
+            val queryName = dnsServer.benchmarkQueryName(runId, requestId)
+            assertTrue(dnsServer.query(dnsServer.boundPort, queryName))
+            assertEquals(1, dnsServer.queries(runId = runId, requestId = requestId).size)
+
+            val fetch = ControlledHttpClient.fetch("${httpServer.baseUrl()}/allowed", runId, requestId)
+            assertTrue(fetch.succeeded)
+            assertEquals(1, httpServer.requests(runId = runId, requestId = requestId).size)
+
+            val case = BenchmarkTestCase(
+                testId = "dns-destination",
+                runId = runId,
+                scenarioCategory = "dns",
+                expectedPolicy = BenchmarkPolicyResult.ALLOWED,
+                resourceKind = BenchmarkResourceKind.LEGITIMATE_CONTROL,
+                protocol = "dns",
+                inspectionCapability = BenchmarkInspectionCapability.DNS,
+                observation = BenchmarkObservation.DETECTED,
+                policy = BenchmarkPolicyResult.ALLOWED,
+                enforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
+                externalResult = BenchmarkExternalResult.REQUEST_COMPLETED,
+                localDeliveryOutcome = BenchmarkExternalResult.REQUEST_COMPLETED,
+                evidence = BenchmarkEvidence(
+                    hasUniqueRequestId = true,
                     hasServerRecord = true,
                     hasBaselineSuccess = true,
                     hasClientEvidence = true,
@@ -56,6 +108,7 @@ class DnsSniBenchmarkIntegrationTest {
             )
             assertEquals(BenchmarkClassification.EXPECTED_ALLOW, BenchmarkMeasurementModel.classify(case))
         } finally {
+            httpServer.stop()
             dnsServer.stop()
         }
     }
@@ -76,6 +129,9 @@ class DnsSniBenchmarkIntegrationTest {
             val requestId = "dns-blocked-request"
             val queryName = dnsServer.benchmarkQueryName(runId, requestId)
             assertTrue(dnsServer.query(dnsServer.boundPort, queryName))
+            // The DNS fixture records the resolver query, but that is not a
+            // destination-server receipt and does not establish prevention.
+            assertEquals(1, dnsServer.queries(runId = runId, requestId = requestId).size)
 
             // The DNS fixture only records the query. It does not establish that a
             // destination connection completed or was prevented.
