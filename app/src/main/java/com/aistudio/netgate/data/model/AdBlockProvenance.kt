@@ -26,8 +26,12 @@ data class AdBlockProvenance(
     val sourceListTitle: String = "",
     val matchedRuleDomain: String = "",
     val ruleIdentifier: String = "",
-    val ruleScope: RuleScope = RuleScope.UNKNOWN
+    val ruleScope: RuleScope = RuleScope.UNKNOWN,
+    val adultContent: Boolean = false,
+    val isAdultContent: Boolean = false
 ) {
+    val adult: Boolean get() = adultContent || isAdultContent
+    val adultFilter: Boolean get() = adult
     // Compatibility aliases for callers that use different property names.
     val scope: RuleScope get() = ruleScope
     val customRuleScope: RuleScope get() = ruleScope

@@ -15,6 +15,7 @@ data class DiagnosticEvidenceEvent(
     val category: com.aistudio.netgate.data.model.DiagnosticEvidenceCategory,
     val domain: String? = null,
     val appAttribution: AppAttribution? = null,
+    val adultContent: Boolean = false,
     val confidence: com.aistudio.netgate.data.model.StreamingConfidence? = null,
     val decision: DiagnosticDecision = DiagnosticDecision.UNKNOWN,
     val decisionSource: String? = null,

@@ -19,6 +19,7 @@ data class DiagnosticPolicyExplanation(
     val precedence: String? = null,
     val attributedApp: String? = null,
     val ruleScope: String? = null,
+    val adultContent: Boolean = false,
     val enforcementAttempted: DiagnosticEnforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE,
     val enforcementConfirmed: Boolean = false,
     val unavailable: List<String> = emptyList(),
@@ -37,6 +38,7 @@ object DiagnosticPolicyExplainer {
         val legacyExceptionPresent = !event.exception.isNullOrBlank()
         val exceptionCount = event.exceptions.size + if (legacyExceptionPresent) 1 else 0
         val scopeLabel = ruleScopeLabel(event)
+        val adultContentEvidence = event.adultContent || event.provenance?.adult == true
         val unavailable = buildList {
             if (event.matchedRule.isNullOrBlank()) add("matched rule")
             if (ruleSupplier.isNullOrBlank()) add("rule or list identity")
@@ -54,6 +56,7 @@ object DiagnosticPolicyExplainer {
                 if (!event.matchedRule.isNullOrBlank()) append("Matched rule: ${event.matchedRule}. ") else append("No matched rule is recorded. ")
                 if (!ruleSupplier.isNullOrBlank()) append("Rule supplied by: $ruleSupplier. ")
                 append("Rule scope: ${scopeLabel ?: "unknown or unavailable"}. ")
+                append("Adult-content filtering: ${if (adultContentEvidence) "matched rule recorded" else "no matched rule recorded"}. ")
                 if (legacyExceptionPresent) append("Exception or override: ${event.exception}. ")
                 event.exceptions.forEach { exception ->
                     append("Structured exception: ${exception.kind.name}")
@@ -66,6 +69,7 @@ object DiagnosticPolicyExplainer {
                 if (!event.matchedRule.isNullOrBlank()) append("A matched rule is recorded. ") else append("No matched rule is recorded. ")
                 if (!ruleSupplier.isNullOrBlank()) append("A rule or list identity is recorded. ")
                 append("Rule scope: ${scopeLabel ?: "unknown or unavailable"}. ")
+                append("Adult-content filtering: ${if (adultContentEvidence) "matched rule recorded" else "no matched rule recorded"}. ")
                 if (exceptionCount > 0) append("Exceptions or overrides recorded: $exceptionCount. ")
             }
             if (!event.precedence.isNullOrBlank()) append("Precedence: ${event.precedence}. ")
@@ -105,6 +109,7 @@ object DiagnosticPolicyExplainer {
             precedence = event.precedence,
             attributedApp = event.appAttribution?.primaryPackage,
             ruleScope = scopeLabel,
+            adultContent = adultContentEvidence,
             enforcementAttempted = event.enforcementOutcome,
             enforcementConfirmed = enforcementConfirmed,
             unavailable = unavailable,

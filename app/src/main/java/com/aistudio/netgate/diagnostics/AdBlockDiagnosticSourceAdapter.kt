@@ -18,6 +18,7 @@ class AdBlockDiagnosticSourceAdapter : DiagnosticSourceAdapter {
                     category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
                     domain = event.domain.takeIf { it.isNotBlank() },
                     appAttribution = event.appAttribution,
+                    adultContent = event.provenance?.adult == true,
                     decision = when (event.decision) {
                         AdBlockDiagnosticDecision.BLOCKED -> DiagnosticDecision.BLOCKED
                         AdBlockDiagnosticDecision.PASSTHROUGH -> DiagnosticDecision.PASSTHROUGH

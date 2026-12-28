@@ -254,7 +254,9 @@ class AdBlockMatcherSnapshot(
                         sourceListId = meta?.listId.orEmpty(),
                         sourceListTitle = meta?.listTitle.orEmpty(),
                         matchedRuleDomain = candidate,
-                        ruleScope = RuleScope.NOT_APPLICABLE
+                        ruleScope = RuleScope.NOT_APPLICABLE,
+                        adultContent = true,
+                        isAdultContent = true
                     )
                 )
             }
