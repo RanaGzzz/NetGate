@@ -576,6 +576,14 @@ fun WebsiteBlockerContent(
                                 item(key = "custom_ad_rules_card") {
                                     CustomAdRulesCard(
                                         rules = customAdRules,
+                                        installedApps = allManagedApps.map {
+                                            com.aistudio.netgate.data.model.InstalledAppInfo(
+                                                packageName = it.packageName,
+                                                appName = it.appName,
+                                                isSystemApp = it.isSystemApp,
+                                                hasInternetPermission = it.hasInternetPermission
+                                            )
+                                        },
                                         activeProfileId = familyProtectionState.activeProfileId,
                                         operation = customAdRuleOperation,
                                         onAdd = { ruleType, domain, appPackage ->
