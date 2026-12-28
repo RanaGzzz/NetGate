@@ -271,6 +271,28 @@ class DnsDiagnosticSourceAdapterTest {
     }
 
     @Test
+    fun `blank matched exception domain maps to null in adapter output`() {
+        val policyEvidence = com.aistudio.netgate.service.policy.PolicyDecisionEvidence(
+            stage = com.aistudio.netgate.service.policy.PolicyStage.ADULT_CONTENT,
+            exceptions = listOf(
+                com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+                    kind = com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                    matchedRuleDomain = "   "
+                ),
+                com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+                    kind = com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                    matchedRuleDomain = ""
+                )
+            )
+        )
+        AdBlockDiagnosticsHub.recordEvent(dnsEvent(evidence = policyEvidence))
+        val collected = DnsDiagnosticSourceAdapter().collect().single()
+        assertEquals(2, collected.exceptions.size)
+        assertNull(collected.exceptions[0].matchedRuleDomain)
+        assertNull(collected.exceptions[1].matchedRuleDomain)
+    }
+
+    @Test
     fun `source event evidence is not mutated by collection`() {
         val policyEvidence = evidence(
             com.aistudio.netgate.service.policy.PolicyStage.AD_TRACKER,
