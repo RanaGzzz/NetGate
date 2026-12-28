@@ -1,7 +1,7 @@
 # NetGate Protection Test Center
 
 Status: IMPLEMENTED with DEVICE_VALIDATION_PENDING areas
-Last verified commit: `fb2db573536c0be5fda8deb1d2ff5efaca50150d`
+Last verified commit: `5be7689b7c4fb31e80a281cb49a504587271855b`
 Last reviewed date: 2026-12-28
 
 ## Source References
@@ -61,6 +61,23 @@ They measure:
 - Evidence provenance.
 
 They do not claim end-to-end prevention without independent evidence.
+
+## DNS Receipt Semantics
+
+DNS benchmark fixtures record resolver queries only.
+
+- A DNS resolver-query receipt is not a destination-server receipt.
+- DNS-only allowed scenarios without destination access are `INCONCLUSIVE`,
+  not `EXPECTED_ALLOW`.
+- DNS policy observation remains independent of destination evidence.
+- A DNS query plus a successful destination HTTP/HTTPS request can be
+  `EXPECTED_ALLOW` when the destination receipt is independently recorded.
+- Blocked DNS without independent destination evidence remains
+  `UNDETERMINED` / `INCONCLUSIVE`.
+- Confirmed-prevention requirements are unchanged.
+- Phase 10.9.9 physical-device validation is deferred.
+- Fixture startup and cleanup limitations remain: a failed fixture start
+  may skip cleanup in tests.
 
 ## Evidence Reporting and Aggregation
 
@@ -145,6 +162,7 @@ Correlation does not prove connection prevention.
 ## Limitations
 
 - Component tests do not collect remote receipts.
+- DNS resolver receipts are not destination-server receipts.
 - Physical-device validation is still required for some scenarios.
 - Automated tests cannot prove all real-world network behavior.
 - DNS and SNI observations can overlap without sharing one connection.
