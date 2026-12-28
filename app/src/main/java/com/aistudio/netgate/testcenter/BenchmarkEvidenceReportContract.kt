@@ -90,11 +90,11 @@ data class BenchmarkRunEvidenceReport private constructor(
      */
     fun deduplicatedRecords(): List<BenchmarkScenarioEvidenceRecord> {
         val seen = linkedSetOf<BenchmarkObservationIdentity>()
-        return records.filter { seen.add(it.observationIdentity()) }
+        return listOf(*records.filter { seen.add(it.observationIdentity()) }.toTypedArray())
     }
 }
 
-data class BenchmarkObservationIdentity(
+data class BenchmarkObservationIdentity private constructor(
     val runId: String,
     val scenarioId: String,
     val catalogVersion: Int,
@@ -105,7 +105,31 @@ data class BenchmarkObservationIdentity(
     val classification: BenchmarkClassification,
     val evidence: BenchmarkEvidence,
     val traceIds: List<String>
-)
+) {
+    constructor(
+        runId: String,
+        scenarioId: String,
+        catalogVersion: Int,
+        observation: BenchmarkObservation,
+        policyDecision: BenchmarkPolicyResult,
+        localDeliveryOutcome: BenchmarkExternalResult,
+        externalResult: BenchmarkExternalResult,
+        classification: BenchmarkClassification,
+        evidence: BenchmarkEvidence,
+        traceIds: Iterable<String> = emptyList()
+    ) : this(
+        runId,
+        scenarioId,
+        catalogVersion,
+        observation,
+        policyDecision,
+        localDeliveryOutcome,
+        externalResult,
+        classification,
+        evidence,
+        listOf(*traceIds.toList().toTypedArray())
+    )
+}
 
 /**
  * Metric boundary rules for benchmark reporting.
@@ -143,6 +167,87 @@ object BenchmarkMetricBoundaries {
     fun deduplicatedSuccessfulBlockDenominator(records: List<BenchmarkScenarioEvidenceRecord>): Int {
         return successfulBlockDenominator(
             BenchmarkRunEvidenceReport("dedup", 1, records).deduplicatedRecords()
+        )
+    }
+}
+
+
+/**
+ * Immutable run-level aggregation derived from deduplicated scenario evidence.
+ */
+data class BenchmarkRunEvidenceAggregate private constructor(
+    val runId: String,
+    val catalogVersion: Int,
+    val totalSourceRecords: Int,
+    val totalUniqueRecords: Int,
+    val successfulBlocks: Int,
+    val missedBlocks: Int,
+    val falsePositives: Int,
+    val expectedAllows: Int,
+    val unsupported: Int,
+    val inconclusive: Int,
+    val successfulBlockDenominator: Int,
+    val falsePositiveDenominator: Int,
+    val sourceScenarioIds: List<String>
+) {
+    constructor(
+        runId: String,
+        catalogVersion: Int,
+        totalSourceRecords: Int,
+        totalUniqueRecords: Int,
+        successfulBlocks: Int,
+        missedBlocks: Int,
+        falsePositives: Int,
+        expectedAllows: Int,
+        unsupported: Int,
+        inconclusive: Int,
+        successfulBlockDenominator: Int,
+        falsePositiveDenominator: Int,
+        sourceScenarioIds: Iterable<String> = emptyList()
+    ) : this(
+        runId,
+        catalogVersion,
+        totalSourceRecords,
+        totalUniqueRecords,
+        successfulBlocks,
+        missedBlocks,
+        falsePositives,
+        expectedAllows,
+        unsupported,
+        inconclusive,
+        successfulBlockDenominator,
+        falsePositiveDenominator,
+        listOf(*sourceScenarioIds.toList().toTypedArray())
+    )
+}
+
+/**
+ * Deterministic aggregation from deduplicated scenario evidence.
+ */
+object BenchmarkEvidenceAggregator {
+    fun aggregate(report: BenchmarkRunEvidenceReport): BenchmarkRunEvidenceAggregate {
+        val records = report.deduplicatedRecords()
+        val successfulBlocks = records.count { it.classification == BenchmarkClassification.SUCCESSFUL_BLOCK }
+        val missedBlocks = records.count { it.classification == BenchmarkClassification.MISSED_BLOCK }
+        val falsePositives = records.count { it.classification == BenchmarkClassification.FALSE_POSITIVE }
+        val expectedAllows = records.count { it.classification == BenchmarkClassification.EXPECTED_ALLOW }
+        val unsupported = records.count { it.classification == BenchmarkClassification.UNSUPPORTED }
+        val inconclusive = records.count { it.classification == BenchmarkClassification.INCONCLUSIVE }
+
+        return BenchmarkRunEvidenceAggregate(
+            runId = report.runId,
+            catalogVersion = report.catalogVersion,
+            totalSourceRecords = report.records.size,
+            totalUniqueRecords = records.size,
+            successfulBlocks = successfulBlocks,
+            missedBlocks = missedBlocks,
+            falsePositives = falsePositives,
+            expectedAllows = expectedAllows,
+            unsupported = unsupported,
+            inconclusive = inconclusive,
+            successfulBlockDenominator = successfulBlocks + missedBlocks,
+            falsePositiveDenominator = falsePositives + expectedAllows,
+            sourceScenarioIds = records.map { it.scenarioId }
         )
     }
 }
