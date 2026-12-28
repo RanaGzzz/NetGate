@@ -18,9 +18,13 @@ object BenchmarkRequestTrigger {
         server: ControlledHttpBenchmarkServer,
         scenario: AdTrackerBenchmarkScenario,
         runId: String,
-        requestId: String
+        requestId: String,
+        requestCallback: () -> Unit = {}
     ): ClientFetchResult {
         server.registerFixture(scenario.fixturePath, ControlledHttpFixture(scenario.fixtureId, 200, "ok"))
+        // The callback is a deterministic harness seam. It is not production
+        // request processing.
+        requestCallback()
         return ControlledHttpClient.fetch("${server.baseUrl()}${scenario.fixturePath}", runId, requestId)
     }
 
@@ -59,20 +63,25 @@ object BenchmarkRequestTrigger {
         runId: String,
         requestId: String,
         signal: BenchmarkInteractionSignal,
-        timeoutMs: Long = 1000
+        timeoutMs: Long = 1000,
+        requestCallback: () -> Unit = {}
     ): ClientFetchResult {
         // The signal is a deterministic harness gate. It is not a real user
         // action or browser event.
         if (!signal.await(timeoutMs)) {
             throw TimeoutException("interaction signal was not released")
         }
-        return immediate(server, scenario, runId, requestId)
+        return immediate(server, scenario, runId, requestId, requestCallback)
     }
 }
 
 class BenchmarkInteractionSignal {
     private val latch = CountDownLatch(1)
 
+    /**
+     * One-shot release. Repeated calls are harmless and idempotent. They do
+     * not cause multiple request callbacks.
+     */
     fun release() {
         latch.countDown()
     }

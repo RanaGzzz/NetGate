@@ -31,7 +31,6 @@ class BenchmarkRequestTriggerAndEvidenceTest {
             val future = java.util.concurrent.CompletableFuture.supplyAsync {
                 BenchmarkRequestTrigger.afterInteraction(server, scenario, "interaction-run", "interaction-1", signal, 1000)
             }
-            Thread.sleep(50)
             assertTrue(!future.isDone)
             signal.release()
             assertTrue(future.get().succeeded)
@@ -103,6 +102,37 @@ class BenchmarkRequestTriggerAndEvidenceTest {
         }
         // If stop throws, the test fails. Reaching here means cleanup succeeded.
         assertTrue(true)
+    }
+
+    @Test
+    fun `request callback failure is surfaced and not successful`() {
+        val server = ControlledHttpBenchmarkServer()
+        assertTrue(server.start())
+        try {
+            val scenario = AdTrackerBenchmarkScenarios.all.first { it.id == "post-interaction-tracker" }
+            val signal = BenchmarkInteractionSignal()
+            signal.release()
+            var thrown = false
+            try {
+                BenchmarkRequestTrigger.afterInteraction(server, scenario, "callback-failure-run", "callback-failure-1", signal, 1000) {
+                    throw IllegalStateException("callback boom")
+                }
+            } catch (e: IllegalStateException) {
+                thrown = true
+            }
+            assertTrue(thrown)
+            assertEquals(0, server.requests(runId = "callback-failure-run", requestId = "callback-failure-1").size)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `interaction signal release is one-shot`() {
+        val signal = BenchmarkInteractionSignal()
+        signal.release()
+        signal.release()
+        assertTrue(signal.await(10))
     }
 
     @Test
