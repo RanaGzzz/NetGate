@@ -102,6 +102,46 @@ Rules:
 - Timestamp windows do not establish identity.
 - Correlation does not prove connection prevention.
 
+## Optional Run-Scoped Correlation Reporting
+
+An optional reporting layer converts eligible benchmark evidence into
+`DnsObservationReference` and `SniObservationReference` values.
+
+The report contains:
+
+- Source DNS observation IDs.
+- Source SNI observation IDs.
+- Correlation groups.
+- Uncorrelated DNS observations.
+- Uncorrelated SNI observations.
+- Evidence that could not be evaluated.
+- Explicit limitations.
+
+The report is immutable and in-memory.
+It does not replace `BenchmarkRunEvidenceReport`.
+It does not modify `BenchmarkEvidenceAggregator`.
+
+Evidence mapping rules:
+
+- Preserve original evidence IDs.
+- Use only explicitly available timestamps.
+- Use only explicitly available app attribution.
+- Use only explicitly available destination IP and IP family.
+- Never infer missing fields.
+- Never invent connection or attempt identities.
+- Omit unsupported or incomplete evidence from correlation.
+
+Confidence semantics remain:
+
+- `EXACT`: shared unique attempt or connection identity.
+- `STRONG`: multiple matching signals without proven shared identity.
+- `WEAK`: limited contextual similarity.
+- `UNCORRELATED`: no defensible relationship.
+- `AMBIGUOUS`: multiple plausible matches or conflicting evidence.
+
+Correlation does not prove connection prevention.
+`COMBINED_BLOCKED_EVENTS` is not implemented in this checkpoint.
+
 ## Limitations
 
 - Component tests do not collect remote receipts.
