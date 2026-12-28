@@ -1,5 +1,11 @@
 package com.aistudio.netgate.testcenter
 
+/**
+ * Metadata-level validation for scenario evidence requirements.
+ *
+ * This helper does not replace or duplicate the 10.9.1 classification model.
+ * It only reports whether the required evidence fields are present.
+ */
 object BenchmarkScenarioEvidenceValidator {
     fun hasRequiredEvidence(
         scenario: AdTrackerBenchmarkScenario,

@@ -22,17 +22,40 @@ class BenchmarkRequestTriggerAndEvidenceTest {
     }
 
     @Test
-    fun `afterInteraction runs simulated interaction before request`() {
+    fun `afterInteraction waits for simulated signal`() {
         val server = ControlledHttpBenchmarkServer()
         assertTrue(server.start())
         try {
             val scenario = AdTrackerBenchmarkScenarios.all.first { it.id == "post-interaction-tracker" }
-            var interactionRan = false
-            val result = BenchmarkRequestTrigger.afterInteraction(server, scenario, "interaction-run", "interaction-1") {
-                interactionRan = true
+            val signal = BenchmarkInteractionSignal()
+            val future = java.util.concurrent.CompletableFuture.supplyAsync {
+                BenchmarkRequestTrigger.afterInteraction(server, scenario, "interaction-run", "interaction-1", signal, 1000)
             }
-            assertTrue(interactionRan)
-            assertTrue(result.succeeded)
+            Thread.sleep(50)
+            assertTrue(!future.isDone)
+            signal.release()
+            assertTrue(future.get().succeeded)
+            assertEquals(1, server.requests(runId = "interaction-run", requestId = "interaction-1").size)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `afterInteraction times out before signal`() {
+        val server = ControlledHttpBenchmarkServer()
+        assertTrue(server.start())
+        try {
+            val scenario = AdTrackerBenchmarkScenarios.all.first { it.id == "post-interaction-tracker" }
+            val signal = BenchmarkInteractionSignal()
+            var thrown = false
+            try {
+                BenchmarkRequestTrigger.afterInteraction(server, scenario, "interaction-timeout-run", "interaction-timeout-1", signal, 10)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                thrown = true
+            }
+            assertTrue(thrown)
+            assertEquals(0, server.requests(runId = "interaction-timeout-run", requestId = "interaction-timeout-1").size)
         } finally {
             server.stop()
         }
@@ -106,6 +129,25 @@ class BenchmarkRequestTriggerAndEvidenceTest {
             )
         )
         assertTrue(BenchmarkScenarioEvidenceValidator.hasRequiredEvidence(scenario, case))
+    }
+
+    @Test
+    fun `delayed trigger surfaces scheduler failure and cleans up`() {
+        val server = ControlledHttpBenchmarkServer()
+        assertTrue(server.start())
+        try {
+            val scenario = AdTrackerBenchmarkScenarios.all.first { it.id == "delayed-ad" }
+            var thrown = false
+            try {
+                BenchmarkRequestTrigger.delayed(server, scenario, "failure-run", "failure-1", 1, scheduler = { throw IllegalStateException("boom") })
+            } catch (e: IllegalStateException) {
+                thrown = true
+            }
+            assertTrue(thrown)
+            assertEquals(0, server.requests(runId = "failure-run", requestId = "failure-1").size)
+        } finally {
+            server.stop()
+        }
     }
 
     @Test
