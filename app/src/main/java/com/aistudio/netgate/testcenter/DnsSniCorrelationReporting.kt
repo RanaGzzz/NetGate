@@ -138,8 +138,16 @@ object BenchmarkDnsSniCorrelationReporter {
             limitations.add("Some evidence lacked sufficient fields and was not evaluated.")
         }
 
+        val resolvedRunId = runId.trim().ifBlank {
+            inputEvidence
+                .map { it.runId.trim() }
+                .filter { it.isNotEmpty() }
+                .minOrNull()
+                .orEmpty()
+        }
+
         return BenchmarkDnsSniCorrelationReport(
-            runId = runId.ifBlank { inputEvidence.firstOrNull()?.runId.orEmpty() },
+            runId = resolvedRunId,
             dnsObservationIds = dnsReferences.map { it.observationId },
             sniObservationIds = sniReferences.map { it.observationId },
             groups = correlationResult.groups,

@@ -286,4 +286,51 @@ class BenchmarkDnsSniCorrelationReportingTest {
         assertEquals(listOf("bad-engine"), report.unevaluatedObservationIds)
         assertTrue(report.groups.isEmpty())
     }
+
+    @Test
+    fun `blank run id selects lexicographically first nonblank run id`() {
+        val evidence = listOf(
+            dns("d1", run = "run-b"),
+            sni("s1", run = "run-a")
+        )
+        val first = BenchmarkDnsSniCorrelationReporter.build(evidence = evidence)
+        val second = BenchmarkDnsSniCorrelationReporter.build(evidence = evidence.reversed())
+        assertEquals("run-a", first.runId)
+        assertEquals(first.runId, second.runId)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun `explicit run id takes precedence over evidence run ids`() {
+        val report = BenchmarkDnsSniCorrelationReporter.build(
+            runId = "explicit-run",
+            evidence = listOf(dns("d1", run = "run-b"), sni("s1", run = "run-a"))
+        )
+        assertEquals("explicit-run", report.runId)
+    }
+
+    @Test
+    fun `blank run ids produce blank report run id`() {
+        val report = BenchmarkDnsSniCorrelationReporter.build(
+            evidence = listOf(dns("d1", run = ""), sni("s1", run = "   "))
+        )
+        assertEquals("", report.runId)
+    }
+
+    @Test
+    fun `mixed run ids select deterministically`() {
+        val evidence = listOf(
+            dns("d1", run = "run-z"),
+            dns("d2", run = "run-a", host = "other.example.test", ip = null, family = DnsSniIpFamily.UNKNOWN, app = null, uid = null, time = 2_000L),
+            sni("s1", run = "run-m")
+        )
+        val report = BenchmarkDnsSniCorrelationReporter.build(evidence = evidence)
+        assertEquals("run-a", report.runId)
+    }
+
+    @Test
+    fun `empty evidence has blank run id`() {
+        val report = BenchmarkDnsSniCorrelationReporter.build(evidence = emptyList())
+        assertEquals("", report.runId)
+    }
 }
