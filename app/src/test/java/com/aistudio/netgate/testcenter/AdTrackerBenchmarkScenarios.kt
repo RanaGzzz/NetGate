@@ -1,5 +1,15 @@
 package com.aistudio.netgate.testcenter
 
+const val AD_TRACKER_SCENARIO_CATALOG_VERSION: Int = 1
+
+enum class BenchmarkEvidenceRequirement {
+    CLIENT_OBSERVATION,
+    SERVER_RECEIPT,
+    POLICY_DECISION,
+    LOCAL_DELIVERY_OUTCOME,
+    EXTERNAL_REQUEST_OUTCOME
+}
+
 data class AdTrackerBenchmarkScenario(
     val id: String,
     val category: String,
@@ -9,6 +19,14 @@ data class AdTrackerBenchmarkScenario(
     val resourceKind: BenchmarkResourceKind,
     val protocol: String = "http",
     val inspectionCapability: BenchmarkInspectionCapability = BenchmarkInspectionCapability.PROXY,
+    val catalogVersion: Int = AD_TRACKER_SCENARIO_CATALOG_VERSION,
+    val requiredEvidence: Set<BenchmarkEvidenceRequirement> = setOf(
+        BenchmarkEvidenceRequirement.CLIENT_OBSERVATION,
+        BenchmarkEvidenceRequirement.SERVER_RECEIPT,
+        BenchmarkEvidenceRequirement.POLICY_DECISION,
+        BenchmarkEvidenceRequirement.LOCAL_DELIVERY_OUTCOME,
+        BenchmarkEvidenceRequirement.EXTERNAL_REQUEST_OUTCOME
+    ),
     val rationale: String
 )
 

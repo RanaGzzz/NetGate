@@ -8,10 +8,31 @@ import org.junit.Test
 class AdTrackerBenchmarkScenariosTest {
 
     @Test
-    fun `scenario catalog has stable unique ids`() {
+    fun `scenario catalog has stable unique ids and version`() {
         val ids = AdTrackerBenchmarkScenarios.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
         assertTrue(AdTrackerBenchmarkScenarios.all.isNotEmpty())
+        assertTrue(AdTrackerBenchmarkScenarios.all.all { it.catalogVersion == AD_TRACKER_SCENARIO_CATALOG_VERSION })
+        assertEquals(1, AD_TRACKER_SCENARIO_CATALOG_VERSION)
+    }
+
+    @Test
+    fun `missing server record classifies conservatively`() {
+        val case = BenchmarkTestCase(
+            testId = "missing-server-record",
+            runId = "missing-server-run",
+            scenarioCategory = "compatibility",
+            expectedPolicy = BenchmarkPolicyResult.BLOCKED,
+            resourceKind = BenchmarkResourceKind.TEST_RESOURCE,
+            protocol = "http",
+            inspectionCapability = BenchmarkInspectionCapability.PROXY,
+            observation = BenchmarkObservation.NOT_DETECTED,
+            policy = BenchmarkPolicyResult.BLOCKED,
+            enforcementOutcome = EnforcementOutcome.WRITE_ACCEPTED,
+            externalResult = BenchmarkExternalResult.REQUEST_NOT_RECEIVED,
+            evidence = BenchmarkEvidence(hasUniqueRequestId = true)
+        )
+        assertEquals(BenchmarkClassification.INCONCLUSIVE, BenchmarkMeasurementModel.classify(case))
     }
 
     @Test
@@ -78,10 +99,9 @@ class AdTrackerBenchmarkScenariosTest {
         assertTrue(server.start())
         try {
             val scenario = AdTrackerBenchmarkScenarios.all.first { it.id == "repeated-ad" }
-            server.registerFixture(scenario.fixturePath, ControlledHttpFixture(scenario.fixtureId, 200, "ok"))
             val runId = "repeat-run"
-            ControlledHttpClient.fetch("${server.baseUrl()}${scenario.fixturePath}", runId, "repeat-1")
-            ControlledHttpClient.fetch("${server.baseUrl()}${scenario.fixturePath}", runId, "repeat-1")
+            val results = BenchmarkRequestTrigger.repeated(server, scenario, runId, "repeat-1", 2)
+            assertEquals(2, results.size)
             assertEquals(2, server.requests(runId = runId, requestId = "repeat-1").size)
         } finally {
             server.stop()
