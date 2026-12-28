@@ -397,7 +397,7 @@ private fun CustomAdRuleEditorDialog(
         else if (AdCustomRuleValidator.normalizeAppPackage(packageInput) == null) "Enter a valid app package name"
         else null
     }
-    val missingTarget = domainInput.isBlank() && packageInput.isBlank()
+    val missingTarget = domainInput.isBlank()
     val canSave = !missingTarget && domainError == null && packageError == null
 
     val hasUnsavedChanges = rule == null ||
@@ -443,7 +443,7 @@ private fun CustomAdRuleEditorDialog(
                 )
                 if (missingTarget) {
                     Text(
-                        "A custom rule needs a domain or an app package.",
+                        "A custom rule needs a valid domain.",
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )

@@ -752,8 +752,23 @@ class FirewallRepository(
     }
 
     suspend fun updateCustomAdRule(rule: AdCustomRuleEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        val validated = AdCustomRuleValidator.validate(
+            ruleType = rule.ruleType,
+            domainRaw = rule.domain,
+            appPackageRaw = rule.appPackage,
+            profileId = rule.profileId,
+            isEnabled = rule.isEnabled
+        ).getOrElse { error ->
+            return@withContext Result.failure(error)
+        }
         runCatching {
-            adCustomRuleDao.upsertRule(rule.copy(updatedAt = System.currentTimeMillis()))
+            adCustomRuleDao.upsertRule(
+                validated.copy(
+                    id = rule.id,
+                    createdAt = rule.createdAt,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
         }
     }
 
