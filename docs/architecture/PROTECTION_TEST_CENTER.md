@@ -224,8 +224,25 @@ functionality.
 
 ## Synthetic Threat Capability Assessment
 
+Status: COMPLETE — ACCEPT WITH NOTES (test-only; no production
+malware/phishing detection capability).
+
 Phase 10.9.11 records a capability assessment. It is not a malware or
 phishing protection benchmark.
+
+Completed checkpoints:
+
+- 10.9.11.1 — Capability documentation acceptance review.
+- 10.9.11.2 — Test-only synthetic threat capability assessment.
+- 10.9.11.3 — Threat assessment model hardening.
+- 10.9.11.4 — Read-only completeness and integration readiness audit.
+- 10.9.11.5 — Final documentation closure.
+
+Relevant commits:
+
+- 0e2b1e8f8cadd95eec78da56f7158247ab4d920b
+- 3888eebdc4dd9078238696a0fe0d20d40b19cdd4
+- 443d92560e9a3bf00471bea20e5bd7e36d01b347
 
 Capability status:
 

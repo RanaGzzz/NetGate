@@ -376,10 +376,22 @@ Recorded limits:
 
 ### Phase 10.9.11 — Synthetic Threat Capability Assessment
 
-Status: PLANNED. Documentation-only checkpoint; no implementation or
-acceptance yet.
+Status: COMPLETE — ACCEPT WITH NOTES (test-only; no production
+malware/phishing detection capability).
 Canonical record: this section. Detailed evidence is in
 `docs/architecture/PROTECTION_TEST_CENTER.md`.
+
+Completed checkpoints:
+
+- 10.9.11.1 — Capability documentation acceptance review:
+  0e2b1e8f8cadd95eec78da56f7158247ab4d920b.
+- 10.9.11.2 — Test-only synthetic threat capability assessment:
+  3888eebdc4dd9078238696a0fe0d20d40b19cdd4.
+- 10.9.11.3 — Threat assessment model hardening:
+  443d92560e9a3bf00471bea20e5bd7e36d01b347.
+- 10.9.11.4 — Read-only completeness and integration readiness audit:
+  no commit; audit only.
+- 10.9.11.5 — Final documentation closure: this checkpoint.
 
 Capability assessment:
 
@@ -403,6 +415,14 @@ Safety boundaries:
 - No real credentials.
 - No blocking, quarantine, or production policy changes.
 - No production enforcement modifications.
+- No production UI integration.
+
+Limitations:
+
+- The implementation is test-only.
+- No genuine detection engine exists.
+- No production enforcement or UI integration exists.
+- No Android instrumented or physical-device validation was performed.
 
 ## Deferred validation
 
