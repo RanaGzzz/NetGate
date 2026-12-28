@@ -114,6 +114,8 @@ enum class AdBlockerTab(val label: String) {
     ANALYTICS("Analytics")
 }
 
+enum class AdvancedDestination { HOME, PER_APP, FILTER_LISTS }
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun WebsiteBlockerContent(
@@ -185,13 +187,16 @@ fun WebsiteBlockerContent(
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
+    var advancedDestination by rememberSaveable { mutableStateOf(AdvancedDestination.HOME) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
     var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD) {
+    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME) {
         if (isBlockedActivityInspectorOpen) {
             isBlockedActivityInspectorOpen = false
+        } else if (advancedDestination != AdvancedDestination.HOME) {
+            advancedDestination = AdvancedDestination.HOME
         } else {
             selectedTab = AdBlockerTab.DASHBOARD
         }
@@ -418,6 +423,31 @@ fun WebsiteBlockerContent(
                     }
 
                     AdBlockerTab.ADVANCED -> {
+                        if (advancedDestination == AdvancedDestination.PER_APP) {
+                            PerAppAdBlockContent(
+                                installedApps = allManagedApps,
+                                customAdRules = customAdRules,
+                                loadIcon = loadIcon,
+                                onAddCustomAdRule = onAddCustomAdRule,
+                                onUpdateCustomAdRule = onUpdateCustomAdRule,
+                                onToggleCustomAdRule = onToggleCustomAdRule,
+                                onDeleteCustomAdRule = onDeleteCustomAdRule,
+                                onClearCustomAdRuleOperation = onClearCustomAdRuleOperation,
+                                customAdRuleOperation = customAdRuleOperation,
+                                onBack = { advancedDestination = AdvancedDestination.HOME },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (advancedDestination == AdvancedDestination.FILTER_LISTS) {
+                            FilterListManagementContent(
+                                state = state,
+                                onToggleAdFilterList = onToggleAdFilterList,
+                                onSyncAdFilterLists = onSyncAdFilterLists,
+                                onAddCustomAdFilterList = onAddCustomAdFilterList,
+                                onDeleteCustomAdFilterList = onDeleteCustomAdFilterList,
+                                onBack = { advancedDestination = AdvancedDestination.HOME },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
                         val hasUnsavedFamilyPolicy = familyProtectionState.draftPolicy != null
                         val isDark = LocalIsDarkTheme.current
                         val barAccent = if (isDark) WifiAccent else WifiAccentDeep
@@ -490,7 +520,7 @@ fun WebsiteBlockerContent(
                                                             )
                                                         }
                                                         OutlinedButton(
-                                                            onClick = { selectedTab = AdBlockerTab.DASHBOARD },
+                                                            onClick = { advancedDestination = AdvancedDestination.FILTER_LISTS },
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
                                                             Text("Manage Filter Lists")
@@ -512,7 +542,7 @@ fun WebsiteBlockerContent(
                                     item(key = "advanced_filter_lists_entry") {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             OutlinedButton(
-                                                onClick = { selectedTab = AdBlockerTab.DASHBOARD },
+                                                onClick = { advancedDestination = AdvancedDestination.FILTER_LISTS },
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text("Manage Filter Lists")
@@ -542,8 +572,8 @@ fun WebsiteBlockerContent(
                                         }
                                     }
                                 }
-                                item(key = "family_protection_card") {
-                                    FamilyProtectionCard(
+                                item(key = "search_protection_card") {
+                                    SearchProtectionCard(
                                         familyState = familyProtectionState,
                                         adultLists = state.adFilterLists.filter { it.category == "Adult" },
                                         isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
@@ -572,6 +602,45 @@ fun WebsiteBlockerContent(
                                         onDiscard = onDiscardFamilyPolicyDraft,
                                         showInlineSaveBar = false
                                     )
+                                }
+                                item(key = "content_protection_card") {
+                                    ContentProtectionCard(
+                                        familyState = familyProtectionState,
+                                        adultLists = state.adFilterLists.filter { it.category == "Adult" },
+                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                        onSetSafeSearchMode = onSetFamilySafeSearchMode,
+                                        onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
+                                        onSetAdultConfig = onSetFamilyAdultContentFiltering,
+                                        onToggleProvider = { id, enabled ->
+                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                            val ids = current?.enabledProviderIds ?: emptySet()
+                                            onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
+                                        },
+                                        onToggleExcludedProvider = { id, excluded ->
+                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                            val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
+                                            onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
+                                        },
+                                        onSetExceptionDomains = { domains ->
+                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                            onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
+                                        },
+                                        onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+                                        onSyncAdFilterLists = onSyncAdFilterLists,
+                                        onSave = onSaveFamilyPolicy,
+                                        onDiscard = onDiscardFamilyPolicyDraft,
+                                        showInlineSaveBar = false
+                                    )
+                                }
+                                item(key = "per_app_adblock_entry") {
+                                    OutlinedButton(
+                                        onClick = { advancedDestination = AdvancedDestination.PER_APP },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Manage Per-App AdBlocking")
+                                    }
                                 }
                                 item(key = "custom_ad_rules_card") {
                                     CustomAdRulesCard(
@@ -620,6 +689,7 @@ fun WebsiteBlockerContent(
                                 )
                             }
                         }
+                        } // close else (HOME)
                     }
                     AdBlockerTab.ANALYTICS -> {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -804,7 +874,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.adFilterSectionItems(
 }
 
 @Composable
-private fun AddCustomFilterListDialog(
+fun AddCustomFilterListDialog(
     onDismiss: () -> Unit,
     onConfirm: (title: String, url: String, category: String) -> Unit
 ) {

@@ -70,6 +70,8 @@ import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.WifiAccentDeep
 import io.eyram.iconsax.R as IconsaxR
 
+enum class FamilyProtectionSection { SEARCH, CONTENT, ALL }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FamilyProtectionCard(
@@ -87,8 +89,14 @@ fun FamilyProtectionCard(
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
-    showInlineSaveBar: Boolean = false
+    showInlineSaveBar: Boolean = false,
+    section: FamilyProtectionSection = FamilyProtectionSection.ALL
 ) {
+    val cardTitle = when (section) {
+        FamilyProtectionSection.SEARCH -> "Search Protection"
+        FamilyProtectionSection.CONTENT -> "Content Protection"
+        FamilyProtectionSection.ALL -> "Family Protection"
+    }
     val isDark = LocalIsDarkTheme.current
     val accent = if (isDark) WifiAccent else WifiAccentDeep
     val policy = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
@@ -128,7 +136,7 @@ fun FamilyProtectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Family Protection",
+                    text = cardTitle,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -178,6 +186,7 @@ fun FamilyProtectionCard(
                 )
             }
 
+            if (section == FamilyProtectionSection.SEARCH || section == FamilyProtectionSection.ALL) {
             // Inline Safe Search row matching mockup
             val safeSearchModes = SafeSearchMode.entries
             InlineSegmentedPolicyRow(
@@ -187,7 +196,9 @@ fun FamilyProtectionCard(
                 onSelect = { idx -> onSetSafeSearchMode(safeSearchModes[idx]) },
                 accent = accent
             )
+            }
 
+            if (section == FamilyProtectionSection.CONTENT || section == FamilyProtectionSection.ALL) {
             // Inline YouTube Restricted Mode row matching mockup
             val ytModes = YouTubeRestrictedMode.entries
             InlineSegmentedPolicyRow(
@@ -288,6 +299,9 @@ fun FamilyProtectionCard(
                 )
             }
 
+            }
+
+            if (section == FamilyProtectionSection.SEARCH || section == FamilyProtectionSection.ALL) {
             // Single-row Supported Providers with compact Excluded toggle chip (matches mockup)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -452,6 +466,8 @@ fun FamilyProtectionCard(
                         }
                     }
                 }
+            }
+
             }
 
             if (showInlineSaveBar) {
@@ -722,3 +738,75 @@ private fun SummaryStatusChip(
         )
     }
 }
+
+@Composable
+fun SearchProtectionCard(
+    familyState: FamilyProtectionUiState,
+    adultLists: List<AdFilterListItem>,
+    isYoutubeAdBlockEnabled: Boolean,
+    onSetSafeSearchMode: (SafeSearchMode) -> Unit,
+    onSetYoutubeMode: (YouTubeRestrictedMode) -> Unit,
+    onSetAdultConfig: (AdultContentFilteringConfig) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
+    onToggleExcludedProvider: (String, Boolean) -> Unit,
+    onSetExceptionDomains: (Set<String>) -> Unit,
+    onToggleYoutubeAdBlock: (Boolean) -> Unit,
+    onSyncAdFilterLists: () -> Unit,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+    showInlineSaveBar: Boolean = false
+) = FamilyProtectionCard(
+    familyState = familyState,
+    adultLists = adultLists,
+    isYoutubeAdBlockEnabled = isYoutubeAdBlockEnabled,
+    onSetSafeSearchMode = onSetSafeSearchMode,
+    onSetYoutubeMode = onSetYoutubeMode,
+    onSetAdultConfig = onSetAdultConfig,
+    onToggleProvider = onToggleProvider,
+    onToggleExcludedProvider = onToggleExcludedProvider,
+    onSetExceptionDomains = onSetExceptionDomains,
+    onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+    onSyncAdFilterLists = onSyncAdFilterLists,
+    onSave = onSave,
+    onDiscard = onDiscard,
+    modifier = modifier,
+    showInlineSaveBar = showInlineSaveBar,
+    section = FamilyProtectionSection.SEARCH
+)
+
+@Composable
+fun ContentProtectionCard(
+    familyState: FamilyProtectionUiState,
+    adultLists: List<AdFilterListItem>,
+    isYoutubeAdBlockEnabled: Boolean,
+    onSetSafeSearchMode: (SafeSearchMode) -> Unit,
+    onSetYoutubeMode: (YouTubeRestrictedMode) -> Unit,
+    onSetAdultConfig: (AdultContentFilteringConfig) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
+    onToggleExcludedProvider: (String, Boolean) -> Unit,
+    onSetExceptionDomains: (Set<String>) -> Unit,
+    onToggleYoutubeAdBlock: (Boolean) -> Unit,
+    onSyncAdFilterLists: () -> Unit,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+    showInlineSaveBar: Boolean = false
+) = FamilyProtectionCard(
+    familyState = familyState,
+    adultLists = adultLists,
+    isYoutubeAdBlockEnabled = isYoutubeAdBlockEnabled,
+    onSetSafeSearchMode = onSetSafeSearchMode,
+    onSetYoutubeMode = onSetYoutubeMode,
+    onSetAdultConfig = onSetAdultConfig,
+    onToggleProvider = onToggleProvider,
+    onToggleExcludedProvider = onToggleExcludedProvider,
+    onSetExceptionDomains = onSetExceptionDomains,
+    onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+    onSyncAdFilterLists = onSyncAdFilterLists,
+    onSave = onSave,
+    onDiscard = onDiscard,
+    modifier = modifier,
+    showInlineSaveBar = showInlineSaveBar,
+    section = FamilyProtectionSection.CONTENT
+)
