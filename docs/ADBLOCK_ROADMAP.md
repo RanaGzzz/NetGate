@@ -156,7 +156,7 @@ Acceptance criteria:
 
 ### Phase 7.5 — Unified Diagnostic Dashboard & Cross-Source Overview
 
-Checkpoint 10.10.1 — Protection Insights dashboard: The Analytics tab now uses a compact `ProtectionInsightsDashboard` with progressive disclosure for overview, activity, domains, apps, source visibility, and diagnostic insights. Data remains session-only and diagnostic evidence stays separate from session analytics.
+Checkpoint 10.10.1 — Protection Insights dashboard: The Analytics tab now uses a compact `ProtectionInsightsDashboard` with progressive disclosure for overview, activity, domains, apps, source visibility, and diagnostic insights. Data remains session-only and diagnostic evidence stays separate from session analytics. Diagnostic restoration adds separate Direct SNI source availability, individual SNI outcome counts, DNS allowed queries, recent SNI events, evidence category counts, cross-source correlation, retention disclosure (200 events / 24 hours), and an explicit empty state. Timeline remains 24-hour session-only with no 7-day or 30-day history.
 
 Status: Pending (scope approved).
 

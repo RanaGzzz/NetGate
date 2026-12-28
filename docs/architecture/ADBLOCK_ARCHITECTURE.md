@@ -191,6 +191,8 @@ They do not establish remote connection prevention.
 - Activity timelines use existing `requestTimestamps` and `blockedTimestamps` only.
 - Domain provenance and rule scope come from captured `AdBlockProvenance` data only.
 - Attribution confidence is not scored.
+- Diagnostic details are restored behind progressive disclosure: separate Direct SNI source availability, individual SNI outcome counts (inspection activity, extracted hostnames, deterministic matches, blocked decisions, explicit allows, non-matches, fail-open, no-SNI, incomplete, unsupported, not-TLS), DNS allowed/blocked/observed counts, QUIC stripping events, recent SNI events, evidence category counts, cross-source correlation, retention disclosure (up to 200 events / 24 hours), and an explicit empty state.
+- The activity timeline shows only the last 24 hours from session timestamps. No 7-day or 30-day history is stored.
 
 ## Known Gaps
 

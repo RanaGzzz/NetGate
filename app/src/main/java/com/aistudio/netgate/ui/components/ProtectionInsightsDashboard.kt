@@ -37,13 +37,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aistudio.netgate.data.model.AdAnalyticsSummary
+import com.aistudio.netgate.data.model.AdBlockDiagnosticEvent
+import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.BrowserDiagnosticEvent
+import com.aistudio.netgate.data.model.DiagnosticEvidenceCategory
+import com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier
+import com.aistudio.netgate.data.model.StreamingDiagnosticEvent
 import com.aistudio.netgate.data.model.TopAppStat
 import com.aistudio.netgate.data.model.TopDomainStat
 import com.aistudio.netgate.diagnostics.DnsQuicCoverageAggregator
 import com.aistudio.netgate.diagnostics.SniCoverageAggregator
+import com.aistudio.netgate.service.DiagnosticCorrelationEngine
+import com.aistudio.netgate.service.policy.AdultContentFilterDiagnosticEvent
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticEvent
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.BrowserDiagnosticsHub
 import com.aistudio.netgate.service.StreamingDiagnosticsHub
@@ -96,7 +105,16 @@ fun ProtectionInsightsDashboard(
     val cnameObserved = remember(adEvents) {
         adEvents.count { it.cnameObservation.status == CnameObservationStatus.OBSERVED }
     }
-    val totalEvents = adEvents.size + familyEvents.size + adultEvents.size + streamingEvents.size + browserEvents.size
+    val allEvents: List<Any> = adEvents + familyEvents + adultEvents + streamingEvents + browserEvents
+    val totalEvents = allEvents.size
+    val categoryCounts = remember(allEvents) {
+        DiagnosticEvidenceCategory.values().associateWith { category ->
+            allEvents.count { event -> categoryFor(event) == category }
+        }
+    }
+    val sniEvents = remember(adEvents) { adEvents.filter { it.origin == AdBlockDiagnosticOrigin.TLS_SNI } }
+    val latestAdEvent = adEvents.lastOrNull()
+    val correlation = remember(latestAdEvent) { latestAdEvent?.let { DiagnosticCorrelationEngine.correlate(it) } }
     val blockRate = formatBlockRatePercent(computeBlockRatePercent(analytics.totalRequests, analytics.totalBlockedRequests))
     val categories = buildThreatCategorySlices(analytics)
     val timeline = bucketAnalyticsTimestamps(
@@ -202,7 +220,7 @@ fun ProtectionInsightsDashboard(
                     Text("Now", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    text = "Light bars show observed events. Red bars show blocked decisions. Only retained timestamps are shown.",
+                    text = "Light bars show observed events. Red bars show blocked decisions. The chart uses retained session timestamps for the last 24 hours only. No 7-day or 30-day history is stored.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -274,13 +292,41 @@ fun ProtectionInsightsDashboard(
             accent = accent
         ) {
             val dnsAvailable = dnsQuic.dnsObservedQueries != null
+            Text(
+                text = "DNS",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
             InsightLine(
-                "DNS queries observed",
+                "DNS observed queries",
                 if (dnsAvailable) formatInsightCount(dnsQuic.dnsObservedQueries ?: 0L) else "Unavailable"
             )
             InsightLine(
-                "DNS blocked decisions",
+                "DNS allowed queries",
+                if (dnsQuic.dnsAllowedQueries != null) formatInsightCount(dnsQuic.dnsAllowedQueries ?: 0L) else "Unavailable"
+            )
+            InsightLine(
+                "DNS blocked queries",
                 if (dnsQuic.dnsBlockedQueries != null) formatInsightCount(dnsQuic.dnsBlockedQueries ?: 0L) else "Unavailable"
+            )
+            Text(
+                text = "QUIC",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            InsightLine(
+                "QUIC stripping events",
+                if (dnsQuic.quicStrippedEvents != null) formatInsightCount(dnsQuic.quicStrippedEvents ?: 0L) else "Unavailable"
+            )
+            Text(
+                text = "Cached-IP, direct-IP and per-connection QUIC inspection: unavailable.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "TLS/SNI",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
             )
             InsightLine(
                 "TLS/SNI inspections",
@@ -290,12 +336,8 @@ fun ProtectionInsightsDashboard(
                 "TLS/SNI blocked decisions",
                 formatInsightCount(sni.confirmedBlocks.toLong())
             )
-            InsightLine(
-                "QUIC stripping events",
-                if (dnsQuic.quicStrippedEvents != null) formatInsightCount(dnsQuic.quicStrippedEvents ?: 0L) else "Unavailable"
-            )
             Text(
-                text = "Coverage is limited to observed evidence. QUIC, ECH, non-TLS traffic, and unsupported IPv6 packet forms can fail open. IPv4/IPv6 split is not tracked separately.",
+                text = "Coverage is limited to observed evidence. DNS and QUIC counts are event counts, not unique connections or confirmed prevention. QUIC, ECH, non-TLS traffic, and unsupported IPv6 packet forms can fail open. IPv4/IPv6 split is not tracked separately.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -322,23 +364,124 @@ fun ProtectionInsightsDashboard(
                 SourcePill("Streaming", StreamingDiagnosticsHub.enabled, streamingEvents.size)
                 SourcePill("Browser", BrowserDiagnosticsHub.enabled, browserEvents.size)
                 SourcePill("CNAME", true, cnameObserved)
+                SourcePill("Direct SNI", true, sni.inspectionEvents)
             }
             Text(
-                text = "Diagnostic events: ${formatInsightCount(totalEvents.toLong())}. Diagnostic evidence does not authorize enforcement.",
+                text = "Diagnostic evidence only. Not session analytics. Retained up to 200 events / 24 hours.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text(
+                text = "Source availability is diagnostic evidence only. It does not mean enforcement is active.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (totalEvents == 0) {
+                Text(
+                    text = "No diagnostic evidence yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = "Diagnostic events: ${formatInsightCount(totalEvents.toLong())}. Diagnostic evidence does not authorize enforcement.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             TextButton(onClick = { showDiagnosticDetails = !showDiagnosticDetails }) {
                 Text(if (showDiagnosticDetails) "Hide technical details" else "Show technical details")
             }
             AnimatedVisibility(visible = showDiagnosticDetails) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    InsightLine("SNI hostnames extracted", formatInsightCount(sni.hostnamesExtracted.toLong()))
-                    InsightLine("SNI deterministic matches", formatInsightCount(sni.deterministicMatches.toLong()))
-                    InsightLine("SNI allows and non-matches", formatInsightCount((sni.explicitAllows + sni.nonMatches).toLong()))
-                    InsightLine("SNI fail-open and unsupported", formatInsightCount(sni.failOpen.toLong()))
-                    InsightLine("SNI no-SNI observations", formatInsightCount(sni.noSni.toLong()))
-                    InsightLine("SNI incomplete or unsupported", formatInsightCount((sni.incomplete + sni.unsupported + sni.notTls).toLong()))
+                    Text(
+                        text = "DIRECT SNI",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    InsightLine("Inspection activity", formatInsightCount(sni.inspectionEvents.toLong()))
+                    InsightLine("Hostnames extracted", formatInsightCount(sni.hostnamesExtracted.toLong()))
+                    InsightLine("Deterministic matches", formatInsightCount(sni.deterministicMatches.toLong()))
+                    InsightLine("Blocked decisions", formatInsightCount(sni.confirmedBlocks.toLong()))
+                    InsightLine("Explicit allows", formatInsightCount(sni.explicitAllows.toLong()))
+                    InsightLine("Non-matches", formatInsightCount(sni.nonMatches.toLong()))
+                    InsightLine("Fail-open observations", formatInsightCount(sni.failOpen.toLong()))
+                    InsightLine("No-SNI observations", formatInsightCount(sni.noSni.toLong()))
+                    InsightLine("Incomplete observations", formatInsightCount(sni.incomplete.toLong()))
+                    InsightLine("Unsupported observations", formatInsightCount(sni.unsupported.toLong()))
+                    InsightLine("Not-TLS observations", formatInsightCount(sni.notTls.toLong()))
+
+                    Text(
+                        text = "RECENT SNI EVENTS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (sniEvents.isEmpty()) {
+                        Text(
+                            text = "No recent SNI events.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        sniEvents.takeLast(5).forEach { event ->
+                            Text(
+                                text = "${event.domain.ifBlank { "unknown" }} - ${event.decision.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "EVIDENCE CATEGORIES (diagnostic)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (totalEvents == 0) {
+                        Text(
+                            text = "No evidence categories yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        DiagnosticEvidenceCategory.values().forEach { category ->
+                            InsightLine(
+                                category.name.replace('_', ' '),
+                                formatInsightCount((categoryCounts[category] ?: 0).toLong())
+                            )
+                        }
+                    }
+
+                    if (correlation != null) {
+                        Text(
+                            text = "CROSS-SOURCE CORRELATION",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Primary host: ${correlation.primaryHost}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Correlation uses diagnostic evidence only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        correlation.sourceStatuses.forEach { status ->
+                            InsightLine(status.source.name, status.state.name)
+                        }
+                        Text(
+                            text = if (sniEvents.isNotEmpty()) {
+                                "TLS/SNI observations: ${sniEvents.size}; blocked decisions: ${formatInsightCount(sni.confirmedBlocks.toLong())}"
+                            } else {
+                                "TLS/SNI: unavailable (no observations)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     Text(
                         text = "Blocked decisions are diagnostic records, not proof of remote delivery prevention.",
                         style = MaterialTheme.typography.labelSmall,
@@ -518,3 +661,13 @@ private fun AppInsightRow(app: TopAppStat, loadIcon: suspend (String) -> ImageBi
         }
     }
 }
+
+private fun categoryFor(event: Any): DiagnosticEvidenceCategory =
+    when (event) {
+        is AdBlockDiagnosticEvent -> DiagnosticEvidenceClassifier.categoryFor(event)
+        is FamilyRewriteDiagnosticEvent -> DiagnosticEvidenceClassifier.categoryFor(event)
+        is AdultContentFilterDiagnosticEvent -> DiagnosticEvidenceClassifier.categoryFor(event)
+        is StreamingDiagnosticEvent -> DiagnosticEvidenceClassifier.categoryFor(event)
+        is BrowserDiagnosticEvent -> DiagnosticEvidenceClassifier.categoryFor(event)
+        else -> DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE
+    }
