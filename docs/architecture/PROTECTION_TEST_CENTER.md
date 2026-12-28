@@ -248,6 +248,38 @@ Runtime capability inventory:
 No executable in-app test APIs exist in production code. The test harness,
 fixtures, and scenarios remain in test sources. The UI does not invoke them.
 
+## Phase 10.11.3.2 — Result and Evidence Model
+
+Status: model implemented (automated validation). In-app test execution is not implemented yet.
+
+Source references:
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterModelsTest.kt`
+
+Result classifications:
+- `NOT_RUN`, `RUNNING`, `PASSED`, `FAILED`, `INCONCLUSIVE`, `UNSUPPORTED`.
+- `BLOCKED_BY_PRECONDITION`, `CANCELLED`, `ERROR` for future runner states.
+
+Evidence types:
+- `SYNTHETIC_DECISION`, `SYNTHETIC_PARSER`.
+- `LOCAL_WRITE_ACCEPTED`, `LOCAL_WRITE_FAILED`.
+- `LIVE_OBSERVATION`, `INDEPENDENT_CONFIRMATION`, `NOT_APPLICABLE`.
+
+Evidence metadata records what was tested, what was collected, what the evidence
+can and cannot establish, and why a result is inconclusive or unsupported.
+It must not contain browsing history, package names, or sensitive domains.
+
+Prevention semantics:
+- `EnforcementOutcome` remains separate from evidence type.
+- A `BLOCKED` policy decision is not confirmed prevention.
+- `WRITE_ACCEPTED` is not proof of remote prevention.
+- Only validated `INDEPENDENT_CONFIRMATION` with real supporting evidence
+  establishes confirmed prevention.
+- Synthetic evidence is labeled as synthetic and is not a live protection test.
+
+All existing catalog scenarios remain non-executable and Run controls stay disabled.
+
 ## Planned / Unimplemented
 
 The following capabilities are planned and are not implemented:

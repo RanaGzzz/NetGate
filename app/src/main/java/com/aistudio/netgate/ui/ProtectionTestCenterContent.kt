@@ -40,20 +40,11 @@ private fun capabilityLabel(capability: ProtectionTestCapability): String = when
     ProtectionTestCapability.UNSUPPORTED -> "Unsupported"
 }
 
-private fun resultLabel(result: ProtectionTestResult): String = when (result) {
-    ProtectionTestResult.NOT_RUN -> "Not run"
-    ProtectionTestResult.RUNNING -> "Running"
-    ProtectionTestResult.PASSED -> "Passed"
-    ProtectionTestResult.FAILED -> "Failed"
-    ProtectionTestResult.INCONCLUSIVE -> "Inconclusive"
-    ProtectionTestResult.UNSUPPORTED -> "Unsupported"
-}
-
 @Composable
 private fun statusColor(label: String): androidx.compose.ui.graphics.Color = when (label) {
     "Passed", "Active", "Running", "Configured" -> EmeraldPrimary
-    "Failed", "Not running", "Off" -> BlockedRed
-    "Inconclusive", "Needs live traffic", "Needs VPN permission", "Needs user approval", "Test harness only" -> WarningAmber
+    "Failed", "Not running", "Off", "Error" -> BlockedRed
+    "Inconclusive", "Needs live traffic", "Needs VPN permission", "Needs user approval", "Test harness only", "Blocked by precondition" -> WarningAmber
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -285,7 +276,7 @@ private fun ScenarioCard(
     isRunning: Boolean,
     onRun: () -> Unit
 ) {
-    val resultColor = statusColor(resultLabel(scenario.result))
+    val resultColor = statusColor(protectionTestResultLabel(scenario.result))
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
@@ -314,7 +305,7 @@ private fun ScenarioCard(
                     color = resultColor.copy(alpha = 0.12f)
                 ) {
                     Text(
-                        text = resultLabel(scenario.result),
+                        text = protectionTestResultLabel(scenario.result),
                         style = MaterialTheme.typography.labelSmall,
                         color = resultColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -355,6 +346,53 @@ private fun ScenarioCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (scenario.evidence.hasDetails) {
+                Text(
+                    text = "Evidence: ${protectionTestEvidenceLabel(scenario.evidence.type)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = protectionTestEvidenceNote(scenario.evidence),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (scenario.evidence.tested.isNotBlank()) {
+                    Text(
+                        text = "Tested: ${scenario.evidence.tested}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (scenario.evidence.collected.isNotBlank()) {
+                    Text(
+                        text = "Collected: ${scenario.evidence.collected}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (scenario.evidence.canEstablish.isNotBlank()) {
+                    Text(
+                        text = "Can establish: ${scenario.evidence.canEstablish}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (scenario.evidence.cannotEstablish.isNotBlank()) {
+                    Text(
+                        text = "Cannot establish: ${scenario.evidence.cannotEstablish}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (scenario.evidence.explanation != null) {
+                    Text(
+                        text = "Evidence note: ${scenario.evidence.explanation}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Button(
                 onClick = onRun,
                 enabled = scenario.executable && !isRunning,
@@ -368,7 +406,7 @@ private fun ScenarioCard(
 
 @Composable
 private fun ResultRow(scenario: ProtectionTestScenario) {
-    val color = statusColor(resultLabel(scenario.result))
+    val color = statusColor(protectionTestResultLabel(scenario.result))
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -383,7 +421,7 @@ private fun ResultRow(scenario: ProtectionTestScenario) {
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = resultLabel(scenario.result),
+            text = protectionTestResultLabel(scenario.result),
             style = MaterialTheme.typography.labelSmall,
             color = color
         )

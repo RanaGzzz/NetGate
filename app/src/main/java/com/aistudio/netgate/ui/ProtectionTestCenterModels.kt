@@ -2,6 +2,7 @@ package com.aistudio.netgate.ui
 
 import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.data.model.SafeSearchMode
 import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.VpnRuntimeState
@@ -22,7 +23,90 @@ enum class ProtectionTestResult {
     PASSED,
     FAILED,
     INCONCLUSIVE,
-    UNSUPPORTED
+    UNSUPPORTED,
+    BLOCKED_BY_PRECONDITION,
+    CANCELLED,
+    ERROR
+}
+
+/** What kind of evidence produced a test result. Distinct from [EnforcementOutcome]. */
+enum class ProtectionTestEvidenceType {
+    SYNTHETIC_DECISION,
+    SYNTHETIC_PARSER,
+    LOCAL_WRITE_ACCEPTED,
+    LOCAL_WRITE_FAILED,
+    LIVE_OBSERVATION,
+    INDEPENDENT_CONFIRMATION,
+    NOT_APPLICABLE
+}
+
+/**
+ * Bounded, non-sensitive explanation of what a test observed.
+ * Do not store real browsing history, package names, or sensitive domains here.
+ */
+data class ProtectionTestEvidence(
+    val type: ProtectionTestEvidenceType = ProtectionTestEvidenceType.NOT_APPLICABLE,
+    val enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
+    val tested: String = "",
+    val collected: String = "",
+    val canEstablish: String = "",
+    val cannotEstablish: String = "",
+    val explanation: String? = null,
+    val independentConfirmationValidated: Boolean = false
+) {
+    val isSynthetic: Boolean
+        get() = type == ProtectionTestEvidenceType.SYNTHETIC_DECISION ||
+            type == ProtectionTestEvidenceType.SYNTHETIC_PARSER
+
+    /**
+     * True only for validated independent confirmation. Policy decisions and local
+     * write outcomes never establish confirmed remote prevention.
+     */
+    val establishesConfirmedPrevention: Boolean
+        get() = type == ProtectionTestEvidenceType.INDEPENDENT_CONFIRMATION &&
+            independentConfirmationValidated &&
+            collected.isNotBlank()
+
+    val hasDetails: Boolean
+        get() = type != ProtectionTestEvidenceType.NOT_APPLICABLE ||
+            tested.isNotBlank() ||
+            collected.isNotBlank()
+}
+
+fun protectionTestResultLabel(result: ProtectionTestResult): String = when (result) {
+    ProtectionTestResult.NOT_RUN -> "Not run"
+    ProtectionTestResult.RUNNING -> "Running"
+    ProtectionTestResult.PASSED -> "Passed"
+    ProtectionTestResult.FAILED -> "Failed"
+    ProtectionTestResult.INCONCLUSIVE -> "Inconclusive"
+    ProtectionTestResult.UNSUPPORTED -> "Unsupported"
+    ProtectionTestResult.BLOCKED_BY_PRECONDITION -> "Blocked by precondition"
+    ProtectionTestResult.CANCELLED -> "Cancelled"
+    ProtectionTestResult.ERROR -> "Error"
+}
+
+fun protectionTestEvidenceLabel(type: ProtectionTestEvidenceType): String = when (type) {
+    ProtectionTestEvidenceType.SYNTHETIC_DECISION -> "Synthetic decision"
+    ProtectionTestEvidenceType.SYNTHETIC_PARSER -> "Synthetic parser"
+    ProtectionTestEvidenceType.LOCAL_WRITE_ACCEPTED -> "Local write accepted"
+    ProtectionTestEvidenceType.LOCAL_WRITE_FAILED -> "Local write failed"
+    ProtectionTestEvidenceType.LIVE_OBSERVATION -> "Live observation"
+    ProtectionTestEvidenceType.INDEPENDENT_CONFIRMATION -> "Independent confirmation"
+    ProtectionTestEvidenceType.NOT_APPLICABLE -> "Not applicable"
+}
+
+fun protectionTestEvidenceNote(evidence: ProtectionTestEvidence): String = when (evidence.type) {
+    ProtectionTestEvidenceType.SYNTHETIC_DECISION,
+    ProtectionTestEvidenceType.SYNTHETIC_PARSER -> "Synthetic inputs only. This is not a live protection test."
+    ProtectionTestEvidenceType.LOCAL_WRITE_ACCEPTED -> "Local write only. This does not prove remote prevention."
+    ProtectionTestEvidenceType.LOCAL_WRITE_FAILED -> "The local write failed. Remote prevention is not confirmed."
+    ProtectionTestEvidenceType.LIVE_OBSERVATION -> "Live observation only. This alone does not confirm prevention."
+    ProtectionTestEvidenceType.INDEPENDENT_CONFIRMATION -> if (evidence.establishesConfirmedPrevention) {
+        "Independently confirmed prevention."
+    } else {
+        "Independent confirmation was not validated."
+    }
+    ProtectionTestEvidenceType.NOT_APPLICABLE -> "No applicable evidence was collected."
 }
 
 data class ProtectionReadiness(
@@ -47,7 +131,8 @@ data class ProtectionTestScenario(
     val executable: Boolean = false,
     val result: ProtectionTestResult = ProtectionTestResult.NOT_RUN,
     val actualObservation: String? = null,
-    val reason: String? = null
+    val reason: String? = null,
+    val evidence: ProtectionTestEvidence = ProtectionTestEvidence()
 )
 
 data class ProtectionTestCenterUiState(
