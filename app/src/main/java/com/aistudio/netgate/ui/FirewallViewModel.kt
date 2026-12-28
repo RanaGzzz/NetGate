@@ -379,7 +379,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     val customAdRuleOperation: StateFlow<CustomAdRuleOperation?> = _customAdRuleOperation.asStateFlow()
     fun clearCustomAdRuleOperation() { _customAdRuleOperation.value = null }
     private val familyPolicyStateFlow = MutableStateFlow(FamilyProtectionUiState())
-    private val familyPolicySaveInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val familyPolicySaveMutex = kotlinx.coroutines.sync.Mutex()
     val familyProtectionState: StateFlow<FamilyProtectionUiState> = familyPolicyStateFlow.asStateFlow()
     @Volatile
     private var activeFamilyProfileId: String = SmartProtectionProfile.BALANCED.name
@@ -3308,13 +3308,15 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         val activeProfile = activeFamilyProfileId
         val current = familyPolicyStateFlow.value
         if (current.activeProfileId != activeProfile) return
-        val base = current.draftPolicy ?: current.resolvedPolicy?.effectivePolicy
+        val resolvedBase = current.resolvedPolicy?.effectivePolicy
             ?: FamilyPolicyValidator.defaultPolicy(activeProfile).getOrNull()
             ?: run {
                 _snackbarMessages.tryEmit("Unable to resolve family policy")
                 return
             }
-        val updated = transform(base.copy(profileId = activeProfile))
+        val draftBase = current.draftPolicy
+        val hadDraft = draftBase != null
+        val updated = transform(resolvedBase.copy(profileId = activeProfile))
         if (updated.profileId != activeProfile) {
             familyPolicyStateFlow.value = current.copy(
                 errorMessage = "Policy profile does not match the active profile"
@@ -3322,18 +3324,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             _snackbarMessages.tryEmit("Family policy profile does not match the active profile")
             return
         }
-        val hadDraft = current.draftPolicy != null
         val previousResolved = current.resolvedPolicy
         val previousDraft = current.draftPolicy
         // Optimistically reflect the change in memory so subsequent edits see it.
-        val optimisticResolved = if (!hadDraft) {
-            FamilyPolicyResolver.resolveForProfile(activeProfile, updated).getOrNull()
-                ?: current.resolvedPolicy
-        } else {
-            current.resolvedPolicy
-        }
+        val optimisticResolved = FamilyPolicyResolver.resolveForProfile(activeProfile, updated).getOrNull()
+            ?: current.resolvedPolicy
         val optimisticDraft = if (hadDraft) {
-            transform(current.draftPolicy!!.copy(profileId = activeProfile))
+            transform(draftBase!!.copy(profileId = activeProfile))
         } else {
             null
         }
@@ -3345,9 +3342,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         )
 
         viewModelScope.launch {
-            while (!familyPolicySaveInProgress.compareAndSet(false, true)) {
-                kotlinx.coroutines.delay(10)
-            }
+            familyPolicySaveMutex.lock()
             try {
                 val outcome = try {
                     familyPolicyRepository.savePolicy(updated)
@@ -3382,12 +3377,23 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                         error.message ?: "Unable to save family policy"
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(
+                        resolvedPolicy = previousResolved,
+                        draftPolicy = previousDraft,
+                        isSaving = false,
+                        errorMessage = null
+                    )
+                }
+                throw e
             } finally {
                 val latest = familyPolicyStateFlow.value
                 if (latest.activeProfileId == activeProfile) {
                     familyPolicyStateFlow.value = latest.copy(isSaving = false)
                 }
-                familyPolicySaveInProgress.set(false)
+                familyPolicySaveMutex.unlock()
             }
         }
     }
@@ -3467,10 +3473,8 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveFamilyPolicy(policy: FamilyProtectionPolicy) {
-        if (!familyPolicySaveInProgress.compareAndSet(false, true)) {
-            return
-        }
         viewModelScope.launch {
+            familyPolicySaveMutex.lock()
             val activeProfile = activeFamilyProfileId
             try {
             if (policy.profileId != activeProfile) {
@@ -3527,7 +3531,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                 if (latest.activeProfileId == activeProfile) {
                     familyPolicyStateFlow.value = latest.copy(isSaving = false)
                 }
-                familyPolicySaveInProgress.set(false)
+                familyPolicySaveMutex.unlock()
             }
         }
     }

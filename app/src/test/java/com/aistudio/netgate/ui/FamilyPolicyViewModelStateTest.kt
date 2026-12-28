@@ -405,7 +405,7 @@ class FamilyPolicyViewModelStateTest {
     }
 
     @Test
-    fun `concurrent saves produce only one persistence operation`() {
+    fun `concurrent saves are serialized`() {
         awaitResolved(SmartProtectionProfile.BALANCED)
         vm.setFamilyEnabledProviders(
             setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
@@ -440,7 +440,7 @@ class FamilyPolicyViewModelStateTest {
                 !state.isSaving && state.draftPolicy == null && state.errorMessage == null
             }
         )
-        assertEquals(1, counter.get())
+        assertEquals(2, counter.get())
     }
 
     @Test
@@ -603,6 +603,216 @@ class FamilyPolicyViewModelStateTest {
         assertEquals(strictStateBefore.resolvedPolicy, strictStateAfter.resolvedPolicy)
         assertEquals(strictStateBefore.draftPolicy, strictStateAfter.draftPolicy)
         assertEquals(false, strictStateAfter.isSaving)
+    }
+
+    @Test
+    fun `immediate safe search does not flush pending provider draft`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        val defaultProviders = vm.familyProtectionState.value.resolvedPolicy!!.activeProviderIds
+
+        vm.setFamilyEnabledProviders(setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID))
+        assertNotNull(vm.familyProtectionState.value.draftPolicy)
+
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT &&
+                    !state.isSaving && state.errorMessage == null
+            }
+        )
+
+        // Provider change remains an unsaved draft.
+        assertNotNull(vm.familyProtectionState.value.draftPolicy)
+        assertEquals(
+            setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID),
+            vm.familyProtectionState.value.draftPolicy!!.enabledProviderIds
+        )
+        // Persisted policy has Safe Search but not the provider change.
+        val stored = runBlocking {
+            FamilyPolicyRepository(db.familyPolicyDao())
+                .getPolicy(SmartProtectionProfile.BALANCED.name)
+        }
+        assertNotNull(stored)
+        assertEquals(SafeSearchMode.STRICT, stored?.safeSearchMode)
+        assertEquals(defaultProviders, stored?.enabledProviderIds)
+
+        vm.discardFamilyPolicyDraft()
+        assertNull(vm.familyProtectionState.value.draftPolicy)
+        assertEquals(
+            SafeSearchMode.STRICT,
+            vm.familyProtectionState.value.resolvedPolicy?.safeSearchMode
+        )
+    }
+
+    @Test
+    fun `immediate safe search does not flush pending exception draft`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+
+        vm.setFamilyPolicyExceptions(
+            FamilyPolicyExceptions(allowedDomains = setOf("example.com"))
+        )
+        assertNotNull(vm.familyProtectionState.value.draftPolicy)
+
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT &&
+                    !state.isSaving && state.errorMessage == null
+            }
+        )
+
+        assertNotNull(vm.familyProtectionState.value.draftPolicy)
+        assertEquals(
+            setOf("example.com"),
+            vm.familyProtectionState.value.draftPolicy!!.exceptions.allowedDomains
+        )
+        val stored = runBlocking {
+            FamilyPolicyRepository(db.familyPolicyDao())
+                .getPolicy(SmartProtectionProfile.BALANCED.name)
+        }
+        assertNotNull(stored)
+        assertEquals(SafeSearchMode.STRICT, stored?.safeSearchMode)
+        assertTrue(stored?.exceptions?.allowedDomains?.isEmpty() == true)
+
+        vm.discardFamilyPolicyDraft()
+        assertNull(vm.familyProtectionState.value.draftPolicy)
+        assertEquals(
+            SafeSearchMode.STRICT,
+            vm.familyProtectionState.value.resolvedPolicy?.safeSearchMode
+        )
+    }
+
+    @Test
+    fun `immediate setting cancellation rolls back to persisted state`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.familyPolicyRepository = FamilyPolicyRepository(
+            CancellingSaveDao(db.familyPolicyDao())
+        )
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving
+            }
+        )
+        assertEquals(
+            SafeSearchMode.OFF,
+            vm.familyProtectionState.value.resolvedPolicy?.safeSearchMode
+        )
+        assertNull(vm.familyProtectionState.value.draftPolicy)
+    }
+
+    @Test
+    fun `immediate setting failure rolls back to persisted state`() {
+        val initial = awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.familyPolicyRepository = FamilyPolicyRepository(
+            FailingSaveDao(db.familyPolicyDao())
+        )
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving && state.errorMessage != null
+            }
+        )
+        assertEquals(
+            initial.resolvedPolicy?.safeSearchMode,
+            vm.familyProtectionState.value.resolvedPolicy?.safeSearchMode
+        )
+        assertNull(vm.familyProtectionState.value.draftPolicy)
+    }
+
+    @Test
+    fun `adult content filtering rejects empty list`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilyAdultContentFiltering(
+            AdultContentFilteringConfig(
+                isEnabled = true,
+                mode = AdultContentFilterMode.FILTER,
+                filterListIds = emptySet()
+            )
+        )
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                !state.isSaving && state.errorMessage != null
+            }
+        )
+        assertEquals(
+            AdultContentFilterMode.OFF,
+            vm.familyProtectionState.value.resolvedPolicy?.adultContentFiltering?.mode
+        )
+    }
+
+    @Test
+    fun `simple only changes keep global save bar hidden`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT &&
+                    !state.isSaving && state.errorMessage == null
+            }
+        )
+        assertNull(vm.familyProtectionState.value.draftPolicy)
+    }
+
+    @Test
+    fun `draft save after immediate setting preserves immediate change`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT &&
+                    !state.isSaving && state.errorMessage == null
+            }
+        )
+        vm.setFamilyEnabledProviders(
+            setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID)
+        )
+        vm.saveFamilyPolicy()
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.draftPolicy == null && !state.isSaving && state.errorMessage == null
+            }
+        )
+        val stored = runBlocking {
+            FamilyPolicyRepository(db.familyPolicyDao())
+                .getPolicy(SmartProtectionProfile.BALANCED.name)
+        }
+        assertNotNull(stored)
+        assertEquals(SafeSearchMode.STRICT, stored?.safeSearchMode)
+        assertEquals(
+            setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID),
+            stored?.enabledProviderIds
+        )
+    }
+
+    @Test
+    fun `draft discard after immediate setting preserves immediate change`() {
+        awaitResolved(SmartProtectionProfile.BALANCED)
+        vm.setFamilySafeSearchMode(SafeSearchMode.STRICT)
+        assertTrue(
+            waitFor {
+                val state = vm.familyProtectionState.value
+                state.resolvedPolicy?.safeSearchMode == SafeSearchMode.STRICT &&
+                    !state.isSaving && state.errorMessage == null
+            }
+        )
+        vm.setFamilyEnabledProviders(
+            setOf(FamilyProviderRegistry.BRAVE_SEARCH_ID)
+        )
+        vm.discardFamilyPolicyDraft()
+        assertNull(vm.familyProtectionState.value.draftPolicy)
+        assertEquals(
+            SafeSearchMode.STRICT,
+            vm.familyProtectionState.value.resolvedPolicy?.safeSearchMode
+        )
     }
 
     private class CancellingSaveDao(
