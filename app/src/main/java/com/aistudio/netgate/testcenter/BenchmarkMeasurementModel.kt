@@ -97,6 +97,7 @@ data class BenchmarkTestCase(
     val policy: BenchmarkPolicyResult = BenchmarkPolicyResult.NO_DECISION,
     val enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
     val externalResult: BenchmarkExternalResult = BenchmarkExternalResult.UNDETERMINED,
+    val localDeliveryOutcome: BenchmarkExternalResult = BenchmarkExternalResult.UNDETERMINED,
     val evidence: BenchmarkEvidence = BenchmarkEvidence(),
     val unsupportedReason: String? = null,
     val inconclusiveReason: String? = null

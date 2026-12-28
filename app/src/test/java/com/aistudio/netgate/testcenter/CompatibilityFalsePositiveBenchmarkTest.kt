@@ -49,6 +49,7 @@ class CompatibilityFalsePositiveBenchmarkTest {
                     policy = scenario.expectedPolicy,
                     enforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
                     externalResult = BenchmarkExternalResult.REQUEST_COMPLETED,
+                    localDeliveryOutcome = BenchmarkExternalResult.REQUEST_COMPLETED,
                     evidence = BenchmarkEvidence(
                         hasUniqueRequestId = true,
                         hasServerRecord = true,
