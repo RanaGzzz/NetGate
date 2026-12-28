@@ -1,7 +1,7 @@
 # NetGate Protection Test Center
 
 Status: IMPLEMENTED with DEVICE_VALIDATION_PENDING areas
-Last verified commit: `5be7689b7c4fb31e80a281cb49a504587271855b`
+Last verified commit: `ba37cc3008947f6cd19c90c3755d87cdfdf49dcd`
 Last reviewed date: 2026-12-28
 
 ## Source References
@@ -90,6 +90,23 @@ DNS benchmark fixtures record resolver queries only.
 - Phase 10.9.9 physical-device validation is deferred.
 - Fixture startup and cleanup limitations remain: a failed fixture start
   may skip cleanup in tests.
+
+## DNS Response Cache Benchmarks
+
+Tests exercise `DnsResponseCache` together with `ControlledDnsBenchmarkServer`.
+
+- A cache miss reaches the resolver fixture, receives a response, and populates the cache.
+- A cache hit returns the cached response without a new resolver query.
+- Clearing the cache forces a genuine miss and a new resolver receipt.
+- Resolver receipts are recorded by the fixture independently of cache state.
+
+Limitations:
+
+- The cache is not wired into a production resolver path in these tests; the
+  test uses a cache-aware harness around the existing components.
+- A cache hit is not proof of remote connectivity.
+- A resolver receipt is not a destination-service receipt.
+- No fabricated request IDs or receipts are used.
 
 ## Evidence Reporting and Aggregation
 
