@@ -2499,7 +2499,7 @@ class NetGateVpnService : VpnService() {
                 host = host,
                 appPackage = decision.appPackage,
                 appName = decision.appName,
-                appAttribution = null
+                appAttribution = decision.appAttribution
             )
         }
         if (!decision.allow) {
@@ -2525,7 +2525,8 @@ class NetGateVpnService : VpnService() {
                     filterListName = "HTTPS Proxy",
                     blockReason = AdBlockReason.NONE,
                     latencyMicros = decision.latencyMicros,
-                    diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY
+                    diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY,
+                    appAttribution = decision.appAttribution
                 )
             }
         }
@@ -2561,7 +2562,8 @@ class NetGateVpnService : VpnService() {
             latencyMicros = decision.latencyMicros,
             provenance = decision.provenance,
             diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY,
-            enforcementOutcome = outcome
+            enforcementOutcome = outcome,
+            appAttribution = decision.appAttribution
         )
     }
 
@@ -3541,10 +3543,9 @@ appAttribution = ownerAttribution,
 
     private fun resolveProxyClientAttribution(client: java.net.Socket): AppAttribution? {
         val owner = resolveClientSocketOwner(client) ?: return null
-        val attribution = AppAttributionResolver.resolve(owner.uid, owner.packages)
-        if (attribution.type != AppAttributionType.EXACT) return null
-        if (attribution.primaryPackage.isNullOrBlank()) return null
-        return attribution
+        // Preserve the verified OS attribution for diagnostics. Policy evaluation filters this to
+        // EXACT attribution separately, so non-EXACT values never authorize app-specific rules.
+        return AppAttributionResolver.resolve(owner.uid, owner.packages)
     }
 
     private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {

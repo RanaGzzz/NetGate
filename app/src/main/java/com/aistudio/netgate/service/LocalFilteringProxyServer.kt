@@ -36,6 +36,8 @@ data class ProxyFilterDecision(
     val latencyMicros: Long = 0L,
     val appPackage: String = "",
     val appName: String = "",
+    /** Verified socket attribution, or null when it is unavailable or unverified. */
+    val appAttribution: AppAttribution? = null,
     val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
@@ -764,10 +766,12 @@ class LocalFilteringProxyServer(
         fullUrl: String
     ): ProxyFilterDecision {
         val owner = runCatching { resolveClientApp?.invoke(client) }.getOrNull()
+        val attribution = runCatching { resolveClientAttribution?.invoke(client) }.getOrNull()
         return decision.copy(
             fullUrl = fullUrl,
             appPackage = owner?.first ?: decision.appPackage,
-            appName = owner?.second ?: decision.appName
+            appName = owner?.second ?: decision.appName,
+            appAttribution = attribution ?: decision.appAttribution
         )
     }
 
