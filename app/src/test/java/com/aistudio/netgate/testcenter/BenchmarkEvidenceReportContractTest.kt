@@ -70,4 +70,140 @@ class BenchmarkEvidenceReportContractTest {
         assertEquals("trace-scenario", report.records.first().scenarioId)
         assertEquals(listOf("trace-scenario"), report.records.first().traceIds)
     }
+
+    @Test
+    fun `report records are defensively copied from input`() {
+        val input = mutableListOf(record("input", BenchmarkClassification.MISSED_BLOCK))
+        val report = BenchmarkRunEvidenceReport("copy-run", AD_TRACKER_SCENARIO_CATALOG_VERSION, input)
+        input.add(record("extra", BenchmarkClassification.MISSED_BLOCK))
+        assertEquals(1, report.records.size)
+    }
+
+    @Test
+    fun `report records cannot be mutated through exposed reference`() {
+        val report = BenchmarkRunEvidenceReport("readonly-run", AD_TRACKER_SCENARIO_CATALOG_VERSION, listOf(record("readonly", BenchmarkClassification.MISSED_BLOCK)))
+        var thrown = false
+        try {
+            val mutable = report.records as MutableList<BenchmarkScenarioEvidenceRecord>
+            mutable.add(record("extra", BenchmarkClassification.MISSED_BLOCK))
+        } catch (e: Exception) {
+            thrown = true
+        }
+        assertTrue(thrown)
+        assertEquals(1, report.records.size)
+    }
+
+    @Test
+    fun `trace ids are defensively copied`() {
+        val ids = mutableListOf("one")
+        val evidenceRecord = BenchmarkScenarioEvidenceRecord(
+            runId = "trace-copy-run",
+            scenarioId = "trace-copy",
+            catalogVersion = AD_TRACKER_SCENARIO_CATALOG_VERSION,
+            observation = BenchmarkObservation.DETECTED,
+            policyDecision = BenchmarkPolicyResult.BLOCKED,
+            localDeliveryOutcome = BenchmarkExternalResult.UNDETERMINED,
+            externalResult = BenchmarkExternalResult.UNDETERMINED,
+            classification = BenchmarkClassification.MISSED_BLOCK,
+            evidence = BenchmarkEvidence(),
+            traceIds = ids
+        )
+        ids.add("two")
+        assertEquals(listOf("one"), evidenceRecord.traceIds)
+        var thrown = false
+        try {
+            val mutable = evidenceRecord.traceIds as MutableList<String>
+            mutable.add("three")
+        } catch (e: Exception) {
+            thrown = true
+        }
+        assertTrue(thrown)
+    }
+
+    @Test
+    fun `exact duplicate observations are deduplicated`() {
+        val records = listOf(
+            record("dup", BenchmarkClassification.MISSED_BLOCK),
+            record("dup", BenchmarkClassification.MISSED_BLOCK)
+        )
+        val report = BenchmarkRunEvidenceReport("dedup-run", AD_TRACKER_SCENARIO_CATALOG_VERSION, records)
+        assertEquals(1, report.deduplicatedRecords().size)
+        assertEquals(1, BenchmarkMetricBoundaries.deduplicatedSuccessfulBlockDenominator(records))
+    }
+
+    @Test
+    fun `distinct attempts remain distinct`() {
+        val records = listOf(
+            record("attempt-a", BenchmarkClassification.MISSED_BLOCK),
+            record("attempt-b", BenchmarkClassification.MISSED_BLOCK)
+        )
+        val report = BenchmarkRunEvidenceReport("distinct-run", AD_TRACKER_SCENARIO_CATALOG_VERSION, records)
+        assertEquals(2, report.deduplicatedRecords().size)
+    }
+
+    @Test
+    fun `repeated scenario executions with differing outcomes remain distinct`() {
+        val records = listOf(
+            BenchmarkScenarioEvidenceRecord(
+                runId = "repeat-run",
+                scenarioId = "repeat",
+                catalogVersion = AD_TRACKER_SCENARIO_CATALOG_VERSION,
+                observation = BenchmarkObservation.DETECTED,
+                policyDecision = BenchmarkPolicyResult.BLOCKED,
+                localDeliveryOutcome = BenchmarkExternalResult.REQUEST_COMPLETED,
+                externalResult = BenchmarkExternalResult.REQUEST_COMPLETED,
+                classification = BenchmarkClassification.MISSED_BLOCK,
+                evidence = BenchmarkEvidence(),
+                traceIds = listOf("repeat")
+            ),
+            BenchmarkScenarioEvidenceRecord(
+                runId = "repeat-run",
+                scenarioId = "repeat",
+                catalogVersion = AD_TRACKER_SCENARIO_CATALOG_VERSION,
+                observation = BenchmarkObservation.DETECTED,
+                policyDecision = BenchmarkPolicyResult.BLOCKED,
+                localDeliveryOutcome = BenchmarkExternalResult.CONNECTION_PREVENTED_CONFIRMED,
+                externalResult = BenchmarkExternalResult.CONNECTION_PREVENTED_CONFIRMED,
+                classification = BenchmarkClassification.SUCCESSFUL_BLOCK,
+                evidence = BenchmarkEvidence(
+                    hasUniqueRequestId = true,
+                    hasServerRecord = true,
+                    hasBaselineSuccess = true,
+                    hasClientEvidence = true,
+                    correlationMatched = true
+                ),
+                traceIds = listOf("repeat")
+            )
+        )
+        assertEquals(2, BenchmarkRunEvidenceReport("repeat-run", AD_TRACKER_SCENARIO_CATALOG_VERSION, records).deduplicatedRecords().size)
+    }
+
+    @Test
+    fun `false positive does not inflate successful ad block denominator`() {
+        val records = listOf(
+            record("fp", BenchmarkClassification.FALSE_POSITIVE),
+            record("miss", BenchmarkClassification.MISSED_BLOCK)
+        )
+        assertEquals(1, BenchmarkMetricBoundaries.successfulBlockDenominator(records))
+        assertEquals(false, BenchmarkMetricBoundaries.SUCCESSFUL_BLOCK_COUNTED_CLASSIFICATIONS.contains(BenchmarkClassification.FALSE_POSITIVE))
+    }
+
+    @Test
+    fun `local delivery and external result can differ`() {
+        val evidenceRecord = BenchmarkScenarioEvidenceRecord(
+            runId = "diff-run",
+            scenarioId = "diff",
+            catalogVersion = AD_TRACKER_SCENARIO_CATALOG_VERSION,
+            observation = BenchmarkObservation.DETECTED,
+            policyDecision = BenchmarkPolicyResult.BLOCKED,
+            localDeliveryOutcome = BenchmarkExternalResult.REQUEST_COMPLETED,
+            externalResult = BenchmarkExternalResult.CONNECTION_PREVENTED_CONFIRMED,
+            classification = BenchmarkClassification.SUCCESSFUL_BLOCK,
+            evidence = BenchmarkEvidence(),
+            traceIds = listOf("diff")
+        )
+        assertEquals(BenchmarkExternalResult.REQUEST_COMPLETED, evidenceRecord.localDeliveryOutcome)
+        assertEquals(BenchmarkExternalResult.CONNECTION_PREVENTED_CONFIRMED, evidenceRecord.externalResult)
+    }
+
 }
