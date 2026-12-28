@@ -156,6 +156,8 @@ Acceptance criteria:
 
 ### Phase 7.5 — Unified Diagnostic Dashboard & Cross-Source Overview
 
+Checkpoint 10.10.1 — Protection Insights dashboard: The Analytics tab now uses a compact `ProtectionInsightsDashboard` with progressive disclosure for overview, activity, domains, apps, source visibility, and diagnostic insights. Data remains session-only and diagnostic evidence stays separate from session analytics.
+
 Status: Pending (scope approved).
 
 Dependencies: Phase 7.4 complete.

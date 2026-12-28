@@ -181,6 +181,17 @@ They do not establish remote connection prevention.
 - Add more independent connection evidence for confirmed prevention.
 - Keep all extensions fail-open for unsupported traffic.
 
+## L. Analytics Presentation
+
+- The AdBlock Analytics tab now uses `ProtectionInsightsDashboard.kt`.
+- It reads session-only data from `AdBlockAnalyticsHub` and bounded diagnostic evidence from existing diagnostic hubs.
+- Analytics are in-memory and reset when the VPN restarts. No persistent analytics database exists.
+- Blocked decisions are not confirmed prevention. `WRITE_ACCEPTED` is not proof of remote delivery prevention.
+- Diagnostic evidence stays separate from session analytics.
+- Activity timelines use existing `requestTimestamps` and `blockedTimestamps` only.
+- Domain provenance and rule scope come from captured `AdBlockProvenance` data only.
+- Attribution confidence is not scored.
+
 ## Known Gaps
 
 - Component-level benchmarks do not collect remote receipts.

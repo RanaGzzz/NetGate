@@ -708,16 +708,14 @@ fun WebsiteBlockerContent(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (!isBlockedActivityInspectorOpen) {
-                                    item(key = "ad_analytics_dashboard_card") {
-                                        AdAnalyticsDashboardCard(
+                                    item(key = "protection_insights_dashboard") {
+                                        com.aistudio.netgate.ui.components.ProtectionInsightsDashboard(
                                             analytics = state.analytics,
                                             isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
                                             loadIcon = loadIcon,
-                                            onExpandInspector = { isBlockedActivityInspectorOpen = true }
+                                            vpnRuntimeState = vpnRuntimeState,
+                                            onOpenBlockedActivity = { isBlockedActivityInspectorOpen = true }
                                         )
-                                    }
-                                    item(key = "ad_block_diagnostic_overview_card") {
-                                        AdBlockDiagnosticOverviewCard(vpnRuntimeState = vpnRuntimeState)
                                     }
                                 }
                             }
