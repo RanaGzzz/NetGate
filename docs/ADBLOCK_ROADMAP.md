@@ -374,6 +374,36 @@ Recorded limits:
 - Documentation acceptance is complete. Phase 10.9.10 is CLOSED — ACCEPT
   WITH NOTES.
 
+### Phase 10.9.11 — Synthetic Threat Capability Assessment
+
+Status: PLANNED. Documentation-only checkpoint; no implementation or
+acceptance yet.
+Canonical record: this section. Detailed evidence is in
+`docs/architecture/PROTECTION_TEST_CENTER.md`.
+
+Capability assessment:
+
+- No antivirus or malware detection engine exists.
+- No file scanning, executable analysis, or download inspection exists.
+- No URL reputation, phishing-page, email, credential-harvesting, or
+  redirect-chain detection exists.
+- Configured hostname blocking is policy enforcement, not threat detection.
+- Synthetic indicators must never be presented as genuine detections.
+- Unsupported capabilities must report `UNSUPPORTED`.
+- `NOT_DETECTED` requires an actual relevant detector to have been evaluated.
+- `DETECTED` requires independent evidence from a genuine detection component.
+- `INCONCLUSIVE` means evidence is insufficient.
+- Threat assessment results must remain separate from AdBlock metrics.
+
+Safety boundaries:
+
+- Reserved `.test` domains and inert synthetic metadata only.
+- No malicious infrastructure.
+- No payload execution.
+- No real credentials.
+- No blocking, quarantine, or production policy changes.
+- No production enforcement modifications.
+
 ## Deferred validation
 
 This work is not complete. It must not be labeled as complete.

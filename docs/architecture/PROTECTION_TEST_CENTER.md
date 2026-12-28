@@ -222,6 +222,37 @@ The following capabilities are planned and are not implemented:
 Neither capability should be represented as current protection or production
 functionality.
 
+## Synthetic Threat Capability Assessment
+
+Phase 10.9.11 records a capability assessment. It is not a malware or
+phishing protection benchmark.
+
+Capability status:
+
+- No antivirus or malware detection engine exists.
+- No file scanning, executable analysis, or download inspection exists.
+- No URL reputation, phishing-page, email, credential-harvesting, or
+  redirect-chain detection exists.
+- Configured hostname blocking is policy enforcement, not threat detection.
+- Synthetic indicators must never be presented as genuine detections.
+
+Result rules:
+
+- Unsupported capabilities must report `UNSUPPORTED`.
+- `NOT_DETECTED` requires an actual relevant detector to have been evaluated.
+- `DETECTED` requires independent evidence from a genuine detection component.
+- `INCONCLUSIVE` means evidence is insufficient.
+- Threat assessment results must remain separate from AdBlock metrics.
+
+Safety boundaries:
+
+- Reserved `.test` domains and inert synthetic metadata only.
+- No malicious infrastructure.
+- No payload execution.
+- No real credentials.
+- No blocking, quarantine, or production policy changes.
+- No production enforcement modifications.
+
 ## Related Documents
 
 - [ADBLOCK_ARCHITECTURE.md](ADBLOCK_ARCHITECTURE.md)
