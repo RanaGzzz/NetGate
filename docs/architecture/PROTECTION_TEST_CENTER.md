@@ -67,6 +67,13 @@ It reuses existing IPv6 packet builders and production parsers.
 IPv6 blocked observations remain `INCONCLUSIVE`.
 No IPv6 loopback fixture or real IPv6 traversal is claimed.
 
+## Encrypted DNS Endpoint Detection
+
+Encrypted-DNS endpoint detection is based on hostname and port.
+It is not proof of a completed DoH or DoT transaction.
+A SNI or endpoint observation alone remains `INCONCLUSIVE`.
+No DoH server or RFC 8484 fixture is used in these tests.
+
 ## DNS Receipt Semantics
 
 DNS benchmark fixtures record resolver queries only.
