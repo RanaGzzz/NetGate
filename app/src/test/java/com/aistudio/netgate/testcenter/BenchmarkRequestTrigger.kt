@@ -5,6 +5,9 @@ package com.aistudio.netgate.testcenter
  *
  * These helpers simulate request timing and ordering. They do not execute a
  * browser, render a page, or perform real user interaction.
+ *
+ * Delayed execution uses an injected scheduler. Tests can replace it with a
+ * no-op or latch-based scheduler to remove real-time waits.
  */
 object BenchmarkRequestTrigger {
     fun immediate(
@@ -22,11 +25,12 @@ object BenchmarkRequestTrigger {
         scenario: AdTrackerBenchmarkScenario,
         runId: String,
         requestId: String,
-        delayMs: Long
+        delayMs: Long,
+        scheduler: (Long) -> Unit = { Thread.sleep(it) }
     ): ClientFetchResult {
-        // Bounded deterministic delay. This simulates a later request, not
-        // browser scheduling or rendering.
-        Thread.sleep(delayMs.coerceAtLeast(0))
+        // The scheduler is a deterministic seam. It does not represent browser
+        // timing or rendering.
+        scheduler(delayMs.coerceAtLeast(0))
         return immediate(server, scenario, runId, requestId)
     }
 

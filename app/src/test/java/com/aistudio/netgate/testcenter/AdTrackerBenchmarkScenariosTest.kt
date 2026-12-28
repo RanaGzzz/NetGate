@@ -114,9 +114,7 @@ class AdTrackerBenchmarkScenariosTest {
         assertTrue(server.start())
         try {
             val scenario = AdTrackerBenchmarkScenarios.all.first { it.id == "delayed-ad" }
-            server.registerFixture(scenario.fixturePath, ControlledHttpFixture(scenario.fixtureId, 200, "ok"))
-            Thread.sleep(20)
-            val result = ControlledHttpClient.fetch("${server.baseUrl()}${scenario.fixturePath}", "delay-run", "delay-1")
+            val result = BenchmarkRequestTrigger.delayed(server, scenario, "delay-run", "delay-1", 0, scheduler = {})
             assertTrue(result.succeeded)
         } finally {
             server.stop()
