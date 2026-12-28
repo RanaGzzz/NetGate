@@ -223,6 +223,54 @@ class DnsDiagnosticSourceAdapterTest {
     }
 
     @Test
+    fun `adapter exception list stays ordered and isolated from source event mutation`() {
+        val first = com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+            com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+            "safe.example.com"
+        )
+        val second = com.aistudio.netgate.service.policy.PolicyExceptionEvidence(
+            com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+            "safe.example.com"
+        )
+        val callerExceptions = mutableListOf(first, second)
+        val policyEvidence = com.aistudio.netgate.service.policy.PolicyDecisionEvidence(
+            stage = com.aistudio.netgate.service.policy.PolicyStage.ADULT_CONTENT,
+            exceptions = callerExceptions
+        )
+        AdBlockDiagnosticsHub.recordEvent(
+            dnsEvent(decision = AdBlockDiagnosticDecision.ALLOWED, evidence = policyEvidence)
+        )
+        callerExceptions.clear()
+
+        val expected = listOf(
+            DiagnosticExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                "safe.example.com"
+            ),
+            DiagnosticExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                "safe.example.com"
+            )
+        )
+        val collected = DnsDiagnosticSourceAdapter().collect().single()
+        assertEquals(expected, collected.exceptions)
+
+        var sourceMutationRejected = false
+        try {
+            val sourceEvidence = AdBlockDiagnosticsHub.snapshot().single().evidence!!
+            (sourceEvidence.exceptions as MutableList<com.aistudio.netgate.service.policy.PolicyExceptionEvidence>).clear()
+        } catch (_: UnsupportedOperationException) {
+            sourceMutationRejected = true
+        }
+        assertTrue(sourceMutationRejected)
+        assertEquals(expected, collected.exceptions)
+
+        (collected.exceptions as MutableList<DiagnosticExceptionEvidence>).clear()
+        assertTrue(collected.exceptions.isEmpty())
+        assertEquals(expected, DnsDiagnosticSourceAdapter().collect().single().exceptions)
+    }
+
+    @Test
     fun `source event evidence is not mutated by collection`() {
         val policyEvidence = evidence(
             com.aistudio.netgate.service.policy.PolicyStage.AD_TRACKER,

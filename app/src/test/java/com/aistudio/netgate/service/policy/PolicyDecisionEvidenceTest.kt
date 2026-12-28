@@ -259,6 +259,37 @@ class PolicyDecisionEvidenceTest {
     }
 
     @Test
+    fun `evidence owns an immutable snapshot of its exception list`() {
+        val first = PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "example.com")
+        val second = PolicyExceptionEvidence(PolicyExceptionKind.ADULT_CONTENT_EXCEPTION, "safe.example.com")
+        val callerExceptions = mutableListOf(first, second)
+        val evidence = PolicyDecisionEvidence(
+            stage = PolicyStage.ADULT_CONTENT,
+            exceptions = callerExceptions
+        )
+
+        callerExceptions.clear()
+        assertEquals(listOf(first, second), evidence.exceptions)
+
+        var mutationRejected = false
+        try {
+            (evidence.exceptions as MutableList<PolicyExceptionEvidence>).clear()
+        } catch (_: UnsupportedOperationException) {
+            mutationRejected = true
+        }
+        assertTrue(mutationRejected)
+        assertEquals(listOf(first, second), evidence.exceptions)
+
+        val copyCallerExceptions = mutableListOf(second)
+        val copied = PolicyDecisionEvidence(
+            stage = PolicyStage.ADULT_CONTENT,
+            exceptions = emptyList()
+        ).copy(exceptions = copyCallerExceptions)
+        copyCallerExceptions.clear()
+        assertEquals(listOf(second), copied.exceptions)
+    }
+
+    @Test
     fun `manually built decisions keep evidence absent as null and evidence with no exceptions`() {
         assertNull(PolicyDecision.Allow().evidence)
         assertNull(PolicyDecision.Block(reason = "test").evidence)
