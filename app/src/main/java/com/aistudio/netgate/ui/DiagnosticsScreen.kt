@@ -36,6 +36,7 @@ import com.aistudio.netgate.diagnostics.DiagnosticDecisionTimelineBuilder
 import com.aistudio.netgate.diagnostics.DiagnosticExportFileManager
 import com.aistudio.netgate.diagnostics.DiagnosticExportPrivacyProfile
 import com.aistudio.netgate.diagnostics.DiagnosticPresentationPrivacy
+import com.aistudio.netgate.diagnostics.DiagnosticPresentationRedactor
 import com.aistudio.netgate.diagnostics.DiagnosticExportRedactor
 import com.aistudio.netgate.diagnostics.DiagnosticCorrelationKind
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceAvailability
@@ -782,11 +783,11 @@ internal fun DiagnosticEventCard(
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Decision: ${ev.decision}")
             Text("Decision source: ${ev.decisionSource ?: "unknown"}")
-            Text("Matched rule: ${ev.matchedRule ?: "none"}")
+            Text("Matched rule: ${DiagnosticPresentationRedactor.matchedRule(ev.matchedRule, privacy)}")
             diagnosticExceptionLines(ev, privacy).forEach { line ->
                 Text(line)
             }
-            Text("App: ${ev.appAttribution?.primaryPackage ?: "unknown"}")
+            Text("App: ${DiagnosticPresentationRedactor.app(ev.appAttribution?.primaryPackage, privacy)}")
             Text("Completeness: ${ev.completeness}")
             Text("Enforcement: ${ev.enforcementOutcome}")
             Text("Provenance: ${ev.provenance?.source?.name ?: "unknown"}")

@@ -20,4 +20,9 @@ object DiagnosticPresentationRedactor {
         if (value.isNullOrBlank()) return "unavailable"
         return if (privacy == DiagnosticPresentationPrivacy.DETAILED) value else "[redacted]"
     }
+
+    fun app(value: String?, privacy: DiagnosticPresentationPrivacy): String {
+        if (value.isNullOrBlank()) return "unknown"
+        return if (privacy == DiagnosticPresentationPrivacy.DETAILED) value else "[redacted]"
+    }
 }

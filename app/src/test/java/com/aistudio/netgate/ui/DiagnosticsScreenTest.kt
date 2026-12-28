@@ -498,6 +498,129 @@ class DiagnosticsScreenTest {
     }
 
     @Test
+    fun `diagnostic event card hides app and matched rule sentinels by default`() {
+        val sentinelPackage = "SENTINEL_CARD_APP_PACKAGE"
+        val sentinelRule = "SENTINEL_CARD_MATCHED_RULE"
+        val ev = DiagnosticEvidenceEvent(
+            id = 1L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            decision = DiagnosticDecision.BLOCKED,
+            matchedRule = sentinelRule,
+            enforcementOutcome = DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE,
+            appAttribution = com.aistudio.netgate.service.AppAttribution(
+                uid = 1,
+                type = com.aistudio.netgate.service.AppAttributionType.EXACT,
+                packages = listOf(sentinelPackage),
+                primaryPackage = sentinelPackage,
+                resolved = true
+            )
+        )
+        val privacy = mutableStateOf(DiagnosticPresentationPrivacy.DEFAULT)
+        composeRule.setContent {
+            NetGateTheme { DiagnosticEventCard(ev, privacy.value) }
+        }
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinelPackage, substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinelRule, substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("App: [redacted]", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("Matched rule: [redacted]", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("Decision: ${DiagnosticDecision.BLOCKED}", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(
+                "Enforcement: ${DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE}",
+                substring = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
+    @Test
+    fun `diagnostic event card reveals available app and rule details when detailed`() {
+        val sentinelPackage = "SENTINEL_CARD_APP_PACKAGE_DETAILED"
+        val sentinelRule = "SENTINEL_CARD_MATCHED_RULE_DETAILED"
+        val ev = DiagnosticEvidenceEvent(
+            id = 2L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            decision = DiagnosticDecision.BLOCKED,
+            matchedRule = sentinelRule,
+            enforcementOutcome = DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE,
+            appAttribution = com.aistudio.netgate.service.AppAttribution(
+                uid = 1,
+                type = com.aistudio.netgate.service.AppAttributionType.EXACT,
+                packages = listOf(sentinelPackage),
+                primaryPackage = sentinelPackage,
+                resolved = true
+            )
+        )
+        val privacy = mutableStateOf(DiagnosticPresentationPrivacy.DEFAULT)
+        composeRule.setContent {
+            NetGateTheme { DiagnosticEventCard(ev, privacy.value) }
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { privacy.value = DiagnosticPresentationPrivacy.DETAILED }
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinelPackage, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinelRule, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
+    @Test
+    fun `diagnostic event card keeps missing attribution safely represented`() {
+        val sentinelPackage = "SENTINEL_MISSING_CARD_ATTRIBUTION_PACKAGE"
+        val ev = DiagnosticEvidenceEvent(
+            id = 3L,
+            timestampMs = 1L,
+            source = DiagnosticEvidenceSource.DNS,
+            category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
+            decision = DiagnosticDecision.BLOCKED,
+            matchedRule = null,
+            enforcementOutcome = DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE,
+            appAttribution = null,
+            sourceDetails = mapOf("appPackage" to sentinelPackage)
+        )
+        val privacy = mutableStateOf(DiagnosticPresentationPrivacy.DEFAULT)
+        composeRule.setContent {
+            NetGateTheme { DiagnosticEventCard(ev, privacy.value) }
+        }
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText(sentinelPackage, substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("App: unknown", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("Matched rule: unavailable", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
+    @Test
     fun `detailed diagnostic fields default off`() {
         composeRule.setContent {
             NetGateTheme { ToolsContent() }
