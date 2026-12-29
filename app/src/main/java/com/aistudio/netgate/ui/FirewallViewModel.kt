@@ -4155,7 +4155,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun migrateLegacyVpnGateProfiles(): kotlinx.coroutines.Job {
         return viewModelScope.launch {
-            val current = selectedVpnGuardProfileIdFlow.value
+            // The StateFlow may not yet have been initialized from SharedPreferences by the
+            // init coroutine. Fall back to the authoritative persisted value so migration does
+            // not silently skip the selected profile.
+            val persistedSelected = selectedVpnGuardProfilePrefs.getString("selected_profile_id", null)
+            val current = selectedVpnGuardProfileIdFlow.value ?: persistedSelected
             val mapping = repository.migrateLegacyVpnGateProfiles()
             val migrated = mapping[current]
             if (migrated != null) {
