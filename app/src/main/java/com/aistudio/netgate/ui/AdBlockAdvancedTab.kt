@@ -433,12 +433,10 @@ fun AdBlockerAdvancedTab(
                                     )
                                 }
                                 item(key = "privacy_protection_summary") {
-                                    AdvancedSummaryCard(
-                                        title = "Privacy Protection",
-                                        subtitle = "Available network privacy features and their limits.",
-                                        status = "DoH upstream, essential passthrough, and HTTPS proxy settings are configured elsewhere. No additional privacy switches are implemented here.",
-                                        actionText = null,
-                                        onOpen = null
+                                    PrivacyProtectionCard(
+                                        state = state,
+                                        isFirewallActive = isFirewallActive,
+                                        modifier = Modifier.testTag("privacy_protection_card")
                                     )
                                 }
                                 item(key = "custom_rules_summary") {
