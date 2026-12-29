@@ -191,6 +191,104 @@ fun AdBlockerAdvancedTab(
                                 onBack = { onAdvancedDestinationChange(AdvancedDestination.HOME) },
                                 modifier = Modifier.fillMaxSize()
                             )
+                        } else if (advancedDestination == AdvancedDestination.SEARCH_PROTECTION) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .widthIn(max = 760.dp)
+                                        .align(Alignment.TopCenter)
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    item {
+                                        OutlinedButton(
+                                            onClick = { onAdvancedDestinationChange(AdvancedDestination.HOME) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Back") }
+                                    }
+                                    item {
+                                        SearchProtectionCard(
+                                            familyState = familyProtectionState,
+                                            adultLists = state.adFilterLists.filter { it.category == "Adult" },
+                                            isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                            onSetSafeSearchMode = onSetFamilySafeSearchMode,
+                                            onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
+                                            onSetAdultConfig = onSetFamilyAdultContentFiltering,
+                                            onToggleProvider = { id, enabled ->
+                                                val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                                val ids = current?.enabledProviderIds ?: emptySet()
+                                                onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
+                                            },
+                                            onToggleExcludedProvider = { id, excluded ->
+                                                val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                                val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                                val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
+                                                onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
+                                            },
+                                            onSetExceptionDomains = { domains ->
+                                                val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                                val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                                onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
+                                            },
+                                            onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+                                            onSyncAdFilterLists = onSyncAdFilterLists,
+                                            onSave = onSaveFamilyPolicy,
+                                            onDiscard = onDiscardFamilyPolicyDraft,
+                                            showInlineSaveBar = true
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (advancedDestination == AdvancedDestination.CONTENT_PROTECTION) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .widthIn(max = 760.dp)
+                                        .align(Alignment.TopCenter)
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    item {
+                                        OutlinedButton(
+                                            onClick = { onAdvancedDestinationChange(AdvancedDestination.HOME) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Back") }
+                                    }
+                                    item {
+                                        ContentProtectionCard(
+                                            familyState = familyProtectionState,
+                                            adultLists = state.adFilterLists.filter { it.category == "Adult" },
+                                            isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
+                                            onSetSafeSearchMode = onSetFamilySafeSearchMode,
+                                            onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
+                                            onSetAdultConfig = onSetFamilyAdultContentFiltering,
+                                            onToggleProvider = { id, enabled ->
+                                                val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                                val ids = current?.enabledProviderIds ?: emptySet()
+                                                onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
+                                            },
+                                            onToggleExcludedProvider = { id, excluded ->
+                                                val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                                val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                                val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
+                                                onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
+                                            },
+                                            onSetExceptionDomains = { domains ->
+                                                val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
+                                                val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
+                                                onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
+                                            },
+                                            onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+                                            onSyncAdFilterLists = onSyncAdFilterLists,
+                                            onSave = onSaveFamilyPolicy,
+                                            onDiscard = onDiscardFamilyPolicyDraft,
+                                            showInlineSaveBar = true
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                         val hasUnsavedFamilyPolicy = familyProtectionState.draftPolicy != null
                         val isDark = LocalIsDarkTheme.current
@@ -316,75 +414,41 @@ fun AdBlockerAdvancedTab(
                                         }
                                     }
                                 }
-                                item(key = "search_protection_card") {
-                                    SearchProtectionCard(
-                                        familyState = familyProtectionState,
-                                        adultLists = state.adFilterLists.filter { it.category == "Adult" },
-                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
-                                        onSetSafeSearchMode = onSetFamilySafeSearchMode,
-                                        onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
-                                        onSetAdultConfig = onSetFamilyAdultContentFiltering,
-                                        onToggleProvider = { id, enabled ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val ids = current?.enabledProviderIds ?: emptySet()
-                                            onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
-                                        },
-                                        onToggleExcludedProvider = { id, excluded ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
-                                            val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
-                                            onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
-                                        },
-                                        onSetExceptionDomains = { domains ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
-                                            onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
-                                        },
-                                        onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
-                                        onSyncAdFilterLists = onSyncAdFilterLists,
-                                        onSave = onSaveFamilyPolicy,
-                                        onDiscard = onDiscardFamilyPolicyDraft,
-                                        showInlineSaveBar = false
+                                item(key = "search_protection_summary") {
+                                    AdvancedSummaryCard(
+                                        title = "Search Protection",
+                                        subtitle = "Safe Search, YouTube restrictions, and provider filtering.",
+                                        status = searchProtectionStatus(familyProtectionState, state.isYoutubeAdBlockEnabled),
+                                        actionText = "Open Search Protection",
+                                        onOpen = { onAdvancedDestinationChange(AdvancedDestination.SEARCH_PROTECTION) }
                                     )
                                 }
-                                item(key = "content_protection_card") {
-                                    ContentProtectionCard(
-                                        familyState = familyProtectionState,
-                                        adultLists = state.adFilterLists.filter { it.category == "Adult" },
-                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
-                                        onSetSafeSearchMode = onSetFamilySafeSearchMode,
-                                        onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
-                                        onSetAdultConfig = onSetFamilyAdultContentFiltering,
-                                        onToggleProvider = { id, enabled ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val ids = current?.enabledProviderIds ?: emptySet()
-                                            onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
-                                        },
-                                        onToggleExcludedProvider = { id, excluded ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
-                                            val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
-                                            onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
-                                        },
-                                        onSetExceptionDomains = { domains ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
-                                            onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
-                                        },
-                                        onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
-                                        onSyncAdFilterLists = onSyncAdFilterLists,
-                                        onSave = onSaveFamilyPolicy,
-                                        onDiscard = onDiscardFamilyPolicyDraft,
-                                        showInlineSaveBar = false
+                                item(key = "content_protection_summary") {
+                                    AdvancedSummaryCard(
+                                        title = "Content Protection",
+                                        subtitle = "Adult content filtering and YouTube ad blocking.",
+                                        status = contentProtectionStatus(familyProtectionState, state.isYoutubeAdBlockEnabled),
+                                        actionText = "Open Content Protection",
+                                        onOpen = { onAdvancedDestinationChange(AdvancedDestination.CONTENT_PROTECTION) }
                                     )
                                 }
-                                item(key = "per_app_adblock_entry") {
-                                    OutlinedButton(
-                                        onClick = { onAdvancedDestinationChange(AdvancedDestination.PER_APP) },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Manage Per-App AdBlocking")
-                                    }
+                                item(key = "privacy_protection_summary") {
+                                    AdvancedSummaryCard(
+                                        title = "Privacy Protection",
+                                        subtitle = "Available network privacy features and their limits.",
+                                        status = "DoH upstream, essential passthrough, and HTTPS proxy settings are configured elsewhere. No additional privacy switches are implemented here.",
+                                        actionText = null,
+                                        onOpen = null
+                                    )
+                                }
+                                item(key = "custom_rules_summary") {
+                                    AdvancedSummaryCard(
+                                        title = "Custom Blocking Rules",
+                                        subtitle = "Global and custom domain rules apply across apps. Per-App rules apply only when NetGate can identify one exact originating app.",
+                                        status = "${customAdRules.count { it.isEnabled }} of ${customAdRules.size} custom rules enabled.",
+                                        actionText = null,
+                                        onOpen = null
+                                    )
                                 }
                                 item(key = "custom_ad_rules_card") {
                                     CustomAdRulesCard(
@@ -406,6 +470,15 @@ fun AdBlockerAdvancedTab(
                                         onToggle = onToggleCustomAdRule,
                                         onDelete = onDeleteCustomAdRule,
                                         onClearOperation = onClearCustomAdRuleOperation
+                                    )
+                                }
+                                item(key = "per_app_adblock_summary") {
+                                    AdvancedSummaryCard(
+                                        title = "Per-App AdBlocking",
+                                        subtitle = "App-specific policy depends on reliable exact attribution.",
+                                        status = "${allManagedApps.size} managed apps.",
+                                        actionText = "Manage Per-App AdBlocking",
+                                        onOpen = { onAdvancedDestinationChange(AdvancedDestination.PER_APP) }
                                     )
                                 }
                             }
@@ -434,4 +507,76 @@ fun AdBlockerAdvancedTab(
                             }
                         }
                         } // close else (HOME)
+}
+
+@Composable
+internal fun AdvancedSummaryCard(
+    title: String,
+    subtitle: String,
+    status: String,
+    actionText: String?,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    FrostedSurface(
+        shape = RoundedCornerShape(18.dp),
+        borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (actionText != null && onOpen != null) {
+                OutlinedButton(
+                    onClick = onOpen,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(actionText)
+                }
+            }
+        }
+    }
+}
+
+private fun searchProtectionStatus(
+    familyState: FamilyProtectionUiState,
+    isYoutubeAdBlockEnabled: Boolean
+): String {
+    val policy = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
+    val safeSearch = policy?.safeSearchMode?.name ?: "OFF"
+    val youtube = policy?.youtubeRestrictionMode?.name ?: "OFF"
+    return "Safe Search: $safeSearch. YouTube restrictions: $youtube. YouTube ad blocking: ${if (isYoutubeAdBlockEnabled) "enabled" else "disabled"}."
+}
+
+private fun contentProtectionStatus(
+    familyState: FamilyProtectionUiState,
+    isYoutubeAdBlockEnabled: Boolean
+): String {
+    val policy = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
+    val adultEnabled = policy?.adultContentFiltering?.isEnabled == true
+    return "Adult content filtering: ${if (adultEnabled) "enabled" else "disabled"}. YouTube ad blocking: ${if (isYoutubeAdBlockEnabled) "enabled" else "disabled"}."
 }

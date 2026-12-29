@@ -120,7 +120,7 @@ enum class AdBlockerTab(val label: String) {
     TEST_CENTER("Protection Test Center")
 }
 
-enum class AdvancedDestination { HOME, PER_APP, FILTER_LISTS }
+enum class AdvancedDestination { HOME, PER_APP, FILTER_LISTS, SEARCH_PROTECTION, CONTENT_PROTECTION }
 
 @Suppress("UNUSED_PARAMETER")
 
