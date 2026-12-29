@@ -2,6 +2,8 @@ package com.aistudio.netgate.service
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +41,39 @@ class NetGateVpnQuiescenceGateTest {
         assertFalse(NetGateVpnService.quiescenceSucceeded(true, false, true, true))
         assertFalse(NetGateVpnService.quiescenceSucceeded(true, true, false, true))
         assertFalse(NetGateVpnService.quiescenceSucceeded(true, true, true, false))
+    }
+
+    @Test
+    fun `runLifetimeShutdownFlush runs flush exactly once when quiescence succeeds`() = runBlocking {
+        val calls = AtomicInteger(0)
+        val result = NetGateVpnService.runLifetimeShutdownFlush(true) {
+            calls.incrementAndGet()
+            Result.success(Unit)
+        }
+        assertTrue(result.isSuccess)
+        assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun `runLifetimeShutdownFlush skips flush when quiescence fails`() = runBlocking {
+        val calls = AtomicInteger(0)
+        val result = NetGateVpnService.runLifetimeShutdownFlush(false) {
+            calls.incrementAndGet()
+            Result.success(Unit)
+        }
+        assertTrue(result.isFailure)
+        assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun `runLifetimeShutdownFlush propagates flush exception`() = runBlocking {
+        val calls = AtomicInteger(0)
+        val result = runCatching { NetGateVpnService.runLifetimeShutdownFlush(true) {
+            calls.incrementAndGet()
+            throw IllegalStateException("boom")
+        } }
+        assertTrue(result.isFailure)
+        assertEquals(1, calls.get())
     }
 
     @Test

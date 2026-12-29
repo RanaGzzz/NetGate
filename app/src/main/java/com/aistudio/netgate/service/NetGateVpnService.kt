@@ -4249,12 +4249,10 @@ appAttribution = ownerAttribution,
             }
             // 9-10. Confirm quiescence (logged above) then flush only if quiescence succeeded.
             if (isGenerationActive(expectedGeneration)) {
-                val flushResult = if (quiescenceOk) {
-                    runCatching { lifetimeCounterCoordinator.shutdownFlush() }
-                } else {
+                if (!quiescenceOk) {
                     AppLogCollector.warn("Service", "Skipping final lifetime flush: quiescence failed", "remainingDns=${dnsInFlight.get()}")
-                    Result.failure(IllegalStateException("quiescence failed"))
                 }
+                val flushResult = runCatching { runLifetimeShutdownFlush(quiescenceOk) { lifetimeCounterCoordinator.shutdownFlush() } }
                 if (flushResult.isFailure) {
                     AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
                 }
@@ -4489,6 +4487,12 @@ appAttribution = ownerAttribution,
             proxyDrainOk: Boolean,
             scheduledFlushJoinOk: Boolean
         ): Boolean = packetJoinOk && dnsDrainOk && proxyDrainOk && scheduledFlushJoinOk
+
+        internal suspend fun runLifetimeShutdownFlush(
+            quiescenceOk: Boolean,
+            flush: suspend () -> Result<Unit>
+        ): Result<Unit> =
+            if (quiescenceOk) flush() else Result.failure(IllegalStateException("quiescence failed"))
 
         private const val CHANNEL_ID = "netgate_firewall_channel"
         private const val NOTIFICATION_ID = 4041
