@@ -268,6 +268,9 @@ fun WebsiteBlockerContent(
                             onDeleteCustomAdFilterList = onDeleteCustomAdFilterList,
                             onSelectSmartProtectionProfile = onSelectSmartProtectionProfile,
                             onToggleFilterListsExpanded = { filterListsExpanded = !filterListsExpanded },
+                            onOpenPerAppAdBlocking = { selectedTab = AdBlockerTab.ADVANCED; advancedDestination = AdvancedDestination.PER_APP },
+                            onOpenAdvanced = { selectedTab = AdBlockerTab.ADVANCED; advancedDestination = AdvancedDestination.HOME },
+                            onOpenAnalytics = { selectedTab = AdBlockerTab.ANALYTICS },
                             modifier = Modifier.fillMaxSize()
                         )
                     }

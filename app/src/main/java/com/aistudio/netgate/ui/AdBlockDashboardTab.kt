@@ -131,6 +131,9 @@ fun AdBlockerDashboardTab(
     onDeleteCustomAdFilterList: (String) -> Unit,
     onSelectSmartProtectionProfile: (SmartProtectionProfile) -> Unit,
     onToggleFilterListsExpanded: () -> Unit,
+    onOpenPerAppAdBlocking: () -> Unit,
+    onOpenAdvanced: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
                         if (isWide) {
@@ -162,9 +165,21 @@ fun AdBlockerDashboardTab(
                                     }
                                     item(key = "ad_blocker_kpi_bento") {
                                         DashboardKpiBentoStrip(
+                                            blockedAdsCount = state.blockedAdsCount,
+                                            lifetimeAdsBlockedCount = state.lifetimeAdsBlockedCount,
+                                            totalRequests = state.analytics.totalRequests,
+                                            totalBlockedRequests = state.analytics.totalBlockedRequests,
+                                            loadedDomainsCount = state.loadedAdDomainsCount,
                                             blockedTimestamps = state.analytics.blockedTimestamps,
                                             enabledLists = state.adFilterLists.count { it.isEnabled },
                                             totalLists = state.adFilterLists.size
+                                        )
+                                    }
+                                    item(key = "dashboard_shortcuts") {
+                                        DashboardShortcutsRow(
+                                            onOpenPerAppAdBlocking = onOpenPerAppAdBlocking,
+                                            onOpenAdvanced = onOpenAdvanced,
+                                            onOpenAnalytics = onOpenAnalytics
                                         )
                                     }
                                     item(key = "family_protection_summary_card") {
@@ -250,9 +265,21 @@ fun AdBlockerDashboardTab(
                                     }
                                     item(key = "ad_blocker_kpi_bento") {
                                         DashboardKpiBentoStrip(
+                                            blockedAdsCount = state.blockedAdsCount,
+                                            lifetimeAdsBlockedCount = state.lifetimeAdsBlockedCount,
+                                            totalRequests = state.analytics.totalRequests,
+                                            totalBlockedRequests = state.analytics.totalBlockedRequests,
+                                            loadedDomainsCount = state.loadedAdDomainsCount,
                                             blockedTimestamps = state.analytics.blockedTimestamps,
                                             enabledLists = state.adFilterLists.count { it.isEnabled },
                                             totalLists = state.adFilterLists.size
+                                        )
+                                    }
+                                    item(key = "dashboard_shortcuts") {
+                                        DashboardShortcutsRow(
+                                            onOpenPerAppAdBlocking = onOpenPerAppAdBlocking,
+                                            onOpenAdvanced = onOpenAdvanced,
+                                            onOpenAnalytics = onOpenAnalytics
                                         )
                                     }
                                     item(key = "family_protection_summary_card") {
@@ -301,4 +328,74 @@ fun AdBlockerDashboardTab(
                                 }
                             }
                         }
+}
+
+@Composable
+internal fun DashboardShortcutsRow(
+    onOpenPerAppAdBlocking: () -> Unit,
+    onOpenAdvanced: () -> Unit,
+    onOpenAnalytics: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("dashboard_shortcuts_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        DashboardShortcutButton(
+            text = "Per-App",
+            iconRes = io.eyram.iconsax.R.drawable.twotone_mobile,
+            onClick = onOpenPerAppAdBlocking,
+            modifier = Modifier.weight(1f)
+        )
+        DashboardShortcutButton(
+            text = "Advanced",
+            iconRes = io.eyram.iconsax.R.drawable.twotone_setting_2,
+            onClick = onOpenAdvanced,
+            modifier = Modifier.weight(1f)
+        )
+        DashboardShortcutButton(
+            text = "Analytics",
+            iconRes = io.eyram.iconsax.R.drawable.twotone_chart,
+            onClick = onOpenAnalytics,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun DashboardShortcutButton(
+    text: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    FilledTonalButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+            containerColor = accent.copy(alpha = 0.12f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .testTag("dashboard_shortcut_$text")
+    ) {
+        IconsaxTwoToneIcon(
+            imageVector = androidx.compose.ui.graphics.vector.ImageVector.vectorResource(id = iconRes),
+            contentDescription = null,
+            primaryColor = accent,
+            secondaryColor = accent.copy(alpha = 0.5f),
+            iconSize = 16.dp,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1
+        )
+    }
 }
