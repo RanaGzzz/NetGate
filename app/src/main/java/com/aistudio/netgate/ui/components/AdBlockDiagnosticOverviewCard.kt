@@ -231,6 +231,12 @@ fun AdBlockDiagnosticOverviewCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("diagnostic_overview_source_scope")
             )
+            Text(
+                text = "Diagnostic events only. Separate from session analytics totals.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("diagnostic_overview_evidence_scope")
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
 
@@ -455,12 +461,6 @@ fun AdBlockDiagnosticOverviewCard(
                     letterSpacing = 0.6.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Diagnostic events only. Separate from session analytics totals.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("diagnostic_overview_evidence_scope")
             )
             Surface(
                 shape = RoundedCornerShape(14.dp),

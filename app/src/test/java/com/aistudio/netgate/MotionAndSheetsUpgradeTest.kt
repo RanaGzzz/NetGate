@@ -325,12 +325,16 @@ class MotionAndSheetsUpgradeTest {
 
         composeRule.onNodeWithText("Analytics").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_analytics_list")
+            .performScrollToNode(hasTestTag("ad_analytics_dashboard_card"))
         composeRule.onNodeWithTag("ad_analytics_dashboard_card").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("blocked_activity_inspector").assertIsDisplayed()
         composeRule.onNodeWithText("ads.wide-tablet.com").assertIsDisplayed()
         composeRule.onNodeWithTag("blocked_activity_inspector_close").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ad_blocker_analytics_list")
+            .performScrollToNode(hasTestTag("ad_analytics_dashboard_card"))
         composeRule.onNodeWithTag("ad_analytics_dashboard_card").assertIsDisplayed()
     }
 }

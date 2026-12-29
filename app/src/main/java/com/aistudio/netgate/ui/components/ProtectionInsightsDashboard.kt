@@ -250,7 +250,10 @@ fun ProtectionInsightsDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onOpenBlockedActivity) {
+            TextButton(
+                onClick = onOpenBlockedActivity,
+                modifier = Modifier.testTag("ad_analytics_dashboard_card")
+            ) {
                 Text("Open blocked activity details")
             }
         }
