@@ -2,7 +2,6 @@ package com.aistudio.netgate.service
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
-import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,7 +19,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.Continuation
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -41,6 +39,7 @@ class NetGateVpnStopGenerationIntegrationTest {
         service.stopTeardownGate = null
         service.stopTeardownObserver = null
         service.stopFinalizeGate = null
+        service.lifetimeShutdownFlushObserver = null
     }
 
     @After
@@ -52,6 +51,7 @@ class NetGateVpnStopGenerationIntegrationTest {
         service.stopTeardownGate = null
         service.stopTeardownObserver = null
         service.stopFinalizeGate = null
+        service.lifetimeShutdownFlushObserver = null
         RecoveryBlockStore.getInstance(ApplicationProvider.getApplicationContext()).clear()
         runCatching { controller.destroy() }
     }
@@ -84,26 +84,6 @@ class NetGateVpnStopGenerationIntegrationTest {
         val field = NetGateVpnService::class.java.getDeclaredField("shutdownQuiescenceFailed")
         field.isAccessible = true
         return (field.get(service) as AtomicBoolean).get()
-    }
-
-    private fun callStopFirewall(service: NetGateVpnService, generation: Int, timeoutMs: Long): Boolean {
-        val latch = java.util.concurrent.CountDownLatch(1)
-        val result = java.util.concurrent.atomic.AtomicReference<kotlin.Result<Unit>?>(null)
-        val cont = object : Continuation<Unit> {
-            override val context = kotlin.coroutines.EmptyCoroutineContext
-            override fun resumeWith(res: kotlin.Result<Unit>) {
-                result.set(res)
-                latch.countDown()
-            }
-        }
-        val method = NetGateVpnService::class.java.getDeclaredMethod(
-            "stopFirewall",
-            Int::class.javaPrimitiveType,
-            Continuation::class.java
-        )
-        method.isAccessible = true
-        method.invoke(service, generation, cont)
-        return latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
     @Test
@@ -144,6 +124,7 @@ class NetGateVpnStopGenerationIntegrationTest {
         val beforeTunnelMutexCalls = AtomicInteger(0)
         val teardownGateCalls = AtomicInteger(0)
         val teardownObserverCalls = AtomicInteger(0)
+        val flushCalls = AtomicInteger(0)
         val gateReached = CompletableDeferred<Unit>()
         val gateRelease = CompletableDeferred<Unit>()
 
@@ -154,6 +135,7 @@ class NetGateVpnStopGenerationIntegrationTest {
             gateRelease.await()
         }
         service.stopTeardownObserver = { teardownObserverCalls.incrementAndGet() }
+        service.lifetimeShutdownFlushObserver = { flushCalls.incrementAndGet() }
 
         val admittedJob = service.launchStopFirewallForTesting(1)
         runBlocking { withTimeout(5000) { gateReached.await() } }
@@ -163,11 +145,14 @@ class NetGateVpnStopGenerationIntegrationTest {
 
         assertEquals(1, beforeTunnelMutexCalls.get())
         assertEquals(1, teardownGateCalls.get())
+        // Flush has not run while the admitted stop is still held in the proxy barrier.
+        assertEquals(0, flushCalls.get())
 
         gateRelease.complete(Unit)
         runBlocking { withTimeout(5000) { admittedJob.join() } }
 
         assertEquals(1, teardownObserverCalls.get())
+        assertEquals(1, flushCalls.get())
         assertFalse(getFailedState(service))
     }
 }

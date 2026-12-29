@@ -515,6 +515,7 @@ class NetGateVpnService : VpnService() {
     internal var stopFinalizeGate: (() -> Unit)? = null
     internal var stopBeforeTunnelMutexObserver: ((generation: Int) -> Unit)? = null
     internal var stopTeardownObserver: ((generation: Int) -> Unit)? = null
+    internal var lifetimeShutdownFlushObserver: ((generation: Int) -> Unit)? = null
     internal var firewallPersistenceAttemptGate: (suspend (generation: Int, enabled: Boolean) -> Unit)? = null
     internal var firewallPersistenceCommitGate: (suspend (generation: Int, enabled: Boolean) -> Unit)? = null
     internal var firewallPersistenceObserver: ((generation: Int, enabled: Boolean, committed: Boolean) -> Unit)? = null
@@ -4263,8 +4264,12 @@ appAttribution = ownerAttribution,
                 },
                 onQuiescenceSucceeded = { shutdownQuiescenceFailed.set(false) },
                 flush = {
-                    if (isGenerationActive(expectedGeneration)) lifetimeCounterCoordinator.shutdownFlush()
-                    else Result.success(Unit)
+                    if (isGenerationActive(expectedGeneration)) {
+                        lifetimeShutdownFlushObserver?.invoke(expectedGeneration)
+                        lifetimeCounterCoordinator.shutdownFlush()
+                    } else {
+                        Result.success(Unit)
+                    }
                 }
             )
             if (flushResult.isFailure) {
