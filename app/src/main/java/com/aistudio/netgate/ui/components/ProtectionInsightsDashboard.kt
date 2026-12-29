@@ -171,6 +171,31 @@ fun ProtectionInsightsDashboard(
             }
         }
 
+        // Privacy insights (compact)
+        InsightCard(
+            title = "Privacy insights",
+            subtitle = "Verified protection capabilities and their status",
+            accent = accent
+        ) {
+            InsightLine(
+                "Threat shield",
+                if (isThreatShieldActive) "ACTIVE" else "CONFIGURED"
+            )
+            InsightLine(
+                "Diagnostic evidence",
+                if (totalEvents > 0) "OBSERVED" else "UNAVAILABLE"
+            )
+            InsightLine(
+                "Tracker filtering",
+                if (isThreatShieldActive) "ACTIVE" else "CONFIGURED"
+            )
+            Text(
+                text = "Privacy status reflects observed and configured state, not a protection score. Blocked decisions are not confirmed prevention.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         // 2. Activity insights
         InsightCard(
             title = "Activity insights",
@@ -243,8 +268,9 @@ fun ProtectionInsightsDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                val maxDomainHits = analytics.topBlockedDomains.take(5).maxOfOrNull { it.hits } ?: 1L
                 analytics.topBlockedDomains.take(5).forEach { domain ->
-                    DomainInsightRow(domain)
+                    DomainInsightRow(domain, maxDomainHits)
                 }
                 Text(
                     text = "Categories are not inferred. Only captured block reasons and list provenance are shown.",
@@ -274,8 +300,9 @@ fun ProtectionInsightsDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                val maxAppRequests = analytics.topApps.take(5).maxOfOrNull { it.totalRequests } ?: 1L
                 analytics.topApps.take(5).forEach { app ->
-                    AppInsightRow(app, loadIcon)
+                    AppInsightRow(app, loadIcon, maxAppRequests)
                 }
                 Text(
                     text = "Counts are observed events. Attribution confidence is not scored. App-specific rules require exact attribution.",
@@ -588,7 +615,7 @@ private fun SourcePill(label: String, enabled: Boolean, count: Int) {
 }
 
 @Composable
-private fun DomainInsightRow(domain: TopDomainStat) {
+private fun DomainInsightRow(domain: TopDomainStat, maxHits: Long) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -626,10 +653,24 @@ private fun DomainInsightRow(domain: TopDomainStat) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+    val fraction = if (maxHits > 0L) (domain.hits.toFloat() / maxHits.toFloat()).coerceIn(0f, 1f) else 0f
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .height(4.dp)
+                .background(BlockedRed.copy(alpha = 0.70f), RoundedCornerShape(2.dp))
+        )
+    }
 }
 
 @Composable
-private fun AppInsightRow(app: TopAppStat, loadIcon: suspend (String) -> ImageBitmap?) {
+private fun AppInsightRow(app: TopAppStat, loadIcon: suspend (String) -> ImageBitmap?, maxRequests: Long) {
     val icon by produceState<ImageBitmap?>(initialValue = null, app.appPackage) {
         value = runCatching { loadIcon(app.appPackage) }.getOrNull()
     }
@@ -659,6 +700,20 @@ private fun AppInsightRow(app: TopAppStat, loadIcon: suspend (String) -> ImageBi
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+    val fraction = if (maxRequests > 0L) (app.totalRequests.toFloat() / maxRequests.toFloat()).coerceIn(0f, 1f) else 0f
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .height(4.dp)
+                .background(WifiAccent.copy(alpha = 0.70f), RoundedCornerShape(2.dp))
+        )
     }
 }
 
