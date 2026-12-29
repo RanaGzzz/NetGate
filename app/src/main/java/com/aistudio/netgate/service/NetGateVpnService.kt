@@ -982,15 +982,16 @@ class NetGateVpnService : VpnService() {
     private fun isGenerationActiveLocked(generation: Int): Boolean =
         pendingGenerationRegistrations.get() == 0 && startGeneration.get() == generation
 
-    private fun beginStopping(generation: Int): Boolean =
+    internal fun beginStopping(generation: Int): Boolean =
         synchronized(lifecycleLock) {
             if (!isGenerationActiveLocked(generation)) return false
+            if (stoppingState && stoppingGeneration == generation) return false
             stoppingState = true
             stoppingGeneration = generation
             true
         }
 
-    private fun clearStoppingIfOwned(generation: Int) {
+    internal fun clearStoppingIfOwned(generation: Int) {
         synchronized(lifecycleLock) {
             if (stoppingState && stoppingGeneration == generation) {
                 stoppingState = false
@@ -1177,7 +1178,7 @@ class NetGateVpnService : VpnService() {
      * waiting to register. Teardown and finalization must stop when a newer command is pending,
      * even before that command has acquired [firewallEnabledMutex].
      */
-    private fun isGenerationActive(generation: Int): Boolean =
+    internal fun isGenerationActive(generation: Int): Boolean =
         synchronized(lifecycleLock) {
             isGenerationActiveLocked(generation)
         }
