@@ -37,7 +37,7 @@ class DiagnosticEvidenceFoundationTest {
             AdBlockDiagnosticEvent(
                 id = 42L,
                 timestampMs = System.currentTimeMillis(),
-                origin = AdBlockDiagnosticOrigin.DNS,
+                origin = AdBlockDiagnosticOrigin.HTTPS_PROXY,
                 domain = "ads.example.test",
                 decision = AdBlockDiagnosticDecision.BLOCKED
             )
@@ -73,9 +73,12 @@ class DiagnosticEvidenceFoundationTest {
         )
         val sni = SniDiagnosticSourceAdapter().collect()
         val ad = AdBlockDiagnosticSourceAdapter().collect()
+        val dns = DnsDiagnosticSourceAdapter().collect()
         assertEquals(1, sni.size)
-        assertEquals(1, ad.size)
+        assertEquals(0, ad.size)
+        assertEquals(1, dns.size)
         assertEquals(DiagnosticEvidenceSource.SNI, sni.first().source)
+        assertEquals(DiagnosticEvidenceSource.DNS, dns.first().source)
     }
 
     @Test
@@ -116,7 +119,6 @@ class DiagnosticEvidenceFoundationTest {
     @Test
     fun `status only adapters return empty collections`() {
         val statusOnly = listOf(
-            DnsDiagnosticSourceAdapter(),
             FirewallDiagnosticSourceAdapter(),
             VpnDiagnosticSourceAdapter(),
             DpiDiagnosticSourceAdapter(),

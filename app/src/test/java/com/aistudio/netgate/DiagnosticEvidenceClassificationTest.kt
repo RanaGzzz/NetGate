@@ -55,7 +55,7 @@ class DiagnosticEvidenceClassificationTest {
     @Test
     fun evidenceCategoriesAcrossSources() {
         assertEquals(
-            DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT,
+            DiagnosticEvidenceCategory.OBSERVED_BEHAVIOR,
             DiagnosticEvidenceClassifier.categoryFor(
                 com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
                     id = 1L,
@@ -63,6 +63,20 @@ class DiagnosticEvidenceClassificationTest {
                     origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
                     domain = "example.com",
                     decision = AdBlockDiagnosticDecision.BLOCKED
+                )
+            )
+        )
+
+        assertEquals(
+            DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT,
+            DiagnosticEvidenceClassifier.categoryFor(
+                com.aistudio.netgate.data.model.AdBlockDiagnosticEvent(
+                    id = 2L,
+                    timestampMs = 2L,
+                    origin = com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
+                    domain = "example.com",
+                    decision = AdBlockDiagnosticDecision.BLOCKED,
+                    enforcementOutcome = com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_ACCEPTED
                 )
             )
         )
@@ -171,7 +185,7 @@ class DiagnosticEvidenceClassificationTest {
             domain = "ads.example", decision = AdBlockDiagnosticDecision.BLOCKED,
             cnameObservation = CnameObservation.none("ads.example")
         )
-        assertEquals(DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT,
+        assertEquals(DiagnosticEvidenceCategory.OBSERVED_BEHAVIOR,
             DiagnosticEvidenceClassifier.categoryFor(blockedNoCname))
 
         val blockedWithCname = AdBlockDiagnosticEvent(
@@ -179,8 +193,17 @@ class DiagnosticEvidenceClassificationTest {
             domain = "ads.example", decision = AdBlockDiagnosticDecision.BLOCKED,
             cnameObservation = CnameObservation(status = CnameObservationStatus.OBSERVED, queriedHost = "ads.example")
         )
-        assertEquals(DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT,
+        assertEquals(DiagnosticEvidenceCategory.OBSERVED_BEHAVIOR,
             DiagnosticEvidenceClassifier.categoryFor(blockedWithCname))
+
+        val confirmedBlocked = AdBlockDiagnosticEvent(
+            id = 5L, timestampMs = 5L, origin = AdBlockDiagnosticOrigin.DNS,
+            domain = "ads.example", decision = AdBlockDiagnosticDecision.BLOCKED,
+            cnameObservation = CnameObservation.none("ads.example"),
+            enforcementOutcome = com.aistudio.netgate.data.model.EnforcementOutcome.WRITE_ACCEPTED
+        )
+        assertEquals(DiagnosticEvidenceCategory.CONFIRMED_ENFORCEMENT,
+            DiagnosticEvidenceClassifier.categoryFor(confirmedBlocked))
 
         val allowedNoCname = AdBlockDiagnosticEvent(
             id = 3L, timestampMs = 3L, origin = AdBlockDiagnosticOrigin.DNS,
