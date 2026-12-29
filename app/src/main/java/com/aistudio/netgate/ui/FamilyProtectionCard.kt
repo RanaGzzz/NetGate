@@ -157,7 +157,11 @@ fun FamilyProtectionCard(
             }
 
             Text(
-                text = "Configure family-focused filtering and exceptions.",
+                text = when (section) {
+                    FamilyProtectionSection.SEARCH -> "Configure Safe Search, supported search providers, exclusions, and exception domains."
+                    FamilyProtectionSection.CONTENT -> "Configure YouTube restrictions, YouTube ad blocking, and adult content filtering."
+                    FamilyProtectionSection.ALL -> "Configure family-focused filtering and exceptions."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -196,7 +200,13 @@ fun FamilyProtectionCard(
                 onSelect = { idx -> onSetSafeSearchMode(safeSearchModes[idx]) },
                 accent = accent
             )
+            Text(
+                text = "Applies Safe Search settings to supported providers. It does not block all unsafe content.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             }
+
 
             if (section == FamilyProtectionSection.CONTENT || section == FamilyProtectionSection.ALL) {
             // Inline YouTube Restricted Mode row matching mockup
@@ -207,6 +217,11 @@ fun FamilyProtectionCard(
                 selectedIndex = ytModes.indexOf(policy?.youtubeRestrictionMode ?: YouTubeRestrictedMode.OFF).coerceAtLeast(0),
                 onSelect = { idx -> onSetYoutubeMode(ytModes[idx]) },
                 accent = accent
+            )
+            Text(
+                text = "Configures YouTube Restricted Mode where supported. It does not block all content.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // Flat YouTube Ad Blocker switch row
@@ -232,6 +247,11 @@ fun FamilyProtectionCard(
                     compact = true
                 )
             }
+            Text(
+                text = "Applies to supported YouTube requests through NetGate. It does not guarantee removal of all YouTube ads.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Flat Adult Content Filtering switch row with red active dot (matches mockup)
             Row(
@@ -266,17 +286,14 @@ fun FamilyProtectionCard(
                         },
                         compact = true
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (adultConfig.isEnabled) BlockedRed
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-                            )
-                    )
                 }
             }
+
+            Text(
+                text = "Adult filtering uses the configured adult filter lists and policy settings.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Expand Adult list picker & CC BY 4.0 attribution cleanly when enabled
             AnimatedVisibility(
@@ -366,6 +383,11 @@ fun FamilyProtectionCard(
                     text = "Exception Domains",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Exceptions apply only to Search Protection policy. They do not bypass unrelated protections.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
