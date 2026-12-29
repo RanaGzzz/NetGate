@@ -21,7 +21,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,6 +64,7 @@ import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.LocalIsDarkTheme
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.WifiAccentDeep
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -416,10 +416,15 @@ fun ProtectionInsightsDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            val reducedMotion = LocalReducedMotion.current
             TextButton(onClick = { showDiagnosticDetails = !showDiagnosticDetails }) {
                 Text(if (showDiagnosticDetails) "Hide technical details" else "Show technical details")
             }
-            AnimatedVisibility(visible = showDiagnosticDetails) {
+            AnimatedVisibility(
+                visible = showDiagnosticDetails,
+                enter = if (reducedMotion) androidx.compose.animation.fadeIn() else androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                exit = if (reducedMotion) androidx.compose.animation.fadeOut() else androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "DIRECT SNI",
