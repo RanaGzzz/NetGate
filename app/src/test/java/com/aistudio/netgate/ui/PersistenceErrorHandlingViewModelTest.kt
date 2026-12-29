@@ -244,7 +244,14 @@ class PersistenceErrorHandlingViewModelTest {
         }
         messages.clear()
         vm.toggleWebsiteRuleEnabled("success.example.com", enabled = false)
-        assertTrue(waitFor { true })
+        assertTrue(
+            waitFor {
+                runBlocking {
+                    NetGateDatabase.getInstance(app).websiteRuleDao().getAllRulesOnce()
+                        .firstOrNull { it.domain == "success.example.com" }?.isEnabled == false
+                }
+            }
+        )
         assertTrue(messages.isEmpty())
         runBlocking {
             val rule = NetGateDatabase.getInstance(app).websiteRuleDao().getAllRulesOnce()
