@@ -38,7 +38,7 @@ These documents are planned. Their detailed audits are separate checkpoints.
 ## Related Existing Documents
 
 - [Architecture Baseline](../ARCHITECTURE_BASELINE.md)
-- [AdBlock Roadmap](../ADBLOCK_ROADMAP.md)
+- [AdBlock Roadmap](../roadmaps/ADBLOCK_ROADMAP.md)
 - [Browser Rule Architecture](../BROWSER_RULE_ARCHITECTURE.md)
 - [VPN Session Transitions](../VPN_SESSION_TRANSITIONS.md)
 - [Crash Loop Protection Plan](../CRASH_LOOP_PROTECTION_PLAN.md)
