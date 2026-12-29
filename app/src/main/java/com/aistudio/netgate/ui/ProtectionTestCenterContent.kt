@@ -1,6 +1,7 @@
 package com.aistudio.netgate.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,14 +12,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,6 +47,7 @@ import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
+import com.aistudio.netgate.ui.theme.LocalReducedMotion
 
 private fun categoryIconRes(category: String): Int? = when (category) {
     "Ad and tracker blocking" -> IconsaxR.drawable.twotone_shield
@@ -85,6 +99,9 @@ fun ProtectionTestCenterContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    var collapsedCategories by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var collapsedScenarios by rememberSaveable { mutableStateOf(setOf<String>()) }
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -249,8 +266,15 @@ fun ProtectionTestCenterContent(
             }
         } else {
             items(state.scenarios.groupBy { it.category }.toList()) { (category, scenarios) ->
+                val isCollapsed = category in collapsedCategories
+                val executableCount = scenarios.count { it.executable }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { 
+                                collapsedCategories = if (isCollapsed) collapsedCategories - category else collapsedCategories + category
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -267,15 +291,41 @@ fun ProtectionTestCenterContent(
                         Text(
                             text = category,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${scenarios.size} (${executableCount} runnable)",
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    scenarios.forEach { scenario ->
-                        ScenarioCard(
-                            scenario = scenario,
-                            isRunning = state.isRunning,
-                            onRun = { onRunScenario(scenario.id) }
+                        IconsaxTwoToneIcon(
+                            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_arrow_down),
+                            contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                            primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            iconSize = 14.dp,
+                            modifier = Modifier.rotate(if (isCollapsed) 0f else 180f)
                         )
+                    }
+                    AnimatedVisibility(
+                        visible = !isCollapsed,
+                        enter = if (reducedMotion) fadeIn() else fadeIn() + expandVertically(),
+                        exit = if (reducedMotion) fadeOut() else fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            scenarios.forEach { scenario ->
+                                ScenarioCard(
+                                    scenario = scenario,
+                                    isRunning = state.isRunning,
+                                    isDetailsCollapsed = scenario.id in collapsedScenarios,
+                                    onToggleDetails = {
+                                        collapsedScenarios = if (scenario.id in collapsedScenarios) collapsedScenarios - scenario.id else collapsedScenarios + scenario.id
+                                    },
+                                    onRun = { onRunScenario(scenario.id) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -358,6 +408,8 @@ private fun ReadinessRow(label: String, value: String, testTag: String) {
 private fun ScenarioCard(
     scenario: ProtectionTestScenario,
     isRunning: Boolean,
+    isDetailsCollapsed: Boolean,
+    onToggleDetails: () -> Unit,
     onRun: () -> Unit
 ) {
     val resultColor = statusColor(protectionTestResultLabel(scenario.result))
@@ -412,13 +464,23 @@ private fun ScenarioCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-                text = "Expected: ${scenario.expectedOutcome}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Limitation: ${scenario.limitation}",
+            val reducedMotion = LocalReducedMotion.current
+            TextButton(onClick = onToggleDetails) {
+                Text(if (isDetailsCollapsed) "Show details" else "Hide details")
+            }
+            AnimatedVisibility(
+                visible = !isDetailsCollapsed,
+                enter = if (reducedMotion) fadeIn() else fadeIn() + expandVertically(),
+                exit = if (reducedMotion) fadeOut() else fadeOut() + shrinkVertically()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Expected: ${scenario.expectedOutcome}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Limitation: ${scenario.limitation}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -481,6 +543,8 @@ private fun ScenarioCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
                 }
             }
             Button(
