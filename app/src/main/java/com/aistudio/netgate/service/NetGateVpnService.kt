@@ -4216,46 +4216,54 @@ appAttribution = ownerAttribution,
             var teardownStarted = false
             // 1. Close admission for new packet/DNS work.
             closeDnsAdmission()
-            // 2-4. Cancel packet reader, join it, then drain all admitted DNS handlers.
-            val drainToJoin = drainJob
-            drainJob = null
-            drainToJoin?.cancel()
-            val packetJoinResult = runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } }
-            val packetJoinOk = (drainToJoin == null) || barrierJoinSucceeded(packetJoinResult)
-            val dnsDrainOk = awaitDnsDrain(2000L)
-            // 5-6. Stop proxy admission and drain admitted requests.
-            var proxyDrainOk = true
-            // 7-8. Close VPN interface, then cancel+join scheduled flush.
-            lifetimeCounterScheduledFlushJob?.cancel()
-            val scheduledFlushJoinResult = runCatching { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } }
-            val scheduledFlushJoinOk = (lifetimeCounterScheduledFlushJob == null) || barrierJoinSucceeded(scheduledFlushJoinResult)
-            lifetimeCounterScheduledFlushJob = null
-            tunnelMutex.withLock {
-                if (!isGenerationActive(expectedGeneration)) return@withLock
-                stopTeardownGate?.invoke()
-                if (!isGenerationActive(expectedGeneration)) return@withLock
-                proxyDrainOk = stopProxyServerLocked()
-                closeVpnInterface()
-                TlsSniInspector.clearFlowStates()
-                activeTunnelSignature = null
-                teardownStarted = true
+            // 2-4. Define the four barrier operations (executed in order by the orchestrator).
+            val packetBarrier: suspend () -> Boolean = {
+                val dj = drainJob
+                drainJob = null
+                dj?.cancel()
+                val packetJoinResult = runCatching { withTimeoutOrNull(2000L) { dj?.join() } }
+                (dj == null) || barrierJoinSucceeded(packetJoinResult)
             }
-            val quiescenceOk = quiescenceSucceeded(packetJoinOk, dnsDrainOk, proxyDrainOk, scheduledFlushJoinOk)
-            if (!quiescenceOk) {
-                shutdownQuiescenceFailed.set(true)
-                AppLogCollector.warn("Service", "Lifetime counter quiescence incomplete", "packetJoin=$packetJoinOk dnsDrain=$dnsDrainOk proxyDrain=$proxyDrainOk scheduledFlush=$scheduledFlushJoinOk remainingDns=${dnsInFlight.get()}")
-            } else {
-                shutdownQuiescenceFailed.set(false)
+            val dnsBarrier: suspend () -> Boolean = { awaitDnsDrain(2000L) }
+            val scheduledFlushBarrier: suspend () -> Boolean = {
+                lifetimeCounterScheduledFlushJob?.cancel()
+                val job = lifetimeCounterScheduledFlushJob
+                lifetimeCounterScheduledFlushJob = null
+                val scheduledFlushJoinResult = runCatching { withTimeoutOrNull(2000L) { job?.join() } }
+                (job == null) || barrierJoinSucceeded(scheduledFlushJoinResult)
             }
-            // 9-10. Confirm quiescence (logged above) then flush only if quiescence succeeded.
-            if (isGenerationActive(expectedGeneration)) {
-                if (!quiescenceOk) {
+            val proxyBarrier: suspend () -> Boolean = {
+                tunnelMutex.withLock {
+                    if (!isGenerationActive(expectedGeneration)) return@withLock false
+                    stopTeardownGate?.invoke()
+                    if (!isGenerationActive(expectedGeneration)) return@withLock false
+                    val ok = stopProxyServerLocked()
+                    closeVpnInterface()
+                    TlsSniInspector.clearFlowStates()
+                    activeTunnelSignature = null
+                    teardownStarted = true
+                    ok
+                }
+            }
+            // 5. Orchestrate barriers, quiescence state, and the final-flush gate.
+            val flushResult = runShutdownQuiescenceOrchestration(
+                packetBarrier = packetBarrier,
+                dnsBarrier = dnsBarrier,
+                proxyBarrier = proxyBarrier,
+                scheduledFlushBarrier = scheduledFlushBarrier,
+                onQuiescenceFailed = { p, d, pr, s ->
+                    shutdownQuiescenceFailed.set(true)
+                    AppLogCollector.warn("Service", "Lifetime counter quiescence incomplete", "packetJoin=$p dnsDrain=$d proxyDrain=$pr scheduledFlush=$s remainingDns=${dnsInFlight.get()}")
                     AppLogCollector.warn("Service", "Skipping final lifetime flush: quiescence failed", "remainingDns=${dnsInFlight.get()}")
+                },
+                onQuiescenceSucceeded = { shutdownQuiescenceFailed.set(false) },
+                flush = {
+                    if (isGenerationActive(expectedGeneration)) lifetimeCounterCoordinator.shutdownFlush()
+                    else Result.success(Unit)
                 }
-                val flushResult = runCatching { runLifetimeShutdownFlush(quiescenceOk) { lifetimeCounterCoordinator.shutdownFlush() } }
-                if (flushResult.isFailure) {
-                    AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
-                }
+            )
+            if (flushResult.isFailure) {
+                AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
             }
             if (!teardownStarted) return
             if (!isGenerationActive(expectedGeneration)) return
@@ -4493,6 +4501,28 @@ appAttribution = ownerAttribution,
             flush: suspend () -> Result<Unit>
         ): Result<Unit> =
             if (quiescenceOk) flush() else Result.failure(IllegalStateException("quiescence failed"))
+
+        internal suspend fun runShutdownQuiescenceOrchestration(
+            packetBarrier: suspend () -> Boolean,
+            dnsBarrier: suspend () -> Boolean,
+            proxyBarrier: suspend () -> Boolean,
+            scheduledFlushBarrier: suspend () -> Boolean,
+            onQuiescenceFailed: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+            onQuiescenceSucceeded: () -> Unit,
+            flush: suspend () -> Result<Unit>
+        ): Result<Unit> {
+            val p = runCatching { packetBarrier() }.getOrDefault(false)
+            val d = runCatching { dnsBarrier() }.getOrDefault(false)
+            val pr = runCatching { proxyBarrier() }.getOrDefault(false)
+            val s = runCatching { scheduledFlushBarrier() }.getOrDefault(false)
+            val ok = quiescenceSucceeded(p, d, pr, s)
+            if (!ok) {
+                onQuiescenceFailed(p, d, pr, s)
+                return Result.failure(IllegalStateException("quiescence failed"))
+            }
+            onQuiescenceSucceeded()
+            return runLifetimeShutdownFlush(true, flush)
+        }
 
         private const val CHANNEL_ID = "netgate_firewall_channel"
         private const val NOTIFICATION_ID = 4041
