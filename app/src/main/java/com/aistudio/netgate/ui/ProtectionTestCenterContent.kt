@@ -530,6 +530,11 @@ private fun ScenarioCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text(
+                text = "Limitation: ${scenario.limitation}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             val reducedMotion = LocalReducedMotion.current
             TextButton(onClick = onToggleDetails) {
                 Text(if (isDetailsCollapsed) "Show details" else "Hide details")
@@ -546,10 +551,10 @@ private fun ScenarioCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Limitation: ${scenario.limitation}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                        text = "Technical evidence",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
             if (scenario.actualObservation != null) {
                 Text(
                     text = "Observed: ${scenario.actualObservation}",
