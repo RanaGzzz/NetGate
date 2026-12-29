@@ -177,6 +177,11 @@ tasks.withType<Test>().configureEach {
   dependsOn(prepareRobolectricSdkJars)
   systemProperty("robolectric.offline", "true")
   systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+  // Robolectric tests accumulate shadow/compose state in one long-lived JVM; cap the
+  // heap and recycle the worker periodically to avoid OOM in CI.
+  maxHeapSize = "1024m"
+  forkEvery = 50
+  maxParallelForks = 1
 }
 
 // Some unused dependencies are commented out below instead of being removed.
