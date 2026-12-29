@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.data.model.AdFilterListStatus
 import com.aistudio.netgate.data.model.AdultContentFilterMode
 import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 import com.aistudio.netgate.ui.components.SegmentedPillSelector
@@ -49,6 +50,7 @@ fun AdultContentFilterCard(
     val draft = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
     val config = draft?.adultContentFiltering ?: AdultContentFilteringConfig()
     val adultLists = state.adFilterLists.filter { it.category == "Adult" }
+    val isActive = config.isEnabled && config.mode == AdultContentFilterMode.FILTER && config.filterListIds.isNotEmpty()
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -107,6 +109,15 @@ fun AdultContentFilterCard(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            Text(
+                text = if (isActive) {
+                    "Status: Active selection. Enforcement also requires a loaded, usable list at runtime."
+                } else {
+                    "Status: Inactive. Selecting a list saves the choice; it does not enforce until enabled."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isActive) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (adultLists.isEmpty()) {
                 Text(
                     text = "No Adult-category list is available. Sync lists to download NetAPI Adult Strict.",
@@ -116,10 +127,18 @@ fun AdultContentFilterCard(
             } else {
                 adultLists.forEach { item ->
                     val isSelected = item.id in config.filterListIds
+                    val isUsable = item.lastSyncedAt > 0L && item.status == AdFilterListStatus.SUCCESSFUL
                     val syncLabel = if (item.lastSyncedAt > 0L) {
                         SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(item.lastSyncedAt))
                     } else {
                         "Not synced"
+                    }
+                    val readinessLabel = if (isUsable) {
+                        "Usable"
+                    } else if (item.lastSyncedAt > 0L) {
+                        "Cached, not ready"
+                    } else {
+                        "Not downloaded"
                     }
                     Surface(
                         shape = RoundedCornerShape(13.dp),
@@ -148,9 +167,9 @@ fun AdultContentFilterCard(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${item.domainCount} domains • $syncLabel",
+                                    text = "${item.domainCount} domains • $syncLabel • $readinessLabel",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (item.lastSyncedAt > 0L) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isUsable) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = "Attribution: CC BY 4.0, https://netapi.com/list-of-adult-websites/",
@@ -178,6 +197,11 @@ fun AdultContentFilterCard(
                     }
                 }
             }
+            Text(
+                text = "A selected list is usable only after it has been downloaded and synced successfully. Unavailable or unsynced lists fail open.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onSyncAdFilterLists,
