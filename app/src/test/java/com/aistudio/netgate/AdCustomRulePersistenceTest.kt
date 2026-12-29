@@ -133,6 +133,26 @@ class AdCustomRulePersistenceTest {
     }
 
     @Test
+    fun `app-package-only rule persists and can be read back`() = runTest {
+        val rule = AdCustomRuleValidator.validate(
+            ruleType = AdCustomRuleType.ALLOW,
+            appPackageRaw = "com.example.app",
+            profileId = "profile-a"
+        ).getOrThrow()
+
+        dao.upsertRule(rule)
+        val stored = dao.getRuleById(rule.id)
+        assertNotNull(stored)
+        assertEquals(null, stored?.domain)
+        assertEquals("com.example.app", stored?.appPackage)
+        assertEquals(rule.ruleType, stored?.ruleType)
+        assertEquals("profile-a", stored?.profileId)
+
+        dao.deleteRule(rule.id)
+        assertNull(dao.getRuleById(rule.id))
+    }
+
+    @Test
     fun `upsert replaces an existing rule`() = runTest {
         val original = AdCustomRuleValidator.validate(
             ruleType = AdCustomRuleType.BLOCK,

@@ -33,25 +33,29 @@ class AdCustomRuleValidatorTest {
     }
 
     @Test
-    fun blankAppSpecificDomainRejected() {
+    fun blankDomainIgnoredWhenAppPackagePresent() {
         val result = AdCustomRuleValidator.validate(
             ruleType = AdCustomRuleType.BLOCK,
             domainRaw = "   ",
             appPackageRaw = "com.example.app",
             profileId = "BALANCED"
         )
-        assertTrue(result.isFailure)
+        assertTrue(result.isSuccess)
+        assertEquals(null, result.getOrThrow().domain)
+        assertEquals("com.example.app", result.getOrThrow().appPackage)
     }
 
     @Test
-    fun whitespaceOnlyAppSpecificDomainRejected() {
+    fun whitespaceOnlyDomainIgnoredWhenAppPackagePresent() {
         val result = AdCustomRuleValidator.validate(
             ruleType = AdCustomRuleType.BLOCK,
             domainRaw = "\t\n ",
             appPackageRaw = "com.example.app",
             profileId = "BALANCED"
         )
-        assertTrue(result.isFailure)
+        assertTrue(result.isSuccess)
+        assertEquals(null, result.getOrThrow().domain)
+        assertEquals("com.example.app", result.getOrThrow().appPackage)
     }
 
     @Test
@@ -66,12 +70,24 @@ class AdCustomRuleValidatorTest {
     }
 
     @Test
-    fun missingAppPackageRejectedWhenAppScopeSelected() {
-        // Domain is required; an app-only rule has no domain.
+    fun appPackageOnlyRuleAccepted() {
         val result = AdCustomRuleValidator.validate(
             ruleType = AdCustomRuleType.BLOCK,
             domainRaw = null,
-            appPackageRaw = "com.example.app",
+            appPackageRaw = "  com.Example.App  ",
+            profileId = "BALANCED"
+        )
+        assertTrue(result.isSuccess)
+        assertEquals(null, result.getOrThrow().domain)
+        assertEquals("com.Example.App", result.getOrThrow().appPackage)
+    }
+
+    @Test
+    fun ruleRejectedWhenBothTargetsMissing() {
+        val result = AdCustomRuleValidator.validate(
+            ruleType = AdCustomRuleType.BLOCK,
+            domainRaw = null,
+            appPackageRaw = "   ",
             profileId = "BALANCED"
         )
         assertTrue(result.isFailure)

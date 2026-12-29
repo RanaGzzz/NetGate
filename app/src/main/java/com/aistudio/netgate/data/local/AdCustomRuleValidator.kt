@@ -45,9 +45,9 @@ object AdCustomRuleValidator {
                 ?: return Result.failure(IllegalArgumentException("Enter a valid app package name"))
         }
 
-        if (normalizedDomain == null) {
+        if (normalizedDomain == null && normalizedPackage == null) {
             return Result.failure(
-                IllegalArgumentException("A custom rule needs a valid domain like example.com")
+                IllegalArgumentException("A custom rule needs a valid domain or app package")
             )
         }
 
