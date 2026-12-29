@@ -45,7 +45,7 @@ jobs:
       # tests still run normally through connectedDebugAndroidTest.
       - name: Run instrumentation smoke tests
         timeout-minutes: 20
-        uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -59,7 +59,7 @@ jobs:
       # (emulator-<port>) for every script command, so adb and Gradle target this emulator.
       - name: Run process-death recovery test
         timeout-minutes: 20
-        uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b # v2.35.0
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis

@@ -37,7 +37,7 @@ jobs:
         uses: ./.github/actions/setup-android
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: java-kotlin
           # Kotlin requires a traced build. Manual mode prevents autobuild from
@@ -50,7 +50,7 @@ jobs:
         run: gradle :app:assembleDebug
 
       - name: Analyze with CodeQL
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:java-kotlin
           # Fork pull requests run with a read-only token and cannot upload
