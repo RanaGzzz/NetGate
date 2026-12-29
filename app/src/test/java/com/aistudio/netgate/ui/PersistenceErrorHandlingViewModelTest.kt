@@ -36,6 +36,12 @@ class PersistenceErrorHandlingViewModelTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        runCatching {
+            androidx.work.WorkManager.initialize(
+                app,
+                androidx.work.Configuration.Builder().build()
+            )
+        }
         runBlocking { AdvancedPreferences(app).setAutoCheckUpdates(false) }
         vm = FirewallViewModel(app)
         collector = CoroutineScope(Dispatchers.Default).launch {

@@ -1220,9 +1220,9 @@ class DpiBypassTest {
         composeRule.onNodeWithTag("ad_blocker_advanced_list")
             .performScrollToNode(hasText("Firewall is inactive. Configure layers above; enforcement starts when the firewall runs."))
         composeRule.onNodeWithText("Firewall is inactive. Configure layers above; enforcement starts when the firewall runs.").assertIsDisplayed()
-        composeRule.onNodeWithTag("ad_blocker_advanced_list")
-            .performScrollToNode(hasText("Loading family protection..."))
-        composeRule.onNodeWithText("Loading family protection...").assertIsDisplayed()
+        // FamilyProtectionCard is no longer rendered in the advanced home list (Phase 7
+        // SIMPLE BY DEFAULT); its loading state is not part of the unavailable-coverage
+        // contract. The coverage matrix above is the user-visible unavailable state.
     }
 
 

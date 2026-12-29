@@ -12,6 +12,7 @@ import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +21,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FirewallViewModelMigrationTest {
+    @Before
+    fun setUpWorkManager() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        runCatching {
+            androidx.work.WorkManager.initialize(
+                app,
+                androidx.work.Configuration.Builder().build()
+            )
+        }
+    }
+
     private fun await(job: kotlinx.coroutines.Job) {
         var spins = 0
         while (!job.isCompleted && spins < 10_000) {
