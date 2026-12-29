@@ -12,7 +12,11 @@ object VpnConsentProbe {
             return VpnConsentState.CONSENT_STATE_UNAVAILABLE
         }
         return try {
-            val consentIntent = prepareOverride?.invoke(context) ?: VpnService.prepare(context)
+            val consentIntent = if (prepareOverride != null) {
+                prepareOverride!!.invoke(context)
+            } else {
+                VpnService.prepare(context)
+            }
             if (consentIntent == null) {
                 VpnConsentState.CONSENT_ALREADY_AVAILABLE
             } else {
