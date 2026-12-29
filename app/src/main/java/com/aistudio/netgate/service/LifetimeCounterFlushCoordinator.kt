@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -237,6 +238,20 @@ class LifetimeCounterFlushCoordinator(
     }
 
     // --- Helpers ---
+
+    /**
+     * Production adapter exposing [FirewallPreferences] through the persistence contract.
+     * Reads the current persisted counter from the preferences flow.
+     */
+    class FirewallPreferencesLifetimeCounterPersistence(
+        private val preferences: com.aistudio.netgate.data.local.FirewallPreferences
+    ) : LifetimeCounterPersistence {
+        override suspend fun read(): Long =
+            preferences.preferencesFlow.first().lifetimeAdsBlockedCount
+
+        override suspend fun setAtLeast(target: Long): Long =
+            preferences.setLifetimeAdsBlockedCountAtLeast(target)
+    }
 
     private fun safeAdd(a: Long, b: Long): Long {
         val sum = a + b

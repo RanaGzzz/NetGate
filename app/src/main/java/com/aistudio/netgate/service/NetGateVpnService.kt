@@ -85,6 +85,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -230,6 +232,10 @@ class NetGateVpnService : VpnService() {
     // but companion fields on the service provide convenient access to the outcome type name.
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Lifecycle-independent scope for best-effort persistence in onDestroy. */
+    private val lifetimeCounterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var lifetimeCounterCoordinator: LifetimeCounterFlushCoordinator
+    private var lifetimeCounterScheduledFlushJob: Job? = null
     private val tunnelMutex = Mutex()
 
     /** Monotonic generation for network/rebuild transitions. Incremented on every recompute. */
@@ -432,8 +438,6 @@ class NetGateVpnService : VpnService() {
     private val dpiBypassedCount = AtomicLong(0L)
     private val antiDnsPoisonCount = AtomicLong(0L)
     private val quicStrippedCount = AtomicLong(0L)
-    private val pendingLifetimeAdsDelta = AtomicLong(0L)
-    private val isFlushingLifetimeAds = AtomicBoolean(false)
     private val dnsLogSeq = AtomicLong(1L)
     @Volatile private var stoppingState = false
     @Volatile private var cleanShutdownRequested = false
@@ -681,6 +685,16 @@ class NetGateVpnService : VpnService() {
         AppLogCollector.onServiceStarted("NetGateVpnService")
         startGenerationRegistrationWorker()
         preferences = FirewallPreferences(applicationContext)
+        lifetimeCounterCoordinator = LifetimeCounterFlushCoordinator(
+            LifetimeCounterFlushCoordinator.FirewallPreferencesLifetimeCounterPersistence(preferences)
+        )
+        serviceScope.launch { runCatching { lifetimeCounterCoordinator.ensureSeeded() } }
+        lifetimeCounterScheduledFlushJob = serviceScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(1500L)
+                runCatching { lifetimeCounterCoordinator.flush() }
+            }
+        }
         recoveryGovernorStore = RecoveryGovernorStore.createDefault(applicationContext)
         recoveryGovernor = RecoveryGovernor()
         val loadResult = recoveryGovernorStore.loadWithResult()
@@ -1243,8 +1257,12 @@ class NetGateVpnService : VpnService() {
         wifiAutomationJob?.cancel()
         advancedPrefsJob?.cancel()
         drainJob?.cancel()
+        runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { drainJob?.join() } } }
+        drainJob = null
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
+        lifetimeCounterScheduledFlushJob?.cancel()
+        lifetimeCounterScheduledFlushJob = null
         // Releases an operation lock that a tunnel rebuild may still be holding when we are torn down.
         BackgroundPowerHelper.releaseServiceWakeLock(TUNNEL_WAKE_LOCK_TAG)
         serviceScope.cancel()
@@ -1253,6 +1271,13 @@ class NetGateVpnService : VpnService() {
             DpiTelemetry.onServiceStopped()
         }
         closeVpnInterface()
+        // Best-effort durable flush using a lifecycle-independent scope; not guaranteed.
+        runCatching<Unit> {
+            runBlocking {
+                withTimeoutOrNull(2000L) { lifetimeCounterCoordinator.shutdownFlush() }
+            }
+        }
+        lifetimeCounterScope.cancel()
         // SNI flow state belongs to this TUN session; clear it after packet processing stopped.
         TlsSniInspector.clearFlowStates()
         // Socket ownership belongs to this session; nothing may survive a restart.
@@ -2506,7 +2531,7 @@ class NetGateVpnService : VpnService() {
             blockedProxyCount.incrementAndGet()
             if (decision.isAdBlock) {
                 blockedAdsCount.incrementAndGet()
-                scheduleFlushLifetimeAds()
+                lifetimeCounterCoordinator.increment()
             }
             recordBlockedDomain(host)
             // The confirmed diagnostic is recorded by handleProxyBlockResponseWritten after the
@@ -3289,7 +3314,7 @@ appAttribution = ownerAttribution,
                     PolicyDecision.BlockCategory.ADULT_CONTENT -> {
                         blockedDnsCount.incrementAndGet()
                         blockedAdsCount.incrementAndGet()
-                        scheduleFlushLifetimeAds()
+                        lifetimeCounterCoordinator.increment()
                         recordBlockedDomain(query.domain)
                         recordDnsLog(
                             domain = query.domain,
@@ -3485,26 +3510,6 @@ appAttribution = ownerAttribution,
                 if (closed) return
                 closed = true
                 runCatching { stream.close() }
-            }
-        }
-    }
-
-    private fun scheduleFlushLifetimeAds() {
-        pendingLifetimeAdsDelta.incrementAndGet()
-        if (isFlushingLifetimeAds.compareAndSet(false, true)) {
-            serviceScope.launch(Dispatchers.IO) {
-                try {
-                    delay(1500L)
-                    val delta = pendingLifetimeAdsDelta.getAndSet(0L)
-                    if (delta > 0L) {
-                        preferences.incrementLifetimeAdsBlocked(delta)
-                    }
-                } finally {
-                    isFlushingLifetimeAds.set(false)
-                    if (pendingLifetimeAdsDelta.get() > 0L) {
-                        scheduleFlushLifetimeAds()
-                    }
-                }
             }
         }
     }
@@ -4157,12 +4162,18 @@ appAttribution = ownerAttribution,
             stopBeforeTunnelMutexObserver?.invoke(expectedGeneration)
             AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
             var teardownStarted = false
+            // Stop accepting new packet work and wait for in-flight handlers to finish before
+            // tearing down the interface. Joining happens outside tunnelMutex to avoid deadlock.
+            val drainToJoin = drainJob
+            drainJob = null
+            drainToJoin?.cancel()
+            runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } }
+            lifetimeCounterScheduledFlushJob?.cancel()
+            lifetimeCounterScheduledFlushJob = null
             tunnelMutex.withLock {
                 if (!isGenerationActive(expectedGeneration)) return@withLock
                 stopTeardownGate?.invoke()
                 if (!isGenerationActive(expectedGeneration)) return@withLock
-                drainJob?.cancel()
-                drainJob = null
                 stopProxyServerLocked()
                 closeVpnInterface()
                 TlsSniInspector.clearFlowStates()
@@ -4179,6 +4190,11 @@ appAttribution = ownerAttribution,
             TunnelWatchdog.releaseKillSwitch(applicationContext)
             if (!isGenerationActive(expectedGeneration)) return
             VpnSessionCoordinator.instance.releaseLocalFirewall()
+            // Flush the durable lifetime counter only after packet/proxy quiescence.
+            val flushResult = runCatching { lifetimeCounterCoordinator.shutdownFlush() }
+            if (flushResult.isFailure) {
+                AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
+            }
             // Publish "stopped" and demote only once the teardown has actually finished. Callers restart
             // the service as soon as runtimeState reports it stopped, and a restart that landed inside
             // this teardown used to lose its foreground notification and get stopped again.
