@@ -116,6 +116,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
@@ -1256,12 +1257,15 @@ class NetGateVpnService : VpnService() {
         timerJob?.cancel()
         wifiAutomationJob?.cancel()
         advancedPrefsJob?.cancel()
+        closeDnsAdmission()
         drainJob?.cancel()
         runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { drainJob?.join() } } }
+        runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { awaitDnsDrain(2000L) } } }
         drainJob = null
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
         lifetimeCounterScheduledFlushJob?.cancel()
+        runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } } }
         lifetimeCounterScheduledFlushJob = null
         // Releases an operation lock that a tunnel rebuild may still be holding when we are torn down.
         BackgroundPowerHelper.releaseServiceWakeLock(TUNNEL_WAKE_LOCK_TAG)
@@ -1944,6 +1948,8 @@ class NetGateVpnService : VpnService() {
         }
         if (stopping) return TunnelRebuildOutcome.REBUILD_CANCELLED
         if (startGeneration.get() != rebuildGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
+        dnsAdmissionClosed.set(false)
+        dnsDrainDeferred.set(null)
         if (networkRebuildGeneration.get() != networkGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
         val recoveryStore = RecoveryBlockStore.getInstance(applicationContext)
         val blocked = recoveryStore.isBlocked() || recoveryBlockAcknowledged
@@ -2468,8 +2474,8 @@ class NetGateVpnService : VpnService() {
         return host to latestCustomSniProxyPort.coerceIn(1, 65535)
     }
 
-    private fun stopProxyServerLocked() {
-        ProxyCoordinator.instance.stop(ProxyRole.LOCAL_FIREWALL)
+    private fun stopProxyServerLocked(): Boolean {
+        return ProxyCoordinator.instance.stop(ProxyRole.LOCAL_FIREWALL)
     }
 
     private fun evaluateProxyRequest(host: String, pathAndQuery: String?): ProxyFilterDecision =
@@ -2767,6 +2773,8 @@ class NetGateVpnService : VpnService() {
      */
     private val dnsQuerySemaphore = Semaphore(MAX_IN_FLIGHT_DNS_QUERIES)
     private val dnsInFlight = AtomicInteger(0)
+    private val dnsAdmissionClosed = AtomicBoolean(false)
+    private val dnsDrainDeferred = AtomicReference<CompletableDeferred<Unit>?>(null)
     private val droppedDnsQueries = AtomicLong(0L)
 
     /** Last single-flight snapshot written to the log; see [logDnsSingleFlightStats]. */
@@ -3161,20 +3169,58 @@ class NetGateVpnService : VpnService() {
      * exhaust the shared IO pool used by the rest of the app.
      */
     private fun dispatchDnsQuery(query: ParsedDnsQuery, output: TunOutput) {
-        if (dnsInFlight.get() >= MAX_IN_FLIGHT_DNS_QUERIES) {
+        if (dnsAdmissionClosed.get()) {
             droppedDnsQueries.incrementAndGet()
             return
         }
-        dnsInFlight.incrementAndGet()
+        while (true) {
+            if (dnsAdmissionClosed.get()) {
+                droppedDnsQueries.incrementAndGet()
+                return
+            }
+            val current = dnsInFlight.get()
+            if (current >= MAX_IN_FLIGHT_DNS_QUERIES) {
+                droppedDnsQueries.incrementAndGet()
+                return
+            }
+            if (dnsInFlight.compareAndSet(current, current + 1)) break
+        }
+        if (dnsAdmissionClosed.get()) {
+            val remaining = dnsInFlight.decrementAndGet()
+            maybeCompleteDnsDrain(remaining)
+            droppedDnsQueries.incrementAndGet()
+            return
+        }
         serviceScope.launch(dnsQueryDispatcher) {
             try {
                 dnsQuerySemaphore.withPermit {
                     if (output.isUsable) handleDnsQuery(query, output)
                 }
             } finally {
-                dnsInFlight.decrementAndGet()
+                val remaining = dnsInFlight.decrementAndGet()
+                maybeCompleteDnsDrain(remaining)
             }
         }
+    }
+
+    private fun maybeCompleteDnsDrain(remaining: Int) {
+        if (dnsAdmissionClosed.get() && remaining == 0) {
+            dnsDrainDeferred.get()?.complete(Unit)
+        }
+    }
+
+    private fun closeDnsAdmission() {
+        dnsAdmissionClosed.set(true)
+        val deferred = CompletableDeferred<Unit>()
+        dnsDrainDeferred.set(deferred)
+        if (dnsInFlight.get() == 0) {
+            deferred.complete(Unit)
+        }
+    }
+
+    private suspend fun awaitDnsDrain(timeoutMs: Long): Boolean {
+        val deferred = dnsDrainDeferred.get() ?: return true
+        return withTimeoutOrNull(timeoutMs) { deferred.await() } != null
     }
 
     private fun handleDnsQuery(query: ParsedDnsQuery, output: TunOutput) {
@@ -4162,23 +4208,45 @@ appAttribution = ownerAttribution,
             stopBeforeTunnelMutexObserver?.invoke(expectedGeneration)
             AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
             var teardownStarted = false
-            // Stop accepting new packet work and wait for in-flight handlers to finish before
-            // tearing down the interface. Joining happens outside tunnelMutex to avoid deadlock.
+            // 1. Close admission for new packet/DNS work.
+            closeDnsAdmission()
+            // 2-4. Cancel packet reader, join it, then drain all admitted DNS handlers.
             val drainToJoin = drainJob
             drainJob = null
             drainToJoin?.cancel()
-            runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } }
+            val packetJoinOk = runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } } != null || drainToJoin == null
+            val dnsDrainOk = awaitDnsDrain(2000L)
+            // 5-6. Stop proxy admission and drain admitted requests.
+            var proxyDrainOk = true
+            // 7-8. Close VPN interface, then cancel+join scheduled flush.
             lifetimeCounterScheduledFlushJob?.cancel()
+            val scheduledFlushJoinOk = runCatching { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } } != null || lifetimeCounterScheduledFlushJob == null
             lifetimeCounterScheduledFlushJob = null
             tunnelMutex.withLock {
                 if (!isGenerationActive(expectedGeneration)) return@withLock
                 stopTeardownGate?.invoke()
                 if (!isGenerationActive(expectedGeneration)) return@withLock
-                stopProxyServerLocked()
+                proxyDrainOk = stopProxyServerLocked()
                 closeVpnInterface()
                 TlsSniInspector.clearFlowStates()
                 activeTunnelSignature = null
                 teardownStarted = true
+            }
+            val quiescenceOk = packetJoinOk && dnsDrainOk && proxyDrainOk && scheduledFlushJoinOk
+            if (!quiescenceOk) {
+                AppLogCollector.warn("Service", "Lifetime counter quiescence incomplete", "packetJoin=$packetJoinOk dnsDrain=$dnsDrainOk proxyDrain=$proxyDrainOk scheduledFlush=$scheduledFlushJoinOk remainingDns=${dnsInFlight.get()}")
+            }
+            // 9-10. Confirm quiescence (logged above) then flush only if quiescence succeeded.
+            if (isGenerationActive(expectedGeneration)) {
+                val flushResult = if (quiescenceOk) {
+                    runCatching { lifetimeCounterCoordinator.shutdownFlush() }
+                } else {
+                    AppLogCollector.warn("Service", "Skipping final lifetime flush: quiescence failed", "remainingDns=${dnsInFlight.get()}")
+                    Result.failure(IllegalStateException("quiescence failed"))
+                }
+                if (flushResult.isFailure) {
+                    AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
+                }
             }
             if (!teardownStarted) return
             if (!isGenerationActive(expectedGeneration)) return
@@ -4190,11 +4258,6 @@ appAttribution = ownerAttribution,
             TunnelWatchdog.releaseKillSwitch(applicationContext)
             if (!isGenerationActive(expectedGeneration)) return
             VpnSessionCoordinator.instance.releaseLocalFirewall()
-            // Flush the durable lifetime counter only after packet/proxy quiescence.
-            val flushResult = runCatching { lifetimeCounterCoordinator.shutdownFlush() }
-            if (flushResult.isFailure) {
-                AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
-            }
             // Publish "stopped" and demote only once the teardown has actually finished. Callers restart
             // the service as soon as runtimeState reports it stopped, and a restart that landed inside
             // this teardown used to lose its foreground notification and get stopped again.

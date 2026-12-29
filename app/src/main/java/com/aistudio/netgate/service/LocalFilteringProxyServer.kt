@@ -184,7 +184,7 @@ class LocalFilteringProxyServer(
         }
     }
 
-    fun stop() {
+    fun stop(): Boolean {
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
@@ -212,8 +212,9 @@ class LocalFilteringProxyServer(
 
         runCatching { accept?.shutdownNow() }
         runCatching { workers?.shutdownNow() }
-        runCatching { accept?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) }
-        runCatching { workers?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) }
+        val acceptTerminated = runCatching { accept?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) == true }.getOrDefault(false)
+        val workersTerminated = runCatching { workers?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) == true }.getOrDefault(false)
+        return (accept == null || acceptTerminated) && (workers == null || workersTerminated)
     }
 
     private fun handleClient(client: Socket) {
