@@ -46,6 +46,15 @@ data class DiagnosticExportValue<T>(
 }
 
 /**
+ * Strictly allowlisted structured exception entry. Kind and matched domain keep
+ * separate privacy classifications and order is preserved by the containing list.
+ */
+data class DiagnosticExportException(
+    val kind: DiagnosticExportValue<String>,
+    val matchedRuleDomain: DiagnosticExportValue<String>
+)
+
+/**
  * Strictly allowlisted export event. It cannot carry arbitrary source fields.
  */
 data class DiagnosticExportEvent(
@@ -65,7 +74,8 @@ data class DiagnosticExportEvent(
     val attributedApp: DiagnosticExportValue<String>,
     val provenanceSource: DiagnosticExportValue<String>,
     val provenanceDetail: DiagnosticExportValue<String>,
-    val sourceDetails: Map<String, DiagnosticExportValue<String>>
+    val sourceDetails: Map<String, DiagnosticExportValue<String>>,
+    val exceptions: List<DiagnosticExportException> = emptyList()
 )
 
 data class DiagnosticExportCorrelationRelationship(
@@ -124,11 +134,10 @@ object DiagnosticExportRedactor {
 
     fun redactText(
         profile: DiagnosticExportPrivacyProfile,
-        value: String?,
-        detailedAllowed: Boolean
+        value: String?
     ): DiagnosticExportValue<String> {
         if (value.isNullOrBlank()) return DiagnosticExportValue.unavailable()
-        return if (profile == DiagnosticExportPrivacyProfile.DETAILED && detailedAllowed) {
+        return if (profile == DiagnosticExportPrivacyProfile.DETAILED) {
             DiagnosticExportValue.allowed(value)
         } else {
             DiagnosticExportValue.redacted()
@@ -150,16 +159,16 @@ object DiagnosticExportRedactor {
             completeness = event.completeness,
             enforcementOutcome = event.enforcementOutcome,
             decisionSource = DiagnosticExportValue.allowed(event.decisionSource ?: "unknown"),
-            domain = redactText(profile, event.domain, true),
-            matchedRule = redactText(profile, event.matchedRule, true),
-            ruleSupplier = redactText(profile, event.ruleListIdentity, true),
-            exception = redactText(profile, event.exception, true),
+            domain = redactText(profile, event.domain),
+            matchedRule = redactText(profile, event.matchedRule),
+            ruleSupplier = redactText(profile, event.ruleListIdentity),
+            exception = redactText(profile, event.exception),
             precedence = if (event.precedence.isNullOrBlank()) {
                 DiagnosticExportValue.unavailable()
             } else {
                 DiagnosticExportValue.allowed(event.precedence)
             },
-            attributedApp = redactText(profile, event.appAttribution?.primaryPackage, true),
+            attributedApp = redactText(profile, event.appAttribution?.primaryPackage),
             provenanceSource = if (event.provenance == null) {
                 DiagnosticExportValue.unavailable()
             } else {
@@ -168,11 +177,17 @@ object DiagnosticExportRedactor {
             provenanceDetail = run {
                 val title = event.provenance?.sourceListTitle
                 if (title.isNullOrBlank()) DiagnosticExportValue.unavailable()
-                else redactText(profile, title, true)
+                else redactText(profile, title)
             },
             sourceDetails = event.sourceDetails
                 .filterKeys { it in allowedSourceDetailKeys }
-                .mapValues { (_, value) -> DiagnosticExportValue.allowed(value) }
+                .mapValues { (_, value) -> DiagnosticExportValue.allowed(value) },
+            exceptions = event.exceptions.map { exception ->
+                DiagnosticExportException(
+                    kind = redactText(profile, exception.kind.name),
+                    matchedRuleDomain = redactText(profile, exception.matchedRuleDomain)
+                )
+            }
         )
     }
 
@@ -218,7 +233,7 @@ object DiagnosticExportRedactor {
                     fromExportEventId = lookupRelationship(relationship.fromSource, relationship.fromEventId) ?: "e?",
                     toExportEventId = lookupRelationship(relationship.toSource, relationship.toEventId) ?: "e?",
                     kind = relationship.kind,
-                    rationale = redactText(profile, relationship.rationale, true),
+                    rationale = redactText(profile, relationship.rationale),
                     timestampMs = if (relationship.timestampMs != null && relationship.timestampMs > 0L) {
                         bucketTimestamp(profile, relationship.timestampMs)
                     } else {
@@ -245,7 +260,7 @@ object DiagnosticExportRedactor {
                 DiagnosticExportTimelineStep(
                     stage = step.stage,
                     available = step.available,
-                    detail = redactText(profile, step.detail, true)
+                    detail = redactText(profile, step.detail)
                 )
             }
         )

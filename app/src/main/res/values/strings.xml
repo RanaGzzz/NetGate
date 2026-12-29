@@ -95,6 +95,15 @@
     <string name="firewall_header_paused_title">Firewall Paused</string>
     <string name="firewall_header_kill_switch_title">Kill Switch Active</string>
     <string name="firewall_header_kill_switch_subtitle">Traffic blocked while the tunnel recovers</string>
+    <string name="applied_firewall_mode_label">Applied mode</string>
+    <string name="applied_firewall_mode_sinkhole">Route-level per-app (sinkhole)</string>
+    <string name="applied_firewall_mode_hybrid">Hybrid DNS + app filter</string>
+    <string name="applied_firewall_mode_wifi_lock">Global Wi-Fi lock</string>
+    <string name="applied_firewall_mode_kill_switch">Kill switch</string>
+    <string name="applied_firewall_mode_disabled">Disabled</string>
+    <string name="applied_firewall_mode_not_established">Not established</string>
+    <string name="applied_firewall_mode_unavailable">Unavailable</string>
+    <string name="hybrid_mode_limitation_warning">Hybrid mode provides DNS and proxy filtering, but some app traffic may bypass app blocking. Raw-IP connections, QUIC, and apps using custom DNS-over-HTTPS may not be blocked.</string>
     <string name="firewall_header_kill_switch_subtitle_enabled">Firewall enabled • traffic blocked while the tunnel recovers</string>
     <string name="firewall_header_enable_hint">Enable to enforce rules</string>
     <string name="firewall_header_not_protected">Your device is not protected</string>
@@ -160,7 +169,10 @@
     <string name="firewall_settings_filters_first">Filters First</string>
     <string name="firewall_settings_block_before_filter_title">Block Apps Before Filtering</string>
     <string name="firewall_settings_block_before_filter_summary">Blocked apps are cut off at the VPN route level</string>
-    <string name="firewall_settings_block_before_filter_description">Android gives a VPN session to one app set at a time. With this on, the tunnel carries only the apps you blocked, so their traffic is rejected even over raw IPs, QUIC or DoH. While it is on, DNS ad &amp; website filtering is paused because that needs every app\'s DNS. Turn it off to keep filtering and enforce app blocks through DNS and the local proxy instead.</string>
+    <string name="firewall_settings_block_before_filter_description">Android gives one VPN session at a time. Blocks First carries only blocked apps, so their traffic is rejected even over raw IPs, QUIC, or DoH; DNS and website filtering may be reduced or unavailable. Filters First keeps filtering and enforces app blocks through DNS and the local proxy, but app blocking may be weaker and raw-IP, QUIC, or custom DoH traffic may bypass it. This is the configured priority; it does not by itself prove which tunnel mode is currently applied.</string>
+    <string name="firewall_priority_tradeoff_blocks_first">Blocks First prioritizes route-level per-app blocking. DNS and website filtering may be reduced or unavailable.</string>
+    <string name="firewall_priority_tradeoff_filters_first">Filters First prioritizes DNS and proxy filtering. App blocking may be weaker, and raw-IP, QUIC, or custom DoH traffic may bypass it.</string>
+    <string name="firewall_priority_configured_vs_applied">This is the configured priority. The applied tunnel mode is shown separately and may differ.</string>
     <string name="firewall_settings_always_on_title">Always-on VPN</string>
     <string name="firewall_settings_always_on_summary">Keep filtering up after a reboot or crash</string>
     <string name="firewall_settings_always_on_body">Android\'s Always-on VPN asks the system to keep NetGate\'s VPN running after a reboot and reconnect it when the network changes. Turn it on for NetGate in the system VPN settings; NetGate itself does not need to be open.</string>

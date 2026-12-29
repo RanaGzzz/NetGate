@@ -46,7 +46,9 @@ object AdCustomRuleValidator {
         }
 
         if (normalizedDomain == null && normalizedPackage == null) {
-            return Result.failure(IllegalArgumentException("A custom rule needs a domain or an app package"))
+            return Result.failure(
+                IllegalArgumentException("A custom rule needs a valid domain or app package")
+            )
         }
 
         val profile = profileId.trim().ifEmpty { "default" }

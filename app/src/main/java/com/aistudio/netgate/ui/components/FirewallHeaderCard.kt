@@ -208,6 +208,10 @@ fun FirewallHeaderCard(
     val resolvedServiceRunning = isServiceRunning || serviceRunning
     val resolvedTunnelActive = isTunnelActive || tunnelActive || isTunnelEstablished || tunnelEstablished
     val resolvedTunnelMode = tunnelMode ?: tunnelPlanMode ?: enforcementMode ?: firewallTunnelMode ?: mode
+    // Applied-mode reporting must use the runtime tunnel state only. Fallback plan,
+    // enforcement, or attempted-mode values must not appear as an applied mode.
+    val appliedTunnelActive = isTunnelActive
+    val appliedTunnelMode = tunnelMode
     val firewallVisualState = resolveFirewallVisualState(
         isFirewallEnabled = isFirewallEnabled,
         isServiceRunning = resolvedServiceRunning,
@@ -715,6 +719,36 @@ fun FirewallHeaderCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val appliedModeText = if (!appliedTunnelActive) {
+                            stringResource(R.string.applied_firewall_mode_not_established)
+                        } else when (appliedTunnelMode) {
+                            FirewallTunnelMode.PER_APP_SINKHOLE -> stringResource(R.string.applied_firewall_mode_sinkhole)
+                            FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER -> stringResource(R.string.applied_firewall_mode_hybrid)
+                            FirewallTunnelMode.GLOBAL_WIFI_LOCK -> stringResource(R.string.applied_firewall_mode_wifi_lock)
+                            FirewallTunnelMode.KILL_SWITCH -> stringResource(R.string.applied_firewall_mode_kill_switch)
+                            FirewallTunnelMode.DISABLED -> stringResource(R.string.applied_firewall_mode_disabled)
+                            null -> stringResource(R.string.applied_firewall_mode_unavailable)
+                        }
+                        Text(
+                            text = "${stringResource(R.string.applied_firewall_mode_label)}: $appliedModeText",
+                            modifier = Modifier.testTag("applied_tunnel_mode"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (appliedTunnelActive && appliedTunnelMode == FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.hybrid_mode_limitation_warning),
+                                modifier = Modifier.testTag("hybrid_mode_limitation_warning"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = WarningAmber,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 

@@ -59,7 +59,7 @@ object AdBlockAnalyticsHub {
     private val entryHitMap = ConcurrentHashMap<String, AtomicLong>(512)
     private val requestTimestampQueue = ConcurrentLinkedQueue<Long>()
     private val blockedTimestampQueue = ConcurrentLinkedQueue<Long>()
-    private const val MAX_TIMESTAMPS = 20000
+    const val MAX_TIMESTAMPS = 20000
 
     private val _summaryFlow = MutableStateFlow(AdAnalyticsSummary())
     val summaryFlow: StateFlow<AdAnalyticsSummary> = _summaryFlow.asStateFlow()
@@ -309,7 +309,7 @@ object AdBlockAnalyticsHub {
                 TopDomainStat(
                     domain = it.domain,
                     hits = it.hits.get(),
-                    blockReason = if (it.reason == AdBlockReason.NONE) AdBlockReason.ADS else it.reason,
+                    blockReason = it.reason,
                     filterListName = it.filterListName,
                     provenance = it.provenance
                 )

@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -32,6 +34,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AdultContentFilterCard(
     state: WebsiteBlockerUiState,
@@ -46,7 +49,6 @@ fun AdultContentFilterCard(
     val draft = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
     val config = draft?.adultContentFiltering ?: AdultContentFilteringConfig()
     val adultLists = state.adFilterLists.filter { it.category == "Adult" }
-    val hasUnsavedChanges = familyState.draftPolicy != null
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -184,15 +186,7 @@ fun AdultContentFilterCard(
                 ) {
                     Text("Sync / Download Lists")
                 }
-                if (hasUnsavedChanges) {
-                    Button(
-                        onClick = onSaveFamilyPolicy,
-                        shape = CircleShape,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text("Save Changes")
-                    }
-                }
+
             }
         }
     }

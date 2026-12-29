@@ -8,6 +8,7 @@ import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
+import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.NetGateVpnService
 import com.aistudio.netgate.service.dns.CnameObservation
@@ -58,7 +59,8 @@ class AdBlockDiagnosticsIntegrationTest {
                 AdBlockProvenance::class.java,
                 AdBlockDiagnosticOrigin::class.java,
                 CnameObservation::class.java,
-                com.aistudio.netgate.service.AppAttribution::class.java
+                com.aistudio.netgate.service.AppAttribution::class.java,
+                EnforcementOutcome::class.java
             )
             record.isAccessible = true
             record.invoke(
@@ -75,7 +77,8 @@ class AdBlockDiagnosticsIntegrationTest {
                 provenance,
                 AdBlockDiagnosticOrigin.DNS,
                 CnameObservation.unavailable(""),
-                null
+                null,
+                EnforcementOutcome.WRITE_ACCEPTED
             )
 
             val diagnostics = AdBlockDiagnosticsHub.snapshot()

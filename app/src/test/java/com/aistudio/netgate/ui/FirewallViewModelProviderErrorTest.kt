@@ -34,6 +34,12 @@ class FirewallViewModelProviderErrorTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        runCatching {
+            androidx.work.WorkManager.initialize(
+                app,
+                androidx.work.Configuration.Builder().build()
+            )
+        }
         runBlocking { AdvancedPreferences(app).setAutoCheckUpdates(false) }
         vm = FirewallViewModel(app)
         uiCollector = CoroutineScope(Dispatchers.Default).launch {

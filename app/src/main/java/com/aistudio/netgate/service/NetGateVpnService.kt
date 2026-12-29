@@ -39,6 +39,7 @@ import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryLogEntry
 import com.aistudio.netgate.data.model.DnsQueryStatus
+import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.DpiBypassMode
 import com.aistudio.netgate.data.model.FamilyPolicyResolver
@@ -59,12 +60,14 @@ import com.aistudio.netgate.service.dns.DnsResolutionContextCache
 import com.aistudio.netgate.service.dns.DnsResponseCache
 import com.aistudio.netgate.service.dns.DnsSingleFlightStats
 import com.aistudio.netgate.service.dns.DnsSocketPolicy
+import com.aistudio.netgate.service.policy.AdultContentFilterEvaluator
 import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
 import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticsHub
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
+import com.aistudio.netgate.service.policy.PolicyDecisionEvidence
 import com.aistudio.netgate.service.proxy.ProxyConfiguration
 import com.aistudio.netgate.service.proxy.ProxyCoordinator
 import com.aistudio.netgate.service.proxy.ProxyRole
@@ -82,6 +85,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -111,6 +116,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 import com.aistudio.netgate.service.backup.RecoveryAuthorization
 import com.aistudio.netgate.service.backup.RecoveryBlockStore
@@ -191,6 +197,16 @@ internal object TunnelRetryPolicy {
     fun delayBeforeRetry(retriesSoFar: Int): Long? = delaysMs.getOrNull(retriesSoFar)
 }
 
+/** Shared activation gate for direct TLS SNI filtering in both packet loops. */
+internal fun shouldInspectDirectTlsSni(
+    isAdBlockerEnabled: Boolean,
+    policy: NetworkPolicy
+): Boolean =
+    isAdBlockerEnabled ||
+        policy.isYoutubeAdBlockEnabled ||
+        AdultContentFilterEvaluator.isActive(policy) ||
+        policy.requiresWebsiteSniInspection()
+
 class NetGateVpnService : VpnService() {
 
     /**
@@ -217,6 +233,10 @@ class NetGateVpnService : VpnService() {
     // but companion fields on the service provide convenient access to the outcome type name.
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Lifecycle-independent scope for best-effort persistence in onDestroy. */
+    private val lifetimeCounterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var lifetimeCounterCoordinator: LifetimeCounterFlushCoordinator
+    private var lifetimeCounterScheduledFlushJob: Job? = null
     private val tunnelMutex = Mutex()
 
     /** Monotonic generation for network/rebuild transitions. Incremented on every recompute. */
@@ -419,8 +439,6 @@ class NetGateVpnService : VpnService() {
     private val dpiBypassedCount = AtomicLong(0L)
     private val antiDnsPoisonCount = AtomicLong(0L)
     private val quicStrippedCount = AtomicLong(0L)
-    private val pendingLifetimeAdsDelta = AtomicLong(0L)
-    private val isFlushingLifetimeAds = AtomicBoolean(false)
     private val dnsLogSeq = AtomicLong(1L)
     @Volatile private var stoppingState = false
     @Volatile private var cleanShutdownRequested = false
@@ -497,6 +515,7 @@ class NetGateVpnService : VpnService() {
     internal var stopFinalizeGate: (() -> Unit)? = null
     internal var stopBeforeTunnelMutexObserver: ((generation: Int) -> Unit)? = null
     internal var stopTeardownObserver: ((generation: Int) -> Unit)? = null
+    internal var lifetimeShutdownFlushObserver: ((generation: Int) -> Unit)? = null
     internal var firewallPersistenceAttemptGate: (suspend (generation: Int, enabled: Boolean) -> Unit)? = null
     internal var firewallPersistenceCommitGate: (suspend (generation: Int, enabled: Boolean) -> Unit)? = null
     internal var firewallPersistenceObserver: ((generation: Int, enabled: Boolean, committed: Boolean) -> Unit)? = null
@@ -587,10 +606,10 @@ class NetGateVpnService : VpnService() {
     private val appLabelCache = ConcurrentHashMap<String, String>(64)
 
     /**
-     * Memoises `getConnectionOwnerUid` per 4-tuple for the two packet-thread call sites
-     * ([resolveInterceptedPacketPackage] and [resolveDnsQueryOwner]). Each lookup is a binder round
-     * trip to netd; the owner of a live socket never changes, so repeating it per packet or per DNS
-     * query only stalls the TUN read loop. Bounded (128 entries, 10 s) and cleared on teardown.
+     * Memoises `getConnectionOwnerUid` per 4-tuple for packet attribution, DNS owner lookup, and
+     * SNI diagnostics. Each lookup is a binder round trip to netd; the owner of a live socket never
+     * changes, so repeating it per packet or per DNS query only stalls the TUN read loop. Bounded
+     * (128 entries, 10 s) and cleared on teardown.
      */
     private val flowOwnerCache = BoundedFlowCache<PacketOwner>()
     /** Bounded, short-TTL cache for definitive owner-lookup misses (uid <= 0). */
@@ -660,6 +679,7 @@ class NetGateVpnService : VpnService() {
         proxyAddressCache.clear()
         DpiBypassEngine.clearAutopilotCache()
         AdBlockFilterEngine.closeDohConnections()
+        TlsSniInspector.clearFlowStates()
     }
 
     override fun onCreate() {
@@ -667,6 +687,16 @@ class NetGateVpnService : VpnService() {
         AppLogCollector.onServiceStarted("NetGateVpnService")
         startGenerationRegistrationWorker()
         preferences = FirewallPreferences(applicationContext)
+        lifetimeCounterCoordinator = LifetimeCounterFlushCoordinator(
+            LifetimeCounterFlushCoordinator.FirewallPreferencesLifetimeCounterPersistence(preferences)
+        )
+        serviceScope.launch { runCatching { lifetimeCounterCoordinator.ensureSeeded() } }
+        lifetimeCounterScheduledFlushJob = serviceScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(1500L)
+                runCatching { lifetimeCounterCoordinator.flush() }
+            }
+        }
         recoveryGovernorStore = RecoveryGovernorStore.createDefault(applicationContext)
         recoveryGovernor = RecoveryGovernor()
         val loadResult = recoveryGovernorStore.loadWithResult()
@@ -953,15 +983,16 @@ class NetGateVpnService : VpnService() {
     private fun isGenerationActiveLocked(generation: Int): Boolean =
         pendingGenerationRegistrations.get() == 0 && startGeneration.get() == generation
 
-    private fun beginStopping(generation: Int): Boolean =
+    internal fun beginStopping(generation: Int): Boolean =
         synchronized(lifecycleLock) {
             if (!isGenerationActiveLocked(generation)) return false
+            if (stoppingState && stoppingGeneration == generation) return false
             stoppingState = true
             stoppingGeneration = generation
             true
         }
 
-    private fun clearStoppingIfOwned(generation: Int) {
+    internal fun clearStoppingIfOwned(generation: Int) {
         synchronized(lifecycleLock) {
             if (stoppingState && stoppingGeneration == generation) {
                 stoppingState = false
@@ -1148,7 +1179,7 @@ class NetGateVpnService : VpnService() {
      * waiting to register. Teardown and finalization must stop when a newer command is pending,
      * even before that command has acquired [firewallEnabledMutex].
      */
-    private fun isGenerationActive(generation: Int): Boolean =
+    internal fun isGenerationActive(generation: Int): Boolean =
         synchronized(lifecycleLock) {
             isGenerationActiveLocked(generation)
         }
@@ -1228,9 +1259,16 @@ class NetGateVpnService : VpnService() {
         timerJob?.cancel()
         wifiAutomationJob?.cancel()
         advancedPrefsJob?.cancel()
+        closeDnsAdmission()
         drainJob?.cancel()
+        runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { drainJob?.join() } } }
+        runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { awaitDnsDrain(2000L) } } }
+        drainJob = null
         tunnelRetryJob?.cancel()
         tunnelRetryJob = null
+        lifetimeCounterScheduledFlushJob?.cancel()
+        runCatching<Unit> { runBlocking { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } } }
+        lifetimeCounterScheduledFlushJob = null
         // Releases an operation lock that a tunnel rebuild may still be holding when we are torn down.
         BackgroundPowerHelper.releaseServiceWakeLock(TUNNEL_WAKE_LOCK_TAG)
         serviceScope.cancel()
@@ -1239,6 +1277,19 @@ class NetGateVpnService : VpnService() {
             DpiTelemetry.onServiceStopped()
         }
         closeVpnInterface()
+        // Best-effort durable flush using a lifecycle-independent scope; not guaranteed.
+        // Do not run if normal shutdown already failed quiescence: a later success must not
+        // conceal the earlier failure.
+        if (!shutdownQuiescenceFailed.get()) {
+            runCatching<Unit> {
+                runBlocking {
+                    withTimeoutOrNull(2000L) { lifetimeCounterCoordinator.shutdownFlush() }
+                }
+            }
+        }
+        lifetimeCounterScope.cancel()
+        // SNI flow state belongs to this TUN session; clear it after packet processing stopped.
+        TlsSniInspector.clearFlowStates()
         // Socket ownership belongs to this session; nothing may survive a restart.
         synchronized(flowOwnerCacheLock) {
             flowOwnerCache.clear()
@@ -1681,6 +1732,10 @@ class NetGateVpnService : VpnService() {
     internal fun recomputeNetworkAndRebuildForTesting(serviceGeneration: Int = startGeneration.get()) =
         recomputeNetworkAndRebuild(serviceGeneration)
 
+    /** Test seam: launch [stopFirewall] on [serviceScope] and return its job for deterministic joining. */
+    internal fun launchStopFirewallForTesting(generation: Int): kotlinx.coroutines.Job =
+        serviceScope.launch { stopFirewall(generation) }
+
     internal val networkRebuildGenerationForTesting: Int
         get() = networkRebuildGeneration.get()
 
@@ -1903,6 +1958,9 @@ class NetGateVpnService : VpnService() {
         }
         if (stopping) return TunnelRebuildOutcome.REBUILD_CANCELLED
         if (startGeneration.get() != rebuildGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
+        dnsAdmissionClosed.set(false)
+        dnsDrainDeferred.set(null)
+        shutdownQuiescenceFailed.set(false)
         if (networkRebuildGeneration.get() != networkGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
         val recoveryStore = RecoveryBlockStore.getInstance(applicationContext)
         val blocked = recoveryStore.isBlocked() || recoveryBlockAcknowledged
@@ -2285,6 +2343,7 @@ class NetGateVpnService : VpnService() {
                 protectSocket = { socket -> protect(socket) || isSelfDisallowedOnTunnel },
                 isClientBlocked = ::isProxyClientSocketBlocked,
                 evaluateRequest = ::evaluateProxyRequest,
+                evaluateRequestForAttribution = ::evaluateProxyRequestForAttribution,
                 resolveTargetHost = ::resolveProxyTargetHost,
                 resolveTargetAddresses = ::resolveProxyTargetAddresses,
                 upstreamProxyProvider = ::provideUpstreamSniProxy,
@@ -2303,6 +2362,7 @@ class NetGateVpnService : VpnService() {
                 // Passive write telemetry; it is separate from the session counters above.
                 dpiTelemetry = DpiTelemetry,
                 onRequestLogged = ::handleProxyLogged,
+                onBlockResponseWritten = ::handleProxyBlockResponseWritten,
                 onTrafficRelayed = { host, targetPort, protocol, remoteIp, bytesSent, bytesReceived, decision ->
                     if (latestIsDeepMonitorEnabled) {
                         ConnectionMonitorHub.recordConnection(
@@ -2319,7 +2379,8 @@ class NetGateVpnService : VpnService() {
                         )
                     }
                 },
-                resolveClientApp = ::resolveProxyClientApp
+                resolveClientApp = ::resolveProxyClientApp,
+                resolveClientAttribution = ::resolveProxyClientAttribution
             )
         }
         return result.isRunning
@@ -2424,16 +2485,40 @@ class NetGateVpnService : VpnService() {
         return host to latestCustomSniProxyPort.coerceIn(1, 65535)
     }
 
-    private fun stopProxyServerLocked() {
-        ProxyCoordinator.instance.stop(ProxyRole.LOCAL_FIREWALL)
+    private fun stopProxyServerLocked(): Boolean {
+        return ProxyCoordinator.instance.stop(ProxyRole.LOCAL_FIREWALL)
     }
 
-    private fun evaluateProxyRequest(host: String, pathAndQuery: String?): ProxyFilterDecision {
+    private fun evaluateProxyRequest(host: String, pathAndQuery: String?): ProxyFilterDecision =
+        evaluateProxyRequest(host, pathAndQuery, null)
+
+    private fun evaluateProxyRequestForAttribution(
+        appAttribution: AppAttribution?,
+        host: String,
+        pathAndQuery: String?
+    ): ProxyFilterDecision = evaluateProxyRequest(host, pathAndQuery, appAttribution)
+
+    private fun evaluateProxyRequest(
+        host: String,
+        pathAndQuery: String?,
+        appAttribution: AppAttribution?
+    ): ProxyFilterDecision {
+        // App-specific rules require verified EXACT socket ownership. Non-EXACT attribution keeps
+        // the package empty so only global rules apply.
+        val exactPackage = appAttribution
+            ?.takeIf { it.type == AppAttributionType.EXACT }
+            ?.primaryPackage
+            ?.takeIf { it.isNotBlank() }
         // Policy evaluation remains authoritative. Passive DNS endpoint evidence is retained for
         // diagnostics, but it cannot authorize blocking or override allowlists/exceptions.
         return NetworkPolicyEngine.evaluate(
             rawDomain = host,
-            context = PolicyContext.forFirewall(pathAndQuery = pathAndQuery, protocol = "HTTPS"),
+            context = PolicyContext.forFirewall(
+                appPackage = exactPackage,
+                appUid = if (exactPackage != null) appAttribution.uid else null,
+                pathAndQuery = pathAndQuery,
+                protocol = "HTTPS"
+            ),
             policy = policyRef.get()
         ).toProxyFilterDecision()
     }
@@ -2456,35 +2541,19 @@ class NetGateVpnService : VpnService() {
                 host = host,
                 appPackage = decision.appPackage,
                 appName = decision.appName,
-                appAttribution = null
+                appAttribution = decision.appAttribution
             )
         }
         if (!decision.allow) {
             blockedProxyCount.incrementAndGet()
             if (decision.isAdBlock) {
                 blockedAdsCount.incrementAndGet()
-                scheduleFlushLifetimeAds()
+                lifetimeCounterCoordinator.increment()
             }
             recordBlockedDomain(host)
-            recordDnsLog(
-                domain = host,
-                status = DnsQueryStatus.BLOCKED_HTTPS,
-                reason = decision.reason,
-                fullUrl = decision.fullUrl,
-                appName = decision.appName,
-                appPackage = decision.appPackage,
-                filterListName = decision.filterListName.ifBlank { "HTTPS Proxy Filter" },
-                blockReason = if (decision.blockReason != AdBlockReason.NONE) {
-                    decision.blockReason
-                } else if (decision.isAdBlock) {
-                    AdBlockReason.ADS
-                } else {
-                    AdBlockReason.CUSTOM_RULE
-                },
-                latencyMicros = decision.latencyMicros,
-                provenance = decision.provenance,
-                diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY
-            )
+            // The confirmed diagnostic is recorded by handleProxyBlockResponseWritten after the
+            // block response has actually been written, so a decision alone never claims
+            // enforcement. Counters above still reflect the policy decision.
         } else {
             allowedProxyCount.incrementAndGet()
             if (decision.fullUrl.isNotBlank()) {
@@ -2498,11 +2567,46 @@ class NetGateVpnService : VpnService() {
                     filterListName = "HTTPS Proxy",
                     blockReason = AdBlockReason.NONE,
                     latencyMicros = decision.latencyMicros,
-                    diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY
+                    diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY,
+                    appAttribution = decision.appAttribution
                 )
             }
         }
         publishDnsStatsOnly()
+    }
+
+    private fun handleProxyBlockResponseWritten(
+        host: String,
+        decision: ProxyFilterDecision,
+        writeAccepted: Boolean
+    ) {
+        val outcome = if (writeAccepted) {
+            EnforcementOutcome.WRITE_ACCEPTED
+        } else {
+            EnforcementOutcome.WRITE_FAILED
+        }
+        val blockReason = if (decision.blockReason != AdBlockReason.NONE) {
+            decision.blockReason
+        } else if (decision.isAdBlock) {
+            AdBlockReason.ADS
+        } else {
+            AdBlockReason.CUSTOM_RULE
+        }
+        recordDnsLog(
+            domain = host,
+            status = DnsQueryStatus.BLOCKED_HTTPS,
+            reason = decision.reason,
+            fullUrl = decision.fullUrl,
+            appName = decision.appName,
+            appPackage = decision.appPackage,
+            filterListName = decision.filterListName.ifBlank { "HTTPS Proxy Filter" },
+            blockReason = blockReason,
+            latencyMicros = decision.latencyMicros,
+            provenance = decision.provenance,
+            diagnosticOrigin = AdBlockDiagnosticOrigin.HTTPS_PROXY,
+            enforcementOutcome = outcome,
+            appAttribution = decision.appAttribution
+        )
     }
 
     private fun drainPackets(
@@ -2541,7 +2645,10 @@ class NetGateVpnService : VpnService() {
 
                     // Direct TLS SNI filtering for captured TCP traffic. Blocked hostnames are reset
                     // immediately; all other inspection results fall through to normal handling.
-                    if (latestIsAdBlockerEnabled && header.protocol == TunPacketInspector.IPPROTO_TCP) {
+                    val currentPolicy = policyRef.get()
+                    val inspectDirectTlsSni = header.protocol == TunPacketInspector.IPPROTO_TCP &&
+                        shouldInspectDirectTlsSni(latestIsAdBlockerEnabled, currentPolicy)
+                    if (inspectDirectTlsSni) {
                         val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
                         val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
                         val extractedHost = baseInspection.host
@@ -2560,7 +2667,9 @@ class NetGateVpnService : VpnService() {
                         val sniInspection = TlsSniInspector.completeInspection(
                             parsed = baseInspection,
                             snapshot = snapshot,
-                            appPackage = appPackage
+                            appPackage = appPackage,
+                            isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled,
+                            policy = currentPolicy
                         )
                         if (StreamingDiagnostics.enabled) {
                             StreamingDiagnostics.observeTlsSni(
@@ -2573,10 +2682,13 @@ class NetGateVpnService : VpnService() {
                         val flowKey = TlsSniInspector.flowKey(buffer, bytesRead, header)
                         val shouldRecordDiagnostic = flowKey == null ||
                             TlsSniInspector.tryEmitSniDiagnostic(flowKey, sniInspection)
-                        if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
-                            recordSniDiagnostic(sniInspection, owner)
+                        val sniBlocked = sniInspection.status == TlsSniInspectionStatus.BLOCKED &&
+                            !sniInspection.host.isNullOrBlank()
+                        if (!sniBlocked && shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                            recordSniDiagnostic(sniInspection, owner, EnforcementOutcome.NOT_APPLICABLE)
                         }
-                        if (sniInspection.status == TlsSniInspectionStatus.BLOCKED && !sniInspection.host.isNullOrBlank()) {
+                        if (sniBlocked) {
+                            var sniEnforcementOutcome = EnforcementOutcome.DECISION_ONLY
                             val shouldRecord = flowKey == null || TlsSniInspector.tryEmitDiagnostic(flowKey, sniInspection)
                             if (shouldRecord) {
                                 recordInterceptedAppPacket(
@@ -2587,9 +2699,19 @@ class NetGateVpnService : VpnService() {
                                     resolveOwner = true
                                 )
                                 val rstPacket = DnsPacketFilter.buildTcpResetPacket(buffer, bytesRead)
-                                if (rstPacket != null) {
+                                val writeAccepted = if (rstPacket != null) {
                                     output.write(rstPacket)
+                                } else {
+                                    false
                                 }
+                                sniEnforcementOutcome = if (writeAccepted) {
+                                    EnforcementOutcome.WRITE_ACCEPTED
+                                } else {
+                                    EnforcementOutcome.WRITE_FAILED
+                                }
+                            }
+                            if (shouldRecordDiagnostic && shouldRecordSniDiagnostic(sniInspection)) {
+                                recordSniDiagnostic(sniInspection, owner, sniEnforcementOutcome)
                             }
                             continue
                         }
@@ -2662,6 +2784,9 @@ class NetGateVpnService : VpnService() {
      */
     private val dnsQuerySemaphore = Semaphore(MAX_IN_FLIGHT_DNS_QUERIES)
     private val dnsInFlight = AtomicInteger(0)
+    private val dnsAdmissionClosed = AtomicBoolean(false)
+    private val shutdownQuiescenceFailed = AtomicBoolean(false)
+    private val dnsDrainDeferred = AtomicReference<CompletableDeferred<Unit>?>(null)
     private val droppedDnsQueries = AtomicLong(0L)
 
     /** Last single-flight snapshot written to the log; see [logDnsSingleFlightStats]. */
@@ -2708,8 +2833,6 @@ class NetGateVpnService : VpnService() {
     ) {
         val ownerAttribution = if (resolveOwner) {
             resolveInterceptedPacketAttribution(header, packet, blockedPackages)
-        } else if (blockedPackages.size == 1) {
-            AppAttributionResolver.knownSinglePackage(blockedPackages.first())
         } else {
             null
         }
@@ -2785,82 +2908,56 @@ class NetGateVpnService : VpnService() {
         publishDnsStatsOnly()
     }
 
-    private fun resolveInterceptedPacketPackage(
-        header: IpHeaderView,
-        packet: ByteArray,
-        blockedPackages: List<String>
-    ): String {
-        if (blockedPackages.size == 1) return blockedPackages.first()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
-        if (header.protocol != TunPacketInspector.IPPROTO_TCP &&
-            header.protocol != TunPacketInspector.IPPROTO_UDP
-        ) {
-            return ""
-        }
-        if (header.srcPort <= 0 || header.dstPort <= 0) return ""
-        val srcIp = packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
-        val dstIp = packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-        return resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
-            ?.primaryPackage
-            .orEmpty()
-    }
-
-    private fun resolveInterceptedPacketPackage(
-        parsed: ParsedIpPacket,
-        blockedPackages: List<String>
-    ): String {
-        // The sinkhole routes exactly one app, so its owner is known without asking netd at all.
-        if (blockedPackages.size == 1) return blockedPackages.first()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ""
-        if (parsed.protocol != TunPacketInspector.IPPROTO_TCP &&
-            parsed.protocol != TunPacketInspector.IPPROTO_UDP
-        ) {
-            return ""
-        }
-        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) return ""
-        return resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
-            ?.primaryPackage
-            .orEmpty()
-    }
-
+    @Suppress("UNUSED_PARAMETER")
     private fun resolveInterceptedPacketAttribution(
         header: IpHeaderView,
         packet: ByteArray,
         blockedPackages: List<String>
     ): AppAttribution {
-        if (blockedPackages.size == 1) return AppAttributionResolver.knownSinglePackage(blockedPackages.first())
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return unresolvedAttribution()
         if (header.protocol != TunPacketInspector.IPPROTO_TCP &&
             header.protocol != TunPacketInspector.IPPROTO_UDP
         ) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+            return unresolvedAttribution()
         }
-        if (header.srcPort <= 0 || header.dstPort <= 0) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
-        }
-        val srcIp = packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
-        val dstIp = packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
-        return resolvePacketOwner(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)?.attribution
-            ?: AppAttribution(uid = 0, type = AppAttributionType.UNKNOWN, resolved = false)
+        if (header.srcPort <= 0 || header.dstPort <= 0) return unresolvedAttribution()
+        val srcIp = runCatching {
+            packet.copyOfRange(header.srcIpOffset, header.srcIpOffset + header.ipAddressLength)
+        }.getOrNull() ?: return unresolvedAttribution()
+        val dstIp = runCatching {
+            packet.copyOfRange(header.dstIpOffset, header.dstIpOffset + header.ipAddressLength)
+        }.getOrNull() ?: return unresolvedAttribution()
+        return resolvePacketAttributionForFlow(header.protocol, srcIp, header.srcPort, dstIp, header.dstPort)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun resolveInterceptedPacketAttribution(
         parsed: ParsedIpPacket,
         blockedPackages: List<String>
     ): AppAttribution {
-        if (blockedPackages.size == 1) return AppAttributionResolver.knownSinglePackage(blockedPackages.first())
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return unresolvedAttribution()
         if (parsed.protocol != TunPacketInspector.IPPROTO_TCP &&
             parsed.protocol != TunPacketInspector.IPPROTO_UDP
         ) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
+            return unresolvedAttribution()
         }
-        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) {
-            return AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
-        }
-        return resolvePacketOwner(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)?.attribution
-            ?: AppAttribution(uid = 0, type = AppAttributionType.UNKNOWN, resolved = false)
+        if (parsed.srcPort <= 0 || parsed.dstPort <= 0) return unresolvedAttribution()
+        return resolvePacketAttributionForFlow(parsed.protocol, parsed.srcIp, parsed.srcPort, parsed.dstIp, parsed.dstPort)
     }
+
+    private fun resolvePacketAttributionForFlow(
+        protocol: Int,
+        srcIp: ByteArray,
+        srcPort: Int,
+        dstIp: ByteArray,
+        dstPort: Int
+    ): AppAttribution {
+        val attribution = resolvePacketOwner(protocol, srcIp, srcPort, dstIp, dstPort)?.attribution
+        return attribution ?: unresolvedAttribution()
+    }
+
+    private fun unresolvedAttribution(): AppAttribution =
+        AppAttribution(uid = 0, type = AppAttributionType.UNRESOLVED, resolved = false)
 
     /**
      * Single memoised implementation of the "which app owns this socket" lookup shared by the
@@ -2874,8 +2971,8 @@ class NetGateVpnService : VpnService() {
         dstIp: ByteArray,
         dstPort: Int
     ): PacketOwner? {
-        // Socket-to-UID attribution only exists from Android 10; older releases fall back to the
-        // sinkhole's package list at the call site.
+        // Socket-to-UID attribution only exists from Android 10; older releases return null, and
+        // callers must not turn a missing lookup into an exact package attribution.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         synchronized(flowOwnerCacheLock) {
             flowOwnerCache.get(protocol, srcIp, srcPort, dstIp, dstPort)
@@ -3003,7 +3100,8 @@ class NetGateVpnService : VpnService() {
                         TunPacketInspector.parseIpHeader(buffer, bytesRead, header) &&
                         header.protocol == TunPacketInspector.IPPROTO_TCP
                     ) {
-                        if (latestIsAdBlockerEnabled) {
+                        val currentPolicy = policyRef.get()
+                        if (shouldInspectDirectTlsSni(latestIsAdBlockerEnabled, currentPolicy)) {
                             val snapshot = AdBlockFilterEngine.currentMatcherSnapshot()
                             val baseInspection = TlsSniInspector.parseSniPacket(buffer, bytesRead)
                             val extractedHost = baseInspection.host
@@ -3022,7 +3120,9 @@ class NetGateVpnService : VpnService() {
                             val sniInspection = TlsSniInspector.completeInspection(
                                 parsed = baseInspection,
                                 snapshot = snapshot,
-                                appPackage = appPackage
+                                appPackage = appPackage,
+                                isEssentialPassthroughEnabled = latestIsEssentialPassthroughEnabled,
+                                policy = currentPolicy
                             )
                             if (StreamingDiagnostics.enabled) {
                                 StreamingDiagnostics.observeTlsSni(
@@ -3081,20 +3181,58 @@ class NetGateVpnService : VpnService() {
      * exhaust the shared IO pool used by the rest of the app.
      */
     private fun dispatchDnsQuery(query: ParsedDnsQuery, output: TunOutput) {
-        if (dnsInFlight.get() >= MAX_IN_FLIGHT_DNS_QUERIES) {
+        if (dnsAdmissionClosed.get()) {
             droppedDnsQueries.incrementAndGet()
             return
         }
-        dnsInFlight.incrementAndGet()
+        while (true) {
+            if (dnsAdmissionClosed.get()) {
+                droppedDnsQueries.incrementAndGet()
+                return
+            }
+            val current = dnsInFlight.get()
+            if (current >= MAX_IN_FLIGHT_DNS_QUERIES) {
+                droppedDnsQueries.incrementAndGet()
+                return
+            }
+            if (dnsInFlight.compareAndSet(current, current + 1)) break
+        }
+        if (dnsAdmissionClosed.get()) {
+            val remaining = dnsInFlight.decrementAndGet()
+            maybeCompleteDnsDrain(remaining)
+            droppedDnsQueries.incrementAndGet()
+            return
+        }
         serviceScope.launch(dnsQueryDispatcher) {
             try {
                 dnsQuerySemaphore.withPermit {
                     if (output.isUsable) handleDnsQuery(query, output)
                 }
             } finally {
-                dnsInFlight.decrementAndGet()
+                val remaining = dnsInFlight.decrementAndGet()
+                maybeCompleteDnsDrain(remaining)
             }
         }
+    }
+
+    private fun maybeCompleteDnsDrain(remaining: Int) {
+        if (dnsAdmissionClosed.get() && remaining == 0) {
+            dnsDrainDeferred.get()?.complete(Unit)
+        }
+    }
+
+    private fun closeDnsAdmission() {
+        dnsAdmissionClosed.set(true)
+        val deferred = CompletableDeferred<Unit>()
+        dnsDrainDeferred.set(deferred)
+        if (dnsInFlight.get() == 0) {
+            deferred.complete(Unit)
+        }
+    }
+
+    private suspend fun awaitDnsDrain(timeoutMs: Long): Boolean {
+        val deferred = dnsDrainDeferred.get() ?: return true
+        return withTimeoutOrNull(timeoutMs) { deferred.await() } != null
     }
 
     private fun handleDnsQuery(query: ParsedDnsQuery, output: TunOutput) {
@@ -3156,7 +3294,7 @@ class NetGateVpnService : VpnService() {
 
         when (outcome) {
             is DnsOutcome.Blocked -> {
-                writeToTun(outcome.responsePacket, output)
+                val dnsWriteAccepted = writeToTun(outcome.responsePacket, output)
                 when (outcome.category) {
                     PolicyDecision.BlockCategory.APP_FIREWALL -> {
                         if (!isCanary) {
@@ -3171,7 +3309,9 @@ class NetGateVpnService : VpnService() {
 appAttribution = ownerAttribution,
                                 filterListName = "App Firewall",
                                 blockReason = AdBlockReason.CUSTOM_RULE,
-                                latencyMicros = outcome.latencyMicros
+                                latencyMicros = outcome.latencyMicros,
+                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED,
+                                evidence = outcome.evidence
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -3204,7 +3344,9 @@ appAttribution = ownerAttribution,
                                 filterListName = outcome.filterListName.ifBlank { "Custom Website Rule" },
                                 blockReason = AdBlockReason.CUSTOM_RULE,
                                 latencyMicros = outcome.latencyMicros,
-                                provenance = outcome.provenance
+                                provenance = outcome.provenance,
+                                enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED,
+                                evidence = outcome.evidence
                             )
                             if (latestIsDeepMonitorEnabled) {
                                 ConnectionMonitorHub.recordConnection(
@@ -3230,7 +3372,7 @@ appAttribution = ownerAttribution,
                     PolicyDecision.BlockCategory.ADULT_CONTENT -> {
                         blockedDnsCount.incrementAndGet()
                         blockedAdsCount.incrementAndGet()
-                        scheduleFlushLifetimeAds()
+                        lifetimeCounterCoordinator.increment()
                         recordBlockedDomain(query.domain)
                         recordDnsLog(
                             domain = query.domain,
@@ -3246,7 +3388,9 @@ appAttribution = ownerAttribution,
                                 AdBlockReason.ADS
                             },
                             latencyMicros = outcome.latencyMicros,
-                            provenance = outcome.provenance
+                            provenance = outcome.provenance,
+                            enforcementOutcome = if (dnsWriteAccepted) EnforcementOutcome.WRITE_ACCEPTED else EnforcementOutcome.WRITE_FAILED,
+                            evidence = outcome.evidence
                         )
                         if (latestIsDeepMonitorEnabled) {
                             ConnectionMonitorHub.recordConnection(
@@ -3281,7 +3425,8 @@ appAttribution = ownerAttribution,
                     appName = ownerAppName,
                     appPackage = ownerPackage,
 appAttribution = ownerAttribution,
-                    filterListName = "DPI Bypass Engine"
+                    filterListName = "DPI Bypass Engine",
+                    evidence = outcome.evidence
                 )
                 publishDnsStatsOnly()
             }
@@ -3303,7 +3448,8 @@ appAttribution = ownerAttribution,
                     appPackage = ownerPackage,
 appAttribution = ownerAttribution,
                     filterListName = "SafeSearch Rewrite",
-                    latencyMicros = outcome.latencyMicros
+                    latencyMicros = outcome.latencyMicros,
+                    evidence = outcome.evidence
                 )
                 publishDnsStatsOnly()
             }
@@ -3326,7 +3472,8 @@ appAttribution = ownerAttribution,
 appAttribution = ownerAttribution,
                     filterListName = if (outcome.isPassthrough) "Essential Passthrough" else outcome.transportLabel,
                     latencyMicros = outcome.latencyMicros,
-                    cnameObservation = outcome.cnameObservation
+                    cnameObservation = outcome.cnameObservation,
+                    evidence = outcome.evidence
                 )
                 if (latestIsDeepMonitorEnabled && !isCanary) {
                     val resolvedIps = DnsPacketFilter.extractResolvedIpsFromDnsResponse(outcome.upstreamPayload)
@@ -3387,8 +3534,8 @@ appAttribution = ownerAttribution,
         )
     }
 
-    private fun writeToTun(packet: ByteArray, output: TunOutput) {
-        output.write(packet)
+    private fun writeToTun(packet: ByteArray, output: TunOutput): Boolean {
+        return output.write(packet)
     }
 
     /**
@@ -3425,26 +3572,6 @@ appAttribution = ownerAttribution,
         }
     }
 
-    private fun scheduleFlushLifetimeAds() {
-        pendingLifetimeAdsDelta.incrementAndGet()
-        if (isFlushingLifetimeAds.compareAndSet(false, true)) {
-            serviceScope.launch(Dispatchers.IO) {
-                try {
-                    delay(1500L)
-                    val delta = pendingLifetimeAdsDelta.getAndSet(0L)
-                    if (delta > 0L) {
-                        preferences.incrementLifetimeAdsBlocked(delta)
-                    }
-                } finally {
-                    isFlushingLifetimeAds.set(false)
-                    if (pendingLifetimeAdsDelta.get() > 0L) {
-                        scheduleFlushLifetimeAds()
-                    }
-                }
-            }
-        }
-    }
-
     private data class PacketOwner(
         val uid: Int,
         val primaryPackage: String,
@@ -3477,10 +3604,16 @@ appAttribution = ownerAttribution,
         return resolved
     }
 
-    private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {
+    private fun resolveProxyClientAttribution(client: java.net.Socket): AppAttribution? {
         val owner = resolveClientSocketOwner(client) ?: return null
-        val pkg = owner.packages.firstOrNull().orEmpty()
-        if (pkg.isEmpty()) return null
+        // Preserve the verified OS attribution for diagnostics. Policy evaluation filters this to
+        // EXACT attribution separately, so non-EXACT values never authorize app-specific rules.
+        return AppAttributionResolver.resolve(owner.uid, owner.packages)
+    }
+
+    private fun resolveProxyClientApp(client: java.net.Socket): Pair<String, String>? {
+        val attribution = resolveProxyClientAttribution(client) ?: return null
+        val pkg = attribution.primaryPackage ?: return null
         return pkg to resolveAppLabel(pkg)
     }
 
@@ -3501,7 +3634,11 @@ appAttribution = ownerAttribution,
         }
     }
 
-    private fun recordSniDiagnostic(inspection: TlsSniInspection, owner: PacketOwner?) {
+    private fun recordSniDiagnostic(
+        inspection: TlsSniInspection,
+        owner: PacketOwner?,
+        enforcementOutcome: EnforcementOutcome = EnforcementOutcome.DECISION_ONLY
+    ) {
         val host = inspection.host?.trim()?.trimEnd('.')?.lowercase().orEmpty()
         val exactPackage = if (owner?.attribution?.type == AppAttributionType.EXACT) {
             owner.primaryPackage.orEmpty()
@@ -3534,7 +3671,8 @@ appAttribution = ownerAttribution,
                 appAttribution = owner?.attribution,
                 filterListName = inspection.filterListName,
                 latencyMicros = inspection.latencyMicros,
-                tlsSniStatus = inspection.status
+                tlsSniStatus = inspection.status,
+                enforcementOutcome = enforcementOutcome
             )
         )
     }
@@ -3552,7 +3690,44 @@ appAttribution = ownerAttribution,
         provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
         diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS,
         cnameObservation: CnameObservation = CnameObservation.unavailable(""),
-        appAttribution: AppAttribution? = null
+        appAttribution: AppAttribution? = null,
+        enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE
+    ) {
+        recordDnsLog(
+            domain = domain,
+            status = status,
+            reason = reason,
+            fullUrl = fullUrl,
+            appName = appName,
+            appPackage = appPackage,
+            filterListName = filterListName,
+            blockReason = blockReason,
+            latencyMicros = latencyMicros,
+            provenance = provenance,
+            diagnosticOrigin = diagnosticOrigin,
+            cnameObservation = cnameObservation,
+            appAttribution = appAttribution,
+            enforcementOutcome = enforcementOutcome,
+            evidence = null
+        )
+    }
+
+    private fun recordDnsLog(
+        domain: String,
+        status: DnsQueryStatus,
+        reason: String,
+        fullUrl: String = "",
+        appName: String = "",
+        appPackage: String = "",
+        filterListName: String = "",
+        blockReason: AdBlockReason = AdBlockReason.NONE,
+        latencyMicros: Long = 0L,
+        provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+        diagnosticOrigin: AdBlockDiagnosticOrigin = AdBlockDiagnosticOrigin.DNS,
+        cnameObservation: CnameObservation = CnameObservation.unavailable(""),
+        appAttribution: AppAttribution? = null,
+        enforcementOutcome: EnforcementOutcome = EnforcementOutcome.NOT_APPLICABLE,
+        evidence: PolicyDecisionEvidence?
     ) {
         val timestampMs = System.currentTimeMillis()
         val hitCount = AdBlockAnalyticsHub.recordEvent(
@@ -3603,7 +3778,9 @@ appAttribution = ownerAttribution,
                 appAttribution = appAttribution,
                 filterListName = filterListName,
                 latencyMicros = latencyMicros,
-                cnameObservation = cnameObservation
+                cnameObservation = cnameObservation,
+                enforcementOutcome = enforcementOutcome,
+                evidence = evidence
             )
         )
         synchronized(dnsLogLock) {
@@ -4043,16 +4220,60 @@ appAttribution = ownerAttribution,
             stopBeforeTunnelMutexObserver?.invoke(expectedGeneration)
             AppLogCollector.info("Service", "Firewall tunnel stopped", "Torn down local VPN TUN and proxy")
             var teardownStarted = false
-            tunnelMutex.withLock {
-                if (!isGenerationActive(expectedGeneration)) return@withLock
-                stopTeardownGate?.invoke()
-                if (!isGenerationActive(expectedGeneration)) return@withLock
-                drainJob?.cancel()
+            // 1. Close admission for new packet/DNS work.
+            closeDnsAdmission()
+            // 2-4. Define the four barrier operations (executed in order by the orchestrator).
+            val packetBarrier: suspend () -> Boolean = {
+                val dj = drainJob
                 drainJob = null
-                stopProxyServerLocked()
-                closeVpnInterface()
-                activeTunnelSignature = null
-                teardownStarted = true
+                dj?.cancel()
+                val packetJoinResult = runCatching { withTimeoutOrNull(2000L) { dj?.join() } }
+                (dj == null) || barrierJoinSucceeded(packetJoinResult)
+            }
+            val dnsBarrier: suspend () -> Boolean = { awaitDnsDrain(2000L) }
+            val scheduledFlushBarrier: suspend () -> Boolean = {
+                lifetimeCounterScheduledFlushJob?.cancel()
+                val job = lifetimeCounterScheduledFlushJob
+                lifetimeCounterScheduledFlushJob = null
+                val scheduledFlushJoinResult = runCatching { withTimeoutOrNull(2000L) { job?.join() } }
+                (job == null) || barrierJoinSucceeded(scheduledFlushJoinResult)
+            }
+            val proxyBarrier: suspend () -> Boolean = {
+                tunnelMutex.withLock {
+                    if (!isGenerationActive(expectedGeneration)) return@withLock false
+                    stopTeardownGate?.invoke()
+                    if (!isGenerationActive(expectedGeneration)) return@withLock false
+                    val ok = stopProxyServerLocked()
+                    closeVpnInterface()
+                    TlsSniInspector.clearFlowStates()
+                    activeTunnelSignature = null
+                    teardownStarted = true
+                    ok
+                }
+            }
+            // 5. Orchestrate barriers, quiescence state, and the final-flush gate.
+            val flushResult = runShutdownQuiescenceOrchestration(
+                packetBarrier = packetBarrier,
+                dnsBarrier = dnsBarrier,
+                proxyBarrier = proxyBarrier,
+                scheduledFlushBarrier = scheduledFlushBarrier,
+                onQuiescenceFailed = { p, d, pr, s ->
+                    shutdownQuiescenceFailed.set(true)
+                    AppLogCollector.warn("Service", "Lifetime counter quiescence incomplete", "packetJoin=$p dnsDrain=$d proxyDrain=$pr scheduledFlush=$s remainingDns=${dnsInFlight.get()}")
+                    AppLogCollector.warn("Service", "Skipping final lifetime flush: quiescence failed", "remainingDns=${dnsInFlight.get()}")
+                },
+                onQuiescenceSucceeded = { shutdownQuiescenceFailed.set(false) },
+                flush = {
+                    if (isGenerationActive(expectedGeneration)) {
+                        lifetimeShutdownFlushObserver?.invoke(expectedGeneration)
+                        lifetimeCounterCoordinator.shutdownFlush()
+                    } else {
+                        Result.success(Unit)
+                    }
+                }
+            )
+            if (flushResult.isFailure) {
+                AppLogCollector.warn("Service", "Lifetime counter final flush failed", flushResult.exceptionOrNull()?.message ?: "unknown")
             }
             if (!teardownStarted) return
             if (!isGenerationActive(expectedGeneration)) return
@@ -4274,6 +4495,44 @@ appAttribution = ownerAttribution,
         private const val DNS_STATS_MIN_PUBLISH_INTERVAL_MS = 250L
         private const val MAX_IN_FLIGHT_DNS_QUERIES = 64
         private const val DNS_QUERY_CONCURRENCY = 16
+
+        internal fun barrierJoinSucceeded(joinResult: Result<Unit?>): Boolean =
+            joinResult.isSuccess && joinResult.getOrNull() != null
+
+        internal fun quiescenceSucceeded(
+            packetJoinOk: Boolean,
+            dnsDrainOk: Boolean,
+            proxyDrainOk: Boolean,
+            scheduledFlushJoinOk: Boolean
+        ): Boolean = packetJoinOk && dnsDrainOk && proxyDrainOk && scheduledFlushJoinOk
+
+        internal suspend fun runLifetimeShutdownFlush(
+            quiescenceOk: Boolean,
+            flush: suspend () -> Result<Unit>
+        ): Result<Unit> =
+            if (quiescenceOk) flush() else Result.failure(IllegalStateException("quiescence failed"))
+
+        internal suspend fun runShutdownQuiescenceOrchestration(
+            packetBarrier: suspend () -> Boolean,
+            dnsBarrier: suspend () -> Boolean,
+            proxyBarrier: suspend () -> Boolean,
+            scheduledFlushBarrier: suspend () -> Boolean,
+            onQuiescenceFailed: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+            onQuiescenceSucceeded: () -> Unit,
+            flush: suspend () -> Result<Unit>
+        ): Result<Unit> {
+            val p = runCatching { packetBarrier() }.getOrDefault(false)
+            val d = runCatching { dnsBarrier() }.getOrDefault(false)
+            val pr = runCatching { proxyBarrier() }.getOrDefault(false)
+            val s = runCatching { scheduledFlushBarrier() }.getOrDefault(false)
+            val ok = quiescenceSucceeded(p, d, pr, s)
+            if (!ok) {
+                onQuiescenceFailed(p, d, pr, s)
+                return Result.failure(IllegalStateException("quiescence failed"))
+            }
+            onQuiescenceSucceeded()
+            return runLifetimeShutdownFlush(true, flush)
+        }
 
         private const val CHANNEL_ID = "netgate_firewall_channel"
         private const val NOTIFICATION_ID = 4041

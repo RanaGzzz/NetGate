@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -68,6 +70,8 @@ import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.WifiAccentDeep
 import io.eyram.iconsax.R as IconsaxR
 
+enum class FamilyProtectionSection { SEARCH, CONTENT, ALL }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FamilyProtectionCard(
@@ -85,8 +89,14 @@ fun FamilyProtectionCard(
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
-    showInlineSaveBar: Boolean = false
+    showInlineSaveBar: Boolean = false,
+    section: FamilyProtectionSection = FamilyProtectionSection.ALL
 ) {
+    val cardTitle = when (section) {
+        FamilyProtectionSection.SEARCH -> "Search Protection"
+        FamilyProtectionSection.CONTENT -> "Content Protection"
+        FamilyProtectionSection.ALL -> "Family Protection"
+    }
     val isDark = LocalIsDarkTheme.current
     val accent = if (isDark) WifiAccent else WifiAccentDeep
     val policy = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
@@ -126,7 +136,7 @@ fun FamilyProtectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Family Protection",
+                    text = cardTitle,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -146,6 +156,24 @@ fun FamilyProtectionCard(
                 }
             }
 
+            Text(
+                text = when (section) {
+                    FamilyProtectionSection.SEARCH -> "Configure Safe Search, supported search providers, exclusions, and exception domains."
+                    FamilyProtectionSection.CONTENT -> "Configure YouTube restrictions, YouTube ad blocking, and adult content filtering."
+                    FamilyProtectionSection.ALL -> "Configure family-focused filtering and exceptions."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (familyState.isLoading) {
+                Text(
+                    text = "Loading family protection...",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
             if (familyState.errorMessage != null) {
                 Text(
                     text = familyState.errorMessage,
@@ -154,6 +182,15 @@ fun FamilyProtectionCard(
                 )
             }
 
+            if (providers.isEmpty()) {
+                Text(
+                    text = "No supported providers are available.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            if (section == FamilyProtectionSection.SEARCH || section == FamilyProtectionSection.ALL) {
             // Inline Safe Search row matching mockup
             val safeSearchModes = SafeSearchMode.entries
             InlineSegmentedPolicyRow(
@@ -163,7 +200,15 @@ fun FamilyProtectionCard(
                 onSelect = { idx -> onSetSafeSearchMode(safeSearchModes[idx]) },
                 accent = accent
             )
+            Text(
+                text = "Applies Safe Search settings to supported providers. It does not block all unsafe content.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            }
 
+
+            if (section == FamilyProtectionSection.CONTENT || section == FamilyProtectionSection.ALL) {
             // Inline YouTube Restricted Mode row matching mockup
             val ytModes = YouTubeRestrictedMode.entries
             InlineSegmentedPolicyRow(
@@ -172,6 +217,11 @@ fun FamilyProtectionCard(
                 selectedIndex = ytModes.indexOf(policy?.youtubeRestrictionMode ?: YouTubeRestrictedMode.OFF).coerceAtLeast(0),
                 onSelect = { idx -> onSetYoutubeMode(ytModes[idx]) },
                 accent = accent
+            )
+            Text(
+                text = "Configures YouTube Restricted Mode where supported. It does not block all content.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // Flat YouTube Ad Blocker switch row
@@ -197,6 +247,11 @@ fun FamilyProtectionCard(
                     compact = true
                 )
             }
+            Text(
+                text = "Applies to supported YouTube requests through NetGate. It does not guarantee removal of all YouTube ads.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Flat Adult Content Filtering switch row with red active dot (matches mockup)
             Row(
@@ -231,17 +286,14 @@ fun FamilyProtectionCard(
                         },
                         compact = true
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (adultConfig.isEnabled) BlockedRed
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-                            )
-                    )
                 }
             }
+
+            Text(
+                text = "Adult filtering uses the configured adult filter lists and policy settings.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Expand Adult list picker & CC BY 4.0 attribution cleanly when enabled
             AnimatedVisibility(
@@ -253,6 +305,10 @@ fun FamilyProtectionCard(
                     state = WebsiteBlockerUiState(adFilterLists = adultLists),
                     familyState = familyState,
                     onSetConfig = onSetAdultConfig,
+                    // Intentional no-op: Family Protection selection updates only the
+                    // profile-scoped draft filterListIds. Global ad-filter enablement is
+                    // separately owned by the general AdBlock filter-list state, and
+                    // this editor must not toggle global enablement.
                     onToggleAdFilterList = { _, _ -> },
                     onSyncAdFilterLists = onSyncAdFilterLists,
                     onSaveFamilyPolicy = onSave,
@@ -260,10 +316,13 @@ fun FamilyProtectionCard(
                 )
             }
 
+            }
+
+            if (section == FamilyProtectionSection.SEARCH || section == FamilyProtectionSection.ALL) {
             // Single-row Supported Providers with compact Excluded toggle chip (matches mockup)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Supported Providers",
+                    text = "Available Providers",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -324,6 +383,11 @@ fun FamilyProtectionCard(
                     text = "Exception Domains",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Exceptions apply only to Search Protection policy. They do not bypass unrelated protections.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -426,6 +490,8 @@ fun FamilyProtectionCard(
                 }
             }
 
+            }
+
             if (showInlineSaveBar) {
                 AnimatedVisibility(
                     visible = hasUnsavedChanges,
@@ -436,7 +502,8 @@ fun FamilyProtectionCard(
                         accent = accent,
                         isDark = isDark,
                         onDiscard = onDiscard,
-                        onSave = onSave
+                        onSave = onSave,
+                        isSaving = familyState.isSaving
                     )
                 }
             }
@@ -508,6 +575,7 @@ internal fun UnsavedPolicyBarContent(
     isDark: Boolean,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    isSaving: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val onAccentColor = if (accent.luminance() > 0.45f) Color(0xFF0A1420) else Color.White
@@ -546,23 +614,32 @@ internal fun UnsavedPolicyBarContent(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
-                    .clickable(onClick = onSave)
+                    .clickable(enabled = !isSaving, onClick = onSave)
+                    .testTag("family_policy_save_button")
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = accent,
+                    color = accent.copy(alpha = if (isSaving) 0.6f else 1f),
                     modifier = Modifier.height(34.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     ) {
-                        Text(
-                            text = "Save Policy",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = onAccentColor,
-                            maxLines = 1
-                        )
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp).testTag("family_policy_save_progress"),
+                                strokeWidth = 2.dp,
+                                color = onAccentColor
+                            )
+                        } else {
+                            Text(
+                                text = "Save Policy",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = onAccentColor,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -651,13 +728,6 @@ fun FamilyProtectionSummaryCard(
                 SummaryStatusChip("YouTube", ytMode.name, ytMode != YouTubeRestrictedMode.OFF, isDark)
                 SummaryStatusChip("Adult Filter", adultMode.name, adultMode != AdultContentFilterMode.OFF, isDark)
             }
-            if (familyState.draftPolicy != null) {
-                Text(
-                    text = "Unsaved changes",
-                    color = WarningAmber,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
-                )
-            }
         }
     }
 }
@@ -690,3 +760,75 @@ private fun SummaryStatusChip(
         )
     }
 }
+
+@Composable
+fun SearchProtectionCard(
+    familyState: FamilyProtectionUiState,
+    adultLists: List<AdFilterListItem>,
+    isYoutubeAdBlockEnabled: Boolean,
+    onSetSafeSearchMode: (SafeSearchMode) -> Unit,
+    onSetYoutubeMode: (YouTubeRestrictedMode) -> Unit,
+    onSetAdultConfig: (AdultContentFilteringConfig) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
+    onToggleExcludedProvider: (String, Boolean) -> Unit,
+    onSetExceptionDomains: (Set<String>) -> Unit,
+    onToggleYoutubeAdBlock: (Boolean) -> Unit,
+    onSyncAdFilterLists: () -> Unit,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+    showInlineSaveBar: Boolean = false
+) = FamilyProtectionCard(
+    familyState = familyState,
+    adultLists = adultLists,
+    isYoutubeAdBlockEnabled = isYoutubeAdBlockEnabled,
+    onSetSafeSearchMode = onSetSafeSearchMode,
+    onSetYoutubeMode = onSetYoutubeMode,
+    onSetAdultConfig = onSetAdultConfig,
+    onToggleProvider = onToggleProvider,
+    onToggleExcludedProvider = onToggleExcludedProvider,
+    onSetExceptionDomains = onSetExceptionDomains,
+    onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+    onSyncAdFilterLists = onSyncAdFilterLists,
+    onSave = onSave,
+    onDiscard = onDiscard,
+    modifier = modifier,
+    showInlineSaveBar = showInlineSaveBar,
+    section = FamilyProtectionSection.SEARCH
+)
+
+@Composable
+fun ContentProtectionCard(
+    familyState: FamilyProtectionUiState,
+    adultLists: List<AdFilterListItem>,
+    isYoutubeAdBlockEnabled: Boolean,
+    onSetSafeSearchMode: (SafeSearchMode) -> Unit,
+    onSetYoutubeMode: (YouTubeRestrictedMode) -> Unit,
+    onSetAdultConfig: (AdultContentFilteringConfig) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
+    onToggleExcludedProvider: (String, Boolean) -> Unit,
+    onSetExceptionDomains: (Set<String>) -> Unit,
+    onToggleYoutubeAdBlock: (Boolean) -> Unit,
+    onSyncAdFilterLists: () -> Unit,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+    showInlineSaveBar: Boolean = false
+) = FamilyProtectionCard(
+    familyState = familyState,
+    adultLists = adultLists,
+    isYoutubeAdBlockEnabled = isYoutubeAdBlockEnabled,
+    onSetSafeSearchMode = onSetSafeSearchMode,
+    onSetYoutubeMode = onSetYoutubeMode,
+    onSetAdultConfig = onSetAdultConfig,
+    onToggleProvider = onToggleProvider,
+    onToggleExcludedProvider = onToggleExcludedProvider,
+    onSetExceptionDomains = onSetExceptionDomains,
+    onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+    onSyncAdFilterLists = onSyncAdFilterLists,
+    onSave = onSave,
+    onDiscard = onDiscard,
+    modifier = modifier,
+    showInlineSaveBar = showInlineSaveBar,
+    section = FamilyProtectionSection.CONTENT
+)

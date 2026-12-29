@@ -9,7 +9,7 @@ class AdBlockDiagnosticSourceAdapter : DiagnosticSourceAdapter {
 
     override fun collect(): List<DiagnosticEvidenceEvent> =
         AdBlockDiagnosticsHub.snapshot()
-            .filter { it.origin != AdBlockDiagnosticOrigin.TLS_SNI }
+            .filter { it.origin != AdBlockDiagnosticOrigin.TLS_SNI && it.origin != AdBlockDiagnosticOrigin.DNS }
             .map { event ->
                 DiagnosticEvidenceEvent(
                     id = event.id,
@@ -18,6 +18,7 @@ class AdBlockDiagnosticSourceAdapter : DiagnosticSourceAdapter {
                     category = com.aistudio.netgate.data.model.DiagnosticEvidenceCategory.UNKNOWN_UNAVAILABLE,
                     domain = event.domain.takeIf { it.isNotBlank() },
                     appAttribution = event.appAttribution,
+                    adultContent = event.provenance?.adult == true,
                     decision = when (event.decision) {
                         AdBlockDiagnosticDecision.BLOCKED -> DiagnosticDecision.BLOCKED
                         AdBlockDiagnosticDecision.PASSTHROUGH -> DiagnosticDecision.PASSTHROUGH
@@ -28,7 +29,10 @@ class AdBlockDiagnosticSourceAdapter : DiagnosticSourceAdapter {
                     matchedRule = event.provenance.matchedRuleDomain.takeIf { it.isNotBlank() },
                     ruleListIdentity = event.filterListName.takeIf { it.isNotBlank() },
                     provenance = event.provenance,
-                    enforcementOutcome = DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE
+                    enforcementOutcome = DiagnosticEnforcementMapper.map(
+                        outcome = event.enforcementOutcome,
+                        blocked = event.decision == com.aistudio.netgate.data.model.AdBlockDiagnosticDecision.BLOCKED
+                    )
                 )
             }
 

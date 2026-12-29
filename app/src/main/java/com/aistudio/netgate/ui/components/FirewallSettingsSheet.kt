@@ -62,6 +62,7 @@ import com.aistudio.netgate.data.model.VisualPerformancePriority
 import com.aistudio.netgate.security.BiometricAreaSettings
 import com.aistudio.netgate.security.BiometricLockController
 import com.aistudio.netgate.service.BackgroundPowerHelper
+import com.aistudio.netgate.service.FirewallTunnelMode
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
 import com.aistudio.netgate.ui.theme.WifiAccent
@@ -127,6 +128,8 @@ fun FirewallSettingsSheet(
     onClearAllRules: () -> Unit,
     onAppLockChanged: (Boolean) -> Unit = {},
     isFirewallActive: Boolean = false,
+    isTunnelActive: Boolean = false,
+    tunnelMode: FirewallTunnelMode? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -446,7 +449,9 @@ fun FirewallSettingsSheet(
                                     if (!isSearching || matches("priority", "blocks first", "filter", "engine")) {
                                         BlockingPriorityFlowCard(
                                             blocksFirst = preferences.firewallPriority,
-                                            onToggleBlocksFirst = onToggleFirewallPriority
+                                            onToggleBlocksFirst = onToggleFirewallPriority,
+                                            isTunnelActive = isTunnelActive,
+                                            tunnelMode = tunnelMode
                                         )
                                     }
 

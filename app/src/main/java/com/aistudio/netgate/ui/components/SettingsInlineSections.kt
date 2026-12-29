@@ -68,7 +68,9 @@ internal fun FirewallEngineInlineSection(
     onToggleFirewallPriority: (Boolean) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleAutoVpnUnknownWifi: (Boolean) -> Unit,
-    onSetWifiTrusted: (String, Boolean) -> Unit
+    onSetWifiTrusted: (String, Boolean) -> Unit,
+    isTunnelActive: Boolean = false,
+    tunnelMode: com.aistudio.netgate.service.FirewallTunnelMode? = null
 ) {
     Column(
         modifier = Modifier
@@ -113,6 +115,24 @@ internal fun FirewallEngineInlineSection(
             onCheckedChange = onToggleFirewallPriority,
             testTag = "settings_firewall_priority_switch"
         )
+        Text(
+            text = stringResource(R.string.hybrid_mode_limitation_warning),
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("hybrid_mode_limitation_explanation"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (isTunnelActive && tunnelMode == com.aistudio.netgate.service.FirewallTunnelMode.HYBRID_DNS_AND_APP_FILTER) {
+            Text(
+                text = "${stringResource(R.string.applied_firewall_mode_label)}: ${stringResource(R.string.applied_firewall_mode_hybrid)}",
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("applied_tunnel_mode"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         SettingsCardDivider()
         CompactSwitchRow(
             title = "Auto-Reconnect",

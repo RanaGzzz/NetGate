@@ -11,6 +11,8 @@ import org.robolectric.Shadows
 import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +21,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FirewallViewModelMigrationTest {
+    @Before
+    fun setUpWorkManager() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        runCatching {
+            androidx.work.WorkManager.initialize(
+                app,
+                androidx.work.Configuration.Builder().build()
+            )
+        }
+    }
+
     private fun await(job: kotlinx.coroutines.Job) {
         var spins = 0
         while (!job.isCompleted && spins < 10_000) {
@@ -40,6 +53,17 @@ class FirewallViewModelMigrationTest {
             selected = prefs.getString("selected_profile_id", null)
         }
         return selected
+    }
+
+    @After
+    fun cleanup() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = NetGateDatabase.getInstance(app)
+        db.vpnGuardProfileDao().getAllProfilesOnce().forEach { entity ->
+            db.vpnGuardProfileDao().deleteProfile(entity.id)
+        }
+        app.getSharedPreferences("netgate_vpn_guard", android.content.Context.MODE_PRIVATE)
+            .edit().remove("selected_profile_id").apply()
     }
 
     @Test
@@ -187,5 +211,42 @@ class FirewallViewModelMigrationTest {
         await(vm.migrateLegacyVpnGateProfiles())
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(migratedId, prefs.getString("selected_profile_id", null))
+    }
+
+    @Test
+    fun `migration before async flow initialization remaps selection`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = NetGateDatabase.getInstance(app)
+        val oldId = "vpngate_198.51.100.77"
+        val legacy = VpnGuardProfile(
+            id = oldId,
+            name = "Race (198.51.100.77)",
+            providerType = VpnGuardProviderType.VPNGATE,
+            rawConfig = "client\\ndev tun\\nremote 198.51.100.77 1195\\n<ca>\\nrace\\n</ca>",
+            endpointHost = "198.51.100.77:1195 (udp)",
+            interfaceAddresses = "Dynamic OpenVPN TUN",
+            dnsServers = "Tunnel DNS",
+            mtu = 1500,
+            routingMode = VpnGuardRoutingMode.WHOLE_SYSTEM,
+            targetPackages = emptySet()
+        )
+        db.vpnGuardProfileDao().upsertProfile(com.aistudio.netgate.data.local.VpnGuardProfileEntity.fromModel(legacy))
+
+        val prefs = app.getSharedPreferences("netgate_vpn_guard", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("selected_profile_id", oldId).apply()
+
+        // Invoke migration immediately, before the init coroutine can populate the StateFlow.
+        val vm = FirewallViewModel(app)
+        await(vm.migrateLegacyVpnGateProfiles())
+
+        val newId = awaitSelectedProfileMigrated(prefs, oldId)
+        assertTrue("selected=$newId", newId != null && newId != oldId)
+        assertTrue(newId!!.startsWith("vpngate_"))
+        assertEquals(newId, prefs.getString("selected_profile_id", null))
+        // Repeated migration stays idempotent.
+        await(vm.migrateLegacyVpnGateProfiles())
+        await(vm.migrateLegacyVpnGateProfiles())
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(newId, prefs.getString("selected_profile_id", null))
     }
 }

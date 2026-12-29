@@ -92,6 +92,10 @@ import com.aistudio.netgate.ui.components.SmartProtectionProfileCard
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor
+import com.aistudio.netgate.testcenter.runtime.runProtectionTestScenario
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import com.aistudio.netgate.ui.components.CoverageLayer
 import com.aistudio.netgate.ui.components.FrostedSurface
@@ -108,13 +112,6 @@ import com.aistudio.netgate.ui.theme.MotionTokens
 import com.aistudio.netgate.ui.theme.WifiAccent
 import com.aistudio.netgate.ui.theme.WifiAccentDeep
 
-enum class AdBlockerTab(val label: String) {
-    DASHBOARD("Dashboard"),
-    ADVANCED("Advanced"),
-    ANALYTICS("Analytics")
-}
-
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun WebsiteBlockerContent(
     state: WebsiteBlockerUiState,
@@ -133,6 +130,7 @@ fun WebsiteBlockerContent(
     onToggleAdFilterList: (String, Boolean) -> Unit,
     onSyncAdFilterLists: () -> Unit,
     familyProtectionState: FamilyProtectionUiState = FamilyProtectionUiState(),
+    vpnRuntimeState: com.aistudio.netgate.service.VpnRuntimeState? = null,
     customAdRules: List<com.aistudio.netgate.data.local.AdCustomRuleEntity> = emptyList(),
     customAdRuleOperation: CustomAdRuleOperation? = null,
     onAddCustomAdRule: (String, String?, String?) -> Unit = { _, _, _ -> },
@@ -184,13 +182,19 @@ fun WebsiteBlockerContent(
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdBlockerTab.DASHBOARD) }
+    var advancedDestination by rememberSaveable { mutableStateOf(AdvancedDestination.HOME) }
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
     var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
+    val testCenterScope = rememberCoroutineScope()
+    var testCenterRunStates by remember { mutableStateOf<Map<String, ProtectionTestRunState>>(emptyMap()) }
+    var testCenterRunningId by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD) {
+    BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME) {
         if (isBlockedActivityInspectorOpen) {
             isBlockedActivityInspectorOpen = false
+        } else if (advancedDestination != AdvancedDestination.HOME) {
+            advancedDestination = AdvancedDestination.HOME
         } else {
             selectedTab = AdBlockerTab.DASHBOARD
         }
@@ -246,303 +250,124 @@ fun WebsiteBlockerContent(
             ) { currentTab ->
                 when (currentTab) {
                     AdBlockerTab.DASHBOARD -> {
-                        if (isWide) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .testTag("ad_blocker_dashboard_list"),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    contentPadding = PaddingValues(bottom = 20.dp)
-                                ) {
-                                    item(key = "ad_blocker_card") {
-                                        AdBlockerHeroCard(
-                                            state = state,
-                                            isFirewallActive = isFirewallActive,
-                                            onToggleAdBlocker = onToggleAdBlocker,
-                                            onSyncFilterLists = onSyncAdFilterLists,
-                                            onToggleEssentialPassthrough = onToggleEssentialPassthrough,
-                                            onToggleUseDohUpstream = onToggleUseDohUpstream,
-                                            onRequestEnableFirewall = onRequestEnableFirewall,
-                                            showUpstreamAndPassthroughInHero = false
-                                        )
-                                    }
-                                    item(key = "ad_blocker_kpi_bento") {
-                                        DashboardKpiBentoStrip(
-                                            blockedTimestamps = state.analytics.blockedTimestamps,
-                                            enabledLists = state.adFilterLists.count { it.isEnabled },
-                                            totalLists = state.adFilterLists.size
-                                        )
-                                    }
-                                    item(key = "family_protection_summary_card") {
-                                        FamilyProtectionSummaryCard(
-                                            familyState = familyProtectionState,
-                                            modifier = Modifier.testTag("family_protection_summary_card")
-                                        )
-                                    }
-                                    item(key = "ad_upstream_passthrough_card") {
-                                        AdUpstreamAndPassthroughCard(
-                                            upstreamTitle = state.selectedUpstreamDns.title,
-                                            useDohUpstream = state.useDohUpstream,
-                                            isEssentialPassthroughEnabled = state.isEssentialPassthroughEnabled,
-                                            onToggleUseDohUpstream = onToggleUseDohUpstream,
-                                            onToggleEssentialPassthrough = onToggleEssentialPassthrough
-                                        )
-                                    }
-                                    item(key = "dashboard_filter_lists_toggle") {
-                                        FilterListsToggleCard(
-                                            expanded = filterListsExpanded,
-                                            enabledCount = state.adFilterLists.count { it.isEnabled },
-                                            totalCount = state.adFilterLists.size,
-                                            onToggle = { filterListsExpanded = !filterListsExpanded }
-                                        )
-                                    }
-                                    if (filterListsExpanded) {
-                                        item(key = "dashboard_ad_lists_header") {
-                                            AdListsHeaderRow(
-                                                enabledCount = state.adFilterLists.count { it.isEnabled },
-                                                onSyncAll = onSyncAdFilterLists
-                                            )
-                                        }
-                                        adFilterSectionItems(
-                                            adFilterLists = state.adFilterLists,
-                                            onToggleAdFilterList = onToggleAdFilterList,
-                                            onOpenAddCustomFilterDialog = { isAddFilterDialogOpen = true },
-                                            onDeleteCustomAdFilterList = onDeleteCustomAdFilterList
-                                        )
-                                    }
-                                }
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    contentPadding = PaddingValues(bottom = 20.dp)
-                                ) {
-                                    item(key = "smart_protection_profile_card") {
-                                        SmartProtectionProfileCard(
-                                            currentProfile = state.smartProtectionProfile,
-                                            onSelectProfile = onSelectSmartProtectionProfile
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .widthIn(max = 680.dp)
-                                        .align(Alignment.TopCenter)
-                                        .testTag("ad_blocker_dashboard_list"),
-                                    contentPadding = PaddingValues(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 8.dp,
-                                        bottom = listBottomPadding
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    item(key = "ad_blocker_card") {
-                                        AdBlockerHeroCard(
-                                            state = state,
-                                            isFirewallActive = isFirewallActive,
-                                            onToggleAdBlocker = onToggleAdBlocker,
-                                            onSyncFilterLists = onSyncAdFilterLists,
-                                            onToggleEssentialPassthrough = onToggleEssentialPassthrough,
-                                            onToggleUseDohUpstream = onToggleUseDohUpstream,
-                                            onRequestEnableFirewall = onRequestEnableFirewall,
-                                            showUpstreamAndPassthroughInHero = false
-                                        )
-                                    }
-                                    item(key = "ad_blocker_kpi_bento") {
-                                        DashboardKpiBentoStrip(
-                                            blockedTimestamps = state.analytics.blockedTimestamps,
-                                            enabledLists = state.adFilterLists.count { it.isEnabled },
-                                            totalLists = state.adFilterLists.size
-                                        )
-                                    }
-                                    item(key = "family_protection_summary_card") {
-                                        FamilyProtectionSummaryCard(
-                                            familyState = familyProtectionState,
-                                            modifier = Modifier.testTag("family_protection_summary_card")
-                                        )
-                                    }
-                                    item(key = "ad_upstream_passthrough_card") {
-                                        AdUpstreamAndPassthroughCard(
-                                            upstreamTitle = state.selectedUpstreamDns.title,
-                                            useDohUpstream = state.useDohUpstream,
-                                            isEssentialPassthroughEnabled = state.isEssentialPassthroughEnabled,
-                                            onToggleUseDohUpstream = onToggleUseDohUpstream,
-                                            onToggleEssentialPassthrough = onToggleEssentialPassthrough
-                                        )
-                                    }
-                                    item(key = "smart_protection_profile_card") {
-                                        SmartProtectionProfileCard(
-                                            currentProfile = state.smartProtectionProfile,
-                                            onSelectProfile = onSelectSmartProtectionProfile
-                                        )
-                                    }
-                                    item(key = "dashboard_filter_lists_toggle") {
-                                        FilterListsToggleCard(
-                                            expanded = filterListsExpanded,
-                                            enabledCount = state.adFilterLists.count { it.isEnabled },
-                                            totalCount = state.adFilterLists.size,
-                                            onToggle = { filterListsExpanded = !filterListsExpanded }
-                                        )
-                                    }
-                                    if (filterListsExpanded) {
-                                        item(key = "dashboard_ad_lists_header") {
-                                            AdListsHeaderRow(
-                                                enabledCount = state.adFilterLists.count { it.isEnabled },
-                                                onSyncAll = onSyncAdFilterLists
-                                            )
-                                        }
-                                        adFilterSectionItems(
-                                            adFilterLists = state.adFilterLists,
-                                            onToggleAdFilterList = onToggleAdFilterList,
-                                            onOpenAddCustomFilterDialog = { isAddFilterDialogOpen = true },
-                                            onDeleteCustomAdFilterList = onDeleteCustomAdFilterList
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        AdBlockerDashboardTab(
+                            state = state,
+                            isFirewallActive = isFirewallActive,
+                            familyProtectionState = familyProtectionState,
+                            filterListsExpanded = filterListsExpanded,
+                            isWide = isWide,
+                            sidePadding = sidePadding,
+                            listBottomPadding = listBottomPadding,
+                            onToggleAdBlocker = onToggleAdBlocker,
+                            onSyncAdFilterLists = onSyncAdFilterLists,
+                            onToggleEssentialPassthrough = onToggleEssentialPassthrough,
+                            onToggleUseDohUpstream = onToggleUseDohUpstream,
+                            onRequestEnableFirewall = onRequestEnableFirewall,
+                            onToggleAdFilterList = onToggleAdFilterList,
+                            onOpenAddCustomFilterDialog = { isAddFilterDialogOpen = true },
+                            onDeleteCustomAdFilterList = onDeleteCustomAdFilterList,
+                            onSelectSmartProtectionProfile = onSelectSmartProtectionProfile,
+                            onToggleFilterListsExpanded = { filterListsExpanded = !filterListsExpanded },
+                            onOpenPerAppAdBlocking = { selectedTab = AdBlockerTab.ADVANCED; advancedDestination = AdvancedDestination.PER_APP },
+                            onOpenAdvanced = { selectedTab = AdBlockerTab.ADVANCED; advancedDestination = AdvancedDestination.HOME },
+                            onOpenAnalytics = { selectedTab = AdBlockerTab.ANALYTICS },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-
                     AdBlockerTab.ADVANCED -> {
-                        val hasUnsavedFamilyPolicy = familyProtectionState.draftPolicy != null
-                        val isDark = LocalIsDarkTheme.current
-                        val barAccent = if (isDark) WifiAccent else WifiAccentDeep
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .widthIn(max = 760.dp)
-                                    .align(Alignment.TopCenter)
-                                    .testTag("ad_blocker_advanced_list"),
-                                contentPadding = PaddingValues(
-                                    start = sidePadding,
-                                    end = sidePadding,
-                                    top = 8.dp,
-                                    bottom = listBottomPadding + if (hasUnsavedFamilyPolicy) 76.dp else 0.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                item(key = "protection_coverage_matrix_card") {
-                                    ProtectionCoverageMatrixCard(
-                                        familyState = familyProtectionState,
-                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
-                                        enabledCustomRuleCount = customAdRules.count { it.isEnabled }
-                                    )
-                                }
-                                item(key = "family_protection_card") {
-                                    FamilyProtectionCard(
-                                        familyState = familyProtectionState,
-                                        adultLists = state.adFilterLists.filter { it.category == "Adult" },
-                                        isYoutubeAdBlockEnabled = state.isYoutubeAdBlockEnabled,
-                                        onSetSafeSearchMode = onSetFamilySafeSearchMode,
-                                        onSetYoutubeMode = onSetFamilyYoutubeRestrictionMode,
-                                        onSetAdultConfig = onSetFamilyAdultContentFiltering,
-                                        onToggleProvider = { id, enabled ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val ids = current?.enabledProviderIds ?: emptySet()
-                                            onSetFamilyEnabledProviders(if (enabled) ids + id else ids - id)
-                                        },
-                                        onToggleExcludedProvider = { id, excluded ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
-                                            val next = if (excluded) currentExceptions.excludedProviderIds + id else currentExceptions.excludedProviderIds - id
-                                            onSetFamilyPolicyExceptions(currentExceptions.copy(excludedProviderIds = next))
-                                        },
-                                        onSetExceptionDomains = { domains ->
-                                            val current = familyProtectionState.draftPolicy ?: familyProtectionState.resolvedPolicy?.effectivePolicy
-                                            val currentExceptions = current?.exceptions ?: com.aistudio.netgate.data.model.FamilyPolicyExceptions()
-                                            onSetFamilyPolicyExceptions(currentExceptions.copy(allowedDomains = domains))
-                                        },
-                                        onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
-                                        onSyncAdFilterLists = onSyncAdFilterLists,
-                                        onSave = onSaveFamilyPolicy,
-                                        onDiscard = onDiscardFamilyPolicyDraft,
-                                        showInlineSaveBar = false
-                                    )
-                                }
-                                item(key = "custom_ad_rules_card") {
-                                    CustomAdRulesCard(
-                                        rules = customAdRules,
-                                        activeProfileId = familyProtectionState.activeProfileId,
-                                        operation = customAdRuleOperation,
-                                        onAdd = { ruleType, domain, appPackage ->
-                                            onAddCustomAdRule(ruleType, domain, appPackage)
-                                        },
-                                        onUpdate = onUpdateCustomAdRule,
-                                        onToggle = onToggleCustomAdRule,
-                                        onDelete = onDeleteCustomAdRule,
-                                        onClearOperation = onClearCustomAdRuleOperation
-                                    )
-                                }
-                            }
-
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = hasUnsavedFamilyPolicy,
-                                enter = fadeIn() + slideInVertically { it / 2 },
-                                exit = fadeOut() + slideOutVertically { it / 2 },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .widthIn(max = 760.dp)
-                                    .padding(
-                                        start = sidePadding,
-                                        end = sidePadding,
-                                        bottom = (listBottomPadding - 8.dp).coerceAtLeast(12.dp)
-                                    )
-                            ) {
-                                UnsavedPolicyBarContent(
-                                    accent = barAccent,
-                                    isDark = isDark,
-                                    onDiscard = onDiscardFamilyPolicyDraft,
-                                    onSave = onSaveFamilyPolicy,
-                                    modifier = Modifier.testTag("floating_unsaved_policy_bar")
-                                )
-                            }
-                        }
+                        AdBlockerAdvancedTab(
+                            state = state,
+                            allManagedApps = allManagedApps,
+                            isFirewallActive = isFirewallActive,
+                            loadIcon = loadIcon,
+                            familyProtectionState = familyProtectionState,
+                            customAdRules = customAdRules,
+                            customAdRuleOperation = customAdRuleOperation,
+                            advancedDestination = advancedDestination,
+                            onAdvancedDestinationChange = { advancedDestination = it },
+                            isWide = isWide,
+                            sidePadding = sidePadding,
+                            listBottomPadding = listBottomPadding,
+                            onOpenPerApp = { advancedDestination = AdvancedDestination.PER_APP },
+                            onOpenFilterLists = { advancedDestination = AdvancedDestination.FILTER_LISTS },
+                            onToggleAdBlocker = onToggleAdBlocker,
+                            onToggleAdFilterList = onToggleAdFilterList,
+                            onSyncAdFilterLists = onSyncAdFilterLists,
+                            onAddCustomAdFilterList = onAddCustomAdFilterList,
+                            onDeleteCustomAdFilterList = onDeleteCustomAdFilterList,
+                            onAddCustomAdRule = onAddCustomAdRule,
+                            onUpdateCustomAdRule = onUpdateCustomAdRule,
+                            onToggleCustomAdRule = onToggleCustomAdRule,
+                            onDeleteCustomAdRule = onDeleteCustomAdRule,
+                            onClearCustomAdRuleOperation = onClearCustomAdRuleOperation,
+                            onSetFamilySafeSearchMode = onSetFamilySafeSearchMode,
+                            onSetFamilyYoutubeRestrictionMode = onSetFamilyYoutubeRestrictionMode,
+                            onSetFamilyAdultContentFiltering = onSetFamilyAdultContentFiltering,
+                            onSetFamilyEnabledProviders = onSetFamilyEnabledProviders,
+                            onSetFamilyPolicyExceptions = onSetFamilyPolicyExceptions,
+                            onDiscardFamilyPolicyDraft = onDiscardFamilyPolicyDraft,
+                            onSaveFamilyPolicy = onSaveFamilyPolicy,
+                            onToggleYoutubeAdBlock = onToggleYoutubeAdBlock,
+                            onToggleEssentialPassthrough = onToggleEssentialPassthrough,
+                            onToggleUseDohUpstream = onToggleUseDohUpstream,
+                            onToggleHttpsProxy = onToggleHttpsProxy,
+                            onSelectProxyPort = onSelectProxyPort,
+                            onToggleProxyStripTracking = onToggleProxyStripTracking,
+                            onToggleSafeSearch = onToggleSafeSearch,
+                            onSelectYoutubeMode = onSelectYoutubeMode,
+                            onSelectSniPreset = onSelectSniPreset,
+                            onSaveCustomSniProxy = onSaveCustomSniProxy,
+                            onSelectDpiMode = onSelectDpiMode,
+                            onSelectDpiChunkSize = onSelectDpiChunkSize,
+                            onToggleDpiIdleKeepAlive = onToggleDpiIdleKeepAlive,
+                            onToggleBlockQuic = onToggleBlockQuic,
+                            onToggleAntiDnsPoison = onToggleAntiDnsPoison,
+                            onSelectDnsTransportMode = onSelectDnsTransportMode,
+                            onFlushDpiCache = onFlushDpiCache,
+                            onClearDnsLogs = onClearDnsLogs,
+                            onOpenDnsProtection = onOpenDnsProtection,
+                            onOpenDpiLogs = onOpenDpiLogs,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     AdBlockerTab.ANALYTICS -> {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .widthIn(max = 760.dp)
-                                    .align(Alignment.TopCenter)
-                                    .testTag("ad_blocker_analytics_list"),
-                                contentPadding = PaddingValues(
-                                    start = sidePadding,
-                                    end = sidePadding,
-                                    top = 8.dp,
-                                    bottom = listBottomPadding
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                if (!isBlockedActivityInspectorOpen) {
-                                    item(key = "ad_analytics_dashboard_card") {
-                                        AdAnalyticsDashboardCard(
-                                            analytics = state.analytics,
-                                            isThreatShieldActive = isFirewallActive && state.isAdBlockerEnabled,
-                                            loadIcon = loadIcon,
-                                            onExpandInspector = { isBlockedActivityInspectorOpen = true }
-                                        )
-                                    }
-                                    item(key = "ad_block_diagnostic_overview_card") {
-                                        AdBlockDiagnosticOverviewCard()
+                        AdBlockerAnalyticsTab(
+                            state = state,
+                            isFirewallActive = isFirewallActive,
+                            loadIcon = loadIcon,
+                            vpnRuntimeState = vpnRuntimeState,
+                            isBlockedActivityInspectorOpen = isBlockedActivityInspectorOpen,
+                            sidePadding = sidePadding,
+                            listBottomPadding = listBottomPadding,
+                            onOpenBlockedActivity = { isBlockedActivityInspectorOpen = true },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    AdBlockerTab.TEST_CENTER -> {
+                        AdBlockerTestCenterTab(
+                            state = state,
+                            isFirewallActive = isFirewallActive,
+                            vpnRuntimeState = vpnRuntimeState,
+                            familyProtectionState = familyProtectionState,
+                            customAdRules = customAdRules,
+                            testCenterRunStates = testCenterRunStates,
+                            testCenterRunningId = testCenterRunningId,
+                            onRunScenario = { scenarioId ->
+                                if (ProtectionTestExecutor.isExecutable(scenarioId) && testCenterRunningId == null) {
+                                    testCenterRunningId = scenarioId
+                                    testCenterScope.launch {
+                                        try {
+                                            val outcome = runProtectionTestScenario(scenarioId, familyProtectionState)
+                                            testCenterRunStates = testCenterRunStates + (scenarioId to outcome)
+                                        } finally {
+                                            if (testCenterRunningId == scenarioId) testCenterRunningId = null
+                                        }
                                     }
                                 }
-                            }
-                        }
+                            },
+                            onBack = { selectedTab = AdBlockerTab.DASHBOARD },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
@@ -566,427 +391,6 @@ fun WebsiteBlockerContent(
                 isAddFilterDialogOpen = false
             }
         )
-    }
-}
-
-@Composable
-private fun AdBlockerTopPillTabs(
-    selectedTab: AdBlockerTab,
-    onSelectTab: (AdBlockerTab) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tabs = AdBlockerTab.entries
-    val tabItems = tabs.map { tab ->
-        val (activeIcon, inactiveIcon) = when (tab) {
-            AdBlockerTab.DASHBOARD -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_monitor)
-            AdBlockerTab.ADVANCED -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_setting)
-            AdBlockerTab.ANALYTICS -> ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart) to ImageVector.vectorResource(id = IconsaxR.drawable.twotone_chart)
-        }
-        GlassTabItem(
-            label = tab.label,
-            testTag = "ad_blocker_tab_${tab.name.lowercase()}",
-            activeIcon = activeIcon,
-            inactiveIcon = inactiveIcon
-        )
-    }
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        GlassTabs(
-            items = tabItems,
-            selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
-            onSelect = { index -> onSelectTab(tabs[index]) },
-            variant = GlassTabVariant.TOP_SEGMENTED,
-            forceEqualWidth = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .testTag("ad_blocker_tab_bar")
-        )
-    }
-}
-
-@Composable
-private fun AddCustomFilterButton(onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .testTag("open_add_custom_filter_button")
-    ) {
-        IconsaxTwoToneIcon(
-            imageVector = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_add),
-            contentDescription = null,
-            primaryColor = MaterialTheme.colorScheme.primary,
-            secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-            iconSize = 18.dp,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "Add Custom Hosts / Filter URL",
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun AdListsHeaderRow(
-    enabledCount: Int,
-    onSyncAll: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "Filter Lists ($enabledCount active)",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        TextButton(
-            onClick = onSyncAll,
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("sync_current_ad_section_button")
-        ) {
-            Text("Sync All")
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.adFilterSectionItems(
-    adFilterLists: List<AdFilterListItem>,
-    onToggleAdFilterList: (String, Boolean) -> Unit,
-    onOpenAddCustomFilterDialog: () -> Unit,
-    onDeleteCustomAdFilterList: (String) -> Unit
-) {
-    item(key = "add_custom_filter_cta") {
-        AddCustomFilterButton(onClick = onOpenAddCustomFilterDialog)
-    }
-    if (adFilterLists.isEmpty()) {
-        item(key = "empty_ad_filters") {
-            EmptyWebsiteRulesCard(
-                title = "Loading ad filter lists…",
-                subtitle = "Built-in ad & tracker protection core is active whenever Ad Blocker is turned on.",
-                icon = ImageVector.vectorResource(id = IconsaxR.drawable.twotone_filter)
-            )
-        }
-    } else {
-        items(items = adFilterLists, key = { "adlist_${it.id}" }) { item ->
-            AdFilterListRow(
-                item = item,
-                onToggleEnabled = { enabled -> onToggleAdFilterList(item.id, enabled) },
-                onDeleteCustomList = if (item.id.startsWith("custom_")) {
-                    { onDeleteCustomAdFilterList(item.id) }
-                } else {
-                    null
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun AddCustomFilterListDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (title: String, url: String, category: String) -> Unit
-) {
-    var titleInput by rememberSaveable { mutableStateOf("") }
-    var urlInput by rememberSaveable { mutableStateOf("") }
-    var categoryInput by rememberSaveable { mutableStateOf("Custom") }
-
-    FrostedAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Custom Filter List") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Supports Hosts (0.0.0.0), Adblock (||domain^), and OISD wildcard (*.domain) lists over HTTPS.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = titleInput,
-                    onValueChange = { titleInput = it },
-                    label = { Text("List Name") },
-                    placeholder = { Text("e.g. HaGeZi Light") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_filter_title_input")
-                )
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    label = { Text("HTTPS Filter URL") },
-                    placeholder = { Text("https://example.com/hosts.txt") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_filter_url_input")
-                )
-                OutlinedTextField(
-                    value = categoryInput,
-                    onValueChange = { categoryInput = it },
-                    label = { Text("Category Tag") },
-                    placeholder = { Text("Ads & Trackers") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_filter_category_input")
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(titleInput, urlInput, categoryInput) },
-                enabled = urlInput.trim().startsWith("https://", ignoreCase = true),
-                modifier = Modifier.testTag("confirm_add_custom_filter_button")
-            ) {
-                Text("Add List")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
-}
-
-@Composable
-private fun DashboardKpiBentoStrip(
-    blockedTimestamps: List<Long>,
-    enabledLists: Int,
-    totalLists: Int,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalIsDarkTheme.current
-    val sparkPrimary = if (isDark) WifiAccent else WifiAccentDeep
-    val sparkSecondary = MaterialTheme.colorScheme.tertiary
-    val sparklineValues = remember(blockedTimestamps) {
-        buildSparklineSeries(blockedTimestamps = blockedTimestamps, barCount = 14)
-    }
-    val healthRatio = if (totalLists > 0) (enabledLists.toFloat() / totalLists.toFloat()).coerceIn(0f, 1f) else 0f
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("ad_blocker_kpi_bento_strip"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        FrostedSurface(
-            shape = RoundedCornerShape(18.dp),
-            borderAccent = sparkPrimary.copy(alpha = 0.28f),
-            modifier = Modifier.weight(1f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Blocked Activity",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                MiniBarSparkline(
-                    values = sparklineValues,
-                    primaryColor = sparkPrimary,
-                    secondaryColor = sparkSecondary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                )
-            }
-        }
-
-        FrostedSurface(
-            shape = RoundedCornerShape(18.dp),
-            borderAccent = EmeraldPrimary.copy(alpha = 0.28f),
-            modifier = Modifier.weight(1f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Filter Health",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$enabledLists/$totalLists",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (enabledLists > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                ProportionalMeterBar(
-                    fraction = healthRatio,
-                    startColor = EmeraldPrimary,
-                    endColor = sparkPrimary,
-                    height = 6.dp
-                )
-                Text(
-                    text = if (totalLists > 0) "$enabledLists active lists" else "No lists loaded",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterListsToggleCard(
-    expanded: Boolean,
-    enabledCount: Int,
-    totalCount: Int,
-    onToggle: () -> Unit
-) {
-    val accent = MaterialTheme.colorScheme.primary
-    FrostedSurface(
-        shape = RoundedCornerShape(16.dp),
-        borderAccent = if (expanded) accent.copy(alpha = 0.36f) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Filter Lists",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = accent.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = "$enabledCount/$totalCount",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            Icon(
-                imageVector = ImageVector.vectorResource(
-                    id = if (expanded) IconsaxR.drawable.twotone_arrow_up else IconsaxR.drawable.twotone_arrow_down
-                ),
-                contentDescription = if (expanded) "Collapse filter lists" else "Expand filter lists",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProtectionCoverageMatrixCard(
-    familyState: FamilyProtectionUiState,
-    isYoutubeAdBlockEnabled: Boolean,
-    enabledCustomRuleCount: Int,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalIsDarkTheme.current
-    val policy = familyState.draftPolicy ?: familyState.resolvedPolicy?.effectivePolicy
-    val safeSearchActive = (policy?.safeSearchMode ?: com.aistudio.netgate.data.model.SafeSearchMode.OFF) !=
-        com.aistudio.netgate.data.model.SafeSearchMode.OFF
-    val youtubeActive = (policy?.youtubeRestrictionMode ?: YouTubeRestrictedMode.OFF) != YouTubeRestrictedMode.OFF ||
-        isYoutubeAdBlockEnabled
-    val adultActive = policy?.adultContentFiltering?.isEnabled == true
-    val customActive = enabledCustomRuleCount > 0
-
-    val layers = listOf(
-        CoverageLayer("safe_search", "Safe Search", safeSearchActive, if (isDark) WifiAccent else WifiAccentDeep),
-        CoverageLayer("youtube", "YouTube", youtubeActive, MaterialTheme.colorScheme.tertiary),
-        CoverageLayer("adult", "Adult Lists", adultActive, BlockedRed),
-        CoverageLayer("custom", "Custom", customActive, EmeraldPrimary)
-    )
-    val activeCount = layers.count { it.active }
-
-    FrostedSurface(
-        shape = RoundedCornerShape(20.dp),
-        borderAccent = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("protection_coverage_matrix_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Protection Coverage Matrix",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.48f else 0.72f),
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
-                ) {
-                    Text(
-                        text = "Profile: ${familyState.activeProfileId}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-            StackedCoverageBar(layers = layers)
-            Text(
-                text = "$activeCount of ${layers.size} Policy Layers Active",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = if (activeCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 

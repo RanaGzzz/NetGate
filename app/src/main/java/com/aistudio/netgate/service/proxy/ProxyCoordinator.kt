@@ -151,15 +151,17 @@ class ProxyCoordinator(
         )
     }
 
-    /** Stops the listener for [role] and releases its port. Safe to call when nothing is running. */
-    fun stop(role: ProxyRole) {
-        synchronized(lock) { stopLocked(role) }
+    /** Stops the listener for [role] and releases its port. Returns true if in-flight work drained. */
+    fun stop(role: ProxyRole): Boolean {
+        return synchronized(lock) { stopLocked(role) }
     }
 
     /** Stops every NetGate proxy listener (e.g. on service shutdown). */
-    fun stopAll() {
-        synchronized(lock) {
-            ProxyRole.values().forEach { role -> stopLocked(role) }
+    fun stopAll(): Boolean {
+        return synchronized(lock) {
+            var all = true
+            ProxyRole.values().forEach { role -> all = all && stopLocked(role) }
+            all
         }
     }
 
@@ -183,12 +185,13 @@ class ProxyCoordinator(
             .associate { it.key to it.value.boundPort }
     }
 
-    private fun stopLocked(role: ProxyRole) {
+    private fun stopLocked(role: ProxyRole): Boolean {
         val existing = active.remove(role)
         registry.release(role)
         if (existing != null) {
-            runCatching { existing.server.stop() }
+            return runCatching { existing.server.stop() }.getOrDefault(false)
         }
+        return true
     }
 
     companion object {

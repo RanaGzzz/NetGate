@@ -36,6 +36,8 @@ data class ProxyFilterDecision(
     val latencyMicros: Long = 0L,
     val appPackage: String = "",
     val appName: String = "",
+    /** Verified socket attribution, or null when it is unavailable or unverified. */
+    val appAttribution: AppAttribution? = null,
     val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
 )
 
@@ -70,6 +72,13 @@ class LocalFilteringProxyServer(
     /** Passive DPI write telemetry. Null means this proxy instance does not record. */
     private val dpiTelemetry: DpiTelemetrySink? = null,
     private val onRequestLogged: (host: String, decision: ProxyFilterDecision) -> Unit,
+    /** Optional callback invoked after a blocked HTTP response is written to the client. */
+    private val onBlockResponseWritten: (host: String, decision: ProxyFilterDecision, writeAccepted: Boolean) -> Unit = { _, _, _ -> },
+    /**
+     * Test-only seam for forcing a failed or partial block-response write. Production callers omit it
+     * and use the default implementation, which preserves the response bytes and status.
+     */
+    private val blockResponseWriterOverride: ((out: OutputStream, reason: String) -> Boolean)? = null,
     private val onClientTraffic: (
         clientIp: String,
         host: String,
@@ -87,12 +96,20 @@ class LocalFilteringProxyServer(
         decision: ProxyFilterDecision
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     private val resolveClientApp: ((Socket) -> Pair<String, String>?)? = null,
+    /** Verified EXACT attribution for the accepted client socket, or null. */
+    private val resolveClientAttribution: ((Socket) -> AppAttribution?)? = null,
+    /** Evaluation with verified client attribution; falls back to [evaluateRequest]. */
+    private val evaluateRequestForAttribution:
+        ((appAttribution: AppAttribution?, host: String, pathAndQuery: String?) -> ProxyFilterDecision)? = null,
     /**
      * How long a CONNECT client may take to send its first tunnel payload. Without a bound a client
      * could hold one of the [MAX_CONCURRENT_TUNNEL_THREADS] relay slots forever by never writing.
      */
     private val connectPrefaceTimeoutMs: Int = 10_000
 ) {
+    private fun writeBlockResponse(out: OutputStream, reason: String): Boolean =
+        runCatching { blockResponseWriterOverride?.invoke(out, reason) ?: writeForbiddenResponse(out, reason) }.getOrDefault(false)
+
     private val running = AtomicBoolean(false)
     private val threadCounter = AtomicInteger(0)
     private var serverSocket: ServerSocket? = null
@@ -167,7 +184,7 @@ class LocalFilteringProxyServer(
         }
     }
 
-    fun stop() {
+    fun stop(): Boolean {
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
@@ -195,8 +212,9 @@ class LocalFilteringProxyServer(
 
         runCatching { accept?.shutdownNow() }
         runCatching { workers?.shutdownNow() }
-        runCatching { accept?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) }
-        runCatching { workers?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) }
+        val acceptTerminated = runCatching { accept?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) == true }.getOrDefault(false)
+        val workersTerminated = runCatching { workers?.awaitTermination(SHUTDOWN_GRACE_MS, TimeUnit.MILLISECONDS) == true }.getOrDefault(false)
+        return (accept == null || acceptTerminated) && (workers == null || workersTerminated)
     }
 
     private fun handleClient(client: Socket) {
@@ -237,7 +255,8 @@ class LocalFilteringProxyServer(
                 if (clientIp.isNotEmpty()) {
                     onClientTraffic(clientIp, blockedHost, 0L, 0L, false)
                 }
-                writeForbiddenResponse(clientOut, decision.reason)
+                val clientBlockedWriteAccepted = writeBlockResponse(clientOut, decision.reason)
+                onBlockResponseWritten(blockedHost, decision, clientBlockedWriteAccepted)
                 runCatching { client.close() }
                 return
             }
@@ -279,12 +298,13 @@ class LocalFilteringProxyServer(
     ) {
         val (host, targetPort) = parseAuthority(authority, defaultPort = 443)
         if (host.isEmpty()) {
-            writeForbiddenResponse(clientOut, "Invalid target host")
+            val invalidHostWriteAccepted = writeBlockResponse(clientOut, "Invalid target host")
+            onBlockResponseWritten(host, ProxyFilterDecision(allow = false, reason = "Invalid target host"), invalidHostWriteAccepted)
             runCatching { client.close() }
             return
         }
 
-        val initialDecision = decisionFor(clientIp, host, null)
+        val initialDecision = decisionFor(client, clientIp, host, null)
         val connectFullUrl = "https://$host${if (targetPort != 443) ":$targetPort" else ""}"
         if (!initialDecision.allow) {
             val logged = enrichDecisionForLog(client, initialDecision, connectFullUrl)
@@ -293,7 +313,8 @@ class LocalFilteringProxyServer(
             if (clientIp.isNotEmpty()) {
                 onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
             }
-            writeForbiddenResponse(clientOut, initialDecision.reason)
+            val initialWriteAccepted = writeBlockResponse(clientOut, initialDecision.reason)
+            onBlockResponseWritten(host, logged, initialWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -317,7 +338,8 @@ class LocalFilteringProxyServer(
                 if (clientIp.isNotEmpty()) {
                     onClientTraffic(clientIp, host, authority.length.toLong(), 0L, false)
                 }
-                writeForbiddenResponse(clientOut, refusal)
+                val refusalWriteAccepted = writeBlockResponse(clientOut, refusal)
+                onBlockResponseWritten(host, logged, refusalWriteAccepted)
                 runCatching { client.close() }
                 return
             }
@@ -363,7 +385,7 @@ class LocalFilteringProxyServer(
                 val isClientHello = hello != null
                 val sniHost = hello?.sniHost
                 if (!sniHost.isNullOrEmpty() && !sniHost.equals(host, ignoreCase = true)) {
-                    val sniDecision = decisionFor(clientIp, sniHost, null)
+                    val sniDecision = decisionFor(client, clientIp, sniHost, null)
                     val sniFullUrl = "https://$sniHost${if (targetPort != 443) ":$targetPort" else ""}"
                     if (!sniDecision.allow) {
                         val logged = enrichDecisionForLog(client, sniDecision, sniFullUrl)
@@ -636,7 +658,7 @@ class LocalFilteringProxyServer(
                         .substringBefore("\r\n")
                     if (!statusLine.contains(" 200")) {
                         if (clientOut != null) {
-                            writeForbiddenResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
+                            writeBlockResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
                         }
                         runCatching { candidate.close() }
                         return null
@@ -672,7 +694,7 @@ class LocalFilteringProxyServer(
                     .substringBefore("\r\n")
                 if (!statusLine.contains(" 200")) {
                     if (clientOut != null) {
-                        writeForbiddenResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
+                        writeBlockResponse(clientOut, "Upstream SNI proxy rejected CONNECT")
                     }
                     runCatching { fallbackProxySocket.close() }
                     return null
@@ -727,12 +749,17 @@ class LocalFilteringProxyServer(
     }
 
     private fun decisionFor(
+        client: Socket,
         clientIp: String,
         host: String,
         pathAndQuery: String?
-    ): ProxyFilterDecision =
-        evaluateRequestForClient?.invoke(clientIp, host, pathAndQuery)
+    ): ProxyFilterDecision {
+        val attribution = runCatching { resolveClientAttribution?.invoke(client) }.getOrNull()
+            ?.takeIf { it.type == AppAttributionType.EXACT && !it.primaryPackage.isNullOrBlank() }
+        return evaluateRequestForClient?.invoke(clientIp, host, pathAndQuery)
+            ?: evaluateRequestForAttribution?.invoke(attribution, host, pathAndQuery)
             ?: evaluateRequest(host, pathAndQuery)
+    }
 
     private fun enrichDecisionForLog(
         client: Socket,
@@ -740,10 +767,12 @@ class LocalFilteringProxyServer(
         fullUrl: String
     ): ProxyFilterDecision {
         val owner = runCatching { resolveClientApp?.invoke(client) }.getOrNull()
+        val attribution = runCatching { resolveClientAttribution?.invoke(client) }.getOrNull()
         return decision.copy(
             fullUrl = fullUrl,
             appPackage = owner?.first ?: decision.appPackage,
-            appName = owner?.second ?: decision.appName
+            appName = owner?.second ?: decision.appName,
+            appAttribution = attribution ?: decision.appAttribution
         )
     }
 
@@ -810,7 +839,8 @@ class LocalFilteringProxyServer(
 
         val (host, targetPort) = parseAuthority(authority, defaultPort = 80)
         if (host.isEmpty()) {
-            writeForbiddenResponse(clientOut, "Missing Host header")
+            val missingHostWriteAccepted = writeBlockResponse(clientOut, "Missing Host header")
+            onBlockResponseWritten(host, ProxyFilterDecision(allow = false, reason = "Missing Host header"), missingHostWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -825,7 +855,7 @@ class LocalFilteringProxyServer(
             return
         }
 
-        val decision = decisionFor(clientIp, host, pathAndQuery)
+        val decision = decisionFor(client, clientIp, host, pathAndQuery)
         val fullUrl = "http://$host${if (targetPort != 80) ":$targetPort" else ""}$cleanedTarget"
         val enrichedDecision = enrichDecisionForLog(client, decision, fullUrl)
         onRequestLogged(host, enrichedDecision)
@@ -834,7 +864,8 @@ class LocalFilteringProxyServer(
             if (clientIp.isNotEmpty()) {
                 onClientTraffic(clientIp, host, cleanedTarget.length.toLong(), 0L, false)
             }
-            writeForbiddenResponse(clientOut, decision.reason)
+            val plainBlockWriteAccepted = writeBlockResponse(clientOut, decision.reason)
+            onBlockResponseWritten(host, enrichedDecision, plainBlockWriteAccepted)
             runCatching { client.close() }
             return
         }
@@ -1126,7 +1157,7 @@ class LocalFilteringProxyServer(
         return out.toByteArray()
     }
 
-    private fun writeForbiddenResponse(out: OutputStream, reason: String) {
+    private fun writeForbiddenResponse(out: OutputStream, reason: String): Boolean {
         val body = "Blocked by NetGate HTTPS Filtering Proxy ($reason)"
         // Encoded once: the old code encoded the body a second time just to measure it.
         val bodyBytes = body.toByteArray(Charsets.UTF_8)
@@ -1134,10 +1165,11 @@ class LocalFilteringProxyServer(
             "Content-Type: text/plain; charset=utf-8\r\n" +
             "Content-Length: ${bodyBytes.size}\r\n" +
             "Connection: close\r\n\r\n$body"
-        runCatching {
+        return runCatching {
             out.write(resp.toByteArray(Charsets.UTF_8))
             out.flush()
-        }
+            true
+        }.getOrDefault(false)
     }
 
     companion object {

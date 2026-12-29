@@ -20,7 +20,8 @@ sealed interface PolicyDecision {
         val isWhitelisted: Boolean = false,
         val isPassthrough: Boolean = false,
         val aliasHost: String? = null,
-        val lookupLatencyMicros: Long = 0L
+        val lookupLatencyMicros: Long = 0L,
+        val evidence: PolicyDecisionEvidence? = null
     ) : PolicyDecision {
         override val isAllowed: Boolean get() = true
         override val isAdBlock: Boolean get() = false
@@ -36,7 +37,8 @@ sealed interface PolicyDecision {
         val filterListName: String = "",
         val blockReason: AdBlockReason = AdBlockReason.NONE,
         val lookupLatencyMicros: Long = 0L,
-        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
+        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+        val evidence: PolicyDecisionEvidence? = null
     ) : PolicyDecision {
         override val isAllowed: Boolean get() = false
     }

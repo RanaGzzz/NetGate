@@ -4,6 +4,7 @@ import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.service.policy.PolicyDecision
+import com.aistudio.netgate.service.policy.PolicyDecisionEvidence
 import java.net.DatagramSocket
 import java.net.Socket
 
@@ -110,12 +111,14 @@ sealed interface DnsOutcome {
         val filterListName: String = "",
         val blockReason: AdBlockReason = AdBlockReason.NONE,
         val latencyMicros: Long = 0L,
-        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN
+        val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
+        val evidence: PolicyDecisionEvidence? = null
     ) : DnsOutcome
 
     /** QTYPE 65 (SVCB/HTTPS) was answered with NODATA to force QUIC downgrade. */
     data class QuicDowngraded(
-        val responsePacket: ByteArray
+        val responsePacket: ByteArray,
+        val evidence: PolicyDecisionEvidence? = null
     ) : DnsOutcome
 
     /** SafeSearch / YouTube restriction alias was resolved and rebound to the original name. */
@@ -129,7 +132,8 @@ sealed interface DnsOutcome {
         val providerName: String = "",
         val selectedMode: String = "",
         val sourceHostname: String = "",
-        val decisionReason: String = ""
+        val decisionReason: String = "",
+        val evidence: PolicyDecisionEvidence? = null
     ) : DnsOutcome
 
     /** Query was resolved upstream and [responsePacket] carries the upstream answer. */
@@ -140,7 +144,8 @@ sealed interface DnsOutcome {
         val isPassthrough: Boolean,
         val antiPoisonTrips: Int = 0,
         val latencyMicros: Long = 0L,
-        val cnameObservation: CnameObservation = CnameObservation.unavailable("")
+        val cnameObservation: CnameObservation = CnameObservation.unavailable(""),
+        val evidence: PolicyDecisionEvidence? = null
     ) : DnsOutcome
 
     /** No transport produced an answer; nothing is written back (original behaviour). */

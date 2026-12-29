@@ -35,6 +35,8 @@ import com.aistudio.netgate.diagnostics.DiagnosticCorrelationEngine
 import com.aistudio.netgate.diagnostics.DiagnosticDecisionTimelineBuilder
 import com.aistudio.netgate.diagnostics.DiagnosticExportFileManager
 import com.aistudio.netgate.diagnostics.DiagnosticExportPrivacyProfile
+import com.aistudio.netgate.diagnostics.DiagnosticPresentationPrivacy
+import com.aistudio.netgate.diagnostics.DiagnosticPresentationRedactor
 import com.aistudio.netgate.diagnostics.DiagnosticExportRedactor
 import com.aistudio.netgate.diagnostics.DiagnosticCorrelationKind
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceAvailability
@@ -42,6 +44,7 @@ import com.aistudio.netgate.diagnostics.DiagnosticEvidenceCompleteness
 import com.aistudio.netgate.diagnostics.DiagnosticEvidenceSource
 import com.aistudio.netgate.diagnostics.DiagnosticDecision
 import com.aistudio.netgate.diagnostics.DiagnosticEnforcementOutcome
+import com.aistudio.netgate.diagnostics.DiagnosticEvidenceEvent
 import com.aistudio.netgate.diagnostics.DiagnosticPolicyExplainer
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendation
 import com.aistudio.netgate.diagnostics.DiagnosticRecommendationCategory
@@ -749,6 +752,49 @@ internal fun EvidenceIntelligenceSection(
     }
 }
 
+internal fun diagnosticExceptionLines(
+    event: DiagnosticEvidenceEvent,
+    privacy: DiagnosticPresentationPrivacy
+): List<String> {
+    val legacyException = event.exception
+    val legacyPresent = !legacyException.isNullOrBlank()
+    if (privacy == DiagnosticPresentationPrivacy.DEFAULT) {
+        val count = event.exceptions.size + if (legacyPresent) 1 else 0
+        return listOf(if (count == 0) "Exception: none" else "Exceptions recorded: $count")
+    }
+    val lines = mutableListOf("Exception: ${legacyException ?: "none"}")
+    event.exceptions.forEach { exception ->
+        val domain = exception.matchedRuleDomain
+        lines += if (domain.isNullOrBlank()) {
+            "Structured exception: ${exception.kind.name}"
+        } else {
+            "Structured exception: ${exception.kind.name} (matched domain: $domain)"
+        }
+    }
+    return lines
+}
+
+@Composable
+internal fun DiagnosticEventCard(
+    ev: DiagnosticEvidenceEvent,
+    privacy: DiagnosticPresentationPrivacy
+) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Decision: ${ev.decision}")
+            Text("Decision source: ${ev.decisionSource ?: "unknown"}")
+            Text("Matched rule: ${DiagnosticPresentationRedactor.matchedRule(ev.matchedRule, privacy)}")
+            diagnosticExceptionLines(ev, privacy).forEach { line ->
+                Text(line)
+            }
+            Text("App: ${DiagnosticPresentationRedactor.app(ev.appAttribution?.primaryPackage, privacy)}")
+            Text("Completeness: ${ev.completeness}")
+            Text("Enforcement: ${ev.enforcementOutcome}")
+            Text("Provenance: ${ev.provenance?.source?.name ?: "unknown"}")
+        }
+    }
+}
+
 @Composable
 private fun DiagnosticsDetail(
     modifier: Modifier,
@@ -761,6 +807,11 @@ private fun DiagnosticsDetail(
     val allEvents = remember { DiagnosticSourceAdapters.all().flatMap { it.collect() } }
     val status = adapter.status()
     var showTechnical by remember { mutableStateOf(false) }
+    var showSensitiveDetails by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(showTechnical) {
+        if (!showTechnical) showSensitiveDetails = false
+    }
+    val privacy = if (showSensitiveDetails) DiagnosticPresentationPrivacy.DETAILED else DiagnosticPresentationPrivacy.DEFAULT
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -780,18 +831,7 @@ private fun DiagnosticsDetail(
         }
 
         events.forEach { ev ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Decision: ${ev.decision}")
-                    Text("Decision source: ${ev.decisionSource ?: "unknown"}")
-                    Text("Matched rule: ${ev.matchedRule ?: "none"}")
-                    Text("Exception: ${ev.exception ?: "none"}")
-                    Text("App: ${ev.appAttribution?.primaryPackage ?: "unknown"}")
-                    Text("Completeness: ${ev.completeness}")
-                    Text("Enforcement: ${ev.enforcementOutcome}")
-                    Text("Provenance: ${ev.provenance?.source?.name ?: "unknown"}")
-                }
-            }
+            DiagnosticEventCard(ev, privacy)
         }
 
         Column(Modifier.padding(top = 8.dp).testTag("diagnostics_policy_explanation")) {
@@ -799,7 +839,7 @@ private fun DiagnosticsDetail(
                 Text("No policy explanation available.")
             } else {
                 events.forEach { ev ->
-                    val explanation = remember(ev.id, ev.source) { DiagnosticPolicyExplainer.explain(ev) }
+                    val explanation = remember(ev.id, ev.source, privacy) { DiagnosticPolicyExplainer.explain(ev, privacy) }
                     Text(explanation.plainLanguage, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -810,7 +850,7 @@ private fun DiagnosticsDetail(
                 Text("No decision timeline available.")
             } else {
                 events.forEach { ev ->
-                    val timeline = remember(ev.id, ev.source) { DiagnosticDecisionTimelineBuilder.build(ev) }
+                    val timeline = remember(ev.id, ev.source, privacy) { DiagnosticDecisionTimelineBuilder.build(ev, privacy) }
                     timeline.steps.forEach { step ->
                         Text("${step.stage}: ${step.detail}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -858,12 +898,26 @@ private fun DiagnosticsDetail(
             Text(if (showTechnical) "Hide technical details" else "Show technical details")
         }
         if (showTechnical) {
+            TextButton(
+                onClick = { showSensitiveDetails = !showSensitiveDetails },
+                modifier = Modifier.semantics {
+                    contentDescription = if (showSensitiveDetails) "Hide sensitive details" else "Reveal sensitive diagnostic details"
+                }
+            ) {
+                Text(if (showSensitiveDetails) "Hide sensitive details" else "Reveal sensitive diagnostic details")
+            }
+            if (showSensitiveDetails) {
+                Text(
+                    "This may expose domains, app identifiers and rule information.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             Column(Modifier.padding(top = 4.dp).testTag("diagnostics_technical_details")) {
                 if (events.isEmpty()) {
                     Text("No technical details available.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     events.forEach { ev ->
-                        val explanation = remember(ev.id, ev.source) { DiagnosticPolicyExplainer.explain(ev) }
+                        val explanation = remember(ev.id, ev.source, privacy) { DiagnosticPolicyExplainer.explain(ev, privacy) }
                         explanation.technicalDetails.forEach { (key, value) ->
                             Text("$key: $value", style = MaterialTheme.typography.bodySmall)
                         }

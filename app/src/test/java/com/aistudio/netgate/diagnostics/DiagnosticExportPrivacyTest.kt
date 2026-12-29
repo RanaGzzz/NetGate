@@ -15,7 +15,8 @@ class DiagnosticExportPrivacyTest {
         ruleList: String? = "Secret List",
         app: String? = "com.secret.app",
         provenanceTitle: String? = "Secret List Title",
-        timestampMs: Long = 123456789L
+        timestampMs: Long = 123456789L,
+        exceptions: List<DiagnosticExceptionEvidence> = emptyList()
     ): DiagnosticEvidenceEvent =
         DiagnosticEvidenceEvent(
             id = 42L,
@@ -39,7 +40,8 @@ class DiagnosticExportPrivacyTest {
                 sourceListTitle = provenanceTitle.orEmpty()
             ),
             completeness = DiagnosticEvidenceCompleteness.COMPLETE,
-            enforcementOutcome = DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE
+            enforcementOutcome = DiagnosticEnforcementOutcome.BLOCK_DECISION_MADE,
+            exceptions = exceptions
         )
 
     @Test
@@ -233,6 +235,63 @@ class DiagnosticExportPrivacyTest {
         val secondRun = DiagnosticExportRedactor.redactEvents(listOf(first, second), DiagnosticExportPrivacyProfile.DEFAULT).map { it.exportEventId }
         assertEquals(firstRun, secondRun)
         assertEquals(listOf("e1", "e2"), firstRun)
+    }
+
+    @Test
+    fun defaultProfileRedactsStructuredExceptionsInOrder() {
+        val structured = listOf(
+            DiagnosticExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                "first.exception.example"
+            ),
+            DiagnosticExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                null
+            )
+        )
+        val exported = DiagnosticExportRedactor.redactEvent(
+            event(exceptions = structured),
+            DiagnosticExportPrivacyProfile.DEFAULT,
+            "e1"
+        )
+        assertEquals(2, exported.exceptions.size)
+        exported.exceptions.forEach { entry ->
+            assertEquals(DiagnosticExportFieldClassification.REDACTED, entry.kind.classification)
+            assertNull(entry.kind.value)
+        }
+        assertEquals(DiagnosticExportFieldClassification.REDACTED, exported.exceptions[0].matchedRuleDomain.classification)
+        assertNull(exported.exceptions[0].matchedRuleDomain.value)
+        assertEquals(DiagnosticExportFieldClassification.UNAVAILABLE, exported.exceptions[1].matchedRuleDomain.classification)
+        assertNull(exported.exceptions[1].matchedRuleDomain.value)
+        // Legacy exception export field is unchanged.
+        assertEquals(DiagnosticExportFieldClassification.REDACTED, exported.exception.classification)
+    }
+
+    @Test
+    fun detailedProfileIncludesStructuredExceptionsInOrder() {
+        val structured = listOf(
+            DiagnosticExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                "first.exception.example"
+            ),
+            DiagnosticExceptionEvidence(
+                com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                null
+            )
+        )
+        val exported = DiagnosticExportRedactor.redactEvent(
+            event(exceptions = structured),
+            DiagnosticExportPrivacyProfile.DETAILED,
+            "e1"
+        )
+        assertEquals(2, exported.exceptions.size)
+        assertEquals(DiagnosticExportFieldClassification.ALLOWED, exported.exceptions[0].kind.classification)
+        assertEquals("AD_FILTER_EXCEPTION", exported.exceptions[0].kind.value)
+        assertEquals(DiagnosticExportFieldClassification.ALLOWED, exported.exceptions[0].matchedRuleDomain.classification)
+        assertEquals("first.exception.example", exported.exceptions[0].matchedRuleDomain.value)
+        assertEquals("ADULT_CONTENT_EXCEPTION", exported.exceptions[1].kind.value)
+        assertEquals(DiagnosticExportFieldClassification.UNAVAILABLE, exported.exceptions[1].matchedRuleDomain.classification)
+        assertNull(exported.exceptions[1].matchedRuleDomain.value)
     }
 
     @Test

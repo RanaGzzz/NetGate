@@ -48,9 +48,13 @@ class FamilyPolicyRepository(
             createdAt = existing?.createdAt ?: now,
             updatedAt = now
         )
-        return runCatching {
+        return try {
             dao.upsertPolicy(entity)
-            validated
+            Result.success(validated)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

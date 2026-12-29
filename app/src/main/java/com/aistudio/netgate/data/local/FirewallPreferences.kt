@@ -411,6 +411,26 @@ class FirewallPreferences private constructor(
         }
     }
 
+    /**
+     * Monotonic absolute write for the lifetime AdBlock counter.
+     *
+     * The persisted value never decreases: the committed value is max(current, target).
+     * Negative targets are treated as 0. Returns the value actually committed.
+     *
+     * This is safe to retry after an uncertain commit (timeout, cancellation, or a write
+     * that commits and then throws): a retry with the same or a larger target converges to
+     * the same committed value without double-counting.
+     */
+    suspend fun setLifetimeAdsBlockedCountAtLeast(target: Long): Long {
+        val safeTarget = target.coerceAtLeast(0L)
+        val updated = dataStore.edit { prefs ->
+            val current = prefs[Keys.LIFETIME_ADS_BLOCKED_COUNT] ?: 0L
+            val committed = if (safeTarget > current) safeTarget else current
+            prefs[Keys.LIFETIME_ADS_BLOCKED_COUNT] = committed
+        }
+        return updated[Keys.LIFETIME_ADS_BLOCKED_COUNT] ?: 0L
+    }
+
     suspend fun setSelectedUpstreamDns(server: UpstreamDnsServer) {
         dataStore.edit { it[Keys.SELECTED_UPSTREAM_DNS] = server.name }
     }

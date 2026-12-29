@@ -68,6 +68,7 @@ import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.TopAppStat
 import com.aistudio.netgate.data.model.UsageTimeRange
 import com.aistudio.netgate.data.model.TopDomainStat
+import com.aistudio.netgate.service.AdBlockAnalyticsHub
 import com.aistudio.netgate.data.model.isAuroraBubble
 import com.aistudio.netgate.ui.theme.AuroraCoralBlocked
 import com.aistudio.netgate.ui.theme.AuroraRimVariant
@@ -185,16 +186,23 @@ fun AdAnalyticsDashboardCard(
         var selectedRange by rememberSaveable { mutableStateOf(UsageTimeRange.LAST_24H) }
         var selectedBucket by rememberSaveable { mutableStateOf<Int?>(null) }
         var selectedSliceId by rememberSaveable { mutableStateOf<String?>(null) }
+        val bucketSizeMs = when (selectedRange) {
+            UsageTimeRange.LAST_24H -> 3_600_000L
+            UsageTimeRange.LAST_7D -> 86_400_000L
+            UsageTimeRange.LAST_30D -> 86_400_000L
+        }
+        val bucketNowMs = (System.currentTimeMillis() / bucketSizeMs) * bucketSizeMs
         val buckets = remember(
             analytics.requestTimestamps,
             analytics.blockedTimestamps,
-            selectedRange
+            selectedRange,
+            bucketNowMs
         ) {
             bucketAnalyticsTimestamps(
                 requestTimestamps = analytics.requestTimestamps,
                 blockedTimestamps = analytics.blockedTimestamps,
                 range = selectedRange,
-                nowMs = System.currentTimeMillis()
+                nowMs = bucketNowMs
             )
         }
         val rangeLabel = selectedRange.label
@@ -348,6 +356,13 @@ fun AdAnalyticsDashboardCard(
                         }
                     }
 
+                    Text(
+                        text = "Current session: ${analytics.totalRequests} requests, ${analytics.totalBlockedRequests} matched blocked decisions (${formatBlockRatePercent(blockRatePct)} block rate).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("ad_analytics_compact_summary")
+                    )
+
                     if (onExpandInspector != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -394,7 +409,7 @@ fun AdAnalyticsDashboardCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SegmentedPillSelector(
-                    options = UsageTimeRange.entries.map { it.label },
+                    options = UsageTimeRange.entries.map { "Up to ${it.label.lowercase()} (session)" },
                     selectedIndex = UsageTimeRange.entries.indexOf(selectedRange).coerceAtLeast(0),
                     onSelect = { index ->
                         selectedRange = UsageTimeRange.entries[index]
@@ -440,11 +455,28 @@ fun AdAnalyticsDashboardCard(
                         }
                     }
 
+                    Text(
+                        text = "Current session analytics only; no persistent history is stored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("ad_analytics_session_scope")
+                    )
+
                     if (hasTimeSeries && buckets.availableDays < selectedRange.days) {
                         Text(
-                            text = "Available session history only: ${buckets.availableDays} of ${selectedRange.days} days.",
+                            text = "Available session span: ${buckets.availableDays} of ${selectedRange.days} days.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (analytics.requestTimestamps.size >= AdBlockAnalyticsHub.MAX_TIMESTAMPS ||
+                        analytics.blockedTimestamps.size >= AdBlockAnalyticsHub.MAX_TIMESTAMPS
+                    ) {
+                        Text(
+                            text = "Chart history is truncated at ${AdBlockAnalyticsHub.MAX_TIMESTAMPS} retained events; totals may be larger.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("ad_analytics_chart_truncation")
                         )
                     }
 
@@ -519,7 +551,7 @@ fun AdAnalyticsDashboardCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Threat Category Breakdown",
+                                text = "Threat Categories (matched)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -568,6 +600,11 @@ fun AdAnalyticsDashboardCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = "Top 10 matched blocked domains. Counts are session-only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         val maxDomainHits = topDomains.maxOf { it.hits }.coerceAtLeast(1L)
                         Column {
@@ -612,6 +649,11 @@ fun AdAnalyticsDashboardCard(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Top 10 apps by session requests. Attribution is best-effort.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         val maxAppRequests = topApps.maxOf { it.totalRequests }.coerceAtLeast(1L)
@@ -1089,7 +1131,8 @@ internal fun TopBlockedDomainBarRow(
         AdBlockReason.TRACKER -> reqAccent
         AdBlockReason.MALWARE -> WarningAmber
         AdBlockReason.TELEMETRY -> DataAccent
-        AdBlockReason.ADS, AdBlockReason.PHISHING, AdBlockReason.CUSTOM_RULE, AdBlockReason.NONE -> accent
+        AdBlockReason.ADS, AdBlockReason.PHISHING, AdBlockReason.CUSTOM_RULE -> accent
+        AdBlockReason.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Column(
@@ -1119,7 +1162,11 @@ internal fun TopBlockedDomainBarRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = dashboardProvenanceLabel(stat.provenance),
+                    text = if (stat.provenance == AdBlockProvenance.UNKNOWN && stat.filterListName.isNotBlank()) {
+                        stat.filterListName
+                    } else {
+                        dashboardProvenanceLabel(stat.provenance)
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1233,7 +1280,9 @@ internal fun TopAppRequestRow(
         else -> IconsaxR.drawable.twotone_shield_tick
     }
 
-    val appTitle = stat.appName.ifBlank { stat.appPackage }
+    val appTitle = stat.appName.ifBlank {
+        if (stat.appPackage.isBlank()) "Unknown app" else "${stat.appPackage} (attribution unavailable)"
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1544,11 +1593,13 @@ fun bucketAnalyticsTimestamps(
         val index = ((timestamp - start) / bucketSizeMs).toInt().coerceIn(0, bucketCount - 1)
         blocked[index] += 1L
     }
-    val allTimestamps = requestTimestamps + blockedTimestamps
-    val availableDays = if (allTimestamps.isEmpty()) {
+    val inRangeTimestamps = (requestTimestamps + blockedTimestamps).filter { timestamp ->
+        timestamp in start..nowMs
+    }
+    val availableDays = if (inRangeTimestamps.isEmpty()) {
         0
     } else {
-        val oldest = allTimestamps.minOrNull() ?: nowMs
+        val oldest = inRangeTimestamps.minOrNull() ?: nowMs
         ((nowMs - oldest) / 86_400_000L).toInt().coerceAtLeast(1)
     }
     return AnalyticsTimeBuckets(

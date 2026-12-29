@@ -319,4 +319,47 @@ class DiagnosticExplainabilityAggregatorTest {
         val agg = DiagnosticExplainabilityAggregator.aggregate(snap)
         assertEquals(1, agg.eventCountWithException)
     }
+
+    @Test
+    fun structuredOnlyExceptionsCountEventOnce() {
+        val ev = event(exception = null).copy(
+            exceptions = listOf(
+                DiagnosticExceptionEvidence(
+                    com.aistudio.netgate.service.policy.PolicyExceptionKind.AD_FILTER_EXCEPTION,
+                    "safe.example.com"
+                ),
+                DiagnosticExceptionEvidence(
+                    com.aistudio.netgate.service.policy.PolicyExceptionKind.ADULT_CONTENT_EXCEPTION,
+                    "safe.example.com"
+                )
+            )
+        )
+        val agg = DiagnosticExplainabilityAggregator.aggregate(snapshot(listOf(ev)))
+        assertEquals(1, agg.eventCountWithException)
+    }
+
+    @Test
+    fun combinedLegacyAndStructuredExceptionsCountEventOnce() {
+        val ev = event(exception = "legacy-exception").copy(
+            exceptions = listOf(
+                DiagnosticExceptionEvidence(
+                    com.aistudio.netgate.service.policy.PolicyExceptionKind.CUSTOM_ALLOW_RULE,
+                    "allow.example.com"
+                )
+            )
+        )
+        val agg = DiagnosticExplainabilityAggregator.aggregate(snapshot(listOf(ev)))
+        assertEquals(1, agg.eventCountWithException)
+    }
+
+    @Test
+    fun failedEnforcementIsCountedSeparatelyFromMissingAndConfirmed() {
+        val failed = event(id = 1L, enforcementOutcome = DiagnosticEnforcementOutcome.ENFORCEMENT_FAILED)
+        val unavailable = event(id = 2L, enforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE)
+        val snap = snapshot(listOf(failed, unavailable))
+        val agg = DiagnosticExplainabilityAggregator.aggregate(snap)
+        assertEquals(1, agg.eventCountWithFailedEnforcement)
+        assertEquals(0, agg.eventCountWithConfirmedEnforcement)
+        assertEquals(1, agg.missingEnforcementOutcomeCount)
+    }
 }

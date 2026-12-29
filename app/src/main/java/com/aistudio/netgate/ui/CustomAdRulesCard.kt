@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +21,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -42,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.netgate.data.local.AdCustomRuleEntity
 import com.aistudio.netgate.data.local.AdCustomRuleType
+import com.aistudio.netgate.data.model.InstalledAppInfo
 import com.aistudio.netgate.data.local.AdCustomRuleValidator
 import com.aistudio.netgate.ui.components.FrostedAlertDialog
 import com.aistudio.netgate.ui.components.FrostedSurface
@@ -66,9 +74,11 @@ private enum class CustomRuleFilter(val label: String) {
     ALLOW("Allow")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomAdRulesCard(
     rules: List<AdCustomRuleEntity>,
+    installedApps: List<InstalledAppInfo> = emptyList(),
     activeProfileId: String,
     operation: CustomAdRuleOperation? = null,
     onAdd: (ruleType: String, domain: String?, appPackage: String?) -> Unit,
@@ -118,7 +128,7 @@ fun CustomAdRulesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Custom AdBlock Rules",
+                    text = "Custom Blocking Rules",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -192,6 +202,12 @@ fun CustomAdRulesCard(
                 }
             }
 
+            Text(
+                text = "Create exceptions and custom domain blocking rules.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (operation?.message != null) {
                 Text(
                     text = operation.message,
@@ -202,7 +218,7 @@ fun CustomAdRulesCard(
 
             if (rules.isEmpty()) {
                 Text(
-                    text = "No custom rules for profile $activeProfileId.",
+                    text = "No custom rules yet. Add a domain rule to customize your protection.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -241,6 +257,7 @@ fun CustomAdRulesCard(
     if (showEditor) {
         CustomAdRuleEditorDialog(
             rule = editingRule,
+            installedApps = installedApps,
             onDismiss = {
                 showEditor = false
                 editingRule = null
@@ -370,9 +387,11 @@ private fun CustomAdRuleRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CustomAdRuleEditorDialog(
     rule: AdCustomRuleEntity?,
+    installedApps: List<InstalledAppInfo> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (ruleType: String, domain: String?, appPackage: String?, enabled: Boolean) -> Unit
 ) {
@@ -391,7 +410,7 @@ private fun CustomAdRuleEditorDialog(
         else if (AdCustomRuleValidator.normalizeAppPackage(packageInput) == null) "Enter a valid app package name"
         else null
     }
-    val missingTarget = domainInput.isBlank() && packageInput.isBlank()
+    val missingTarget = domainInput.isBlank()
     val canSave = !missingTarget && domainError == null && packageError == null
 
     val hasUnsavedChanges = rule == null ||
@@ -404,7 +423,12 @@ private fun CustomAdRuleEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (rule == null) "Add Custom Rule" else "Edit Custom Rule") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 SegmentedPillSelector(
                     options = listOf("Allow", "Block"),
                     selectedIndex = if (ruleType == AdCustomRuleType.BLOCK) 1 else 0,
@@ -425,10 +449,67 @@ private fun CustomAdRuleEditorDialog(
                     supportingText = { domainError?.let { Text(it) } },
                     modifier = Modifier.fillMaxWidth()
                 )
+                var appScopeExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = appScopeExpanded,
+                    onExpandedChange = { appScopeExpanded = !appScopeExpanded },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = when {
+                            packageInput.isBlank() -> "Global (no app)"
+                            installedApps.any { it.packageName == packageInput } ->
+                                installedApps.first { it.packageName == packageInput }.appName
+                            else -> "Unavailable app: $packageInput"
+                        },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("App scope") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = appScopeExpanded)
+                        },
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = appScopeExpanded,
+                        onDismissRequest = { appScopeExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Global (no app)") },
+                            onClick = {
+                                packageInput = ""
+                                appScopeExpanded = false
+                            }
+                        )
+                        installedApps.forEach { app ->
+                            DropdownMenuItem(
+                                text = { Text("${app.appName} (${app.packageName})") },
+                                onClick = {
+                                    packageInput = app.packageName
+                                    appScopeExpanded = false
+                                }
+                            )
+                        }
+                        val hasInstalledMatch = installedApps.any { app -> app.packageName == packageInput }
+                        if (packageInput.isNotBlank() && !hasInstalledMatch) {
+                            DropdownMenuItem(
+                                text = { Text("Unavailable app: $packageInput") },
+                                onClick = { appScopeExpanded = false }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "App-specific rules apply only when NetGate can identify one exact originating app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = packageInput,
                     onValueChange = { packageInput = it },
-                    label = { Text("App package") },
+                    label = { Text("Advanced app package") },
                     placeholder = { Text("com.example.app") },
                     singleLine = true,
                     isError = packageError != null,
@@ -437,7 +518,7 @@ private fun CustomAdRuleEditorDialog(
                 )
                 if (missingTarget) {
                     Text(
-                        "A custom rule needs a domain or an app package.",
+                        "A custom rule needs a valid domain.",
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )

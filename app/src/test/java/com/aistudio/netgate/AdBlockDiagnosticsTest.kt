@@ -8,6 +8,10 @@ import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
+import com.aistudio.netgate.service.policy.PolicyDecisionEvidence
+import com.aistudio.netgate.service.policy.PolicyExceptionEvidence
+import com.aistudio.netgate.service.policy.PolicyExceptionKind
+import com.aistudio.netgate.service.policy.PolicyStage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -223,5 +227,79 @@ class AdBlockDiagnosticsTest {
         assertEquals(1, snapshot.size)
         assertEquals(AdBlockDiagnosticDecision.BLOCKED, snapshot.first().decision)
         assertFalse(snapshot.any { it.decision == AdBlockDiagnosticDecision.ALLOWED })
+    }
+
+    @Test
+    fun `hub snapshots stay isolated from returned-list and source changes`() {
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = 1L,
+                timestampMs = System.currentTimeMillis(),
+                origin = AdBlockDiagnosticOrigin.DNS,
+                domain = "snapshot-isolation.example",
+                decision = AdBlockDiagnosticDecision.ALLOWED
+            )
+        )
+        val returnedSnapshot = AdBlockDiagnosticsHub.snapshot()
+        assertEquals(1, returnedSnapshot.size)
+
+        try {
+            (returnedSnapshot as MutableList<AdBlockDiagnosticEvent>).clear()
+        } catch (_: UnsupportedOperationException) {
+            // Rejected by a read-only snapshot; the hub must still be unchanged either way.
+        }
+        assertEquals(1, AdBlockDiagnosticsHub.snapshot().size)
+
+        val secondSnapshot = AdBlockDiagnosticsHub.snapshot()
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = 2L,
+                timestampMs = System.currentTimeMillis(),
+                origin = AdBlockDiagnosticOrigin.DNS,
+                domain = "later.example",
+                decision = AdBlockDiagnosticDecision.BLOCKED
+            )
+        )
+        AdBlockDiagnosticsHub.clear()
+
+        assertEquals(1, secondSnapshot.size)
+        assertEquals("snapshot-isolation.example", secondSnapshot.single().domain)
+    }
+
+    @Test
+    fun `published event isolates nested evidence exceptions from caller mutation`() {
+        val first = PolicyExceptionEvidence(PolicyExceptionKind.AD_FILTER_EXCEPTION, "example.com")
+        val second = PolicyExceptionEvidence(PolicyExceptionKind.ADULT_CONTENT_EXCEPTION, "safe.example.com")
+        val callerExceptions = mutableListOf(first)
+        val evidence = PolicyDecisionEvidence(
+            stage = PolicyStage.ADULT_CONTENT,
+            exceptions = callerExceptions
+        )
+        AdBlockDiagnosticsHub.recordEvent(
+            AdBlockDiagnosticEvent(
+                id = 3L,
+                timestampMs = System.currentTimeMillis(),
+                origin = AdBlockDiagnosticOrigin.DNS,
+                domain = "nested-isolation.example",
+                decision = AdBlockDiagnosticDecision.ALLOWED,
+                evidence = evidence
+            )
+        )
+
+        callerExceptions.add(second)
+        val stored = AdBlockDiagnosticsHub.snapshot().single()
+        assertEquals(listOf(first), stored.evidence?.exceptions)
+
+        var mutationRejected = false
+        try {
+            (stored.evidence!!.exceptions as MutableList<PolicyExceptionEvidence>).add(second)
+        } catch (_: UnsupportedOperationException) {
+            mutationRejected = true
+        }
+        assertTrue(mutationRejected)
+        assertEquals(
+            listOf(first),
+            AdBlockDiagnosticsHub.snapshot().single().evidence?.exceptions
+        )
     }
 }

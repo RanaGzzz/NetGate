@@ -4,6 +4,7 @@ import com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.DnsQueryStatus
+import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.service.dns.CnameObservation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -35,7 +36,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance::class.java,
             AdBlockDiagnosticOrigin::class.java,
             CnameObservation::class.java,
-            AppAttribution::class.java
+            AppAttribution::class.java,
+            EnforcementOutcome::class.java
         )
         method.isAccessible = true
         val attribution = AppAttributionResolver.resolve(10101, arrayOf("com.example.exact"))
@@ -53,7 +55,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance.UNKNOWN,
             AdBlockDiagnosticOrigin.DNS,
             CnameObservation.unavailable(""),
-            attribution
+            attribution,
+            EnforcementOutcome.NOT_APPLICABLE
         )
         val event = AdBlockDiagnosticsHub.snapshot().last()
         assertEquals(AppAttributionType.EXACT, event.appAttribution?.type)
@@ -80,7 +83,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance::class.java,
             AdBlockDiagnosticOrigin::class.java,
             CnameObservation::class.java,
-            AppAttribution::class.java
+            AppAttribution::class.java,
+            EnforcementOutcome::class.java
         )
         method.isAccessible = true
         val packages = listOf("com.example.one", "com.example.two")
@@ -104,7 +108,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance.UNKNOWN,
             AdBlockDiagnosticOrigin.DNS,
             CnameObservation.unavailable(""),
-            attribution
+            attribution,
+            EnforcementOutcome.NOT_APPLICABLE
         )
         val event = AdBlockDiagnosticsHub.snapshot().last()
         assertEquals(AppAttributionType.SHARED_UID, event.appAttribution?.type)
@@ -172,7 +177,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance::class.java,
             AdBlockDiagnosticOrigin::class.java,
             CnameObservation::class.java,
-            AppAttribution::class.java
+            AppAttribution::class.java,
+            EnforcementOutcome::class.java
         )
         method.isAccessible = true
         val attribution = AppAttribution(
@@ -196,7 +202,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance.UNKNOWN,
             AdBlockDiagnosticOrigin.DNS,
             CnameObservation.unavailable(""),
-            attribution
+            attribution,
+            EnforcementOutcome.NOT_APPLICABLE
         )
         val event = AdBlockDiagnosticsHub.snapshot().last()
         assertEquals(AppAttributionType.UNRESOLVED, event.appAttribution?.type)
@@ -223,7 +230,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance::class.java,
             AdBlockDiagnosticOrigin::class.java,
             CnameObservation::class.java,
-            AppAttribution::class.java
+            AppAttribution::class.java,
+            EnforcementOutcome::class.java
         )
         method.isAccessible = true
         val attribution = AppAttribution(
@@ -247,7 +255,8 @@ class AppAttributionDiagnosticIntegrationTest {
             AdBlockProvenance.UNKNOWN,
             AdBlockDiagnosticOrigin.DNS,
             CnameObservation.unavailable(""),
-            attribution
+            attribution,
+            EnforcementOutcome.NOT_APPLICABLE
         )
         val event = AdBlockDiagnosticsHub.snapshot().last()
         assertEquals(AppAttributionType.UNKNOWN, event.appAttribution?.type)

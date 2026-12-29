@@ -278,6 +278,22 @@ class ProxyCoordinatorTest {
     }
 
     @Test
+    fun `repeated stop is safe and reports successful drain`() {
+        val coordinator = ProxyCoordinator()
+        try {
+            coordinator.start(
+                ProxyConfiguration.localFirewall(freePort(), stripTrackingParams = false)
+            ) { port, config -> newServer(port, config) } as ProxyStartResult.Started
+            assertTrue(coordinator.stop(ProxyRole.LOCAL_FIREWALL))
+            // Second stop must not throw and must report success (nothing in flight).
+            assertTrue(coordinator.stop(ProxyRole.LOCAL_FIREWALL))
+            assertFalse(coordinator.isActive(ProxyRole.LOCAL_FIREWALL))
+        } finally {
+            coordinator.stopAll()
+        }
+    }
+
+    @Test
     fun `port validation is centralized and clamps like the existing preference path`() {
         assertEquals(ProxyConfiguration.MIN_PORT, ProxyConfiguration.localFirewall(80, false).port)
         assertEquals(ProxyConfiguration.MAX_PORT, ProxyConfiguration.hotspot(70_000, false).port)

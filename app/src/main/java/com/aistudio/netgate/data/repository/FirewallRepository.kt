@@ -752,8 +752,23 @@ class FirewallRepository(
     }
 
     suspend fun updateCustomAdRule(rule: AdCustomRuleEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        val validated = AdCustomRuleValidator.validate(
+            ruleType = rule.ruleType,
+            domainRaw = rule.domain,
+            appPackageRaw = rule.appPackage,
+            profileId = rule.profileId,
+            isEnabled = rule.isEnabled
+        ).getOrElse { error ->
+            return@withContext Result.failure(error)
+        }
         runCatching {
-            adCustomRuleDao.upsertRule(rule.copy(updatedAt = System.currentTimeMillis()))
+            adCustomRuleDao.upsertRule(
+                validated.copy(
+                    id = rule.id,
+                    createdAt = rule.createdAt,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
         }
     }
 
@@ -957,7 +972,18 @@ class FirewallRepository(
     }
 
     suspend fun toggleAdFilterList(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val existing = adFilterListDao.getAllFilterListsOnce().firstOrNull { it.id == id }
+            ?: return@withContext
+        if (existing.isEnabled == enabled) return@withContext
         adFilterListDao.setListEnabled(id, enabled)
+        val updatedLists = adFilterListDao.getAllFilterListsOnce()
+        val profile = preferences.preferencesFlow.first().smartProtectionProfile.name
+        AdBlockFilterEngine.buildMatcherSnapshot(
+            context,
+            updatedLists,
+            adCustomRuleDao.getRulesForProfileOnce(profile),
+            profile
+        )
     }
 
     suspend fun addCustomAdFilterList(

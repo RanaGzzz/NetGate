@@ -15,6 +15,7 @@ data class DiagnosticEvidenceEvent(
     val category: com.aistudio.netgate.data.model.DiagnosticEvidenceCategory,
     val domain: String? = null,
     val appAttribution: AppAttribution? = null,
+    val adultContent: Boolean = false,
     val confidence: com.aistudio.netgate.data.model.StreamingConfidence? = null,
     val decision: DiagnosticDecision = DiagnosticDecision.UNKNOWN,
     val decisionSource: String? = null,
@@ -25,7 +26,8 @@ data class DiagnosticEvidenceEvent(
     val provenance: AdBlockProvenance? = null,
     val completeness: DiagnosticEvidenceCompleteness = DiagnosticEvidenceCompleteness.UNKNOWN,
     val enforcementOutcome: DiagnosticEnforcementOutcome = DiagnosticEnforcementOutcome.OUTCOME_UNAVAILABLE,
-    val sourceDetails: Map<String, String> = emptyMap()
+    val sourceDetails: Map<String, String> = emptyMap(),
+    val exceptions: List<DiagnosticExceptionEvidence> = emptyList()
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1

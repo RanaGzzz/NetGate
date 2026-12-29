@@ -23,7 +23,10 @@ data class DiagnosticDecisionTimeline(
 }
 
 object DiagnosticDecisionTimelineBuilder {
-    fun build(event: DiagnosticEvidenceEvent): DiagnosticDecisionTimeline {
+    fun build(
+        event: DiagnosticEvidenceEvent,
+        privacy: DiagnosticPresentationPrivacy = DiagnosticPresentationPrivacy.DEFAULT
+    ): DiagnosticDecisionTimeline {
         val steps = mutableListOf<DiagnosticTimelineStep>()
 
         steps += DiagnosticTimelineStep(
@@ -36,12 +39,17 @@ object DiagnosticDecisionTimelineBuilder {
             !event.matchedRule.isNullOrBlank() ||
             !event.precedence.isNullOrBlank() ||
             !event.exception.isNullOrBlank() ||
+            event.exceptions.isNotEmpty() ||
             event.provenance != null
         if (hasPolicyEvaluation) {
             steps += DiagnosticTimelineStep(
                 stage = DiagnosticTimelineStage.POLICY_EVALUATION,
                 available = true,
-                detail = "Evaluated by ${event.decisionSource ?: "unknown"}; matched rule ${event.matchedRule ?: "none"}."
+                detail = if (privacy == DiagnosticPresentationPrivacy.DETAILED) {
+                "Evaluated by ${event.decisionSource ?: "unknown"}; matched rule ${event.matchedRule ?: "none"}."
+            } else {
+                "Evaluated by ${event.decisionSource ?: "unknown"}; matched rule ${DiagnosticPresentationRedactor.matchedRule(event.matchedRule, privacy)}."
+            }
             )
         }
 

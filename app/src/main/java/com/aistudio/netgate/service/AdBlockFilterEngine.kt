@@ -8,6 +8,7 @@ import com.aistudio.netgate.data.local.AdFilterListEntity
 import com.aistudio.netgate.data.model.AdBlockProvenance
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.RuleScope
 import com.aistudio.netgate.data.model.SmartProtectionProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,13 @@ enum class AdListCategory(val fallbackReason: AdBlockReason) {
     UNKNOWN(AdBlockReason.ADS)
 }
 
+enum class AdAllowEvidence {
+    NONE,
+    NO_MATCHING_RULE,
+    CUSTOM_ALLOW_RULE,
+    FILTER_EXCEPTION
+}
+
 data class AdLookupResult(
     val isBlocked: Boolean,
     val matchedRuleDomain: String = "",
@@ -74,7 +82,10 @@ data class AdLookupResult(
     val blockReason: AdBlockReason = AdBlockReason.NONE,
     val latencyMicros: Long = 0L,
     val provenance: AdBlockProvenance = AdBlockProvenance.UNKNOWN,
-    val allowReason: String = ""
+    val allowReason: String = "",
+    val allowEvidence: AdAllowEvidence = AdAllowEvidence.NONE,
+    val allowMatchedDomain: String = "",
+    val allowRuleScope: RuleScope = RuleScope.UNKNOWN
 )
 
 data class AdEnginePerfStats(
@@ -178,21 +189,35 @@ class AdBlockMatcherSnapshot(
 
         var candidate = normalized
         while (true) {
-            val customAllowed = candidate in customAllowedDomains ||
-                (normalizedApp != null && customAppAllowedDomains[normalizedApp]?.contains(candidate) == true)
+            val appSpecificAllowed = normalizedApp != null && customAppAllowedDomains[normalizedApp]?.contains(candidate) == true
+            val globalAllowed = candidate in customAllowedDomains
+            val customAllowed = globalAllowed || appSpecificAllowed
             if (customAllowed) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
-                return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+                return AdLookupResult(
+                    isBlocked = false,
+                    latencyMicros = elapsedNs / 1_000L,
+                    allowEvidence = AdAllowEvidence.CUSTOM_ALLOW_RULE,
+                    allowMatchedDomain = candidate,
+                    allowRuleScope = if (appSpecificAllowed) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
+                )
             }
             if (candidate in exceptionDomains) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
-                return AdLookupResult(isBlocked = false, latencyMicros = elapsedNs / 1_000L)
+                return AdLookupResult(
+                    isBlocked = false,
+                    latencyMicros = elapsedNs / 1_000L,
+                    allowEvidence = AdAllowEvidence.FILTER_EXCEPTION,
+                    allowMatchedDomain = candidate
+                )
             }
-            val customBlockedRuleId = if (normalizedApp != null) {
+            val appSpecificBlockedRuleId = if (normalizedApp != null) {
                 customAppBlockedDomains[normalizedApp]?.get(candidate)
             } else {
                 null
-            } ?: customBlockedDomains[candidate]
+            }
+            val globalBlockedRuleId = customBlockedDomains[candidate]
+            val customBlockedRuleId = appSpecificBlockedRuleId ?: globalBlockedRuleId
             if (customBlockedRuleId != null) {
                 val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1_000L)
                 return AdLookupResult(
@@ -204,7 +229,8 @@ class AdBlockMatcherSnapshot(
                     provenance = AdBlockProvenance(
                         source = AdRuleSource.CUSTOM_RULE,
                         matchedRuleDomain = candidate,
-                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId",
+                        ruleScope = if (appSpecificBlockedRuleId != null) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
                     )
                 )
             }
@@ -227,7 +253,10 @@ class AdBlockMatcherSnapshot(
                         source = AdRuleSource.FILTER_LIST,
                         sourceListId = meta?.listId.orEmpty(),
                         sourceListTitle = meta?.listTitle.orEmpty(),
-                        matchedRuleDomain = candidate
+                        matchedRuleDomain = candidate,
+                        ruleScope = RuleScope.NOT_APPLICABLE,
+                        adultContent = true,
+                        isAdultContent = true
                     )
                 )
             }
@@ -283,19 +312,37 @@ class AdBlockMatcherSnapshot(
             customAllowedDomains.isEmpty() && customBlockedDomains.isEmpty() &&
             customAppAllowedDomains.isEmpty() && customAppBlockedDomains.isEmpty()
         ) {
-            return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
+            return AdLookupResult(
+                isBlocked = false,
+                allowReason = "No matching rule",
+                allowEvidence = AdAllowEvidence.NO_MATCHING_RULE
+            )
         }
         var candidate = normalized
         while (true) {
-            val customAllowed = candidate in customAllowedDomains ||
-                (appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true)
-            if (customAllowed) return AdLookupResult(isBlocked = false, allowReason = "Custom allow rule")
-            if (candidate in exceptionDomains) return AdLookupResult(isBlocked = false, allowReason = "Filter exception")
-            val customBlockedRuleId = (if (appPackage != null) {
+            val appSpecificAllowed = appPackage != null && customAppAllowedDomains[appPackage]?.contains(candidate) == true
+            val globalAllowed = candidate in customAllowedDomains
+            val customAllowed = globalAllowed || appSpecificAllowed
+            if (customAllowed) return AdLookupResult(
+                isBlocked = false,
+                allowReason = "Custom allow rule",
+                allowEvidence = AdAllowEvidence.CUSTOM_ALLOW_RULE,
+                allowMatchedDomain = candidate,
+                allowRuleScope = if (appSpecificAllowed) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
+            )
+            if (candidate in exceptionDomains) return AdLookupResult(
+                isBlocked = false,
+                allowReason = "Filter exception",
+                allowEvidence = AdAllowEvidence.FILTER_EXCEPTION,
+                allowMatchedDomain = candidate
+            )
+            val appSpecificBlockedRuleId = if (appPackage != null) {
                 customAppBlockedDomains[appPackage]?.get(candidate)
             } else {
                 null
-            }) ?: customBlockedDomains[candidate]
+            }
+            val globalBlockedRuleId = customBlockedDomains[candidate]
+            val customBlockedRuleId = appSpecificBlockedRuleId ?: globalBlockedRuleId
             if (customBlockedRuleId != null) {
                 return AdLookupResult(
                     isBlocked = true,
@@ -305,7 +352,8 @@ class AdBlockMatcherSnapshot(
                     provenance = AdBlockProvenance(
                         source = AdRuleSource.CUSTOM_RULE,
                         matchedRuleDomain = candidate,
-                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId"
+                        ruleIdentifier = "$CUSTOM_RULE_ID_PREFIX$customBlockedRuleId",
+                        ruleScope = if (appSpecificBlockedRuleId != null) RuleScope.APP_SPECIFIC else RuleScope.GLOBAL
                     )
                 )
             }
@@ -323,7 +371,11 @@ class AdBlockMatcherSnapshot(
             if (dotIdx < 0 || dotIdx == candidate.lastIndex) break
             candidate = candidate.substring(dotIdx + 1)
         }
-        return AdLookupResult(isBlocked = false, allowReason = "No matching rule")
+        return AdLookupResult(
+            isBlocked = false,
+            allowReason = "No matching rule",
+            allowEvidence = AdAllowEvidence.NO_MATCHING_RULE
+        )
     }
 
     /**
@@ -335,20 +387,23 @@ class AdBlockMatcherSnapshot(
         if (meta == null) {
             return AdBlockProvenance(
                 source = AdRuleSource.UNKNOWN,
-                matchedRuleDomain = domain
+                matchedRuleDomain = domain,
+                ruleScope = RuleScope.NOT_APPLICABLE
             )
         }
         if (meta.listId == AdBlockFilterEngine.CORE_LIST_ID) {
             return AdBlockProvenance(
                 source = AdRuleSource.BUILTIN_CORE,
-                matchedRuleDomain = domain
+                matchedRuleDomain = domain,
+                ruleScope = RuleScope.NOT_APPLICABLE
             )
         }
         return AdBlockProvenance(
             source = AdRuleSource.FILTER_LIST,
             sourceListId = meta.listId,
             sourceListTitle = meta.listTitle,
-            matchedRuleDomain = domain
+            matchedRuleDomain = domain,
+            ruleScope = RuleScope.NOT_APPLICABLE
         )
     }
 
@@ -427,6 +482,7 @@ object AdBlockFilterEngine {
     private const val MAX_TRACKED_LISTS = 120
     private const val MIN_DOMAIN_BUDGET = 120_000
     private const val LATENCY_PUBLISH_INTERVAL_MS = 2_000L
+    private const val MAX_FILTER_DOWNLOAD_BYTES = 50L * 1024L * 1024L
 
     @Volatile
     private var lastLatencyPublishAtMs = 0L
@@ -1137,25 +1193,54 @@ object AdBlockFilterEngine {
         "0.0.0.0"
     )
 
+    data class AdFilterParseMetrics(
+        val acceptedRuleCount: Int = 0,
+        val duplicateRuleCount: Int = 0,
+        val unsupportedRuleCount: Int = 0,
+        val malformedRuleCount: Int = 0,
+        val uniqueDomainCount: Int = 0
+    )
+
+    data class AdFilterParseResult(
+        val rules: List<ParsedFilterRule>,
+        val metrics: AdFilterParseMetrics
+    )
+
+    data class AdFilterLineParseResult(
+        val rules: List<ParsedFilterRule>,
+        val acceptedCount: Int = 0,
+        val unsupportedCount: Int = 0,
+        val malformedCount: Int = 0
+    )
+
     fun parseFilterLine(rawLine: String): ParsedFilterRule? = parseFilterRules(rawLine).firstOrNull()
 
     /**
      * Parses a filter line into every valid rule it contains. Hosts-file lines can list more
      * than one hostname after the IP address, and each valid hostname becomes its own rule.
      */
-    fun parseFilterRules(rawLine: String): List<ParsedFilterRule> {
+    fun parseFilterRules(rawLine: String): List<ParsedFilterRule> =
+        parseFilterRulesDetailed(rawLine).rules
+
+    /**
+     * Parses one filter line and reports accepted, unsupported and malformed counts. Cosmetic
+     * rules are counted as unsupported so they stay distinct from malformed input.
+     */
+    fun parseFilterRulesDetailed(rawLine: String): AdFilterLineParseResult {
         var line = rawLine.trim()
-        if (line.isEmpty()) return emptyList()
-        if (line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) return emptyList()
-        // Skip Adblock cosmetic/HTML rules
-        if ("##" in line || "#@#" in line || "#?#" in line || "$$" in line) return emptyList()
+        if (line.isEmpty()) return AdFilterLineParseResult(emptyList())
+        if (line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) return AdFilterLineParseResult(emptyList())
+        // Cosmetic/HTML rules are unsupported syntax, not malformed input.
+        if ("##" in line || "#@#" in line || "#?#" in line || "$$" in line) {
+            return AdFilterLineParseResult(emptyList(), unsupportedCount = 1)
+        }
 
         // Strip inline comments
         val hashCommentIdx = line.indexOf(" #")
         if (hashCommentIdx >= 0) {
             line = line.substring(0, hashCommentIdx).trim()
         }
-        if (line.isEmpty()) return emptyList()
+        if (line.isEmpty()) return AdFilterLineParseResult(emptyList())
 
         var isException = false
         if (line.startsWith("@@")) {
@@ -1169,8 +1254,10 @@ object AdBlockFilterEngine {
             val caretIdx = line.indexOf('^')
             if (caretIdx >= 0) {
                 val modifier = line.substring(caretIdx + 1)
-                // Skip path-specific rules like ||example.com/ads.js except pure host rules
-                if (modifier.isNotEmpty() && !modifier.startsWith("$")) return emptyList()
+                // Path-specific rules are unsupported syntax.
+                if (modifier.isNotEmpty() && !modifier.startsWith("$")) {
+                    return AdFilterLineParseResult(emptyList(), unsupportedCount = 1)
+                }
                 line = line.substring(0, caretIdx)
             } else {
                 val dollarIdx = line.indexOf('$')
@@ -1178,22 +1265,33 @@ object AdBlockFilterEngine {
                     line = line.substring(0, dollarIdx)
                 }
             }
-            if ('/' in line || '*' in line) return emptyList()
-            val domain = validateNormalizedDomain(line) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            if ('/' in line || '*' in line) {
+                return AdFilterLineParseResult(emptyList(), unsupportedCount = 1)
+            }
+            val domain = validateNormalizedDomain(line)
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
 
         // Wildcard domains format (e.g. OISD domainswild "*.doubleclick.net")
         if (line.startsWith("*.")) {
-            val domain = validateNormalizedDomain(line.removePrefix("*.")) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            val domain = validateNormalizedDomain(line.removePrefix("*."))
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
 
         // Full URL feeds (e.g. OpenPhish feed lines "https://bad.site/login")
         if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) {
             val host = runCatching { URL(line).host }.getOrNull().orEmpty()
-            val domain = validateNormalizedDomain(host) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            val domain = validateNormalizedDomain(host)
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
 
         // Standard hosts file format: "0.0.0.0 example.com" or "127.0.0.1 example.com"
@@ -1207,17 +1305,59 @@ object AdBlockFilterEngine {
                 )
         ) {
             val rules = ArrayList<ParsedFilterRule>(parts.size - 1)
+            var accepted = 0
+            var malformed = 0
             for (index in 1 until parts.size) {
-                val domain = validateNormalizedDomain(parts[index].removePrefix("*.")) ?: continue
+                val domain = validateNormalizedDomain(parts[index].removePrefix("*."))
+                if (domain == null) {
+                    malformed++
+                    continue
+                }
                 rules.add(ParsedFilterRule(domain = domain, isException = isException))
+                accepted++
             }
-            return rules
+            return AdFilterLineParseResult(rules, acceptedCount = accepted, malformedCount = malformed)
         }
         if (parts.size == 1) {
-            val domain = validateNormalizedDomain(parts[0].removePrefix("*.")) ?: return emptyList()
-            return listOf(ParsedFilterRule(domain = domain, isException = isException))
+            val domain = validateNormalizedDomain(parts[0].removePrefix("*."))
+            if (domain == null) {
+                return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+            }
+            return AdFilterLineParseResult(listOf(ParsedFilterRule(domain = domain, isException = isException)), acceptedCount = 1)
         }
-        return emptyList()
+        return AdFilterLineParseResult(emptyList(), malformedCount = 1)
+    }
+
+    /** Parses multiple filter lines and aggregates parser metrics, including duplicates. */
+    fun parseFilterList(lines: Iterable<String>): AdFilterParseResult {
+        var accepted = 0
+        var unsupported = 0
+        var malformed = 0
+        val seenDomains = LinkedHashSet<String>()
+        var duplicates = 0
+        val rules = ArrayList<ParsedFilterRule>()
+        for (rawLine in lines) {
+            val lineResult = parseFilterRulesDetailed(rawLine)
+            accepted += lineResult.acceptedCount
+            unsupported += lineResult.unsupportedCount
+            malformed += lineResult.malformedCount
+            for (rule in lineResult.rules) {
+                if (!seenDomains.add(rule.domain)) {
+                    duplicates++
+                }
+                rules.add(rule)
+            }
+        }
+        return AdFilterParseResult(
+            rules = rules,
+            metrics = AdFilterParseMetrics(
+                acceptedRuleCount = accepted,
+                duplicateRuleCount = duplicates,
+                unsupportedRuleCount = unsupported,
+                malformedRuleCount = malformed,
+                uniqueDomainCount = seenDomains.size
+            )
+        )
     }
 
     private fun validateNormalizedDomain(raw: String): String? {
@@ -1249,6 +1389,85 @@ object AdBlockFilterEngine {
         return File(adCacheDir(context), "$listId.hosts.gz.sha256")
     }
 
+    fun getValidatorMetadataFile(context: Context, listId: String): File {
+        return File(adCacheDir(context), "$listId.hosts.gz.meta")
+    }
+
+    internal data class ValidatorMetadata(
+        val etag: String?,
+        val lastModified: String?,
+        val cacheSha256: String
+    )
+
+    internal fun readValidatorMetadata(context: Context, listId: String): ValidatorMetadata? {
+        val file = getValidatorMetadataFile(context, listId)
+        if (!file.exists() || !file.canRead()) return null
+        return runCatching {
+            val props = java.util.Properties()
+            file.inputStream().use { props.load(it) }
+            val sha = props.getProperty("sha256")?.trim().orEmpty()
+            if (sha.length != 64 || sha.any { it !in "0123456789abcdefABCDEF" }) return null
+            val etag = props.getProperty("etag")?.trim()?.takeIf { it.isNotEmpty() }
+            val lastModified = props.getProperty("lastModified")?.trim()?.takeIf { it.isNotEmpty() }
+            if (etag == null && lastModified == null) return null
+            ValidatorMetadata(etag, lastModified, sha.lowercase(java.util.Locale.ROOT))
+        }.getOrNull()
+    }
+
+    internal fun writeValidatorMetadata(
+        context: Context,
+        listId: String,
+        etag: String?,
+        lastModified: String?,
+        cacheFile: File
+    ) {
+        val metaFile = getValidatorMetadataFile(context, listId)
+        val tempFile = File(metaFile.parentFile, "${metaFile.name}.tmp")
+        try {
+            if (!cacheFile.exists() || !cacheFile.canRead()) {
+                deleteValidatorMetadata(context, listId)
+                return
+            }
+            val sha = sha256File(cacheFile)
+            val props = java.util.Properties()
+            if (!etag.isNullOrBlank()) props.setProperty("etag", etag.trim())
+            if (!lastModified.isNullOrBlank()) props.setProperty("lastModified", lastModified.trim())
+            props.setProperty("sha256", sha)
+            tempFile.outputStream().use { props.store(it, "NetGate filter validator metadata") }
+            if (!tempFile.renameTo(metaFile)) {
+                runCatching { metaFile.delete() }
+                if (!tempFile.renameTo(metaFile)) {
+                    runCatching { tempFile.delete() }
+                    deleteValidatorMetadata(context, listId)
+                }
+            }
+        } catch (e: Exception) {
+            runCatching { tempFile.delete() }
+            deleteValidatorMetadata(context, listId)
+        }
+    }
+
+    internal fun deleteValidatorMetadata(context: Context, listId: String) {
+        runCatching { getValidatorMetadataFile(context, listId).delete() }
+        runCatching { File(adCacheDir(context), "$listId.hosts.gz.meta.tmp").delete() }
+    }
+
+    private fun countCachedDomains(context: Context, listId: String): Int {
+        val file = getCacheFile(context, listId)
+        if (!file.exists() || !file.canRead()) return 0
+        return runCatching {
+            var count = 0
+            GZIPInputStream(FileInputStream(file)).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    val trimmed = line.trim()
+                    if (trimmed.isEmpty() || trimmed.startsWith("@@")) continue
+                    count++
+                }
+            }
+            count
+        }.getOrDefault(0)
+    }
+
     fun sha256File(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
@@ -1261,10 +1480,23 @@ object AdBlockFilterEngine {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** Absolute paths of temp files that an in-progress cache write currently owns. */
+    internal val activeCacheTempFiles: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Serializes cache writes for the same list id. */
+    private val cacheWriteLocks: MutableMap<String, java.util.concurrent.locks.ReentrantLock> =
+        java.util.concurrent.ConcurrentHashMap()
+
+    private fun cacheWriteLockFor(listId: String): java.util.concurrent.locks.ReentrantLock =
+        cacheWriteLocks.getOrPut(listId) { java.util.concurrent.locks.ReentrantLock() }
+
     fun cleanupOrphanedCacheTempFiles(context: Context) {
         val dir = adCacheDir(context)
         dir.listFiles()?.forEach { file ->
-            if (file.isFile && (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp"))) {
+            if (file.isFile &&
+                (file.name.endsWith(".tmp") || file.name.endsWith(".bak") || file.name.endsWith(".sha256.tmp")) &&
+                file.absolutePath !in activeCacheTempFiles
+            ) {
                 runCatching { file.delete() }
             }
         }
@@ -1312,6 +1544,7 @@ object AdBlockFilterEngine {
         if (!valid) {
             runCatching { cacheFile.delete() }
             runCatching { getCacheHashFile(context, listId).delete() }
+            deleteValidatorMetadata(context, listId)
             return false
         }
 
@@ -1322,6 +1555,7 @@ object AdBlockFilterEngine {
             if (expected.isBlank() || actual.isBlank() || expected != actual) {
                 runCatching { cacheFile.delete() }
                 runCatching { hashFile.delete() }
+                deleteValidatorMetadata(context, listId)
                 return false
             }
         }
@@ -1331,6 +1565,7 @@ object AdBlockFilterEngine {
     fun deleteCacheFiles(context: Context, listId: String) {
         runCatching { getCacheFile(context, listId).delete() }
         runCatching { getLegacyCacheFile(context, listId).delete() }
+        deleteValidatorMetadata(context, listId)
     }
 
     fun getCompressedCacheBytes(context: Context, lists: List<AdFilterListEntity>): Long {
@@ -1352,48 +1587,125 @@ object AdBlockFilterEngine {
         context: Context,
         listId: String,
         blockedDomains: Collection<String>,
-        exceptionDomains: Collection<String> = emptyList()
+        exceptionDomains: Collection<String> = emptyList(),
+        shouldAbort: () -> Boolean = { false }
     ): File {
-        cleanupOrphanedCacheTempFiles(context)
-        val cacheFile = getCacheFile(context, listId)
-        val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
+        val writeLock = cacheWriteLockFor(listId)
+        writeLock.lock()
         try {
-            GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
-                for (ex in exceptionDomains) {
-                    writer.write("@@")
-                    writer.write(ex)
-                    writer.newLine()
-                }
-                for (domain in blockedDomains) {
-                    writer.write(domain)
-                    writer.newLine()
-                }
-            }
-            if (!validateCacheFile(tempFile)) {
-                runCatching { tempFile.delete() }
-                throw java.io.IOException("Invalid filter cache content: $listId")
-            }
-            runCatching { getCacheHashFile(context, listId).delete() }
-            replaceCacheFile(tempFile, cacheFile)
+            cleanupOrphanedCacheTempFiles(context)
+            deleteValidatorMetadata(context, listId)
+            val cacheFile = getCacheFile(context, listId)
+            val tempFile = File(cacheFile.parentFile, "$listId.hosts.gz.tmp")
             val hashTemp = File(cacheFile.parentFile, "$listId.hosts.gz.sha256.tmp")
+            val backup = File(cacheFile.parentFile, "${cacheFile.name}.bak")
+            val tracked = listOf(tempFile.absolutePath, hashTemp.absolutePath, backup.absolutePath)
+            activeCacheTempFiles.addAll(tracked)
             try {
-                hashTemp.writeText(sha256File(cacheFile))
-                if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
+                if (shouldAbort()) {
+                    throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
+                }
+                GZIPOutputStream(FileOutputStream(tempFile)).bufferedWriter(Charsets.UTF_8).use { writer ->
+                    for (ex in exceptionDomains) {
+                        writer.write("@@")
+                        writer.write(ex)
+                        writer.newLine()
+                    }
+                    for (domain in blockedDomains) {
+                        writer.write(domain)
+                        writer.newLine()
+                    }
+                }
+                if (!validateCacheFile(tempFile)) {
+                    runCatching { tempFile.delete() }
+                    throw java.io.IOException("Invalid filter cache content: $listId")
+                }
+                // Commit boundary: abort only before this check. After it, replacement completes.
+                if (shouldAbort()) {
+                    runCatching { tempFile.delete() }
+                    throw kotlinx.coroutines.CancellationException("Filter cache write cancelled: $listId")
+                }
+                runCatching { getCacheHashFile(context, listId).delete() }
+                replaceCacheFile(tempFile, cacheFile)
+                try {
+                    hashTemp.writeText(sha256File(cacheFile))
+                    if (!hashTemp.renameTo(getCacheHashFile(context, listId))) {
+                        runCatching { hashTemp.delete() }
+                    }
+                } catch (e: Exception) {
                     runCatching { hashTemp.delete() }
                 }
-            } catch (e: Exception) {
-                runCatching { hashTemp.delete() }
+            } catch (failure: Throwable) {
+                // Never leave a half-written temp file behind, and keep any previous cache file.
+                runCatching { tempFile.delete() }
+                throw failure
+            } finally {
+                activeCacheTempFiles.removeAll(tracked.toSet())
             }
-        } catch (failure: Throwable) {
-            // Never leave a half-written temp file behind, and keep any previous cache file.
-            runCatching { tempFile.delete() }
-            throw failure
+            val legacy = getLegacyCacheFile(context, listId)
+            if (legacy.exists()) {
+                runCatching { legacy.delete() }
+            }
+            return cacheFile
+        } finally {
+            writeLock.unlock()
         }
-        val legacy = getLegacyCacheFile(context, listId)
-        if (legacy.exists()) {
-            runCatching { legacy.delete() }
+    }
+
+    /**
+     * Owns the active connection for one download so cancellation can close it from another
+     * thread without racing the download thread's assignment.
+     */
+    internal class DownloadConnectionCloser {
+        private val lock = Any()
+        private var connection: java.net.HttpURLConnection? = null
+        private var stream: InputStream? = null
+        private var closed = false
+
+        /** Returns false when cancellation already happened. */
+        fun attach(conn: java.net.HttpURLConnection): Boolean {
+            val alreadyClosed: Boolean
+            synchronized(lock) {
+                alreadyClosed = closed
+                if (!alreadyClosed) connection = conn
+            }
+            if (alreadyClosed) {
+                runCatching { conn.disconnect() }
+            }
+            return !alreadyClosed
         }
-        return cacheFile
+
+        /** Returns false when cancellation already happened. */
+        fun attachStream(input: InputStream): Boolean {
+            val alreadyClosed: Boolean
+            synchronized(lock) {
+                alreadyClosed = closed
+                if (!alreadyClosed) stream = input
+            }
+            if (alreadyClosed) {
+                runCatching { input.close() }
+            }
+            return !alreadyClosed
+        }
+
+        fun close() {
+            val conn: java.net.HttpURLConnection?
+            val input: InputStream?
+            synchronized(lock) {
+                closed = true
+                conn = connection
+                input = stream
+                connection = null
+                stream = null
+            }
+            runCatching { input?.close() }
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun isLoopbackHost(host: String): Boolean {
+        val normalized = host.trim().trim('[', ']').lowercase(java.util.Locale.ROOT)
+        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
     }
 
     /**
@@ -1420,53 +1732,296 @@ object AdBlockFilterEngine {
         throw java.io.IOException("Could not replace cache file: ${cacheFile.name}")
     }
 
-    fun downloadAndCacheFilterList(context: Context, list: AdFilterListEntity): Result<Int> {
-        var connection: HttpsURLConnection? = null
-        return try {
-            val url = URL(list.sourceUrl)
-            connection = (url.openConnection() as HttpsURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 12_000
-                readTimeout = 20_000
-                useCaches = false
-                setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
-                setRequestProperty("Accept", "text/plain,*/*")
+    private const val MAX_FILTER_REDIRECTS = 5
+
+    suspend fun downloadAndCacheFilterList(
+        context: Context,
+        list: AdFilterListEntity,
+        maxDownloadBytes: Long = MAX_FILTER_DOWNLOAD_BYTES
+    ): Result<Int> {
+        val limit = maxDownloadBytes.coerceAtLeast(1L)
+        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job] ?: throw IllegalStateException("No coroutine job")
+        if (!job.isActive) {
+            throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+        }
+        return kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+            val closer = DownloadConnectionCloser()
+            val cancellationWatcher = Thread({
+                try {
+                    while (job.isActive) {
+                        Thread.sleep(25L)
+                    }
+                } catch (ignored: InterruptedException) {
+                    // Interrupted from the download finally block.
+                } finally {
+                    closer.close()
+                }
+            }, "adblock-download-watcher-${list.id}").apply {
+                isDaemon = true
+                start()
             }
+            try {
+                if (!job.isActive) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                }
 
-            val statusCode = connection.responseCode
-            if (statusCode !in 200..299) {
-                return Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
-            }
+                val metadata = readValidatorMetadata(context, list.id)
+                val cacheValid = validateCachedList(context, list.id)
+                val metadataUsable = metadata != null && cacheValid && metadata.cacheSha256 == runCatching { sha256File(getCacheFile(context, list.id)) }.getOrNull()
+                var conditional = metadataUsable && (metadata?.etag != null || metadata?.lastModified != null)
+                var attemptUnconditionalAfter304 = false
 
-            cleanupOrphanedCacheTempFiles(context)
-            val blocked = LinkedHashSet<String>(8192)
-            val exceptions = LinkedHashSet<String>(512)
+                while (true) {
+                    if (!job.isActive) {
+                        throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    }
 
-            BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8), 16_384).use { reader ->
-                var line: String? = reader.readLine()
-                while (line != null) {
-                    for (parsed in parseFilterRules(line)) {
-                        if (parsed.isException) {
-                            exceptions.add(parsed.domain)
-                        } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
-                            blocked.add(parsed.domain)
+                    var currentUrl = URL(list.sourceUrl)
+                    var redirectCount = 0
+                    var connection: java.net.HttpURLConnection? = null
+                    var statusCode = 0
+
+                    while (true) {
+                        if (!job.isActive) {
+                            throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                        }
+                        if (currentUrl.protocol != "https" && !isLoopbackHost(currentUrl.host)) {
+                            return@runInterruptible Result.failure(
+                                IllegalArgumentException("${list.title}: HTTPS source URL is required")
+                            )
+                        }
+
+                        val opened = (currentUrl.openConnection() as java.net.HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            requestMethod = "GET"
+                            connectTimeout = 12_000
+                            readTimeout = 20_000
+                            useCaches = false
+                            setRequestProperty("User-Agent", "NetGate-AdBlock/2.0")
+                            setRequestProperty("Accept", "text/plain,*/*")
+                            setRequestProperty("Accept-Encoding", "gzip")
+                            if (redirectCount == 0 && conditional && !attemptUnconditionalAfter304) {
+                                metadata?.etag?.let { setRequestProperty("If-None-Match", it) }
+                                metadata?.lastModified?.let { setRequestProperty("If-Modified-Since", it) }
+                            }
+                        }
+                        if (!closer.attach(opened)) {
+                            throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                        }
+                        runCatching { connection?.disconnect() }
+                        connection = opened
+
+                        statusCode = opened.responseCode
+                        if (statusCode in 300..399 && statusCode != 304) {
+                            val location = opened.getHeaderField("Location")
+                            opened.disconnect()
+                            if (location.isNullOrBlank()) {
+                                return@runInterruptible Result.failure(
+                                    IllegalStateException("${list.title}: redirect without location")
+                                )
+                            }
+                            val nextUrl = URL(currentUrl, location)
+                            if (nextUrl.protocol != "https" && !isLoopbackHost(nextUrl.host)) {
+                                return@runInterruptible Result.failure(
+                                    IllegalArgumentException("${list.title}: redirect must use HTTPS")
+                                )
+                            }
+                            if (currentUrl.protocol == "https" && nextUrl.protocol != "https" && !isLoopbackHost(nextUrl.host)) {
+                                return@runInterruptible Result.failure(
+                                    IllegalArgumentException("${list.title}: HTTPS downgrade is not allowed")
+                                )
+                            }
+                            redirectCount++
+                            if (redirectCount > MAX_FILTER_REDIRECTS) {
+                                return@runInterruptible Result.failure(
+                                    IllegalStateException("${list.title}: too many redirects")
+                                )
+                            }
+                            currentUrl = nextUrl
+                            continue
+                        }
+                        break
+                    }
+
+                    if (statusCode == 304) {
+                        runCatching { connection?.disconnect() }
+                        if (cacheValid && metadataUsable) {
+                            val count = countCachedDomains(context, list.id)
+                            return@runInterruptible Result.success(count)
+                        }
+                        if (!attemptUnconditionalAfter304) {
+                            attemptUnconditionalAfter304 = true
+                            conditional = false
+                            continue
+                        }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: 304 without valid cache")
+                        )
+                    }
+
+                    if (statusCode !in 200..299) {
+                        runCatching { connection?.disconnect() }
+                        return@runInterruptible Result.failure(IllegalStateException("${list.title}: HTTP $statusCode"))
+                    }
+
+                    val opened = connection!!
+                    val contentType = opened.contentType
+                    if (!isAcceptableFilterContentType(contentType)) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: unsupported content type ${contentType ?: "<none>"}")
+                        )
+                    }
+
+                    val declaredLength = opened.contentLengthLong
+                    if (declaredLength in 1..Long.MAX_VALUE && declaredLength > limit) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: response too large (${declaredLength} bytes)")
+                        )
+                    }
+
+                    cleanupOrphanedCacheTempFiles(context)
+                    val blocked = LinkedHashSet<String>(8192)
+                    val exceptions = LinkedHashSet<String>(512)
+
+                    val rawInput = opened.inputStream
+                    if (!closer.attachStream(rawInput)) {
+                        throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    }
+                    val rawCounting = CountingInputStream(rawInput, limit)
+                    val contentEncoding = opened.contentEncoding
+                        ?.split(',')
+                        ?.map { it.trim().lowercase(java.util.Locale.ROOT) }
+                        .orEmpty()
+                    val gzipEncoded = contentEncoding.any { it == "gzip" || it == "x-gzip" }
+                    val parsedCounting = if (gzipEncoded) {
+                        CountingInputStream(GZIPInputStream(rawCounting), limit)
+                    } else {
+                        rawCounting
+                    }
+
+                    BufferedReader(InputStreamReader(parsedCounting, Charsets.UTF_8), 16_384).use { reader ->
+                        var line: String? = reader.readLine()
+                        while (line != null) {
+                            for (parsed in parseFilterRules(line)) {
+                                if (parsed.isException) {
+                                    exceptions.add(parsed.domain)
+                                } else if (blocked.size < MAX_DOMAINS_PER_LIST) {
+                                    blocked.add(parsed.domain)
+                                }
+                            }
+                            line = reader.readLine()
                         }
                     }
-                    line = reader.readLine()
+
+                    if (parsedCounting.bytesRead == 0L) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: empty response")
+                        )
+                    }
+                    if (declaredLength >= 0 && rawCounting.bytesRead != declaredLength) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: incomplete response")
+                        )
+                    }
+
+                    if (blocked.isEmpty()) {
+                        runCatching { opened.disconnect() }
+                        return@runInterruptible Result.failure(
+                            IllegalStateException("${list.title}: empty or invalid filter content")
+                        )
+                    }
+
+                    if (!job.isActive) {
+                        throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                    }
+                    writeCompressedCache(context, list.id, blocked, exceptions) { !job.isActive }
+
+                    val newEtag = opened.getHeaderField("ETag")
+                    val newLastModified = opened.getHeaderField("Last-Modified")
+                    if (newEtag.isNullOrBlank() && newLastModified.isNullOrBlank()) {
+                        deleteValidatorMetadata(context, list.id)
+                    } else {
+                        writeValidatorMetadata(
+                            context,
+                            list.id,
+                            newEtag?.trim(),
+                            newLastModified?.trim(),
+                            getCacheFile(context, list.id)
+                        )
+                    }
+
+                    runCatching { opened.disconnect() }
+                    // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
+                    return@runInterruptible Result.success(blocked.size)
+                }
+                throw IllegalStateException("${list.title}: download did not complete")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                if (!job.isActive) {
+                    throw kotlinx.coroutines.CancellationException("${list.title}: download cancelled")
+                }
+                Result.failure(e)
+            } finally {
+                runCatching { cancellationWatcher.interrupt() }
+                runCatching { closer.close() }
+                runCatching { cancellationWatcher.join(500L) }
+            }
+        }
+    }
+
+    private fun isAcceptableFilterContentType(contentType: String?): Boolean {
+        if (contentType.isNullOrBlank()) return true
+        val mime = contentType.substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
+        if (mime.isEmpty()) return true
+        if (mime == "text/html" || mime == "application/xhtml+xml") return false
+        if (mime.startsWith("text/")) return true
+        return mime in setOf(
+            "application/octet-stream",
+            "application/x-gzip",
+            "application/gzip"
+        )
+    }
+
+    private class CountingInputStream(
+        private val delegate: java.io.InputStream,
+        private val maxBytes: Long
+    ) : java.io.InputStream() {
+        var bytesRead: Long = 0L
+            private set
+
+        override fun read(): Int {
+            if (bytesRead >= maxBytes) {
+                throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
+            }
+            val value = delegate.read()
+            if (value >= 0) {
+                bytesRead++
+                if (bytesRead > maxBytes) {
+                    throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
                 }
             }
+            return value
+        }
 
-            if (blocked.isEmpty()) {
-                return Result.failure(IllegalStateException("${list.title}: empty or invalid filter content"))
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (bytesRead >= maxBytes) {
+                throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
             }
-
-            writeCompressedCache(context, list.id, blocked, exceptions)
-            // Keep the previous ruleset live during a sync; the caller rebuilds once at the end.
-            Result.success(blocked.size)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            runCatching { connection?.disconnect() }
+            val remaining = minOf(len.toLong(), maxBytes - bytesRead).coerceAtLeast(1L).toInt()
+            val read = delegate.read(b, off, remaining)
+            if (read > 0) {
+                bytesRead += read
+                if (bytesRead > maxBytes) {
+                    throw java.io.IOException("Filter list response exceeds $maxBytes bytes")
+                }
+            }
+            return read
         }
     }
 
@@ -1505,6 +2060,9 @@ object AdBlockFilterEngine {
         domainBudget: Int = domainBudgetForHeap()
     ): AdBlockMatcherSnapshot {
         val previous = cachedMatcherRef.get()
+        if (Thread.currentThread().isInterrupted) {
+            return previous ?: AdBlockMatcherSnapshot.EMPTY
+        }
         if (!buildLock.tryLock()) {
             // Never allow two matcher builds at once: the second copy doubles peak memory, which is
             // what turned rapid filter syncs / profile switches into crashes. Readers keep using
@@ -1512,6 +2070,9 @@ object AdBlockFilterEngine {
             return previous ?: AdBlockMatcherSnapshot.EMPTY
         }
         try {
+            if (Thread.currentThread().isInterrupted) {
+                return previous ?: AdBlockMatcherSnapshot.EMPTY
+            }
             // Keep cachedMatcherRef pointing at the last good snapshot until the new one is fully
             // built and published at the end of buildMatcherSnapshotLocked.
             return buildMatcherSnapshotLocked(context, enabledLists, customRules, activeProfileId, domainBudget)
@@ -1542,6 +2103,9 @@ object AdBlockFilterEngine {
         activeProfileId: String?,
         domainBudget: Int
     ): AdBlockMatcherSnapshot {
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Matcher build interrupted")
+        }
         val startMs = System.currentTimeMillis()
         val budget = domainBudget.coerceAtLeast(1)
         // A compact hashed set instead of HashSet<String>: the domain strings are the bulk of the
@@ -1576,6 +2140,9 @@ object AdBlockFilterEngine {
         val adult = HashedDomainSet.Builder(minOf(4096, budget))
 
         for (list in enabledLists) {
+            if (Thread.currentThread().isInterrupted) {
+                throw InterruptedException("Matcher build interrupted")
+            }
             if (!list.isEnabled) continue
             if (listCategoryFor(list.id) == AdListCategory.ADULT) continue
             if (!validateCachedList(context, list.id)) {
@@ -1639,7 +2206,13 @@ object AdBlockFilterEngine {
 
         // Adult lists load into a separate index. They are never added to the primary blocked set,
         // so downloading an adult list cannot turn its domains into ordinary AdBlock blocks.
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Matcher build interrupted")
+        }
         for (list in enabledLists) {
+            if (Thread.currentThread().isInterrupted) {
+                throw InterruptedException("Matcher build interrupted")
+            }
             if (!list.isEnabled) continue
             if (listCategoryFor(list.id) != AdListCategory.ADULT) continue
             if (!validateCachedList(context, list.id)) {
@@ -1741,6 +2314,9 @@ object AdBlockFilterEngine {
             }
         }
 
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Matcher build interrupted")
+        }
         val duplicatesRemoved = (rawEntriesCount - blocked.uniqueSize).coerceAtLeast(0)
         val buildDurationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
         val snapshot = AdBlockMatcherSnapshot(

@@ -335,7 +335,8 @@ class AdBlockProvenanceTest {
                 AdBlockProvenance::class.java,
                 com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin::class.java,
                 com.aistudio.netgate.service.dns.CnameObservation::class.java,
-                com.aistudio.netgate.service.AppAttribution::class.java
+                com.aistudio.netgate.service.AppAttribution::class.java,
+                com.aistudio.netgate.data.model.EnforcementOutcome::class.java
             )
             record.isAccessible = true
             record.invoke(
@@ -352,7 +353,8 @@ class AdBlockProvenanceTest {
                 provenance,
                 com.aistudio.netgate.data.model.AdBlockDiagnosticOrigin.DNS,
                 com.aistudio.netgate.service.dns.CnameObservation.unavailable(""),
-                null
+                null,
+                com.aistudio.netgate.data.model.EnforcementOutcome.NOT_APPLICABLE
             )
 
             val lockField = NetGateVpnService::class.java.getDeclaredField("dnsLogLock")
@@ -380,7 +382,7 @@ class AdBlockProvenanceTest {
     }
 
     @Test
-    fun `handleProxyLogged passes blocked decision provenance to DNS log and analytics`() {
+    fun `handleProxyBlockResponseWritten passes blocked decision provenance to DNS log and analytics`() {
         val controller = Robolectric.buildService(NetGateVpnService::class.java).create()
         try {
             val service = controller.get()
@@ -401,12 +403,13 @@ class AdBlockProvenanceTest {
             )
 
             val method = NetGateVpnService::class.java.getDeclaredMethod(
-                "handleProxyLogged",
+                "handleProxyBlockResponseWritten",
                 String::class.java,
-                ProxyFilterDecision::class.java
+                ProxyFilterDecision::class.java,
+                Boolean::class.javaPrimitiveType
             )
             method.isAccessible = true
-            method.invoke(service, domain, decision)
+            method.invoke(service, domain, decision, true)
 
             val lockField = NetGateVpnService::class.java.getDeclaredField("dnsLogLock")
             lockField.isAccessible = true

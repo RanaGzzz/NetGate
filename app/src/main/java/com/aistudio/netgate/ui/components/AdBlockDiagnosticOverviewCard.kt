@@ -53,6 +53,8 @@ import com.aistudio.netgate.data.model.DiagnosticEvidenceClassifier
 import com.aistudio.netgate.service.AdBlockDiagnosticsHub
 import com.aistudio.netgate.service.BrowserDiagnosticsHub
 import com.aistudio.netgate.service.DiagnosticCorrelationEngine
+import com.aistudio.netgate.diagnostics.SniCoverageAggregator
+import com.aistudio.netgate.diagnostics.DnsQuicCoverageAggregator
 import com.aistudio.netgate.service.StreamingDiagnosticsHub
 import com.aistudio.netgate.service.TlsSniInspectionStatus
 import com.aistudio.netgate.service.dns.CnameObservationStatus
@@ -70,7 +72,8 @@ import io.eyram.iconsax.R as IconsaxR
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdBlockDiagnosticOverviewCard(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vpnRuntimeState: com.aistudio.netgate.service.VpnRuntimeState? = null
 ) {
     val isDark = LocalIsDarkTheme.current
     val adEvents = AdBlockDiagnosticsHub.snapshot()
@@ -78,23 +81,19 @@ fun AdBlockDiagnosticOverviewCard(
     val adultEvents = AdultContentFilterDiagnosticsHub.snapshot()
     val streamingEvents = StreamingDiagnosticsHub.snapshot()
     val browserEvents = BrowserDiagnosticsHub.snapshot()
-    val sniEvents = adEvents.filter { it.origin == AdBlockDiagnosticOrigin.TLS_SNI }
-    val sniInspectionCount = sniEvents.size
-    val sniHostnamesExtracted = sniEvents.count { it.domain.isNotBlank() }
-    val sniDeterministicMatches = sniEvents.count {
-        it.blockReason != AdBlockReason.NONE || it.provenance.matchedRuleDomain.isNotBlank()
-    }
-    val sniConfirmedBlocks = sniEvents.count { it.decision == AdBlockDiagnosticDecision.BLOCKED }
-    val sniExplicitAllows = sniEvents.count { it.decision == AdBlockDiagnosticDecision.ALLOWED }
-    val sniNonMatches = sniEvents.count {
-        it.decision == AdBlockDiagnosticDecision.PASSTHROUGH && it.domain.isNotBlank()
-    }
-    val sniFailOpenCount = sniEvents.count {
-        it.tlsSniStatus == TlsSniInspectionStatus.NO_SNI ||
-            it.tlsSniStatus == TlsSniInspectionStatus.INCOMPLETE ||
-            it.tlsSniStatus == TlsSniInspectionStatus.UNSUPPORTED ||
-            it.tlsSniStatus == TlsSniInspectionStatus.NOT_TLS
-    }
+    val sniCoverage = SniCoverageAggregator.aggregate(adEvents)
+    val sniInspectionCount = sniCoverage.inspectionEvents
+    val sniHostnamesExtracted = sniCoverage.hostnamesExtracted
+    val sniDeterministicMatches = sniCoverage.deterministicMatches
+    val sniConfirmedBlocks = sniCoverage.confirmedBlocks
+    val sniExplicitAllows = sniCoverage.explicitAllows
+    val sniNonMatches = sniCoverage.nonMatches
+    val sniFailOpenCount = sniCoverage.failOpen
+    val sniNoSniCount = sniCoverage.noSni
+    val sniIncompleteCount = sniCoverage.incomplete
+    val sniUnsupportedCount = sniCoverage.unsupported
+    val sniNotTlsCount = sniCoverage.notTls
+    val dnsQuicCoverage = DnsQuicCoverageAggregator.aggregate(vpnRuntimeState)
 
     val allEvents = adEvents + familyEvents + adultEvents + streamingEvents + browserEvents
     val maxCategoryCount = DiagnosticEvidenceCategory.values().maxOfOrNull { category ->
@@ -130,7 +129,8 @@ fun AdBlockDiagnosticOverviewCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clickable { expanded = !expanded },
+                        .clickable { expanded = !expanded }
+                        .testTag("diagnostic_overview_header"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -169,16 +169,22 @@ fun AdBlockDiagnosticOverviewCard(
                         )
                     }
                 }
+                Text(
+                    text = "Diagnostic evidence only. Not session analytics. Retained up to 200 events / 24 hours.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("diagnostic_overview_scope")
+                )
                 if (allEvents.isEmpty()) {
                     Text(
-                        text = "No diagnostic activity yet.",
+                        text = "No diagnostic evidence yet.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("diagnostic_overview_empty")
                     )
                 } else {
                     Text(
-                        text = "Recent diagnostic events: ${allEvents.size}",
+                        text = "Diagnostic events: ${allEvents.size}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("diagnostic_overview_total")
@@ -219,6 +225,18 @@ fun AdBlockDiagnosticOverviewCard(
                 SourceStatusPill("CNAME (embedded)", true, cnameObservedCount, isDark)
                 SourceStatusPill("Direct SNI", true, sniInspectionCount, isDark)
             }
+            Text(
+                text = "Source availability is diagnostic evidence only. It does not mean enforcement is active.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("diagnostic_overview_source_scope")
+            )
+            Text(
+                text = "Diagnostic events only. Separate from session analytics totals.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("diagnostic_overview_evidence_scope")
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
 
@@ -279,13 +297,13 @@ fun AdBlockDiagnosticOverviewCard(
                             .testTag("direct_sni_deterministic_matches")
                     )
                     DiagnosticMetricTile(
-                        label = "Confirmed NetGate blocks: $sniConfirmedBlocks",
+                        label = "Blocked decisions: $sniConfirmedBlocks",
                         accent = if (sniConfirmedBlocks > 0) BlockedRed else MaterialTheme.colorScheme.onSurfaceVariant,
                         highlighted = sniConfirmedBlocks > 0,
                         isDark = isDark,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("direct_sni_confirmed_blocks")
+                            .testTag("direct_sni_blocked_decisions")
                     )
                 }
                 Row(
@@ -331,14 +349,83 @@ fun AdBlockDiagnosticOverviewCard(
                             .testTag("direct_sni_fail_open")
                     )
                 }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DiagnosticMetricTile(
+                        label = "No SNI: $sniNoSniCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_no_sni")
+                    )
+                    DiagnosticMetricTile(
+                        label = "Incomplete: $sniIncompleteCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_incomplete")
+                    )
+                    DiagnosticMetricTile(
+                        label = "Unsupported: $sniUnsupportedCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_unsupported")
+                    )
+                    DiagnosticMetricTile(
+                        label = "Not TLS: $sniNotTlsCount",
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("direct_sni_not_tls")
+                    )
+                }
             }
 
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DiagnosticMetricTile(
+                    label = "DNS allowed queries: ${dnsQuicCoverage.dnsAllowedQueries ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("dns_allowed_queries")
+                )
+                DiagnosticMetricTile(
+                    label = "DNS blocked queries: ${dnsQuicCoverage.dnsBlockedQueries ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("dns_blocked_queries")
+                )
+                DiagnosticMetricTile(
+                    label = "DNS observed queries: ${dnsQuicCoverage.dnsObservedQueries ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("dns_observed_queries")
+                )
+                DiagnosticMetricTile(
+                    label = "QUIC stripping events: ${dnsQuicCoverage.quicStrippedEvents ?: "unavailable"}",
+                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDark = isDark,
+                    modifier = Modifier.testTag("quic_stripping_events")
+                )
+            }
             Text(
-                text = "Direct TLS SNI applies only to inspectable TCP TLS ClientHello traffic.",
+                text = "Cached-IP, direct-IP and per-connection QUIC inspection: unavailable.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("coverage_unavailable_note")
+            )
+
+            Text(
+                text = "Direct TLS SNI applies only to inspectable TCP TLS ClientHello traffic. Blocked decisions are diagnostic records, not proof of remote delivery prevention.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("direct_sni_disclosure")
             )
+            val sniEvents = adEvents.filter { it.origin == AdBlockDiagnosticOrigin.TLS_SNI }
             if (sniEvents.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -368,7 +455,7 @@ fun AdBlockDiagnosticOverviewCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
 
             Text(
-                text = "EVIDENCE CATEGORIES",
+                text = "EVIDENCE CATEGORIES (diagnostic)",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp
@@ -433,6 +520,11 @@ fun AdBlockDiagnosticOverviewCard(
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.testTag("diagnostic_overview_correlation_host")
                         )
+                        Text(
+                            text = "Correlation uses diagnostic evidence only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         correlation.sourceStatuses.forEach { status ->
                             Text(
                                 text = "${status.source.name}: ${status.state.name}",
@@ -441,7 +533,11 @@ fun AdBlockDiagnosticOverviewCard(
                             )
                         }
                         Text(
-                            text = "TLS/SNI: unavailable (no caller-supplied observation)",
+                            text = if (sniEvents.isNotEmpty()) {
+                                "TLS/SNI observations: ${sniEvents.size}; blocked decisions: $sniConfirmedBlocks"
+                            } else {
+                                "TLS/SNI: unavailable (no observations)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("diagnostic_overview_tls_status")

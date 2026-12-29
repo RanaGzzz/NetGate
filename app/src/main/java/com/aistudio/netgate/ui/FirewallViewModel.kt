@@ -235,6 +235,7 @@ data class WebsiteBlockerUiState(
     val adFilterLists: List<AdFilterListItem> = emptyList(),
     val loadedAdDomainsCount: Int = AdBlockFilterEngine.BUILTIN_AD_CORE_DOMAINS.size,
     val isSyncingAdLists: Boolean = false,
+    val adFilterSyncError: String? = null,
     val blockedAdsCount: Long = 0L,
     val lifetimeAdsBlockedCount: Long = 0L,
     val dnsQueryLogs: List<DnsQueryLogEntry> = emptyList(),
@@ -378,6 +379,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     val customAdRuleOperation: StateFlow<CustomAdRuleOperation?> = _customAdRuleOperation.asStateFlow()
     fun clearCustomAdRuleOperation() { _customAdRuleOperation.value = null }
     private val familyPolicyStateFlow = MutableStateFlow(FamilyProtectionUiState())
+    private val familyPolicySaveMutex = kotlinx.coroutines.sync.Mutex()
     val familyProtectionState: StateFlow<FamilyProtectionUiState> = familyPolicyStateFlow.asStateFlow()
     @Volatile
     private var activeFamilyProfileId: String = SmartProtectionProfile.BALANCED.name
@@ -482,6 +484,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
     private val securityAuditReportFlow = MutableStateFlow(DeviceSecurityAuditReport())
     private val wifiDiagnosticsStateFlow = MutableStateFlow(WifiDiagnosticsUiState())
     private val isSyncingAdListsFlow = MutableStateFlow(false)
+    private val adFilterSyncErrorFlow = MutableStateFlow<String?>(null)
 
     private val vpnGuardSubTabFlow = MutableStateFlow(VpnGuardSubTab.PROFILES)
     private val selectedVpnGuardProfilePrefs by lazy {
@@ -1415,6 +1418,7 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
             adFilterLists = adLists,
             loadedAdDomainsCount = loadedDomainsCount,
             isSyncingAdLists = isSyncingAds,
+            adFilterSyncError = adFilterSyncErrorFlow.value,
             blockedAdsCount = base.vpnState.blockedAdsCount,
             lifetimeAdsBlockedCount = base.prefs.lifetimeAdsBlockedCount,
             dnsQueryLogs = base.vpnState.recentDnsLogs,
@@ -2910,11 +2914,14 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         if (isSyncingAdListsFlow.value) return
         viewModelScope.launch {
             isSyncingAdListsFlow.value = true
+            adFilterSyncErrorFlow.value = null
             val result = repository.syncEnabledAdFilterLists()
             isSyncingAdListsFlow.value = false
             result.onSuccess { totalDomains ->
+                adFilterSyncErrorFlow.value = null
                 _snackbarMessages.tryEmit("Synced ad filter lists (${formatCompactCount(totalDomains)} domains active)")
             }.onFailure { err ->
+                adFilterSyncErrorFlow.value = err.message ?: "Unable to download ad filter lists"
                 _snackbarMessages.tryEmit(err.message ?: "Unable to download ad filter lists")
             }
         }
@@ -3294,27 +3301,169 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun setFamilySafeSearchMode(mode: SafeSearchMode) {
-        updateFamilyPolicyDraft {
-            it.copy(
-                safeSearchEnabled = mode != SafeSearchMode.OFF,
-                safeSearchMode = mode
+    private fun applyFamilyPolicyImmediate(
+        transform: (FamilyProtectionPolicy) -> FamilyProtectionPolicy,
+        successMessage: String? = null
+    ) {
+        val activeProfile = activeFamilyProfileId
+        val current = familyPolicyStateFlow.value
+        if (current.activeProfileId != activeProfile) return
+        val resolvedBase = current.resolvedPolicy?.effectivePolicy
+            ?: FamilyPolicyValidator.defaultPolicy(activeProfile).getOrNull()
+            ?: run {
+                _snackbarMessages.tryEmit("Unable to resolve family policy")
+                return
+            }
+        val draftBase = current.draftPolicy
+        val hadDraft = draftBase != null
+        val updated = transform(resolvedBase.copy(profileId = activeProfile))
+        if (updated.profileId != activeProfile) {
+            familyPolicyStateFlow.value = current.copy(
+                errorMessage = "Policy profile does not match the active profile"
             )
+            _snackbarMessages.tryEmit("Family policy profile does not match the active profile")
+            return
         }
+        val previousResolved = current.resolvedPolicy
+        val previousDraft = current.draftPolicy
+        // Optimistically reflect the change in memory so subsequent edits see it.
+        val optimisticResolved = FamilyPolicyResolver.resolveForProfile(activeProfile, updated).getOrNull()
+            ?: current.resolvedPolicy
+        val optimisticDraft = if (hadDraft) {
+            transform(draftBase!!.copy(profileId = activeProfile))
+        } else {
+            null
+        }
+        familyPolicyStateFlow.value = current.copy(
+            resolvedPolicy = optimisticResolved,
+            draftPolicy = optimisticDraft,
+            isSaving = true,
+            errorMessage = null
+        )
+
+        viewModelScope.launch {
+            familyPolicySaveMutex.lock()
+            try {
+                val outcome = try {
+                    familyPolicyRepository.savePolicy(updated)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                if (activeFamilyProfileId != activeProfile) return@launch
+                outcome.onSuccess { saved ->
+                    val latest = familyPolicyStateFlow.value
+                    if (latest.activeProfileId == activeProfile) {
+                        // Reconcile normalized saved values without overwriting newer edits.
+                        val normalizedResolved = FamilyPolicyResolver.resolveForProfile(activeProfile, saved).getOrNull()
+                        val nextResolved = if (latest.resolvedPolicy == optimisticResolved) {
+                            normalizedResolved ?: latest.resolvedPolicy
+                        } else {
+                            latest.resolvedPolicy
+                        }
+                        // Simple settings never mutate the pending draft; preserve newer draft edits.
+                        val nextDraft = latest.draftPolicy
+                        familyPolicyStateFlow.value = latest.copy(
+                            resolvedPolicy = nextResolved,
+                            draftPolicy = nextDraft,
+                            isSaving = false,
+                            errorMessage = null
+                        )
+                    }
+                    _snackbarMessages.tryEmit(
+                        successMessage ?: "Family policy saved for $activeProfile"
+                    )
+                }.onFailure { error ->
+                    val latest = familyPolicyStateFlow.value
+                    if (latest.activeProfileId == activeProfile) {
+                        // Merge with the latest state instead of replacing it.
+                        val nextResolved = if (latest.resolvedPolicy == optimisticResolved) {
+                            previousResolved
+                        } else {
+                            latest.resolvedPolicy
+                        }
+                        val nextDraft = if (latest.draftPolicy == optimisticDraft) {
+                            previousDraft
+                        } else {
+                            latest.draftPolicy
+                        }
+                        familyPolicyStateFlow.value = latest.copy(
+                            resolvedPolicy = nextResolved,
+                            draftPolicy = nextDraft,
+                            isSaving = false,
+                            errorMessage = error.message ?: "Unable to save family policy"
+                        )
+                    }
+                    _snackbarMessages.tryEmit(
+                        error.message ?: "Unable to save family policy"
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    val nextResolved = if (latest.resolvedPolicy == optimisticResolved) {
+                        previousResolved
+                    } else {
+                        latest.resolvedPolicy
+                    }
+                    val nextDraft = if (latest.draftPolicy == optimisticDraft) {
+                        previousDraft
+                    } else {
+                        latest.draftPolicy
+                    }
+                    familyPolicyStateFlow.value = latest.copy(
+                        resolvedPolicy = nextResolved,
+                        draftPolicy = nextDraft,
+                        isSaving = false,
+                        errorMessage = null
+                    )
+                }
+                throw e
+            } finally {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(isSaving = false)
+                }
+                familyPolicySaveMutex.unlock()
+            }
+        }
+    }
+
+    fun setFamilySafeSearchMode(mode: SafeSearchMode) {
+        applyFamilyPolicyImmediate(
+            transform = { policy ->
+                policy.copy(
+                    safeSearchEnabled = mode != SafeSearchMode.OFF,
+                    safeSearchMode = mode
+                )
+            },
+            successMessage = "Safe Search set to ${mode.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        )
     }
 
     fun setFamilyYoutubeRestrictionMode(mode: YouTubeRestrictedMode) {
-        updateFamilyPolicyDraft { it.copy(youtubeRestrictionMode = mode) }
+        applyFamilyPolicyImmediate(
+            transform = { policy -> policy.copy(youtubeRestrictionMode = mode) },
+            successMessage = "YouTube Restricted Mode set to ${mode.name.lowercase().replaceFirstChar { it.uppercase() }}"
+        )
     }
 
     fun setFamilyAdultContentFiltering(config: AdultContentFilteringConfig) {
-        updateFamilyPolicyDraft {
-            it.copy(
-                adultContentFiltering = config.copy(
-                    isEnabled = config.mode != AdultContentFilterMode.OFF
+        applyFamilyPolicyImmediate(
+            transform = { policy ->
+                policy.copy(
+                    adultContentFiltering = config.copy(
+                        isEnabled = config.mode != AdultContentFilterMode.OFF
+                    )
                 )
-            )
-        }
+            },
+            successMessage = if (config.mode != AdultContentFilterMode.OFF) {
+                "Adult Content Filtering enabled"
+            } else {
+                "Adult Content Filtering disabled"
+            }
+        )
     }
 
     fun setFamilyEnabledProviders(providerIds: Set<String>) {
@@ -3357,7 +3506,9 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun saveFamilyPolicy(policy: FamilyProtectionPolicy) {
         viewModelScope.launch {
+            familyPolicySaveMutex.lock()
             val activeProfile = activeFamilyProfileId
+            try {
             if (policy.profileId != activeProfile) {
                 val latest = familyPolicyStateFlow.value
                 if (latest.activeProfileId == activeProfile) {
@@ -3406,6 +3557,13 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 _snackbarMessages.tryEmit(error.message ?: "Unable to save family policy")
+            }
+            } finally {
+                val latest = familyPolicyStateFlow.value
+                if (latest.activeProfileId == activeProfile) {
+                    familyPolicyStateFlow.value = latest.copy(isSaving = false)
+                }
+                familyPolicySaveMutex.unlock()
             }
         }
     }
@@ -3997,7 +4155,11 @@ class FirewallViewModel(application: Application) : AndroidViewModel(application
 
     fun migrateLegacyVpnGateProfiles(): kotlinx.coroutines.Job {
         return viewModelScope.launch {
-            val current = selectedVpnGuardProfileIdFlow.value
+            // The StateFlow may not yet have been initialized from SharedPreferences by the
+            // init coroutine. Fall back to the authoritative persisted value so migration does
+            // not silently skip the selected profile.
+            val persistedSelected = selectedVpnGuardProfilePrefs.getString("selected_profile_id", null)
+            val current = selectedVpnGuardProfileIdFlow.value ?: persistedSelected
             val mapping = repository.migrateLegacyVpnGateProfiles()
             val migrated = mapping[current]
             if (migrated != null) {

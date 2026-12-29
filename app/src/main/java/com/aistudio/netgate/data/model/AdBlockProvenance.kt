@@ -25,9 +25,39 @@ data class AdBlockProvenance(
     val sourceListId: String = "",
     val sourceListTitle: String = "",
     val matchedRuleDomain: String = "",
-    val ruleIdentifier: String = ""
+    val ruleIdentifier: String = "",
+    val ruleScope: RuleScope = RuleScope.UNKNOWN,
+    val adultContent: Boolean = false,
+    val isAdultContent: Boolean = false
 ) {
+    val adult: Boolean get() = adultContent || isAdultContent
+    val adultFilter: Boolean get() = adult
+    // Compatibility aliases for callers that use different property names.
+    val scope: RuleScope get() = ruleScope
+    val customRuleScope: RuleScope get() = ruleScope
+
+    /**
+     * Scope of the rule that produced a decision.
+     *
+     * This is explicit evidence captured at the policy decision point. It is not inferred later
+     * from app attribution, package names, matched domains, or diagnostic event fields.
+     */
+    enum class RuleScope {
+        GLOBAL,
+        APP_SPECIFIC,
+        NOT_APPLICABLE,
+        UNKNOWN
+    }
+
     companion object {
         val UNKNOWN = AdBlockProvenance()
     }
 }
+
+// Top-level compatibility alias for callers that import the scope directly.
+typealias RuleScope = AdBlockProvenance.RuleScope
+
+// Compatibility aliases for callers that use different names.
+typealias AdRuleScope = RuleScope
+typealias AdBlockRuleScope = RuleScope
+typealias CustomRuleScope = RuleScope

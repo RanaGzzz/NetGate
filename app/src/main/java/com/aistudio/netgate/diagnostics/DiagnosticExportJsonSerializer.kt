@@ -97,11 +97,23 @@ object DiagnosticExportJsonSerializer {
             obj.put("attributedApp", valueJson(event.attributedApp))
             obj.put("provenanceSource", valueJson(event.provenanceSource))
             obj.put("provenanceDetail", valueJson(event.provenanceDetail))
+            obj.put("exceptions", exceptionsJson(event.exceptions))
             val details = JSONObject()
             event.sourceDetails.forEach { (key, value) ->
                 details.put(key, valueJson(value))
             }
             obj.put("sourceDetails", details)
+            array.put(obj)
+        }
+        return array
+    }
+
+    private fun exceptionsJson(exceptions: List<DiagnosticExportException>): JSONArray {
+        val array = JSONArray()
+        exceptions.forEach { exception ->
+            val obj = JSONObject()
+            obj.put("kind", valueJson(exception.kind))
+            obj.put("matchedRuleDomain", valueJson(exception.matchedRuleDomain))
             array.put(obj)
         }
         return array
@@ -197,7 +209,23 @@ object DiagnosticExportJsonSerializer {
                     attributedApp = parseValue(obj.getJSONObject("attributedApp")),
                     provenanceSource = parseValue(obj.getJSONObject("provenanceSource")),
                     provenanceDetail = parseValue(obj.getJSONObject("provenanceDetail")),
-                    sourceDetails = parseSourceDetails(obj.optJSONObject("sourceDetails"))
+                    sourceDetails = parseSourceDetails(obj.optJSONObject("sourceDetails")),
+                    exceptions = parseExceptions(obj.optJSONArray("exceptions"))
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseExceptions(array: JSONArray?): List<DiagnosticExportException> {
+        if (array == null) return emptyList()
+        val result = mutableListOf<DiagnosticExportException>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            result.add(
+                DiagnosticExportException(
+                    kind = parseValue(obj.getJSONObject("kind")),
+                    matchedRuleDomain = parseValue(obj.getJSONObject("matchedRuleDomain"))
                 )
             )
         }
