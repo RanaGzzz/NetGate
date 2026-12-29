@@ -1731,6 +1731,10 @@ class NetGateVpnService : VpnService() {
     internal fun recomputeNetworkAndRebuildForTesting(serviceGeneration: Int = startGeneration.get()) =
         recomputeNetworkAndRebuild(serviceGeneration)
 
+    /** Test seam: launch [stopFirewall] on [serviceScope] and return its job for deterministic joining. */
+    internal fun launchStopFirewallForTesting(generation: Int): kotlinx.coroutines.Job =
+        serviceScope.launch { stopFirewall(generation) }
+
     internal val networkRebuildGenerationForTesting: Int
         get() = networkRebuildGeneration.get()
 
