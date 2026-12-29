@@ -21,14 +21,44 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aistudio.netgate.ui.components.IconsaxTwoToneIcon
+import io.eyram.iconsax.R as IconsaxR
 import com.aistudio.netgate.ui.components.FrostedSurface
 import com.aistudio.netgate.ui.theme.BlockedRed
 import com.aistudio.netgate.ui.theme.EmeraldPrimary
 import com.aistudio.netgate.ui.theme.WarningAmber
+import com.aistudio.netgate.ui.theme.WifiAccent
+
+private fun categoryIconRes(category: String): Int? = when (category) {
+    "Ad and tracker blocking" -> IconsaxR.drawable.twotone_shield
+    "Custom rules and filter lists" -> IconsaxR.drawable.twotone_filter
+    "Per-app protection" -> IconsaxR.drawable.twotone_android
+    "DNS protection" -> IconsaxR.drawable.twotone_global_search
+    "SNI protection" -> IconsaxR.drawable.twotone_lock
+    "Family protection" -> IconsaxR.drawable.twotone_people
+    else -> null
+}
+
+private fun scenarioEvidenceTypeLabel(scenario: ProtectionTestScenario): String = when {
+    !scenario.executable -> "Unavailable"
+    scenario.id == "family_policy_readiness" -> "Readiness"
+    else -> "Synthetic"
+}
+
+@Composable
+private fun evidenceTypeColor(label: String): androidx.compose.ui.graphics.Color = when (label) {
+    "Synthetic" -> MaterialTheme.colorScheme.onSurfaceVariant
+    "Readiness" -> WarningAmber
+    "Live" -> EmeraldPrimary
+    "Unavailable" -> BlockedRed
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
 
 private fun capabilityLabel(capability: ProtectionTestCapability): String = when (capability) {
     ProtectionTestCapability.RUNNABLE_IN_APP -> "Runnable in app"
@@ -82,6 +112,45 @@ fun ProtectionTestCenterContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        item {
+            FrostedSurface(
+                shape = RoundedCornerShape(20.dp),
+                borderAccent = WifiAccent.copy(alpha = 0.24f),
+                modifier = Modifier.fillMaxWidth().testTag("test_center_overview")
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Protection test overview",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val total = state.scenarios.size
+                    val executable = state.scenarios.count { it.executable }
+                    val unavailable = total - executable
+                    val synthetic = state.scenarios.count { it.executable && it.id != "family_policy_readiness" }
+                    val readiness = state.scenarios.count { it.executable && it.id == "family_policy_readiness" }
+                    ReadinessRow("Total scenarios", "$total catalog scenarios", testTag = "overview_total")
+                    ReadinessRow("Executable", "$executable runnable in app", testTag = "overview_executable")
+                    ReadinessRow("Unavailable", "$unavailable cannot currently run", testTag = "overview_unavailable")
+                    ReadinessRow("Synthetic evidence", "$synthetic simulated decisions/parsers", testTag = "overview_synthetic")
+                    ReadinessRow("Readiness evidence", "$readiness configuration checks", testTag = "overview_readiness")
+                    Text(
+                        text = "No live evidence exists in this build. Synthetic results are simulated decisions. Readiness checks read current configuration. Catalog availability is not a completed test result.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Execution is session-only. No persistent test history is stored.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         item {
@@ -181,11 +250,26 @@ fun ProtectionTestCenterContent(
         } else {
             items(state.scenarios.groupBy { it.category }.toList()) { (category, scenarios) ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = category,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val iconRes = categoryIconRes(category)
+                        if (iconRes != null) {
+                            IconsaxTwoToneIcon(
+                                imageVector = ImageVector.vectorResource(id = iconRes),
+                                contentDescription = category,
+                                primaryColor = WifiAccent,
+                                secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                iconSize = 16.dp
+                            )
+                        }
+                        Text(
+                            text = category,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     scenarios.forEach { scenario ->
                         ScenarioCard(
                             scenario = scenario,
@@ -316,6 +400,12 @@ private fun ScenarioCard(
                 text = capabilityLabel(scenario.capability),
                 style = MaterialTheme.typography.labelSmall,
                 color = statusColor(capabilityLabel(scenario.capability))
+            )
+            val evidenceTypeLabel = scenarioEvidenceTypeLabel(scenario)
+            Text(
+                text = "Evidence type: $evidenceTypeLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = evidenceTypeColor(evidenceTypeLabel)
             )
             Text(
                 text = scenario.description,
