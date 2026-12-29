@@ -1,8 +1,8 @@
 # NetGate Protection Test Center
 
 Status: IMPLEMENTED with DEVICE_VALIDATION_PENDING areas
-Last verified commit: `ba37cc3008947f6cd19c90c3755d87cdfdf49dcd`
-Last reviewed date: 2026-12-28
+Last verified commit: `fd08af9f9fb0820d1a238d307c9fd6b0ab177d41`
+Last reviewed date: 2026-12-29
 
 ## Source References
 
@@ -549,3 +549,80 @@ Safety boundaries:
 - [ADBLOCK_ARCHITECTURE.md](ADBLOCK_ARCHITECTURE.md)
 - [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md)
 - [Architecture Baseline](../ARCHITECTURE_BASELINE.md)
+
+## Phase 9 Protection Test Center UI Workstream (Phases 9.1–9.6)
+
+Status: IMPLEMENTED (automated validation). Physical-device validation remains pending.
+
+Source reference:
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/AdBlockTestCenterTab.kt`
+- `app/src/main/java/com/aistudio/netgate/testcenter/runtime/ProtectionTestExecutor.kt`
+
+### Catalog and availability
+
+- The catalog contains 19 scenarios.
+- 18 scenarios are executable in app.
+- 1 scenario is unavailable: `per_app_attribution` (capability `REQUIRES_LIVE_TRAFFIC`, `executable=false`, `exactAttributionAvailable=false`).
+- No new scenarios were added during Phase 9. The catalog and executor were not changed.
+
+### Evidence semantics
+
+- Executable synthetic checks return `SYNTHETIC_DECISION` or `SYNTHETIC_PARSER` evidence with `EnforcementOutcome.DECISION_ONLY`.
+- `family_policy_readiness` returns `CONFIGURATION_READINESS` evidence with `EnforcementOutcome.NOT_APPLICABLE`.
+- No scenario returns `LIVE_OBSERVATION` or `INDEPENDENT_CONFIRMATION`.
+- `establishesConfirmedPrevention` remains false for all test-center results.
+- A `BLOCKED` policy decision is not confirmed prevention. `WRITE_ACCEPTED` is not proof of remote prevention.
+- Synthetic evidence is labeled as synthetic and is not a live protection test.
+- Readiness evidence is labeled as configuration readiness and is not live enforcement.
+
+### UI changes (Phase 9.1–9.5)
+
+- 9.1: Read-only source audit and design blueprint.
+- 9.2: Compact overview card with total/executable/unavailable/synthetic/readiness counts and session-only disclosure. Evidence-type indicators (Synthetic/Readiness/Unavailable) on scenario cards. IconsaxTwoTone category icons.
+- 9.3: Collapsible category headers with count summaries and reduced-motion-safe animation. Scenario cards gained a Show/Hide details toggle; detailed evidence moved behind progressive disclosure (expanded by default). Limitation remains visible without expanding.
+- 9.4: Results section renamed to "Results and evidence". Added session result summary, compact horizontal stacked result-distribution bar with legend, evidence distribution line, and category breakdown lines. Preserved scenario-level result rows and disclaimer.
+- 9.5: Limitation moved out of the collapsible block. Added a "Technical evidence" header inside the collapsible details. Reduced-motion and accessibility preserved.
+
+### Session-only semantics
+
+- Results are session-only. No persistent test history is stored.
+- A new run replaces the current result for that test.
+- Running state is cleared on completion, cancellation, error, or screen exit.
+
+### Phase 9 implementation commits
+
+- `5fbec4228dc7a031e92a2d6a4b90877a4c296d01` — feat(adblock): improve test center overview
+- `6f6c295686f7e13af80774b91c0af5d51069cec1` — feat(adblock): improve test scenario explorer
+- `5685898a6157e27e20007261f74f23f569fb113c` — feat(adblock): visualize test center results
+- `fd08af9f9fb0820d1a238d307c9fd6b0ab177d41` — feat(adblock): polish test center evidence details
+
+### Validation
+
+- `:app:compileDebugKotlin`: BUILD SUCCESSFUL.
+- `ProtectionTestCenterContentTest`: passed.
+- `ProtectionTestCenterModelsTest`: passed.
+- `ProtectionTestExecutorTest`: passed.
+- `ProtectionTestDnsSniExecutorTest`: passed.
+- `ProtectionTestFamilyExecutorTest`: passed.
+
+### Known limitations
+
+- No live traffic observation or independent confirmation exists in the test center.
+- No persistent test history.
+- No cancellation button wired in the UI (executor supports cancellation).
+- Physical-device validation remains pending.
+
+### Deferred physical-device validation
+
+- OnePlus NE2213 / Android 16 real-device testing.
+- Wi-Fi/mobile-data transitions and VPN recovery.
+- Battery, CPU, throughput, long-running stability measurements.
+- QUIC, ECH, fragmented traffic, unsupported IPv6 headers remain limitations or fail-open cases.
+- Dual-stack / IPv6 TUN validation.
+- Samsung Internet and Firefox real-browser validation.
+
+### Pre-existing test issue tracked separately
+
+- `WebsiteBlockerInspectorBackNavigationTest` fails at `ad_analytics_dashboard_card` scroll lookup on original and refactored code. This is a pre-existing baseline failure and is not attributed to the UI work.

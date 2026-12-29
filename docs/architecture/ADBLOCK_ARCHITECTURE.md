@@ -1,8 +1,8 @@
 # NetGate AdBlock Architecture
 
 Status: IMPLEMENTED with PARTIALLY_SUPPORTED and DEVICE_VALIDATION_PENDING areas
-Last verified commit: `fb2db573536c0be5fda8deb1d2ff5efaca50150d`
-Last reviewed date: 2026-12-28
+Last verified commit: `fd08af9f9fb0820d1a238d307c9fd6b0ab177d41`
+Last reviewed date: 2026-12-29
 
 ## Source References
 
@@ -193,6 +193,43 @@ They do not establish remote connection prevention.
 - Attribution confidence is not scored.
 - Diagnostic details are restored behind progressive disclosure: separate Direct SNI source availability, individual SNI outcome counts (inspection activity, extracted hostnames, deterministic matches, blocked decisions, explicit allows, non-matches, fail-open, no-SNI, incomplete, unsupported, not-TLS), DNS allowed/blocked/observed counts, QUIC stripping events, recent SNI events, evidence category counts, cross-source correlation, retention disclosure (up to 200 events / 24 hours), and an explicit empty state.
 - The activity timeline shows only the last 24 hours from session timestamps. No 7-day or 30-day history is stored.
+
+## Protection Test Center Integration (Phase 9)
+
+The Protection Test Center is the fourth top-level AdBlock tab: Dashboard, Advanced, Analytics, Protection Test Center. It reuses `ProtectionTestCenterContent` and does not create a second screen.
+
+Source references:
+- `app/src/main/java/com/aistudio/netgate/ui/AdBlockTestCenterTab.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/testcenter/runtime/ProtectionTestExecutor.kt`
+
+Behavior:
+- Readiness summary is computed from live VPN, AdBlock, filter-list, family policy, and custom rule state.
+- Catalog has 19 scenarios: 18 executable synthetic/readiness checks and 1 disabled (`per_app_attribution`, `REQUIRES_LIVE_TRAFFIC`).
+- Results are session-only. No persistent test history is stored.
+- Synthetic checks return `SYNTHETIC_DECISION` or `SYNTHETIC_PARSER` evidence with `EnforcementOutcome.DECISION_ONLY`.
+- `family_policy_readiness` returns `CONFIGURATION_READINESS` evidence with `EnforcementOutcome.NOT_APPLICABLE`.
+- No scenario returns `LIVE_OBSERVATION` or `INDEPENDENT_CONFIRMATION`. `establishesConfirmedPrevention` remains false.
+- A `BLOCKED` policy decision is not confirmed prevention. `WRITE_ACCEPTED` is not proof of remote prevention.
+
+UI (Phase 9.1-9.5):
+- Compact overview card with total/executable/unavailable/synthetic/readiness counts and session-only disclosure.
+- Evidence-type indicators (Synthetic/Readiness/Unavailable) on scenario cards.
+- IconsaxTwoTone category icons.
+- Collapsible category headers with count summaries.
+- Scenario cards with Show/Hide details toggle; limitation stays visible without expanding.
+- Results section with session result summary, stacked result-distribution bar with legend, evidence distribution line, category breakdown, scenario-level result rows, and disclaimer.
+- Reduced-motion respected for all animations. Accessibility and font scaling preserved.
+
+Validation:
+- `:app:compileDebugKotlin`: BUILD SUCCESSFUL.
+- `ProtectionTestCenterContentTest`, `ProtectionTestCenterModelsTest`, `ProtectionTestExecutorTest`, `ProtectionTestDnsSniExecutorTest`, `ProtectionTestFamilyExecutorTest`: all passed.
+
+Known limitations:
+- No live traffic observation or independent confirmation.
+- No persistent test history.
+- Physical-device validation remains pending.
 
 ## Known Gaps
 

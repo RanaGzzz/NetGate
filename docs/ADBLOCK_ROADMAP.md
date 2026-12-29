@@ -286,6 +286,51 @@ Acceptance criteria:
 - AI features are optional and privacy-conscious.
 - Focused tests, compile, and lint pass.
 
+Status: NOT STARTED (deferred). AI foundation work has not been implemented.
+
+### Phase 9 UI workstream — Protection Test Center (completed)
+
+Note: This is a UI workstream executed under the Phase 9 number. It is separate from the deferred AI foundation above. The AI foundation remains not started.
+
+Dependencies: Phase 8 complete.
+
+Status: COMPLETE (automated validation). Physical-device validation remains pending.
+
+Subphases:
+
+- Phase 9.1 — Read-only source audit and design blueprint (read-only).
+- Phase 9.2 — Overview and iconography: compact overview card, evidence-type indicators, IconsaxTwoTone category icons. Commit `5fbec4228dc7a031e92a2d6a4b90877a4c296d01`.
+- Phase 9.3 — Scenario explorer: collapsible category headers with count summaries, scenario cards with Show/Hide details toggle, reduced-motion-safe animation. Commit `6f6c295686f7e13af80774b91c0af5d51069cec1`.
+- Phase 9.4 — Results and evidence visualization: session result summary, stacked result-distribution bar with legend, evidence distribution line, category breakdown. Commit `5685898a6157e27e20007261f74f23f569fb113c`.
+- Phase 9.5 — Technical evidence and final polish: limitation stays visible without expanding, "Technical evidence" header inside collapsible details. Commit `fd08af9f9fb0820d1a238d307c9fd6b0ab177d41`.
+- Phase 9.6 — Read-only final acceptance audit (no commit; audit only).
+
+Scope:
+- Read-only audit and design blueprint for the Protection Test Center.
+- Compact overview with total/executable/unavailable/synthetic/readiness counts and session-only disclosure.
+- Evidence-type indicators (Synthetic/Readiness/Unavailable) on scenario cards.
+- IconsaxTwoTone category icons for all six categories.
+- Collapsible category headers with count summaries and reduced-motion-safe animation.
+- Scenario cards with Show/Hide details toggle; limitation stays visible without expanding.
+- Results section with session result summary, stacked result-distribution bar with legend, evidence distribution line, category breakdown, scenario-level result rows, and disclaimer.
+- Technical evidence header separating raw details from user-friendly summary.
+
+Catalog and evidence:
+- 19 scenarios total: 18 executable, 1 unavailable (`per_app_attribution`).
+- Synthetic checks return `SYNTHETIC_DECISION` or `SYNTHETIC_PARSER` evidence with `EnforcementOutcome.DECISION_ONLY`.
+- `family_policy_readiness` returns `CONFIGURATION_READINESS` evidence with `EnforcementOutcome.NOT_APPLICABLE`.
+- No `LIVE_OBSERVATION` or `INDEPENDENT_CONFIRMATION`. `establishesConfirmedPrevention` remains false.
+- Results are session-only. No persistent test history.
+
+Validation:
+- `:app:compileDebugKotlin`: BUILD SUCCESSFUL.
+- `ProtectionTestCenterContentTest`, `ProtectionTestCenterModelsTest`, `ProtectionTestExecutorTest`, `ProtectionTestDnsSniExecutorTest`, `ProtectionTestFamilyExecutorTest`: all passed.
+
+Outstanding:
+- Physical-device validation remains pending (see deferred validation list).
+- `WebsiteBlockerInspectorBackNavigationTest` baseline failure tracked separately (pre-existing, not attributed to this work).
+- The separate DNS project remains deferred until AdBlock closure is explicitly accepted.
+
 ### Phase 10 — Final validation
 
 Dependencies: Phases 0 through 9 complete.
