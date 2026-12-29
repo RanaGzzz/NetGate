@@ -1276,9 +1276,13 @@ class NetGateVpnService : VpnService() {
         }
         closeVpnInterface()
         // Best-effort durable flush using a lifecycle-independent scope; not guaranteed.
-        runCatching<Unit> {
-            runBlocking {
-                withTimeoutOrNull(2000L) { lifetimeCounterCoordinator.shutdownFlush() }
+        // Do not run if normal shutdown already failed quiescence: a later success must not
+        // conceal the earlier failure.
+        if (!shutdownQuiescenceFailed.get()) {
+            runCatching<Unit> {
+                runBlocking {
+                    withTimeoutOrNull(2000L) { lifetimeCounterCoordinator.shutdownFlush() }
+                }
             }
         }
         lifetimeCounterScope.cancel()
@@ -1950,6 +1954,7 @@ class NetGateVpnService : VpnService() {
         if (startGeneration.get() != rebuildGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
         dnsAdmissionClosed.set(false)
         dnsDrainDeferred.set(null)
+        shutdownQuiescenceFailed.set(false)
         if (networkRebuildGeneration.get() != networkGeneration) return TunnelRebuildOutcome.REBUILD_CANCELLED
         val recoveryStore = RecoveryBlockStore.getInstance(applicationContext)
         val blocked = recoveryStore.isBlocked() || recoveryBlockAcknowledged
@@ -2774,6 +2779,7 @@ class NetGateVpnService : VpnService() {
     private val dnsQuerySemaphore = Semaphore(MAX_IN_FLIGHT_DNS_QUERIES)
     private val dnsInFlight = AtomicInteger(0)
     private val dnsAdmissionClosed = AtomicBoolean(false)
+    private val shutdownQuiescenceFailed = AtomicBoolean(false)
     private val dnsDrainDeferred = AtomicReference<CompletableDeferred<Unit>?>(null)
     private val droppedDnsQueries = AtomicLong(0L)
 
@@ -4214,13 +4220,15 @@ appAttribution = ownerAttribution,
             val drainToJoin = drainJob
             drainJob = null
             drainToJoin?.cancel()
-            val packetJoinOk = runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } } != null || drainToJoin == null
+            val packetJoinResult = runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } }
+            val packetJoinOk = (drainToJoin == null) || (packetJoinResult.isSuccess && packetJoinResult.getOrNull() != null)
             val dnsDrainOk = awaitDnsDrain(2000L)
             // 5-6. Stop proxy admission and drain admitted requests.
             var proxyDrainOk = true
             // 7-8. Close VPN interface, then cancel+join scheduled flush.
             lifetimeCounterScheduledFlushJob?.cancel()
-            val scheduledFlushJoinOk = runCatching { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } } != null || lifetimeCounterScheduledFlushJob == null
+            val scheduledFlushJoinResult = runCatching { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } }
+            val scheduledFlushJoinOk = (lifetimeCounterScheduledFlushJob == null) || (scheduledFlushJoinResult.isSuccess && scheduledFlushJoinResult.getOrNull() != null)
             lifetimeCounterScheduledFlushJob = null
             tunnelMutex.withLock {
                 if (!isGenerationActive(expectedGeneration)) return@withLock
@@ -4234,7 +4242,10 @@ appAttribution = ownerAttribution,
             }
             val quiescenceOk = packetJoinOk && dnsDrainOk && proxyDrainOk && scheduledFlushJoinOk
             if (!quiescenceOk) {
+                shutdownQuiescenceFailed.set(true)
                 AppLogCollector.warn("Service", "Lifetime counter quiescence incomplete", "packetJoin=$packetJoinOk dnsDrain=$dnsDrainOk proxyDrain=$proxyDrainOk scheduledFlush=$scheduledFlushJoinOk remainingDns=${dnsInFlight.get()}")
+            } else {
+                shutdownQuiescenceFailed.set(false)
             }
             // 9-10. Confirm quiescence (logged above) then flush only if quiescence succeeded.
             if (isGenerationActive(expectedGeneration)) {
