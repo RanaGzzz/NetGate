@@ -218,7 +218,7 @@ class ProtectionTestCenterContentTest {
                 .performScrollToNode(hasTestTag("run_test_$id"))
             composeRule.onNodeWithTag("run_test_$id").assertIsEnabled()
         }
-        for (id in listOf("family_protection", "per_app_attribution")) {
+        for (id in listOf("per_app_attribution")) {
             composeRule.onNodeWithTag("protection_test_center")
                 .performScrollToNode(hasTestTag("run_test_$id"))
             composeRule.onNodeWithTag("run_test_$id").assertIsNotEnabled()
@@ -264,6 +264,31 @@ class ProtectionTestCenterContentTest {
         composeRule.onNodeWithTag("protection_test_center")
             .performScrollToNode(hasTestTag("run_test_${ProtectionTestExecutor.GLOBAL_CUSTOM_RULE}"))
         composeRule.onNodeWithTag("run_test_${ProtectionTestExecutor.GLOBAL_CUSTOM_RULE}").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `family readiness result shows configuration evidence and no prevention claim`() {
+        val id = ProtectionTestExecutor.FAMILY_READINESS
+        val runState = ProtectionTestExecutor.execute(
+            id,
+            com.aistudio.netgate.ui.FamilyProtectionUiState(
+                activeProfileId = com.aistudio.netgate.data.model.SmartProtectionProfile.FAMILY_SAFE.name,
+                resolvedPolicy = com.aistudio.netgate.data.model.FamilyPolicyResolver
+                    .resolveForProfile(com.aistudio.netgate.data.model.SmartProtectionProfile.FAMILY_SAFE.name)
+                    .getOrThrow(),
+                isLoading = false
+            )
+        )
+        setContent(buildState(runStates = mapOf(id to runState)))
+
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasTestTag("test_scenario_$id"))
+        composeRule.onAllNodesWithText("Passed")[0].assertExists()
+        composeRule.onNodeWithText("Evidence: Configuration readiness").assertExists()
+        composeRule.onNodeWithText("Current configuration only. This does not prove live service enforcement or network prevention.").assertExists()
+        composeRule.onNodeWithText("Observed current family protection configuration", substring = true).assertExists()
+        composeRule.onAllNodesWithText("profile=FAMILY_SAFE", substring = true)[0].assertExists()
+        composeRule.onNodeWithTag("run_test_$id").assertIsEnabled()
     }
 
     @Test

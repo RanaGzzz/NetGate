@@ -749,7 +749,7 @@ fun WebsiteBlockerContent(
                                     testCenterRunningId = scenarioId
                                     testCenterScope.launch {
                                         try {
-                                            val outcome = runProtectionTestScenario(scenarioId)
+                                            val outcome = runProtectionTestScenario(scenarioId, familyProtectionState)
                                             testCenterRunStates = testCenterRunStates + (scenarioId to outcome)
                                         } finally {
                                             if (testCenterRunningId == scenarioId) testCenterRunningId = null

@@ -39,6 +39,7 @@ class ProtectionTestCenterModelsTest {
         assertEquals(ProtectionTestEvidenceType.entries.size, labels.toSet().size)
         assertEquals("Synthetic decision", protectionTestEvidenceLabel(ProtectionTestEvidenceType.SYNTHETIC_DECISION))
         assertEquals("Synthetic parser", protectionTestEvidenceLabel(ProtectionTestEvidenceType.SYNTHETIC_PARSER))
+        assertEquals("Configuration readiness", protectionTestEvidenceLabel(ProtectionTestEvidenceType.CONFIGURATION_READINESS))
         assertEquals("Local write accepted", protectionTestEvidenceLabel(ProtectionTestEvidenceType.LOCAL_WRITE_ACCEPTED))
         assertEquals("Local write failed", protectionTestEvidenceLabel(ProtectionTestEvidenceType.LOCAL_WRITE_FAILED))
         assertEquals("Live observation", protectionTestEvidenceLabel(ProtectionTestEvidenceType.LIVE_OBSERVATION))
@@ -190,23 +191,26 @@ class ProtectionTestCenterModelsTest {
     @Test
     fun `catalog exposes executable synthetic checks and keeps unsupported checks disabled`() {
         val state = buildState()
-        assertEquals(15, state.scenarios.size)
+        assertEquals(19, state.scenarios.size)
         val executable = state.scenarios.filter { it.executable }
-        assertEquals(13, executable.size)
+        assertEquals(18, executable.size)
         assertEquals(
             com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.executableIds,
             executable.map { it.id }.toSet()
         )
         assertTrue(executable.all { it.capability == ProtectionTestCapability.RUNNABLE_IN_APP })
-        assertTrue(executable.all { it.limitation.contains("Synthetic") })
+        assertTrue(executable.all {
+            it.limitation.contains("Synthetic") ||
+                it.id == com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.FAMILY_READINESS
+        })
+        val readiness = executable.first {
+            it.id == com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.FAMILY_READINESS
+        }
+        assertTrue(readiness.limitation.contains("current configuration"))
         val disabled = state.scenarios.filterNot { it.executable }
-        assertEquals(2, disabled.size)
-        assertEquals(
-            setOf("family_protection", "per_app_attribution"),
-            disabled.map { it.id }.toSet()
-        )
-        assertTrue(disabled.any { it.capability == ProtectionTestCapability.TEST_HARNESS_ONLY })
-        assertTrue(disabled.any { it.capability == ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC })
+        assertEquals(1, disabled.size)
+        assertEquals(setOf("per_app_attribution"), disabled.map { it.id }.toSet())
+        assertEquals(ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC, disabled.single().capability)
         assertTrue(state.scenarios.none { it.result != ProtectionTestResult.NOT_RUN })
         assertTrue(state.results.isEmpty())
         assertTrue(state.hasRunnableScenarios)

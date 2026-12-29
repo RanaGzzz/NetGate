@@ -4,11 +4,24 @@ import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.AdultContentFilterMode
+import com.aistudio.netgate.data.model.AdultContentFilteringConfig
 import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.EnforcementOutcome
+import com.aistudio.netgate.data.model.FamilyPolicyDecisionCode
+import com.aistudio.netgate.data.model.FamilyPolicyExceptions
+import com.aistudio.netgate.data.model.FamilyPolicyOverrides
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
+import com.aistudio.netgate.data.model.FamilyPolicyValidator
+import com.aistudio.netgate.data.model.FamilyProtectionPolicy
+import com.aistudio.netgate.data.model.FamilyProviderRegistry
 import com.aistudio.netgate.data.model.FirewallPreferencesState
+import com.aistudio.netgate.data.model.ResolvedFamilyPolicy
 import com.aistudio.netgate.data.model.RuleScope
+import com.aistudio.netgate.data.model.SafeSearchMode
+import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.data.model.WebsiteFilterMode
+import com.aistudio.netgate.data.model.YouTubeRestrictedMode
 import com.aistudio.netgate.service.AdBlockMatcherSnapshot
 import com.aistudio.netgate.service.AdLookupResult
 import com.aistudio.netgate.service.AdRuleMatchMeta
@@ -25,12 +38,18 @@ import com.aistudio.netgate.service.dns.DnsRecordType
 import com.aistudio.netgate.service.dns.DnsResolutionContext
 import com.aistudio.netgate.service.dns.DnsSocketPolicy
 import com.aistudio.netgate.service.dns.ParsedDnsQuery
+import com.aistudio.netgate.service.policy.AdultContentFilterEvaluator
+import com.aistudio.netgate.service.policy.AdultContentFilterResult
+import com.aistudio.netgate.service.policy.AdultFilterOutcome
+import com.aistudio.netgate.service.policy.FamilyRewriteDiagnosticState
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
+import com.aistudio.netgate.service.policy.NetworkPolicyEngine.SafeRewriteEvaluation
 import com.aistudio.netgate.service.policy.PolicyContext
 import com.aistudio.netgate.service.policy.PolicyDecision
 import com.aistudio.netgate.service.policy.PolicyExceptionKind
 import com.aistudio.netgate.service.policy.PolicyStage
+import com.aistudio.netgate.ui.FamilyProtectionUiState
 import com.aistudio.netgate.ui.ProtectionTestEvidence
 import com.aistudio.netgate.ui.ProtectionTestEvidenceType
 import com.aistudio.netgate.ui.ProtectionTestResult
@@ -61,6 +80,11 @@ object ProtectionTestExecutor {
     const val SNI_BLOCK_MATCH = "synthetic_sni_block_match"
     const val SNI_ALLOW_MATCH = "synthetic_sni_allow_match"
     const val SNI_FAIL_OPEN = "synthetic_sni_fail_open"
+    const val FAMILY_POLICY_VALIDATION = "synthetic_family_policy_validation"
+    const val FAMILY_SAFE_SEARCH = "synthetic_family_safe_search_resolution"
+    const val FAMILY_YOUTUBE = "synthetic_family_youtube_restriction"
+    const val FAMILY_ADULT_CONTENT = "synthetic_family_adult_content_filtering"
+    const val FAMILY_READINESS = "family_policy_readiness"
 
     /** Fixed allowlist. UI input can never add a test, hostname, or package name. */
     val executableIds: Set<String> = setOf(
@@ -76,7 +100,12 @@ object ProtectionTestExecutor {
         DNS_FAIL_OPEN,
         SNI_BLOCK_MATCH,
         SNI_ALLOW_MATCH,
-        SNI_FAIL_OPEN
+        SNI_FAIL_OPEN,
+        FAMILY_POLICY_VALIDATION,
+        FAMILY_SAFE_SEARCH,
+        FAMILY_YOUTUBE,
+        FAMILY_ADULT_CONTENT,
+        FAMILY_READINESS
     )
 
     private const val POLICY_TARGET = "ads.synthetic-policy.test"
@@ -96,6 +125,20 @@ object ProtectionTestExecutor {
     private const val SNI_TARGET = "tracker.synthetic-sni.test"
     private const val SNI_LIST_ID = "synthetic_sni_list"
     private const val SNI_LIST_TITLE = "Synthetic SNI List"
+    private const val FAMILY_ADULT_TARGET = "adult.synthetic-family.test"
+    private const val FAMILY_ADULT_EXCEPTION = "allowed.synthetic-family.test"
+    private const val FAMILY_ADULT_OTHER_TARGET = "other.synthetic-family.test"
+    private const val FAMILY_ADULT_NO_MATCH_TARGET = "unlisted.synthetic-family.test"
+    private const val FAMILY_ADULT_LIST_ID = "netapi_adult_strict"
+    private const val FAMILY_ADULT_LIST_TITLE = "NetAPI Adult Strict"
+    private const val FAMILY_SEARCH_GOOGLE_HOST = "google.com"
+    private const val FAMILY_SEARCH_BING_HOST = "bing.com"
+    private const val FAMILY_SEARCH_DUCKDUCKGO_HOST = "duckduckgo.com"
+    private const val FAMILY_YOUTUBE_HOST = "youtube.com"
+    private const val FAMILY_READINESS_CANNOT_ESTABLISH =
+        "Live service enforcement or network traffic prevention. A configuration readiness check does not prove that live service enforcement is active or that network traffic was prevented."
+    private const val FAMILY_READINESS_EXPLANATION =
+        "Current configuration readiness check. This reads the resolved family policy state. It does not send traffic or change policy."
 
     private const val CANNOT_ESTABLISH =
         "Network traffic prevention. A matching policy BLOCKED decision does not prove that network traffic was prevented."
@@ -108,7 +151,10 @@ object ProtectionTestExecutor {
 
     fun isExecutable(scenarioId: String): Boolean = scenarioId in executableIds
 
-    fun execute(scenarioId: String): ProtectionTestRunState {
+    fun execute(
+        scenarioId: String,
+        familyState: FamilyProtectionUiState? = null
+    ): ProtectionTestRunState {
         if (!isExecutable(scenarioId)) {
             return ProtectionTestRunState(
                 result = ProtectionTestResult.UNSUPPORTED,
@@ -130,6 +176,11 @@ object ProtectionTestExecutor {
                 SNI_BLOCK_MATCH -> runSniBlockMatch()
                 SNI_ALLOW_MATCH -> runSniAllowMatch()
                 SNI_FAIL_OPEN -> runSniFailOpen()
+                FAMILY_POLICY_VALIDATION -> runFamilyPolicyValidation()
+                FAMILY_SAFE_SEARCH -> runFamilySafeSearchResolution()
+                FAMILY_YOUTUBE -> runFamilyYoutubeRestriction()
+                FAMILY_ADULT_CONTENT -> runFamilyAdultContentFiltering()
+                FAMILY_READINESS -> runFamilyReadiness(familyState)
                 else -> ProtectionTestRunState(
                     result = ProtectionTestResult.UNSUPPORTED,
                     reason = "The allowlisted test has no implementation."
@@ -889,6 +940,834 @@ object ProtectionTestExecutor {
         append(" allowReason=${inspection.allowReason.ifBlank { "-" }}")
     }
 
+    // ---- Synthetic Family Protection checks ---------------------------------------------
+
+    private fun familyContext(): PolicyContext = PolicyContext.forFirewall(protocol = "DNS")
+
+    private fun familyNetworkPolicy(
+        familyPolicy: ResolvedFamilyPolicy,
+        snapshot: AdBlockMatcherSnapshot = AdBlockMatcherSnapshot.EMPTY
+    ): NetworkPolicy = NetworkPolicy(
+        adMatcherSnapshot = snapshot,
+        isAdBlockerEnabled = false,
+        isEssentialPassthroughEnabled = false,
+        familyPolicy = familyPolicy
+    )
+
+    private fun runFamilyPolicyValidation(): ProtectionTestRunState {
+        val validPolicy = FamilyProtectionPolicy(
+            profileId = SmartProtectionProfile.FAMILY_SAFE.name,
+            safeSearchEnabled = true,
+            safeSearchMode = SafeSearchMode.STRICT,
+            youtubeRestrictionMode = YouTubeRestrictedMode.MODERATE,
+            enabledProviderIds = FamilyProviderRegistry.DEFAULT_ENABLED_PROVIDER_IDS
+        )
+        val valid = FamilyPolicyValidator.validate(validPolicy)
+        val invalid = listOf(
+            "profile" to FamilyPolicyValidator.validate(validPolicy.copy(profileId = "custom")),
+            "schema" to FamilyPolicyValidator.validate(validPolicy.copy(schemaVersion = 99)),
+            "version" to FamilyPolicyValidator.validate(validPolicy.copy(policyVersion = 0)),
+            "safeSearchMismatch" to FamilyPolicyValidator.validate(
+                validPolicy.copy(safeSearchEnabled = true, safeSearchMode = SafeSearchMode.OFF)
+            ),
+            "adultEmptyList" to FamilyPolicyValidator.validate(
+                validPolicy.copy(
+                    adultContentFiltering = AdultContentFilteringConfig(
+                        isEnabled = true,
+                        mode = AdultContentFilterMode.FILTER,
+                        filterListIds = emptySet()
+                    )
+                )
+            ),
+            "adultNonAdultList" to FamilyPolicyValidator.validate(
+                validPolicy.copy(
+                    adultContentFiltering = AdultContentFilteringConfig(
+                        isEnabled = true,
+                        mode = AdultContentFilterMode.FILTER,
+                        filterListIds = setOf("oisd_big")
+                    )
+                )
+            ),
+            "adultBadListId" to FamilyPolicyValidator.validate(
+                validPolicy.copy(
+                    adultContentFiltering = AdultContentFilteringConfig(
+                        isEnabled = true,
+                        mode = AdultContentFilterMode.FILTER,
+                        filterListIds = setOf("Bad List!")
+                    )
+                )
+            ),
+            "unknownProvider" to FamilyPolicyValidator.validate(
+                validPolicy.copy(enabledProviderIds = setOf("unknown_provider"))
+            ),
+            "detectionOnlyProvider" to FamilyPolicyValidator.validate(
+                validPolicy.copy(enabledProviderIds = setOf(FamilyProviderRegistry.UNLISTED_SEARCH_ID))
+            ),
+            "enabledExcludedOverlap" to FamilyPolicyValidator.validate(
+                validPolicy.copy(
+                    exceptions = FamilyPolicyExceptions(
+                        excludedProviderIds = setOf(FamilyProviderRegistry.BING_ID)
+                    )
+                )
+            ),
+            "invalidExceptionDomain" to FamilyPolicyValidator.validate(
+                validPolicy.copy(
+                    exceptions = FamilyPolicyExceptions(allowedDomains = setOf("not a domain"))
+                )
+            )
+        )
+        val storedInvalid = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            storedPolicy = validPolicy.copy(
+                profileId = SmartProtectionProfile.BALANCED.name,
+                safeSearchEnabled = true,
+                safeSearchMode = SafeSearchMode.OFF
+            )
+        )
+        val invalidProfile = FamilyPolicyResolver.resolveForProfile("not_a_profile")
+        return classifyFamilyPolicyValidation(valid, invalid, storedInvalid, invalidProfile)
+    }
+
+    internal fun classifyFamilyPolicyValidation(
+        valid: Result<FamilyProtectionPolicy>,
+        invalid: List<Pair<String, Result<FamilyProtectionPolicy>>>,
+        storedInvalidResolved: Result<ResolvedFamilyPolicy>,
+        invalidProfileResolved: Result<ResolvedFamilyPolicy>
+    ): ProtectionTestRunState {
+        val tested = "Fixed synthetic family policies validated by FamilyPolicyValidator.validate and resolved by FamilyPolicyResolver.resolveForProfile."
+        val canEstablish = "The production validator accepts a valid family policy configuration and rejects invalid, incomplete, or contradictory configurations; the resolver falls back to profile defaults for an invalid stored policy."
+        val validPolicy = valid.getOrNull()
+        val storedResolved = storedInvalidResolved.getOrNull()
+        val storedCodes = storedResolved?.decisions?.map { it.code }.orEmpty()
+        val rejected = invalid.count { it.second.isFailure }
+        val acceptedInvalid = invalid.filter { it.second.isSuccess }.map { it.first }
+        val observed = buildString {
+            append("valid=").append(if (validPolicy != null) "accepted" else "rejected")
+            append(" validProfile=").append(validPolicy?.profileId ?: "-")
+            append(" validSafeSearch=").append(validPolicy?.safeSearchMode?.name ?: "-")
+            append(" validYoutube=").append(validPolicy?.youtubeRestrictionMode?.name ?: "-")
+            append(" invalidRejected=").append(rejected).append("/").append(invalid.size)
+            if (acceptedInvalid.isNotEmpty()) {
+                append(" unexpectedAccepted=").append(acceptedInvalid.joinToString(","))
+            }
+            append(" storedInvalid=")
+            append(storedCodes.firstOrNull { it == FamilyPolicyDecisionCode.STORED_POLICY_INVALID_DEFAULTED }?.name ?: "not-defaulted")
+            append(" storedProfile=").append(storedResolved?.effectivePolicy?.profileId ?: "-")
+            append(" storedSafeSearch=").append(storedResolved?.safeSearchMode?.name ?: "-")
+            append(" invalidProfile=").append(if (invalidProfileResolved.isFailure) "rejected" else "accepted")
+        }
+        val collected = "Observed family policy validation: $observed"
+        if (invalid.isEmpty()) {
+            return inconclusive(observed, "No invalid synthetic family policies were evaluated.", tested, collected, canEstablish)
+        }
+        if (validPolicy == null) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the production validator to accept the valid synthetic family policy.",
+                tested, collected, canEstablish
+            )
+        }
+        if (validPolicy.profileId != SmartProtectionProfile.FAMILY_SAFE.name ||
+            validPolicy.safeSearchMode != SafeSearchMode.STRICT ||
+            validPolicy.youtubeRestrictionMode != YouTubeRestrictedMode.MODERATE
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The validated synthetic family policy returned unexpected normalized fields.",
+                tested, collected, canEstablish
+            )
+        }
+        if (acceptedInvalid.isNotEmpty()) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected every invalid synthetic family configuration to fail validation, but accepted ${acceptedInvalid.joinToString(", ")}.",
+                tested, collected, canEstablish
+            )
+        }
+        if (storedResolved == null) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the resolver to fall back to profile defaults for an invalid stored policy.",
+                tested, collected, canEstablish
+            )
+        }
+        if (FamilyPolicyDecisionCode.STORED_POLICY_INVALID_DEFAULTED !in storedCodes ||
+            storedResolved.effectivePolicy.profileId != SmartProtectionProfile.BALANCED.name ||
+            storedResolved.safeSearchMode != SafeSearchMode.OFF
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The resolver did not record the documented default fallback for the invalid stored policy.",
+                tested, collected, canEstablish
+            )
+        }
+        if (invalidProfileResolved.isSuccess) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an unknown family profile ID to be rejected.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun runFamilySafeSearchResolution(): ProtectionTestRunState {
+        val active = FamilyPolicyResolver.resolveForProfile(SmartProtectionProfile.FAMILY_SAFE.name)
+        val conflict = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                safeSearchMode = SafeSearchMode.STRICT,
+                enabledProviderIds = setOf(
+                    FamilyProviderRegistry.GOOGLE_SEARCH_ID,
+                    FamilyProviderRegistry.BING_ID,
+                    FamilyProviderRegistry.UNLISTED_SEARCH_ID,
+                    "unknown_provider"
+                ),
+                exceptions = FamilyPolicyExceptions(
+                    excludedProviderIds = setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID)
+                )
+            )
+        )
+        val noProvider = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                safeSearchMode = SafeSearchMode.STRICT,
+                enabledProviderIds = setOf(FamilyProviderRegistry.YOUTUBE_ID)
+            )
+        )
+        return classifyFamilySafeSearchResolution(active, conflict, noProvider)
+    }
+
+    internal fun classifyFamilySafeSearchResolution(
+        active: Result<ResolvedFamilyPolicy>,
+        conflict: Result<ResolvedFamilyPolicy>,
+        noProvider: Result<ResolvedFamilyPolicy>
+    ): ProtectionTestRunState {
+        val tested = "Fixed synthetic Safe Search policies resolved by FamilyPolicyResolver.resolveForProfile and rewrite targets selected by NetworkPolicyEngine.evaluateSafeRewrite."
+        val canEstablish = "Verified search providers resolve to their documented aliases; provider conflicts, unknown or detection-only providers, and missing search providers keep Safe Search off."
+        val activePolicy = active.getOrNull()
+        val conflictPolicy = conflict.getOrNull()
+        val noProviderPolicy = noProvider.getOrNull()
+        val context = familyContext()
+        val activeGoogle = activePolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_SEARCH_GOOGLE_HOST, context, familyNetworkPolicy(it))
+        }
+        val activeBing = activePolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_SEARCH_BING_HOST, context, familyNetworkPolicy(it))
+        }
+        val activeDdg = activePolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_SEARCH_DUCKDUCKGO_HOST, context, familyNetworkPolicy(it))
+        }
+        val conflictGoogle = conflictPolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_SEARCH_GOOGLE_HOST, context, familyNetworkPolicy(it))
+        }
+        val conflictBing = conflictPolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_SEARCH_BING_HOST, context, familyNetworkPolicy(it))
+        }
+        val noProviderGoogle = noProviderPolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_SEARCH_GOOGLE_HOST, context, familyNetworkPolicy(it))
+        }
+        val observed = "active.mode=${activePolicy?.safeSearchMode?.name ?: "-"} " +
+            "active.providers=${activePolicy?.safeSearchTargets?.map { it.providerId }?.sorted()?.joinToString(",") ?: "-"} " +
+            "active.google=${activeGoogle?.let(::describeRewrite) ?: "-"} " +
+            "active.bing=${activeBing?.let(::describeRewrite) ?: "-"} " +
+            "active.duckduckgo=${activeDdg?.let(::describeRewrite) ?: "-"} " +
+            "conflict.active=${conflictPolicy?.activeProviderIds?.sorted()?.joinToString(",") ?: "-"} " +
+            "conflict.google=${conflictGoogle?.let(::describeRewrite) ?: "-"} " +
+            "conflict.bing=${conflictBing?.let(::describeRewrite) ?: "-"} " +
+            "noProvider.mode=${noProviderPolicy?.safeSearchMode?.name ?: "-"} " +
+            "noProvider.targets=${noProviderPolicy?.safeSearchTargets?.size ?: -1} " +
+            "noProvider.decision=${if (noProviderPolicy?.decisions?.any { it.code == FamilyPolicyDecisionCode.SAFE_SEARCH_NO_ACTIVE_PROVIDER } == true) "SAFE_SEARCH_NO_ACTIVE_PROVIDER" else "-"} " +
+            "noProvider.google=${noProviderGoogle?.let(::describeRewrite) ?: "-"}"
+        val collected = "Observed Safe Search resolution: $observed"
+        if (activePolicy == null || conflictPolicy == null || noProviderPolicy == null) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Family policy resolution failed for a fixed synthetic Safe Search input.",
+                tested, collected, canEstablish
+            )
+        }
+        val expectedAliases = mapOf(
+            FamilyProviderRegistry.GOOGLE_SEARCH_ID to "forcesafesearch.google.com",
+            FamilyProviderRegistry.BING_ID to "strict.bing.com",
+            FamilyProviderRegistry.DUCKDUCKGO_ID to "safe.duckduckgo.com"
+        )
+        val activeTargets = activePolicy.safeSearchTargets.associate { it.providerId to it.alias }
+        if (activePolicy.safeSearchMode != SafeSearchMode.STRICT ||
+            activeTargets != expectedAliases ||
+            activePolicy.safeSearchTargets.any { it.providerId !in activePolicy.activeProviderIds || it.isBestEffort }
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected strict Safe Search with the documented verified search provider aliases.",
+                tested, collected, canEstablish
+            )
+        }
+        if (activeGoogle == null || activeBing == null || activeDdg == null ||
+            rewriteAlias(activeGoogle) != "forcesafesearch.google.com" ||
+            rewriteProvider(activeGoogle) != FamilyProviderRegistry.GOOGLE_SEARCH_ID ||
+            rewriteAlias(activeBing) != "strict.bing.com" ||
+            rewriteAlias(activeDdg) != "safe.duckduckgo.com"
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the production policy engine to select the verified Safe Search alias for each active search provider.",
+                tested, collected, canEstablish
+            )
+        }
+        val conflictCodes = conflictPolicy.decisions.map { it.code }
+        if (conflictPolicy.activeProviderIds != setOf(FamilyProviderRegistry.BING_ID) ||
+            FamilyPolicyDecisionCode.CONFLICT_EXCLUSION_WINS !in conflictCodes ||
+            FamilyPolicyDecisionCode.UNKNOWN_ENABLED_PROVIDER_DROPPED !in conflictCodes ||
+            FamilyPolicyDecisionCode.DETECTION_ONLY_PROVIDER_DROPPED !in conflictCodes ||
+            conflictPolicy.safeSearchTargets.map { it.providerId } != listOf(FamilyProviderRegistry.BING_ID) ||
+            rewriteSkippedState(conflictGoogle) != FamilyRewriteDiagnosticState.PROVIDER_EXCLUDED_OR_NOT_SELECTED ||
+            rewriteAlias(conflictBing) != "strict.bing.com"
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the synthetic provider conflict to exclude Google, keep Bing active, and drop unknown or detection-only providers.",
+                tested, collected, canEstablish
+            )
+        }
+        if (noProviderPolicy.safeSearchMode != SafeSearchMode.OFF ||
+            noProviderPolicy.safeSearchTargets.isNotEmpty() ||
+            FamilyPolicyDecisionCode.SAFE_SEARCH_NO_ACTIVE_PROVIDER !in noProviderPolicy.decisions.map { it.code } ||
+            noProviderGoogle !is SafeRewriteEvaluation.Skipped
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected Safe Search to stay off when no search provider is active and to select no rewrite target.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun runFamilyYoutubeRestriction(): ProtectionTestRunState {
+        val familySafe = FamilyPolicyResolver.resolveForProfile(SmartProtectionProfile.FAMILY_SAFE.name)
+        val strict = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(youtubeRestrictionMode = YouTubeRestrictedMode.STRICT)
+        )
+        val off = FamilyPolicyResolver.resolveForProfile(SmartProtectionProfile.BALANCED.name)
+        val excluded = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                youtubeRestrictionMode = YouTubeRestrictedMode.STRICT,
+                enabledProviderIds = setOf(
+                    FamilyProviderRegistry.YOUTUBE_ID,
+                    FamilyProviderRegistry.GOOGLE_SEARCH_ID
+                ),
+                exceptions = FamilyPolicyExceptions(
+                    excludedProviderIds = setOf(FamilyProviderRegistry.YOUTUBE_ID)
+                )
+            )
+        )
+        return classifyFamilyYoutubeRestriction(familySafe, strict, off, excluded)
+    }
+
+    internal fun classifyFamilyYoutubeRestriction(
+        familySafe: Result<ResolvedFamilyPolicy>,
+        strict: Result<ResolvedFamilyPolicy>,
+        off: Result<ResolvedFamilyPolicy>,
+        excluded: Result<ResolvedFamilyPolicy>
+    ): ProtectionTestRunState {
+        val tested = "Fixed synthetic YouTube restriction policies resolved by FamilyPolicyResolver.resolveForProfile and rewrite targets selected by NetworkPolicyEngine.evaluateSafeRewrite."
+        val canEstablish = "Moderate and strict YouTube modes resolve to the documented aliases, while off or excluded YouTube providers select no rewrite target."
+        val familySafePolicy = familySafe.getOrNull()
+        val strictPolicy = strict.getOrNull()
+        val offPolicy = off.getOrNull()
+        val excludedPolicy = excluded.getOrNull()
+        val context = familyContext()
+        val moderateRewrite = familySafePolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_YOUTUBE_HOST, context, familyNetworkPolicy(it))
+        }
+        val strictRewrite = strictPolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_YOUTUBE_HOST, context, familyNetworkPolicy(it))
+        }
+        val offRewrite = offPolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_YOUTUBE_HOST, context, familyNetworkPolicy(it))
+        }
+        val excludedRewrite = excludedPolicy?.let {
+            NetworkPolicyEngine.evaluateSafeRewrite(FAMILY_YOUTUBE_HOST, context, familyNetworkPolicy(it))
+        }
+        val observed = "familySafe.mode=${familySafePolicy?.youtubeRestrictionMode?.name ?: "-"} " +
+            "familySafe.alias=${familySafePolicy?.youtubeTarget?.alias ?: "-"} " +
+            "familySafe.rewrite=${moderateRewrite?.let(::describeRewrite) ?: "-"} " +
+            "strict.mode=${strictPolicy?.youtubeRestrictionMode?.name ?: "-"} " +
+            "strict.alias=${strictPolicy?.youtubeTarget?.alias ?: "-"} " +
+            "strict.rewrite=${strictRewrite?.let(::describeRewrite) ?: "-"} " +
+            "off.mode=${offPolicy?.youtubeRestrictionMode?.name ?: "-"} " +
+            "off.target=${offPolicy?.youtubeTarget?.alias ?: "-"} " +
+            "off.rewrite=${offRewrite?.let(::describeRewrite) ?: "-"} " +
+            "excluded.mode=${excludedPolicy?.youtubeRestrictionMode?.name ?: "-"} " +
+            "excluded.active=${excludedPolicy?.activeProviderIds?.sorted()?.joinToString(",") ?: "-"} " +
+            "excluded.rewrite=${excludedRewrite?.let(::describeRewrite) ?: "-"}"
+        val collected = "Observed YouTube restriction resolution: $observed"
+        if (familySafePolicy == null || strictPolicy == null || offPolicy == null || excludedPolicy == null) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Family policy resolution failed for a fixed synthetic YouTube restriction input.",
+                tested, collected, canEstablish
+            )
+        }
+        val familySafeTarget = familySafePolicy.youtubeTarget
+        if (familySafePolicy.youtubeRestrictionMode != YouTubeRestrictedMode.MODERATE ||
+            familySafeTarget == null ||
+            familySafeTarget.alias != "restrictmoderate.youtube.com" ||
+            familySafeTarget.providerId != FamilyProviderRegistry.YOUTUBE_ID ||
+            rewriteAlias(moderateRewrite) != "restrictmoderate.youtube.com" ||
+            rewriteLabel(moderateRewrite) != "YouTube Moderate"
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the family-safe default to resolve and select the moderate YouTube alias.",
+                tested, collected, canEstablish
+            )
+        }
+        if (strictPolicy.youtubeRestrictionMode != YouTubeRestrictedMode.STRICT ||
+            strictPolicy.youtubeTarget?.alias != "restrict.youtube.com" ||
+            rewriteAlias(strictRewrite) != "restrict.youtube.com" ||
+            rewriteProvider(strictRewrite) != FamilyProviderRegistry.YOUTUBE_ID
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the strict YouTube override to resolve and select the strict alias.",
+                tested, collected, canEstablish
+            )
+        }
+        if (offPolicy.youtubeRestrictionMode != YouTubeRestrictedMode.OFF ||
+            offPolicy.youtubeTarget != null ||
+            FamilyPolicyDecisionCode.YOUTUBE_DISABLED !in offPolicy.decisions.map { it.code } ||
+            offRewrite !is SafeRewriteEvaluation.Skipped
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected YouTube restriction off to have no target and select no rewrite.",
+                tested, collected, canEstablish
+            )
+        }
+        val excludedCodes = excludedPolicy.decisions.map { it.code }
+        if (excludedPolicy.youtubeRestrictionMode != YouTubeRestrictedMode.OFF ||
+            excludedPolicy.youtubeTarget != null ||
+            excludedPolicy.activeProviderIds != setOf(FamilyProviderRegistry.GOOGLE_SEARCH_ID) ||
+            FamilyPolicyDecisionCode.CONFLICT_EXCLUSION_WINS !in excludedCodes ||
+            FamilyPolicyDecisionCode.YOUTUBE_NO_ACTIVE_PROVIDER !in excludedCodes ||
+            rewriteSkippedState(excludedRewrite) != FamilyRewriteDiagnosticState.PROVIDER_EXCLUDED_OR_NOT_SELECTED
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an excluded YouTube provider to keep restriction off and select no rewrite.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun syntheticAdultSnapshot(
+        owners: Map<String, AdRuleMatchMeta>,
+        adultLoadComplete: Boolean = true
+    ): AdBlockMatcherSnapshot {
+        val metas = owners.values.distinct()
+        return AdBlockMatcherSnapshot(
+            blockedDomains = emptySet(),
+            exceptionDomains = emptySet(),
+            adultBlockedDomains = owners.keys,
+            adultOwnerListIndex = owners.mapValues { (_, meta) -> metas.indexOf(meta).toByte() },
+            adultOwnerListMeta = metas,
+            adultLoadComplete = adultLoadComplete,
+            adultComplete = adultLoadComplete
+        )
+    }
+
+    private fun runFamilyAdultContentFiltering(): ProtectionTestRunState {
+        val active = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                adultContentFiltering = AdultContentFilteringConfig(
+                    isEnabled = true,
+                    mode = AdultContentFilterMode.FILTER,
+                    filterListIds = setOf(FAMILY_ADULT_LIST_ID)
+                ),
+                exceptions = FamilyPolicyExceptions(
+                    allowedDomains = setOf(FAMILY_ADULT_EXCEPTION)
+                )
+            )
+        )
+        val emptyConfig = FamilyPolicyResolver.resolveForProfile(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            overrides = FamilyPolicyOverrides(
+                adultContentFiltering = AdultContentFilteringConfig(
+                    isEnabled = true,
+                    mode = AdultContentFilterMode.FILTER,
+                    filterListIds = emptySet()
+                )
+            )
+        )
+        val basePolicy = FamilyProtectionPolicy(
+            profileId = SmartProtectionProfile.BALANCED.name,
+            enabledProviderIds = FamilyProviderRegistry.DEFAULT_ENABLED_PROVIDER_IDS
+        )
+        val nonAdultListRejected = FamilyPolicyValidator.validate(
+            basePolicy.copy(
+                adultContentFiltering = AdultContentFilteringConfig(
+                    isEnabled = true,
+                    mode = AdultContentFilterMode.FILTER,
+                    filterListIds = setOf("oisd_big")
+                )
+            )
+        )
+        return classifyFamilyAdultContentFiltering(active, emptyConfig, nonAdultListRejected)
+    }
+
+    internal fun classifyFamilyAdultContentFiltering(
+        active: Result<ResolvedFamilyPolicy>,
+        emptyConfig: Result<ResolvedFamilyPolicy>,
+        nonAdultListRejected: Result<FamilyProtectionPolicy>
+    ): ProtectionTestRunState {
+        val tested = "Fixed synthetic adult-content policies resolved by FamilyPolicyResolver and evaluated by AdultContentFilterEvaluator with a controlled matcher snapshot."
+        val canEstablish = "A selected adult filter list blocks with provenance, family exceptions allow, and missing, incomplete, or non-matching evidence fails open; empty or non-adult configuration is rejected."
+        val activePolicy = active.getOrNull()
+        val emptyPolicy = emptyConfig.getOrNull()
+        val observedBase = buildString {
+            append("active.mode=").append(activePolicy?.adultContentFiltering?.mode?.name ?: "-")
+            append(" active.listIds=").append(activePolicy?.adultContentFiltering?.filterListIds?.joinToString(",") ?: "-")
+            append(" emptyConfig.mode=").append(emptyPolicy?.adultContentFiltering?.mode?.name ?: "-")
+            append(" nonAdultListRejected=").append(nonAdultListRejected.isFailure)
+        }
+        if (activePolicy == null || emptyPolicy == null) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observedBase,
+                "Family policy resolution failed for a fixed synthetic adult-content policy.",
+                tested,
+                "Observed adult-content policy: $observedBase",
+                canEstablish
+            )
+        }
+        val selectedMeta = AdRuleMatchMeta(FAMILY_ADULT_LIST_ID, FAMILY_ADULT_LIST_TITLE, AdBlockReason.ADS)
+        val otherMeta = AdRuleMatchMeta("other_adult_list", "Other Adult List", AdBlockReason.ADS)
+        val mainSnapshot = syntheticAdultSnapshot(
+            linkedMapOf(
+                FAMILY_ADULT_TARGET to selectedMeta,
+                FAMILY_ADULT_EXCEPTION to selectedMeta,
+                FAMILY_ADULT_OTHER_TARGET to otherMeta
+            )
+        )
+        val context = familyContext()
+        fun evaluate(
+            host: String,
+            snapshot: AdBlockMatcherSnapshot,
+            familyPolicy: ResolvedFamilyPolicy = activePolicy
+        ): AdultContentFilterResult = AdultContentFilterEvaluator.evaluate(
+            host,
+            context,
+            familyNetworkPolicy(familyPolicy, snapshot)
+        )
+        val blocked = evaluate(FAMILY_ADULT_TARGET, mainSnapshot)
+        val excepted = evaluate(FAMILY_ADULT_EXCEPTION, mainSnapshot)
+        val unselected = evaluate(FAMILY_ADULT_OTHER_TARGET, mainSnapshot)
+        val matcherMissing = evaluate(FAMILY_ADULT_TARGET, AdBlockMatcherSnapshot.EMPTY)
+        val listMissing = evaluate(
+            FAMILY_ADULT_TARGET,
+            syntheticAdultSnapshot(mapOf(FAMILY_ADULT_OTHER_TARGET to otherMeta))
+        )
+        val incompleteLoad = evaluate(
+            FAMILY_ADULT_TARGET,
+            syntheticAdultSnapshot(mapOf(FAMILY_ADULT_TARGET to selectedMeta), adultLoadComplete = false)
+        )
+        val noMatch = evaluate(
+            FAMILY_ADULT_NO_MATCH_TARGET,
+            syntheticAdultSnapshot(mapOf(FAMILY_ADULT_TARGET to selectedMeta))
+        )
+        val disabledEval = evaluate(FAMILY_ADULT_TARGET, mainSnapshot, emptyPolicy)
+        val blockDecision = blocked.blockDecision
+        val observed = buildString {
+            append("blocked=").append(blocked.outcome.name)
+            append(" category=").append(blockDecision?.category?.name ?: "-")
+            append(" source=").append(blocked.provenance.source.name)
+            append(" listId=").append(blocked.provenance.sourceListId.ifBlank { "-" })
+            append(" matchedRule=").append(blocked.provenance.matchedRuleDomain.ifBlank { "-" })
+            append("; excepted=").append(excepted.outcome.name)
+            append(" exceptionDomain=").append(excepted.matchedExceptionDomain.ifBlank { "-" })
+            append("; unselected=").append(unselected.outcome.name)
+            append("; matcherMissing=").append(matcherMissing.outcome.name)
+            append("; listMissing=").append(listMissing.outcome.name)
+            append("; incompleteLoad=").append(incompleteLoad.outcome.name)
+            append("; noMatch=").append(noMatch.outcome.name)
+            append("; emptyConfig=")
+            append(
+                if (emptyPolicy.decisions.any { it.code == FamilyPolicyDecisionCode.ADULT_FILTER_DISABLED_MISSING_FILTER_LIST }) {
+                    "ADULT_FILTER_DISABLED_MISSING_FILTER_LIST"
+                } else {
+                    "unexpected"
+                }
+            )
+            append("; disabledEval=").append(disabledEval.outcome.name)
+            append("; nonAdultListRejected=").append(nonAdultListRejected.isFailure)
+        }
+        val collected = "Observed adult-content evaluation: $observed"
+        if (activePolicy.adultContentFiltering.mode != AdultContentFilterMode.FILTER ||
+            !activePolicy.adultContentFiltering.isEnabled ||
+            activePolicy.adultContentFiltering.filterListIds != setOf(FAMILY_ADULT_LIST_ID)
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The synthetic adult-content policy did not resolve to the selected filter list.",
+                tested, collected, canEstablish
+            )
+        }
+        if (blocked.outcome != AdultFilterOutcome.BLOCK) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a BLOCK outcome for the selected adult list, observed ${blocked.outcome.name}.",
+                tested, collected, canEstablish
+            )
+        }
+        if (blockDecision == null || blocked.provenance.source == AdRuleSource.UNKNOWN) {
+            return inconclusive(
+                observed,
+                "The BLOCK outcome lacks a block decision or rule provenance.",
+                tested, collected, canEstablish
+            )
+        }
+        if (blockDecision.category != PolicyDecision.BlockCategory.ADULT_CONTENT ||
+            blockDecision.reason != "Adult Content Filter" ||
+            blockDecision.filterListName != FAMILY_ADULT_LIST_TITLE ||
+            blocked.provenance.source != AdRuleSource.FILTER_LIST ||
+            blocked.provenance.sourceListId != FAMILY_ADULT_LIST_ID ||
+            blocked.provenance.sourceListTitle != FAMILY_ADULT_LIST_TITLE ||
+            blocked.provenance.matchedRuleDomain != FAMILY_ADULT_TARGET ||
+            blocked.blockReason != AdBlockReason.ADS
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The adult-content block carried unexpected category, reason, or provenance.",
+                tested, collected, canEstablish
+            )
+        }
+        if (excepted.outcome != AdultFilterOutcome.EXCEPTION_ALLOWED ||
+            excepted.matchedExceptionDomain != FAMILY_ADULT_EXCEPTION
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the family exception domain to allow and report its matched exception.",
+                tested, collected, canEstablish
+            )
+        }
+        if (unselected.outcome != AdultFilterOutcome.RULE_NOT_SELECTED ||
+            unselected.sourceListId != "other_adult_list" ||
+            unselected.matchedRuleDomain != FAMILY_ADULT_OTHER_TARGET
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a rule owned by an unselected adult list to stay off with RULE_NOT_SELECTED.",
+                tested, collected, canEstablish
+            )
+        }
+        if (matcherMissing.outcome != AdultFilterOutcome.MATCHER_UNAVAILABLE) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an empty matcher snapshot to fail open with MATCHER_UNAVAILABLE.",
+                tested, collected, canEstablish
+            )
+        }
+        if (listMissing.outcome != AdultFilterOutcome.LIST_EVIDENCE_UNAVAILABLE) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected missing selected-list evidence to fail open with LIST_EVIDENCE_UNAVAILABLE.",
+                tested, collected, canEstablish
+            )
+        }
+        if (incompleteLoad.outcome != AdultFilterOutcome.LIST_EVIDENCE_UNAVAILABLE) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an incomplete adult list load to fail open with LIST_EVIDENCE_UNAVAILABLE.",
+                tested, collected, canEstablish
+            )
+        }
+        if (noMatch.outcome != AdultFilterOutcome.NO_RULE_MATCH) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a host without an adult-list match to return NO_RULE_MATCH.",
+                tested, collected, canEstablish
+            )
+        }
+        if (emptyPolicy.adultContentFiltering.mode != AdultContentFilterMode.OFF ||
+            emptyPolicy.adultContentFiltering.isEnabled ||
+            FamilyPolicyDecisionCode.ADULT_FILTER_DISABLED_MISSING_FILTER_LIST !in emptyPolicy.decisions.map { it.code } ||
+            disabledEval.outcome != AdultFilterOutcome.DISABLED
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected adult-content filtering enabled with no filter list to resolve off and evaluate as DISABLED.",
+                tested, collected, canEstablish
+            )
+        }
+        if (nonAdultListRejected.isSuccess) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a non-adult filter list to fail adult-content policy validation.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun runFamilyReadiness(familyState: FamilyProtectionUiState?): ProtectionTestRunState =
+        classifyFamilyReadiness(familyState)
+
+    internal fun classifyFamilyReadiness(familyState: FamilyProtectionUiState?): ProtectionTestRunState {
+        val tested = "Current resolved family protection configuration for the active profile."
+        val canEstablish = "The active profile has a resolved, valid family policy whose modes, providers, and selected adult filter lists are internally consistent."
+        val evidenceType = ProtectionTestEvidenceType.CONFIGURATION_READINESS
+        if (familyState == null) {
+            return inconclusive(
+                "state=absent",
+                "Current family protection state is not available to the test runner.",
+                tested,
+                "Observed state: absent",
+                canEstablish,
+                evidenceType
+            )
+        }
+        val resolved = familyState.resolvedPolicy
+        val observed = "state=${if (familyState.isLoading) "loading" else "loaded"} " +
+            "activeProfile=${familyState.activeProfileId} profile=${resolved?.profileId ?: "-"} " +
+            "safeSearch=${resolved?.safeSearchMode?.name ?: "-"} " +
+            "youtube=${resolved?.youtubeRestrictionMode?.name ?: "-"} " +
+            "adult=${resolved?.adultContentFiltering?.mode?.name ?: "-"} " +
+            "lists=${resolved?.adultContentFiltering?.filterListIds?.size ?: 0} " +
+            "providers=${resolved?.activeProviderIds?.size ?: 0} " +
+            "draft=${if (familyState.draftPolicy != null) "pending" else "none"} " +
+            "error=${if (familyState.errorMessage != null) "present" else "none"}"
+        val collected = "Observed current family protection configuration: $observed"
+        if (familyState.isLoading) {
+            return inconclusive(observed, "Family protection state is still loading.", tested, collected, canEstablish, evidenceType)
+        }
+        if (familyState.errorMessage != null) {
+            return inconclusive(observed, "The current family protection state reports an error.", tested, collected, canEstablish, evidenceType)
+        }
+        if (resolved == null) {
+            return inconclusive(observed, "No resolved family policy is available for the active profile.", tested, collected, canEstablish, evidenceType)
+        }
+        if (resolved.profileId != familyState.activeProfileId ||
+            resolved.effectivePolicy.profileId != familyState.activeProfileId
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The resolved family policy does not match the active profile.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        val validated = FamilyPolicyValidator.validate(resolved.effectivePolicy)
+        if (validated.isFailure) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The current resolved family policy failed production validation.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        if (resolved.safeSearchMode != SafeSearchMode.OFF &&
+            (resolved.safeSearchTargets.isEmpty() ||
+                resolved.safeSearchTargets.any { it.providerId !in resolved.activeProviderIds })
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The resolved Safe Search mode has inconsistent provider targets.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        if (resolved.youtubeRestrictionMode != YouTubeRestrictedMode.OFF &&
+            (resolved.youtubeTarget == null || resolved.youtubeTarget.providerId !in resolved.activeProviderIds)
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The resolved YouTube restriction mode has an inconsistent provider target.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        if (resolved.adultContentFiltering.mode == AdultContentFilterMode.FILTER &&
+            (!resolved.adultContentFiltering.isEnabled || resolved.adultContentFiltering.filterListIds.isEmpty())
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The resolved adult-content filter mode is incomplete.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        if (resolved.activeProviderIds.any { it in resolved.excludedProviderIds }) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The resolved policy enables and excludes the same provider.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        if (FamilyProviderRegistry.validationProblems().isNotEmpty()) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The production family provider registry failed validation.",
+                tested, collected, canEstablish, evidenceType
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish, evidenceType)
+    }
+
+    private fun describeRewrite(evaluation: SafeRewriteEvaluation): String = when (evaluation) {
+        is SafeRewriteEvaluation.Selected ->
+            "SELECTED(alias=${evaluation.result.aliasDomain},provider=${evaluation.result.providerId.ifBlank { "-" }},label=${evaluation.result.label.ifBlank { "-" }})"
+        is SafeRewriteEvaluation.Skipped ->
+            "SKIPPED(state=${evaluation.resolution.state?.name ?: "-"},reason=${evaluation.resolution.reason.ifBlank { "-" }})"
+        SafeRewriteEvaluation.None -> "NONE"
+    }
+
+    private fun rewriteAlias(evaluation: SafeRewriteEvaluation?): String? =
+        (evaluation as? SafeRewriteEvaluation.Selected)?.result?.aliasDomain
+
+    private fun rewriteProvider(evaluation: SafeRewriteEvaluation?): String? =
+        (evaluation as? SafeRewriteEvaluation.Selected)?.result?.providerId
+
+    private fun rewriteLabel(evaluation: SafeRewriteEvaluation?): String? =
+        (evaluation as? SafeRewriteEvaluation.Selected)?.result?.label
+
+    private fun rewriteSkippedState(evaluation: SafeRewriteEvaluation?): FamilyRewriteDiagnosticState? =
+        (evaluation as? SafeRewriteEvaluation.Skipped)?.resolution?.state
+
     internal data class PolicyExpectation(
         val expectAllowed: Boolean,
         val blockCategory: PolicyDecision.BlockCategory? = null,
@@ -1215,19 +2094,23 @@ object ProtectionTestExecutor {
         reason = reason,
         evidence = ProtectionTestEvidence(
             type = evidenceType,
-            enforcementOutcome = EnforcementOutcome.DECISION_ONLY,
+            enforcementOutcome = if (evidenceType == ProtectionTestEvidenceType.CONFIGURATION_READINESS) {
+                EnforcementOutcome.NOT_APPLICABLE
+            } else {
+                EnforcementOutcome.DECISION_ONLY
+            },
             tested = tested,
             collected = collected,
             canEstablish = canEstablish,
-            cannotEstablish = if (evidenceType == ProtectionTestEvidenceType.SYNTHETIC_PARSER) {
-                PARSER_CANNOT_ESTABLISH
-            } else {
-                CANNOT_ESTABLISH
+            cannotEstablish = when (evidenceType) {
+                ProtectionTestEvidenceType.SYNTHETIC_PARSER -> PARSER_CANNOT_ESTABLISH
+                ProtectionTestEvidenceType.CONFIGURATION_READINESS -> FAMILY_READINESS_CANNOT_ESTABLISH
+                else -> CANNOT_ESTABLISH
             },
-            explanation = if (evidenceType == ProtectionTestEvidenceType.SYNTHETIC_PARSER) {
-                SYNTHETIC_PARSER_EXPLANATION
-            } else {
-                SYNTHETIC_EXPLANATION
+            explanation = when (evidenceType) {
+                ProtectionTestEvidenceType.SYNTHETIC_PARSER -> SYNTHETIC_PARSER_EXPLANATION
+                ProtectionTestEvidenceType.CONFIGURATION_READINESS -> FAMILY_READINESS_EXPLANATION
+                else -> SYNTHETIC_EXPLANATION
             },
             independentConfirmationValidated = false
         )
@@ -1240,7 +2123,10 @@ object ProtectionTestExecutor {
  */
 suspend fun runProtectionTestScenario(
     scenarioId: String,
-    executor: (String) -> ProtectionTestRunState = ProtectionTestExecutor::execute
+    familyState: FamilyProtectionUiState? = null,
+    executor: (String) -> ProtectionTestRunState = { desiredId ->
+        ProtectionTestExecutor.execute(desiredId, familyState)
+    }
 ): ProtectionTestRunState = try {
     withContext(Dispatchers.Default) { executor(scenarioId) }
 } catch (cancelled: CancellationException) {

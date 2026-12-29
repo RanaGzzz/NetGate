@@ -2,7 +2,9 @@ package com.aistudio.netgate
 
 import com.aistudio.netgate.data.model.AdRuleSource
 import com.aistudio.netgate.data.model.EnforcementOutcome
+import com.aistudio.netgate.data.model.FamilyPolicyResolver
 import com.aistudio.netgate.data.model.RuleScope
+import com.aistudio.netgate.data.model.SmartProtectionProfile
 import com.aistudio.netgate.service.AdBlockMatcherSnapshot
 import com.aistudio.netgate.service.AppAttributionResolver
 import com.aistudio.netgate.service.AppAttributionType
@@ -16,6 +18,7 @@ import com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor
 import com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.PolicyExpectation
 import com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.classifyPolicyDecision
 import com.aistudio.netgate.testcenter.runtime.runProtectionTestScenario
+import com.aistudio.netgate.ui.FamilyProtectionUiState
 import com.aistudio.netgate.ui.ProtectionTestEvidenceType
 import com.aistudio.netgate.ui.ProtectionTestResult
 import com.aistudio.netgate.ui.ProtectionTestRunState
@@ -128,15 +131,75 @@ class ProtectionTestExecutorTest {
             "fragmented=UNSUPPORTED",
             "udp=UNSUPPORTED",
             "nonTls=NOT_TLS"
+        ),
+        ProtectionTestExecutor.FAMILY_POLICY_VALIDATION to listOf(
+            "valid=accepted",
+            "invalidRejected=11/11",
+            "storedInvalid=STORED_POLICY_INVALID_DEFAULTED",
+            "invalidProfile=rejected"
+        ),
+        ProtectionTestExecutor.FAMILY_SAFE_SEARCH to listOf(
+            "active.mode=STRICT",
+            "active.providers=bing,duckduckgo,google_search",
+            "active.google=SELECTED(alias=forcesafesearch.google.com",
+            "conflict.active=bing",
+            "conflict.google=SKIPPED(state=PROVIDER_EXCLUDED_OR_NOT_SELECTED",
+            "noProvider.mode=OFF",
+            "noProvider.decision=SAFE_SEARCH_NO_ACTIVE_PROVIDER"
+        ),
+        ProtectionTestExecutor.FAMILY_YOUTUBE to listOf(
+            "familySafe.mode=MODERATE",
+            "familySafe.alias=restrictmoderate.youtube.com",
+            "familySafe.rewrite=SELECTED(alias=restrictmoderate.youtube.com",
+            "strict.mode=STRICT",
+            "strict.alias=restrict.youtube.com",
+            "strict.rewrite=SELECTED(alias=restrict.youtube.com",
+            "off.mode=OFF",
+            "excluded.mode=OFF",
+            "excluded.rewrite=SKIPPED(state=PROVIDER_EXCLUDED_OR_NOT_SELECTED"
+        ),
+        ProtectionTestExecutor.FAMILY_ADULT_CONTENT to listOf(
+            "blocked=BLOCK category=ADULT_CONTENT source=FILTER_LIST listId=netapi_adult_strict",
+            "excepted=EXCEPTION_ALLOWED",
+            "unselected=RULE_NOT_SELECTED",
+            "matcherMissing=MATCHER_UNAVAILABLE",
+            "listMissing=LIST_EVIDENCE_UNAVAILABLE",
+            "incompleteLoad=LIST_EVIDENCE_UNAVAILABLE",
+            "noMatch=NO_RULE_MATCH",
+            "emptyConfig=ADULT_FILTER_DISABLED_MISSING_FILTER_LIST",
+            "disabledEval=DISABLED",
+            "nonAdultListRejected=true"
+        ),
+        ProtectionTestExecutor.FAMILY_READINESS to listOf(
+            "activeProfile=FAMILY_SAFE",
+            "profile=FAMILY_SAFE",
+            "safeSearch=STRICT",
+            "youtube=MODERATE",
+            "adult=OFF",
+            "draft=none"
         )
     )
+
+    private val familyState: FamilyProtectionUiState = FamilyProtectionUiState(
+        activeProfileId = SmartProtectionProfile.FAMILY_SAFE.name,
+        resolvedPolicy = FamilyPolicyResolver
+            .resolveForProfile(SmartProtectionProfile.FAMILY_SAFE.name)
+            .getOrThrow(),
+        isLoading = false
+    )
+
+    private fun executeWithInput(id: String): ProtectionTestRunState =
+        ProtectionTestExecutor.execute(
+            id,
+            if (id == ProtectionTestExecutor.FAMILY_READINESS) familyState else null
+        )
 
     @Test
     fun `all allowlisted ids are executable and pass through production paths`() {
         assertEquals(expectedObservation.keys, ProtectionTestExecutor.executableIds)
         for ((id, tokens) in expectedObservation) {
             assertTrue("$id should be executable", ProtectionTestExecutor.isExecutable(id))
-            val state = ProtectionTestExecutor.execute(id)
+            val state = executeWithInput(id)
             assertEquals("$id should pass: ${state.reason}", ProtectionTestResult.PASSED, state.result)
             val observation = state.actualObservation.orEmpty()
             for (token in tokens) {
@@ -148,8 +211,23 @@ class ProtectionTestExecutorTest {
     @Test
     fun `every result carries synthetic decision evidence and never claims prevention`() {
         for (id in ProtectionTestExecutor.executableIds) {
-            val state = ProtectionTestExecutor.execute(id)
+            val state = executeWithInput(id)
             val evidence = state.evidence
+            if (id == ProtectionTestExecutor.FAMILY_READINESS) {
+                assertEquals(ProtectionTestEvidenceType.CONFIGURATION_READINESS, evidence.type)
+                assertEquals(EnforcementOutcome.NOT_APPLICABLE, evidence.enforcementOutcome)
+                assertFalse(evidence.isSynthetic)
+                assertFalse(evidence.establishesConfirmedPrevention)
+                assertFalse(evidence.independentConfirmationValidated)
+                assertTrue(evidence.tested.isNotBlank())
+                assertTrue(evidence.collected.startsWith("Observed "))
+                assertTrue(evidence.canEstablish.isNotBlank())
+                assertTrue(evidence.cannotEstablish.contains("does not prove"))
+                assertTrue(evidence.explanation.orEmpty().contains("does not send traffic"))
+                assertEquals(ProtectionTestResult.PASSED, state.result)
+                assertNull(state.reason)
+                continue
+            }
             assertTrue(
                 "$id evidence type ${evidence.type} should be synthetic",
                 evidence.type == ProtectionTestEvidenceType.SYNTHETIC_DECISION ||
@@ -172,8 +250,8 @@ class ProtectionTestExecutorTest {
     @Test
     fun `inputs are bounded and deterministic across repeated runs`() {
         for (id in ProtectionTestExecutor.executableIds) {
-            val first = ProtectionTestExecutor.execute(id)
-            val second = ProtectionTestExecutor.execute(id)
+            val first = executeWithInput(id)
+            val second = executeWithInput(id)
             assertEquals(first.result, second.result)
             assertEquals(first.actualObservation, second.actualObservation)
             assertEquals(first.evidence, second.evidence)

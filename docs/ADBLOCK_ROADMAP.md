@@ -464,6 +464,27 @@ Physical-device and live-traffic validation remain pending.
 - `family_protection` and `per_app_attribution` remain disabled. No persistent history.
 - Detailed record is in `docs/architecture/PROTECTION_TEST_CENTER.md`.
 
+### Phase 10.11.3.5 — Synthetic Family Protection and Readiness Checks
+
+Status: four synthetic family checks and one current-configuration readiness check
+executable in app (automated validation). Physical-device and live-traffic
+validation remain pending.
+
+- Executable IDs: `synthetic_family_policy_validation`,
+  `synthetic_family_safe_search_resolution`, `synthetic_family_youtube_restriction`,
+  `synthetic_family_adult_content_filtering`, `family_policy_readiness`.
+- Reuses `FamilyPolicyValidator.validate`, `FamilyPolicyResolver.resolveForProfile`,
+  `NetworkPolicyEngine.evaluateSafeRewrite`, `FamilySafeRewriteResolver.resolve`, and
+  `AdultContentFilterEvaluator.evaluate` with fixed synthetic inputs and a controlled
+  matcher snapshot.
+- Policy resolution, validation, rewrite-target selection, and matcher evaluation are
+  separate from actual enforcement. No socket is opened and no traffic is sent.
+- Synthetic family checks use `SYNTHETIC_DECISION` with `DECISION_ONLY`. The readiness
+  check uses `CONFIGURATION_READINESS` with `NOT_APPLICABLE`. No result claims live
+  service enforcement or confirmed prevention.
+- `per_app_attribution` remains disabled. No persistent history.
+- Detailed record is in `docs/architecture/PROTECTION_TEST_CENTER.md`.
+
 ## Deferred validation
 
 This work is not complete. It must not be labeled as complete.

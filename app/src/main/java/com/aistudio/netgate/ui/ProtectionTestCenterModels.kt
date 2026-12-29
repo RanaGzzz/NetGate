@@ -33,6 +33,7 @@ enum class ProtectionTestResult {
 enum class ProtectionTestEvidenceType {
     SYNTHETIC_DECISION,
     SYNTHETIC_PARSER,
+    CONFIGURATION_READINESS,
     LOCAL_WRITE_ACCEPTED,
     LOCAL_WRITE_FAILED,
     LIVE_OBSERVATION,
@@ -96,6 +97,7 @@ fun protectionTestResultLabel(result: ProtectionTestResult): String = when (resu
 fun protectionTestEvidenceLabel(type: ProtectionTestEvidenceType): String = when (type) {
     ProtectionTestEvidenceType.SYNTHETIC_DECISION -> "Synthetic decision"
     ProtectionTestEvidenceType.SYNTHETIC_PARSER -> "Synthetic parser"
+    ProtectionTestEvidenceType.CONFIGURATION_READINESS -> "Configuration readiness"
     ProtectionTestEvidenceType.LOCAL_WRITE_ACCEPTED -> "Local write accepted"
     ProtectionTestEvidenceType.LOCAL_WRITE_FAILED -> "Local write failed"
     ProtectionTestEvidenceType.LIVE_OBSERVATION -> "Live observation"
@@ -106,6 +108,7 @@ fun protectionTestEvidenceLabel(type: ProtectionTestEvidenceType): String = when
 fun protectionTestEvidenceNote(evidence: ProtectionTestEvidence): String = when (evidence.type) {
     ProtectionTestEvidenceType.SYNTHETIC_DECISION,
     ProtectionTestEvidenceType.SYNTHETIC_PARSER -> "Synthetic inputs only. This is not a live protection test."
+    ProtectionTestEvidenceType.CONFIGURATION_READINESS -> "Current configuration only. This does not prove live service enforcement or network prevention."
     ProtectionTestEvidenceType.LOCAL_WRITE_ACCEPTED -> "Local write only. This does not prove remote prevention."
     ProtectionTestEvidenceType.LOCAL_WRITE_FAILED -> "The local write failed. Remote prevention is not confirmed."
     ProtectionTestEvidenceType.LIVE_OBSERVATION -> "Live observation only. This alone does not confirm prevention."
@@ -289,13 +292,54 @@ private val protectionTestCatalog: List<ProtectionTestScenario> = listOf(
         executable = true
     ),
     ProtectionTestScenario(
-        id = "family_protection",
+        id = "synthetic_family_policy_validation",
         category = "Family protection",
-        title = "Family policy decision check",
-        description = "Checks Safe Search, YouTube restriction, and Adult Content policy decisions with synthetic inputs.",
-        capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-        expectedOutcome = "Policy decision matches the configured family policy.",
-        limitation = "Runtime runner is not available. Readiness is shown above from live configuration."
+        title = "Synthetic family policy validation",
+        description = "Validates fixed synthetic family policies with the production validator and checks invalid stored-policy fallback with the production resolver.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The valid policy is accepted, invalid or contradictory configurations are rejected, and an invalid stored policy falls back to profile defaults.",
+        limitation = SYNTHETIC_POLICY_LIMITATION,
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_family_safe_search_resolution",
+        category = "Family protection",
+        title = "Synthetic Safe Search resolution",
+        description = "Resolves fixed synthetic Safe Search policies with the production resolver and checks rewrite target selection with the production policy engine.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "Verified search providers resolve to their documented aliases; exclusions, unknown providers, and missing search providers stay off.",
+        limitation = "Synthetic policy check only. No DNS query is sent. A rewrite target decision is not live enforcement.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_family_youtube_restriction",
+        category = "Family protection",
+        title = "Synthetic YouTube restriction resolution",
+        description = "Resolves fixed synthetic YouTube restriction policies and checks rewrite target selection with the production policy engine.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "Moderate and strict modes resolve to their documented aliases; off and excluded providers select no rewrite.",
+        limitation = "Synthetic policy check only. No DNS query is sent. Coverage depends on the live DNS path and is not proven here.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_family_adult_content_filtering",
+        category = "Family protection",
+        title = "Synthetic adult-content filtering",
+        description = "Runs fixed synthetic adult-content cases through the production evaluator with a controlled matcher snapshot.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "A selected adult list blocks with provenance, exceptions and incomplete evidence fail open, and empty or non-adult configuration is rejected.",
+        limitation = "Synthetic matcher snapshot only. No live traffic is inspected. A policy decision is not confirmed prevention.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "family_policy_readiness",
+        category = "Family protection",
+        title = "Current family policy readiness",
+        description = "Checks the current resolved family protection policy for the active profile against the production validator and resolver invariants.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The active profile has a resolved, valid, internally consistent family policy.",
+        limitation = "Reads current configuration only. This does not change policy and does not prove live service enforcement or network prevention.",
+        executable = true
     ),
     ProtectionTestScenario(
         id = "per_app_attribution",

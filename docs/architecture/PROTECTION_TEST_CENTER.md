@@ -405,12 +405,91 @@ Known limitations of this phase:
   (existing production behavior).
 - Physical-device and live-traffic validation remain explicitly pending.
 
+## Phase 10.11.3.5 — Synthetic Family Protection and Readiness Checks
+
+Status: four synthetic family checks and one current-configuration readiness check
+are executable in app (automated validation). Live per-app attribution remains
+disabled. Physical-device and live-traffic validation remain pending.
+
+Source references:
+- `app/src/main/java/com/aistudio/netgate/testcenter/runtime/ProtectionTestExecutor.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/WebsiteBlockerScreen.kt`
+- `app/src/main/java/com/aistudio/netgate/data/model/FamilyPolicyResolver.kt`
+- `app/src/main/java/com/aistudio/netgate/data/model/FamilyPolicyValidator.kt`
+- `app/src/main/java/com/aistudio/netgate/data/model/FamilyProviderRegistry.kt`
+- `app/src/main/java/com/aistudio/netgate/service/policy/FamilySafeRewriteResolver.kt`
+- `app/src/main/java/com/aistudio/netgate/service/policy/AdultContentFilterEvaluator.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestFamilyExecutorTest.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestExecutorTest.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterModelsTest.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterContentTest.kt`
+
+The disabled `family_protection` placeholder was replaced by five executable
+scenarios. The catalog now has 19 scenarios: 18 executable checks
+(17 synthetic checks and one current-configuration readiness check) and 1
+disabled check (`per_app_attribution`).
+
+Stable executable Family Protection test IDs and production paths:
+- `synthetic_family_policy_validation`: `FamilyPolicyValidator.validate` and
+  `FamilyPolicyResolver.resolveForProfile` on fixed synthetic policies. Expects the
+  valid policy to be accepted, invalid, incomplete, and contradictory configurations
+  to be rejected, an invalid stored policy to fall back to profile defaults with
+  `STORED_POLICY_INVALID_DEFAULTED`, and an unknown profile ID to fail.
+- `synthetic_family_safe_search_resolution`: `FamilyPolicyResolver.resolveForProfile`
+  and `NetworkPolicyEngine.evaluateSafeRewrite`. Expects verified search providers
+  (Google, Bing, DuckDuckGo) to resolve to their documented aliases; enabled/excluded
+  conflicts, unknown and detection-only providers, and a missing search provider to
+  keep Safe Search off with the documented decision codes.
+- `synthetic_family_youtube_restriction`: `FamilyPolicyResolver.resolveForProfile`
+  and `NetworkPolicyEngine.evaluateSafeRewrite`. Expects the family-safe default to
+  use `restrictmoderate.youtube.com`, strict mode to use `restrict.youtube.com`, and
+  off or excluded YouTube providers to select no rewrite target.
+- `synthetic_family_adult_content_filtering`: `FamilyPolicyResolver.resolveForProfile`,
+  `FamilyPolicyValidator.validate`, and `AdultContentFilterEvaluator.evaluate` with
+  a controlled `AdBlockMatcherSnapshot`. Expects a selected adult list to return
+  `BLOCK` with `ADULT_CONTENT` category and `FILTER_LIST` provenance, family
+  exception domains to return `EXCEPTION_ALLOWED`, unselected-list, missing matcher,
+  missing list evidence, incomplete adult load, and no-match cases to fail open, and
+  an empty or non-adult configuration to be rejected or disabled.
+- `family_policy_readiness`: reads the current `FamilyProtectionUiState` for the
+  active profile. Expects a loaded, error-free resolved policy whose profile matches
+  the active profile, passes `FamilyPolicyValidator.validate`, and has internally
+  consistent Safe Search, YouTube, adult-content, and provider values. Missing,
+  loading, or errored state is `INCONCLUSIVE`; mismatch or invalid state is `FAILED`.
+  It reports only the current resolved configuration and never changes policy.
+
+Evidence and result semantics:
+- The four synthetic family checks return `SYNTHETIC_DECISION` evidence with
+  `EnforcementOutcome.DECISION_ONLY` and `independentConfirmationValidated = false`.
+- `family_policy_readiness` returns `CONFIGURATION_READINESS` evidence with
+  `EnforcementOutcome.NOT_APPLICABLE` and `independentConfirmationValidated = false`.
+  It is not synthetic and not live-traffic evidence.
+- No family result claims live service enforcement or network traffic prevention.
+- Policy resolution, validation, rewrite target selection, and matcher evaluation
+  are separate from actual DNS, proxy, TUN, or remote enforcement.
+- Unexpected production outputs fail; missing or ambiguous evidence is inconclusive;
+  old or unknown IDs return `UNSUPPORTED`.
+- Results remain session-only and a new run replaces the current result for that test.
+
+Known limitations of this phase:
+- Safe Search and YouTube results are policy and rewrite-target selections only. They
+  do not show that the live DNS rewrite path returned an alias answer to a real client
+  or changed remote content.
+- Adult-content results use a controlled matcher snapshot. They do not prove that real
+  adult filter lists are loaded or that live requests were blocked.
+- The readiness check reads the already-resolved state. It does not perform a new
+  persistence read or verify the VPN or DNS path is running.
+- `per_app_attribution` remains disabled with `REQUIRES_LIVE_TRAFFIC`.
+- Physical-device and live-traffic validation remain explicitly pending.
+
 ## Planned / Unimplemented
 
 The following capabilities are planned and are not implemented:
 
 - Synthetic malware/phishing detection benchmark.
-- Family-policy execution and live per-app attribution checks in the Protection Test Center.
+- Live per-app attribution checks in the Protection Test Center.
 - Live-traffic evidence collection for Protection Test Center checks.
 - Persistent test history storage.
 
