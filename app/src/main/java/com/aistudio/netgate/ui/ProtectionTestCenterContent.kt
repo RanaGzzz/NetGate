@@ -1,10 +1,13 @@
 package com.aistudio.netgate.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.vectorResource
@@ -342,7 +346,7 @@ fun ProtectionTestCenterContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Results and history",
+                        text = "Results and evidence",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -360,6 +364,68 @@ fun ProtectionTestCenterContent(
                             modifier = Modifier.testTag("test_center_empty_results")
                         )
                     } else {
+                        val executed = state.results
+                        val passedCount = executed.count { it.result == ProtectionTestResult.PASSED }
+                        val failedCount = executed.count { it.result == ProtectionTestResult.FAILED }
+                        val unsupportedCount = executed.count { it.result == ProtectionTestResult.UNSUPPORTED }
+                        val inconclusiveCount = executed.count { it.result == ProtectionTestResult.INCONCLUSIVE }
+                        val otherCount = executed.size - passedCount - failedCount - unsupportedCount - inconclusiveCount
+                        Text(
+                            text = "Session results: ${executed.size} executed",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val total = executed.size.coerceAtLeast(1)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                        ) {
+                            val segments = listOf(
+                                passedCount to EmeraldPrimary,
+                                failedCount to BlockedRed,
+                                unsupportedCount to WarningAmber,
+                                inconclusiveCount to MaterialTheme.colorScheme.onSurfaceVariant,
+                                otherCount to MaterialTheme.colorScheme.outline
+                            )
+                            segments.forEach { (count, color) ->
+                                if (count > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(count.toFloat())
+                                            .height(8.dp)
+                                            .background(color)
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ResultLegend("Passed", passedCount, EmeraldPrimary)
+                            ResultLegend("Failed", failedCount, BlockedRed)
+                            ResultLegend("Unsupported", unsupportedCount, WarningAmber)
+                            ResultLegend("Inconclusive", inconclusiveCount, MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (otherCount > 0) ResultLegend("Other", otherCount, MaterialTheme.colorScheme.outline)
+                        }
+                        val syntheticCount = executed.count { it.evidence.isSynthetic }
+                        val readinessCount = executed.count { it.evidence.type == ProtectionTestEvidenceType.CONFIGURATION_READINESS }
+                        val liveCount = executed.count { it.evidence.type == ProtectionTestEvidenceType.LIVE_OBSERVATION || it.evidence.type == ProtectionTestEvidenceType.INDEPENDENT_CONFIRMATION }
+                        Text(
+                            text = "Evidence: $syntheticCount synthetic, $readinessCount readiness, $liveCount live",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val byCategory = executed.groupBy { it.category }
+                        byCategory.forEach { (cat, items) ->
+                            Text(
+                                text = "$cat: ${items.size} executed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         state.results.forEach { scenario ->
                             ResultRow(scenario)
                         }
@@ -555,6 +621,25 @@ private fun ScenarioCard(
                 Text(if (scenario.executable) "Run test" else "Not executable in app")
             }
         }
+    }
+}
+
+@Composable
+private fun ResultLegend(label: String, count: Int, color: androidx.compose.ui.graphics.Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(color, CircleShape)
+        )
+        Text(
+            text = "$label $count",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
