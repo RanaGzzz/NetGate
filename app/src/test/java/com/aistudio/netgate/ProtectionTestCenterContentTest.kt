@@ -1,21 +1,30 @@
 package com.aistudio.netgate
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import com.aistudio.netgate.data.model.NetGateThemeStyle
 import com.aistudio.netgate.data.model.ThemeMode
+import com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor
+import com.aistudio.netgate.ui.FamilyProtectionUiState
 import com.aistudio.netgate.ui.ProtectionReadiness
 import com.aistudio.netgate.ui.ProtectionTestCapability
 import com.aistudio.netgate.ui.ProtectionTestCenterContent
 import com.aistudio.netgate.ui.ProtectionTestCenterUiState
 import com.aistudio.netgate.ui.ProtectionTestResult
+import com.aistudio.netgate.ui.ProtectionTestRunState
 import com.aistudio.netgate.ui.ProtectionTestScenario
+import com.aistudio.netgate.ui.WebsiteBlockerUiState
+import com.aistudio.netgate.ui.buildProtectionTestCenterState
 import com.aistudio.netgate.ui.theme.NetGateTheme
 import org.junit.Rule
 import org.junit.Test
@@ -181,5 +190,137 @@ class ProtectionTestCenterContentTest {
         composeRule.onAllNodesWithText("Unsupported")[0].assertExists()
         composeRule.onNodeWithTag("protection_test_center").performScrollToNode(hasText("Unsupported and inconclusive results never count as passed", substring = true))
         composeRule.onNodeWithText("Unsupported and inconclusive results never count as passed", substring = true).assertExists()
+    }
+
+    private fun buildState(
+        runStates: Map<String, ProtectionTestRunState> = emptyMap(),
+        isRunning: Boolean = false,
+        runningScenarioId: String? = null,
+        progressLabel: String? = null
+    ) = buildProtectionTestCenterState(
+        state = WebsiteBlockerUiState(),
+        isFirewallActive = false,
+        vpnRuntimeState = null,
+        familyProtectionState = FamilyProtectionUiState(),
+        customAdRules = emptyList(),
+        runStates = runStates,
+        isRunning = isRunning,
+        runningScenarioId = runningScenarioId,
+        progressLabel = progressLabel
+    )
+
+    @Test
+    fun `six executable checks enable run and other capabilities stay disabled`() {
+        setContent(buildState())
+
+        for (id in ProtectionTestExecutor.executableIds) {
+            composeRule.onNodeWithTag("protection_test_center")
+                .performScrollToNode(hasTestTag("run_test_$id"))
+            composeRule.onNodeWithTag("run_test_$id").assertIsEnabled()
+        }
+        for (id in listOf("dns_filtering", "sni_filtering", "family_protection", "per_app_attribution")) {
+            composeRule.onNodeWithTag("protection_test_center")
+                .performScrollToNode(hasTestTag("run_test_$id"))
+            composeRule.onNodeWithTag("run_test_$id").assertIsNotEnabled()
+        }
+        composeRule.onNodeWithText("Not executable in app").assertExists()
+    }
+
+    @Test
+    fun `completed synthetic run shows result evidence and synthetic limitation`() {
+        val id = ProtectionTestExecutor.DOMAIN_BLOCK_MATCH
+        val runState = ProtectionTestExecutor.execute(id)
+        setContent(buildState(runStates = mapOf(id to runState)))
+
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasTestTag("test_scenario_$id"))
+        composeRule.onAllNodesWithText("Passed")[0].assertExists()
+        composeRule.onNodeWithText("Evidence: Synthetic decision").assertExists()
+        composeRule.onNodeWithText("Synthetic inputs only. This is not a live protection test.").assertExists()
+        composeRule.onNodeWithText("Observed policy decision: BLOCKED", substring = true).assertExists()
+        composeRule.onNodeWithText("Network traffic prevention", substring = true).assertExists()
+        composeRule.onNodeWithText("Synthetic policy check with fixed reserved inputs", substring = true).assertExists()
+        composeRule.onNodeWithTag("run_test_$id").assertIsEnabled()
+    }
+
+    @Test
+    fun `running state shows progress and disables duplicate runs`() {
+        val id = ProtectionTestExecutor.DOMAIN_BLOCK_MATCH
+        setContent(
+            buildState(
+                isRunning = true,
+                runningScenarioId = id,
+                progressLabel = "Running synthetic policy check..."
+            )
+        )
+
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasText("Running synthetic policy check..."))
+        composeRule.onNodeWithText("Running synthetic policy check...").assertExists()
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasTestTag("run_test_$id"))
+        composeRule.onAllNodesWithText("Running")[0].assertExists()
+        composeRule.onNodeWithTag("run_test_$id").assertIsNotEnabled()
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasTestTag("run_test_${ProtectionTestExecutor.GLOBAL_CUSTOM_RULE}"))
+        composeRule.onNodeWithTag("run_test_${ProtectionTestExecutor.GLOBAL_CUSTOM_RULE}").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `repeated runs replace the previous result safely`() {
+        val id = ProtectionTestExecutor.DOMAIN_BLOCK_MATCH
+        val holder = mutableStateOf(
+            buildState(
+                runStates = mapOf(
+                    id to ProtectionTestRunState(
+                        result = ProtectionTestResult.FAILED,
+                        reason = "First run failed."
+                    )
+                )
+            )
+        )
+        composeRule.setContent {
+            NetGateTheme(themeMode = ThemeMode.DARK, themeStyle = NetGateThemeStyle.NETGATE_DEFAULT) {
+                ProtectionTestCenterContent(
+                    state = holder.value,
+                    onRunScenario = {},
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasText("First run failed.", substring = true))
+        composeRule.onNodeWithText("First run failed.", substring = true).assertExists()
+
+        holder.value = buildState(runStates = mapOf(id to ProtectionTestExecutor.execute(id)))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasTestTag("test_scenario_$id"))
+        composeRule.onAllNodesWithText("First run failed.", substring = true).assertCountEquals(0)
+        composeRule.onNodeWithText("Evidence: Synthetic decision").assertExists()
+    }
+
+    @Test
+    fun `failure result is terminal and run stays available`() {
+        val id = ProtectionTestExecutor.ALLOW_BLOCK_PRECEDENCE
+        setContent(
+            buildState(
+                runStates = mapOf(
+                    id to ProtectionTestRunState(
+                        result = ProtectionTestResult.ERROR,
+                        reason = "Test run failed: IllegalStateException."
+                    )
+                )
+            )
+        )
+
+        composeRule.onAllNodesWithTag("test_center_progress").assertCountEquals(0)
+        composeRule.onNodeWithTag("protection_test_center")
+            .performScrollToNode(hasTestTag("test_scenario_$id"))
+        composeRule.onAllNodesWithText("Error")[0].assertExists()
+        composeRule.onNodeWithText("Test run failed: IllegalStateException.", substring = true).assertExists()
+        composeRule.onNodeWithTag("run_test_$id").assertIsEnabled()
     }
 }

@@ -280,6 +280,43 @@ Prevention semantics:
 
 All existing catalog scenarios remain non-executable and Run controls stay disabled.
 
+## Phase 10.11.3.3 — Synthetic AdBlock Policy Execution
+
+Status: six synthetic AdBlock policy checks are executable in app (automated validation).
+DNS, SNI, family-policy, and live-traffic checks remain non-executable.
+
+Source references:
+- `app/src/main/java/com/aistudio/netgate/testcenter/runtime/ProtectionTestExecutor.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/WebsiteBlockerScreen.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestExecutorTest.kt`
+
+Stable executable test IDs and production paths:
+- `synthetic_domain_block_match`: `NetworkPolicyEngine.evaluate` with a controlled website BLOCK rule from `NetworkPolicy.fromPreferencesAndRules`; expects `WEBSITE_BLOCKLIST` with `CUSTOM_RULE` / `GLOBAL` provenance.
+- `synthetic_allow_block_precedence`: `NetworkPolicyEngine.evaluate` with conflicting synthetic ALLOW and BLOCK rules; expects a more-specific BLOCK to win and an exact same-domain ALLOW tie to win.
+- `synthetic_essential_passthrough`: `NetworkPolicyEngine.evaluate` with a synthetic block snapshot containing an essential passthrough host; expects `ALLOWED` with `ESSENTIAL_PASSTHROUGH` evidence.
+- `synthetic_filter_list_match`: `AdBlockMatcherSnapshot.matchBlockedRule` on a minimal controlled matcher snapshot; expects `BLOCKED` with the synthetic list ID, title, and `TRACKER` reason.
+- `synthetic_global_custom_rule`: `NetworkPolicyEngine.evaluate` with a controlled global custom block rule in `AdBlockMatcherSnapshot.customBlockedDomains`; expects `CUSTOM_RULE` / `GLOBAL` provenance.
+- `synthetic_app_attribution_failsafe`: `NetworkPolicyEngine.evaluate` with a synthetic app-scoped rule and `AppAttributionResolver` values; expects non-EXACT attribution (`SHARED_UID`, `UNKNOWN`, `UNRESOLVED`) to allow and synthetic EXACT attribution to block with `APP_SPECIFIC` scope. This does not verify live OS traffic attribution.
+
+Execution boundary rules:
+- Fixed allowlist of six test IDs. The UI cannot supply hostnames or package names.
+- No shell, reflection, class-name execution, network access, or persistent writes.
+- No production policy, filter-list, or enforcement changes.
+- Results are session-only and a new run replaces the current result for that test.
+- Running state is cleared on completion, cancellation, error, or screen exit.
+
+Evidence and result semantics:
+- Every check returns `SYNTHETIC_DECISION` evidence with `EnforcementOutcome.DECISION_ONLY`.
+- Expected decision and actual decision are recorded with the fixed synthetic input.
+- Matching expected behavior passes; unexpected policy decisions fail; missing or ambiguous evidence is inconclusive.
+- Unknown test IDs return `UNSUPPORTED`.
+- Cancellation returns `CANCELLED`; execution exceptions return `ERROR`.
+- No result sets `independentConfirmationValidated` and no policy `BLOCKED` result is confirmed prevention.
+
+The other catalog checks (DNS filtering, TLS SNI, family policy, and live per-app attribution) remain disabled with their existing capability labels.
+
 ## Planned / Unimplemented
 
 The following capabilities are planned and are not implemented:

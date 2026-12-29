@@ -170,20 +170,90 @@ class ProtectionTestCenterModelsTest {
         assertFalse(blocked.evidence.hasDetails)
     }
 
+    private fun buildState(
+        runStates: Map<String, com.aistudio.netgate.ui.ProtectionTestRunState> = emptyMap(),
+        isRunning: Boolean = false,
+        runningScenarioId: String? = null,
+        progressLabel: String? = null
+    ) = com.aistudio.netgate.ui.buildProtectionTestCenterState(
+        state = com.aistudio.netgate.ui.WebsiteBlockerUiState(),
+        isFirewallActive = false,
+        vpnRuntimeState = null,
+        familyProtectionState = com.aistudio.netgate.ui.FamilyProtectionUiState(),
+        customAdRules = emptyList(),
+        runStates = runStates,
+        isRunning = isRunning,
+        runningScenarioId = runningScenarioId,
+        progressLabel = progressLabel
+    )
+
     @Test
-    fun `fixed catalog remains non executable and preserves empty and populated states`() {
-        val state = com.aistudio.netgate.ui.buildProtectionTestCenterState(
-            state = com.aistudio.netgate.ui.WebsiteBlockerUiState(),
-            isFirewallActive = false,
-            vpnRuntimeState = null,
-            familyProtectionState = com.aistudio.netgate.ui.FamilyProtectionUiState(),
-            customAdRules = emptyList()
+    fun `catalog exposes six executable synthetic checks and keeps others disabled`() {
+        val state = buildState()
+        assertEquals(10, state.scenarios.size)
+        val executable = state.scenarios.filter { it.executable }
+        assertEquals(6, executable.size)
+        assertEquals(
+            com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.executableIds,
+            executable.map { it.id }.toSet()
         )
-        assertEquals(6, state.scenarios.size)
-        assertTrue(state.scenarios.none { it.executable })
+        assertTrue(executable.all { it.capability == ProtectionTestCapability.RUNNABLE_IN_APP })
+        assertTrue(executable.all { it.limitation.contains("Synthetic") })
+        val disabled = state.scenarios.filterNot { it.executable }
+        assertEquals(4, disabled.size)
+        assertTrue(disabled.any { it.capability == ProtectionTestCapability.TEST_HARNESS_ONLY })
+        assertTrue(disabled.any { it.capability == ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC })
         assertTrue(state.scenarios.none { it.result != ProtectionTestResult.NOT_RUN })
         assertTrue(state.results.isEmpty())
-        assertFalse(state.hasRunnableScenarios)
+        assertTrue(state.hasRunnableScenarios)
         assertTrue(state.scenarios.all { it.evidence.type == ProtectionTestEvidenceType.NOT_APPLICABLE })
+    }
+
+    @Test
+    fun `run states apply to matching scenarios and running replaces stale results`() {
+        val id = com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.DOMAIN_BLOCK_MATCH
+        val failed = com.aistudio.netgate.ui.ProtectionTestRunState(
+            result = ProtectionTestResult.FAILED,
+            reason = "First run failed."
+        )
+        val withFailure = buildState(runStates = mapOf(id to failed))
+        val failedScenario = withFailure.scenarios.first { it.id == id }
+        assertEquals(ProtectionTestResult.FAILED, failedScenario.result)
+        assertEquals("First run failed.", failedScenario.reason)
+
+        val passed = com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.execute(id)
+        val withPass = buildState(runStates = mapOf(id to passed))
+        val passedScenario = withPass.scenarios.first { it.id == id }
+        assertEquals(ProtectionTestResult.PASSED, passedScenario.result)
+        assertEquals(passed.actualObservation, passedScenario.actualObservation)
+        assertEquals(passed.evidence, passedScenario.evidence)
+
+        val running = buildState(
+            runStates = mapOf(id to passed),
+            isRunning = true,
+            runningScenarioId = id,
+            progressLabel = "Running synthetic policy check..."
+        )
+        assertEquals(ProtectionTestResult.RUNNING, running.scenarios.first { it.id == id }.result)
+        assertTrue(running.isRunning)
+        assertEquals(id, running.runningScenarioId)
+        assertEquals(ProtectionTestResult.NOT_RUN, running.scenarios.first { it.id != id }.result)
+    }
+
+    @Test
+    fun `error state is terminal and does not stay running`() {
+        val id = com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.ALLOW_BLOCK_PRECEDENCE
+        val state = buildState(
+            runStates = mapOf(
+                id to com.aistudio.netgate.ui.ProtectionTestRunState(
+                    result = ProtectionTestResult.ERROR,
+                    reason = "Test run failed: IllegalStateException."
+                )
+            )
+        )
+        val scenario = state.scenarios.first { it.id == id }
+        assertEquals(ProtectionTestResult.ERROR, scenario.result)
+        assertFalse(state.isRunning)
+        assertTrue(scenario.executable)
     }
 }

@@ -73,6 +73,14 @@ data class ProtectionTestEvidence(
             collected.isNotBlank()
 }
 
+/** Session-only outcome of one test run. Never persisted. */
+data class ProtectionTestRunState(
+    val result: ProtectionTestResult = ProtectionTestResult.NOT_RUN,
+    val actualObservation: String? = null,
+    val reason: String? = null,
+    val evidence: ProtectionTestEvidence = ProtectionTestEvidence()
+)
+
 fun protectionTestResultLabel(result: ProtectionTestResult): String = when (result) {
     ProtectionTestResult.NOT_RUN -> "Not run"
     ProtectionTestResult.RUNNING -> "Running"
@@ -146,12 +154,118 @@ data class ProtectionTestCenterUiState(
     val results: List<ProtectionTestScenario> get() = scenarios.filter { it.result != ProtectionTestResult.NOT_RUN }
 }
 
+private const val SYNTHETIC_POLICY_LIMITATION =
+    "Synthetic policy check only. No network traffic is sent. A BLOCKED decision is not confirmed prevention."
+
+private val protectionTestCatalog: List<ProtectionTestScenario> = listOf(
+    ProtectionTestScenario(
+        id = "synthetic_domain_block_match",
+        category = "Ad and tracker blocking",
+        title = "Synthetic domain block matching",
+        description = "Evaluates a fixed reserved synthetic hostname against a controlled production policy snapshot.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The policy engine returns BLOCKED from the synthetic website block rule.",
+        limitation = SYNTHETIC_POLICY_LIMITATION,
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_allow_block_precedence",
+        category = "Ad and tracker blocking",
+        title = "Synthetic allow and block precedence",
+        description = "Evaluates conflicting allow and block rules for synthetic domains through the production policy engine.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "A more-specific block rule wins; on an exact same-domain tie, allow wins.",
+        limitation = SYNTHETIC_POLICY_LIMITATION,
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_essential_passthrough",
+        category = "Ad and tracker blocking",
+        title = "Synthetic essential passthrough",
+        description = "Evaluates an essential passthrough host against a synthetic block snapshot using the production policy engine.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "Essential passthrough returns ALLOWED even when the host is in the synthetic block set.",
+        limitation = SYNTHETIC_POLICY_LIMITATION,
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_filter_list_match",
+        category = "Custom rules and filter lists",
+        title = "Synthetic filter-list matching",
+        description = "Matches a reserved synthetic hostname against a minimal controlled filter-list matcher snapshot.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The production matcher returns BLOCKED with the synthetic list provenance.",
+        limitation = "Synthetic matcher check only. Real filter lists are not read, changed, or downloaded.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_global_custom_rule",
+        category = "Custom rules and filter lists",
+        title = "Synthetic global custom rule",
+        description = "Evaluates a controlled global custom block rule through the production policy engine.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The policy engine returns BLOCKED with GLOBAL custom-rule provenance.",
+        limitation = SYNTHETIC_POLICY_LIMITATION,
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_app_attribution_failsafe",
+        category = "Per-app protection",
+        title = "Synthetic app attribution fail-safe",
+        description = "Checks that a synthetic app-scoped rule applies only with EXACT synthetic attribution.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "Non-EXACT attribution does not apply the app rule; synthetic EXACT attribution does.",
+        limitation = "Synthetic attribution only. This does not verify live OS traffic attribution.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "dns_filtering",
+        category = "DNS protection",
+        title = "Controlled DNS filtering check",
+        description = "Compares a synthetic DNS fixture with the production parser and policy helper.",
+        capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
+        expectedOutcome = "Observed DNS decision matches the synthetic fixture expectation.",
+        limitation = "Requires the controlled test harness. Live traffic is not used."
+    ),
+    ProtectionTestScenario(
+        id = "sni_filtering",
+        category = "SNI protection",
+        title = "Controlled TLS SNI check",
+        description = "Uses a synthetic TLS ClientHello fixture and the production SNI parser.",
+        capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
+        expectedOutcome = "Observed SNI decision matches the synthetic fixture expectation.",
+        limitation = "No in-app packet fixture runner. No TLS interception."
+    ),
+    ProtectionTestScenario(
+        id = "family_protection",
+        category = "Family protection",
+        title = "Family policy decision check",
+        description = "Checks Safe Search, YouTube restriction, and Adult Content policy decisions with synthetic inputs.",
+        capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
+        expectedOutcome = "Policy decision matches the configured family policy.",
+        limitation = "Runtime runner is not available. Readiness is shown above from live configuration."
+    ),
+    ProtectionTestScenario(
+        id = "per_app_attribution",
+        category = "Per-app protection",
+        title = "Exact attribution check",
+        description = "Verifies that app-specific rules apply only when one exact originating app is known.",
+        capability = ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC,
+        expectedOutcome = "App-specific decision only with exact attribution.",
+        limitation = "Needs live traffic with unambiguous OS attribution. No live probe exists."
+    )
+)
+
 fun buildProtectionTestCenterState(
     state: WebsiteBlockerUiState,
     isFirewallActive: Boolean,
     vpnRuntimeState: VpnRuntimeState?,
     familyProtectionState: FamilyProtectionUiState,
-    customAdRules: List<AdCustomRuleEntity>
+    customAdRules: List<AdCustomRuleEntity>,
+    runStates: Map<String, ProtectionTestRunState> = emptyMap(),
+    isRunning: Boolean = false,
+    runningScenarioId: String? = null,
+    progressLabel: String? = null
 ): ProtectionTestCenterUiState {
     val policy = familyProtectionState.resolvedPolicy?.effectivePolicy
     val familyConfigured = policy != null && (
@@ -171,65 +285,30 @@ fun buildProtectionTestCenterState(
         exactAttributionAvailable = false
     )
 
-    val scenarios = listOf(
-        ProtectionTestScenario(
-            id = "ad_tracker_policy",
-            category = "Ad and tracker blocking",
-            title = "Synthetic ad-block policy check",
-            description = "Checks a reserved synthetic hostname against the local policy decision path.",
-            capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-            expectedOutcome = "A blocked policy decision for the synthetic fixture.",
-            limitation = "The controlled scenario lives in test code only. No in-app runner exists yet."
-        ),
-        ProtectionTestScenario(
-            id = "dns_filtering",
-            category = "DNS protection",
-            title = "Controlled DNS filtering check",
-            description = "Compares a synthetic DNS fixture with the production parser and policy helper.",
-            capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-            expectedOutcome = "Observed DNS decision matches the synthetic fixture expectation.",
-            limitation = "Requires the controlled test harness. Live traffic is not used."
-        ),
-        ProtectionTestScenario(
-            id = "sni_filtering",
-            category = "SNI protection",
-            title = "Controlled TLS SNI check",
-            description = "Uses a synthetic TLS ClientHello fixture and the production SNI parser.",
-            capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-            expectedOutcome = "Observed SNI decision matches the synthetic fixture expectation.",
-            limitation = "No in-app packet fixture runner. No TLS interception."
-        ),
-        ProtectionTestScenario(
-            id = "family_protection",
-            category = "Family protection",
-            title = "Family policy decision check",
-            description = "Checks Safe Search, YouTube restriction, and Adult Content policy decisions with synthetic inputs.",
-            capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-            expectedOutcome = "Policy decision matches the configured family policy.",
-            limitation = "Runtime runner is not available. Readiness is shown above from live configuration."
-        ),
-        ProtectionTestScenario(
-            id = "per_app_attribution",
-            category = "Per-app protection",
-            title = "Exact attribution check",
-            description = "Verifies that app-specific rules apply only when one exact originating app is known.",
-            capability = ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC,
-            expectedOutcome = "App-specific decision only with exact attribution.",
-            limitation = "Needs live traffic with unambiguous OS attribution. No live probe exists."
-        ),
-        ProtectionTestScenario(
-            id = "custom_rules_filter_lists",
-            category = "Custom rules and filter lists",
-            title = "Custom rule and filter-list readiness",
-            description = "Checks custom rule configuration and filter-list availability.",
-            capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-            expectedOutcome = "Configured rules and lists are present for the active profile.",
-            limitation = "Readiness is shown above from live configuration. No in-app rule evaluation test runner exists yet."
-        )
-    )
+    val scenarios = protectionTestCatalog.map { scenario ->
+        val runState = runStates[scenario.id]
+        when {
+            isRunning && runningScenarioId == scenario.id -> scenario.copy(
+                result = ProtectionTestResult.RUNNING,
+                actualObservation = null,
+                reason = null,
+                evidence = ProtectionTestEvidence()
+            )
+            runState != null -> scenario.copy(
+                result = runState.result,
+                actualObservation = runState.actualObservation,
+                reason = runState.reason,
+                evidence = runState.evidence
+            )
+            else -> scenario
+        }
+    }
 
     return ProtectionTestCenterUiState(
         readiness = readiness,
-        scenarios = scenarios
+        scenarios = scenarios,
+        isRunning = isRunning,
+        runningScenarioId = runningScenarioId,
+        progressLabel = progressLabel
     )
 }

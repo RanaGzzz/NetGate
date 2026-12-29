@@ -92,6 +92,10 @@ import com.aistudio.netgate.ui.components.SmartProtectionProfileCard
 import com.aistudio.netgate.ui.components.rememberBottomNavClearancePadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor
+import com.aistudio.netgate.testcenter.runtime.runProtectionTestScenario
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import com.aistudio.netgate.ui.components.CoverageLayer
 import com.aistudio.netgate.ui.components.FrostedSurface
@@ -192,6 +196,9 @@ fun WebsiteBlockerContent(
     var isAddFilterDialogOpen by rememberSaveable { mutableStateOf(false) }
     var isBlockedActivityInspectorOpen by rememberSaveable { mutableStateOf(false) }
     var filterListsExpanded by rememberSaveable { mutableStateOf(false) }
+    val testCenterScope = rememberCoroutineScope()
+    var testCenterRunStates by remember { mutableStateOf<Map<String, ProtectionTestRunState>>(emptyMap()) }
+    var testCenterRunningId by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = isBlockedActivityInspectorOpen || selectedTab != AdBlockerTab.DASHBOARD || advancedDestination != AdvancedDestination.HOME) {
         if (isBlockedActivityInspectorOpen) {
@@ -723,16 +730,33 @@ fun WebsiteBlockerContent(
                         }
                     }
                     AdBlockerTab.TEST_CENTER -> {
+                        val runningId = testCenterRunningId
                         val testCenterState = buildProtectionTestCenterState(
                             state = state,
                             isFirewallActive = isFirewallActive,
                             vpnRuntimeState = vpnRuntimeState,
                             familyProtectionState = familyProtectionState,
-                            customAdRules = customAdRules
+                            customAdRules = customAdRules,
+                            runStates = testCenterRunStates,
+                            isRunning = runningId != null,
+                            runningScenarioId = runningId,
+                            progressLabel = if (runningId != null) "Running synthetic policy check..." else null
                         )
                         ProtectionTestCenterContent(
                             state = testCenterState,
-                            onRunScenario = {},
+                            onRunScenario = { scenarioId ->
+                                if (ProtectionTestExecutor.isExecutable(scenarioId) && testCenterRunningId == null) {
+                                    testCenterRunningId = scenarioId
+                                    testCenterScope.launch {
+                                        try {
+                                            val outcome = runProtectionTestScenario(scenarioId)
+                                            testCenterRunStates = testCenterRunStates + (scenarioId to outcome)
+                                        } finally {
+                                            if (testCenterRunningId == scenarioId) testCenterRunningId = null
+                                        }
+                                    }
+                                }
+                            },
                             onBack = { selectedTab = AdBlockerTab.DASHBOARD },
                             modifier = Modifier.fillMaxSize()
                         )
