@@ -75,11 +75,64 @@ class ProtectionTestExecutorTest {
             "source=CUSTOM_RULE",
             "scope=APP_SPECIFIC",
             "ruleId=custom_ad_rule:synthetic_app_rule_1"
+        ),
+        ProtectionTestExecutor.DNS_PARSER to listOf(
+            "ipv4.domain=ads.synthetic-dns.test",
+            "ipv4.qtype=1",
+            "ipv4.isIpv6=false",
+            "ipv4.dstPort=53",
+            "ipv6.domain=ads.synthetic-dns-v6.test",
+            "ipv6.qtype=28",
+            "ipv6.isIpv6=true",
+            "ipv6.dstPort=53"
+        ),
+        ProtectionTestExecutor.DNS_BLOCK_POLICY to listOf(
+            "outcome=BLOCKED",
+            "category=WEBSITE_BLOCKLIST",
+            "source=CUSTOM_RULE",
+            "scope=GLOBAL",
+            "matchedRule=ads.synthetic-dns.test",
+            "response=QR:1/RCODE:3/ANCOUNT:0"
+        ),
+        ProtectionTestExecutor.DNS_QUIC_DOWNGRADE to listOf(
+            "outcome=QUIC_DOWNGRADED",
+            "response=QR:1/RCODE:0/ANCOUNT:0"
+        ),
+        ProtectionTestExecutor.DNS_FAIL_OPEN to listOf(
+            "truncated=rejected",
+            "nonUdp=rejected",
+            "responseQr=rejected",
+            "compressedPointer=rejected",
+            "wrongPort=rejected"
+        ),
+        ProtectionTestExecutor.SNI_BLOCK_MATCH to listOf(
+            "host=tracker.synthetic-sni.test",
+            "status=BLOCKED",
+            "ipVersion=4",
+            "source=FILTER_LIST",
+            "listId=synthetic_sni_list",
+            "list=Synthetic SNI List",
+            "reason=TRACKER",
+            "matchedRule=tracker.synthetic-sni.test"
+        ),
+        ProtectionTestExecutor.SNI_ALLOW_MATCH to listOf(
+            "host=tracker.synthetic-sni.test",
+            "status=ALLOWED",
+            "ipVersion=4",
+            "allowReason=Filter exception"
+        ),
+        ProtectionTestExecutor.SNI_FAIL_OPEN to listOf(
+            "noSni=NO_SNI",
+            "echLike=NO_SNI",
+            "incomplete=INCOMPLETE",
+            "fragmented=UNSUPPORTED",
+            "udp=UNSUPPORTED",
+            "nonTls=NOT_TLS"
         )
     )
 
     @Test
-    fun `all six stable ids are executable and pass through production paths`() {
+    fun `all allowlisted ids are executable and pass through production paths`() {
         assertEquals(expectedObservation.keys, ProtectionTestExecutor.executableIds)
         for ((id, tokens) in expectedObservation) {
             assertTrue("$id should be executable", ProtectionTestExecutor.isExecutable(id))
@@ -97,7 +150,11 @@ class ProtectionTestExecutorTest {
         for (id in ProtectionTestExecutor.executableIds) {
             val state = ProtectionTestExecutor.execute(id)
             val evidence = state.evidence
-            assertEquals(ProtectionTestEvidenceType.SYNTHETIC_DECISION, evidence.type)
+            assertTrue(
+                "$id evidence type ${evidence.type} should be synthetic",
+                evidence.type == ProtectionTestEvidenceType.SYNTHETIC_DECISION ||
+                    evidence.type == ProtectionTestEvidenceType.SYNTHETIC_PARSER
+            )
             assertEquals(EnforcementOutcome.DECISION_ONLY, evidence.enforcementOutcome)
             assertTrue(evidence.isSynthetic)
             assertFalse(evidence.establishesConfirmedPrevention)

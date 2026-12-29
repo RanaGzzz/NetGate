@@ -219,22 +219,74 @@ private val protectionTestCatalog: List<ProtectionTestScenario> = listOf(
         executable = true
     ),
     ProtectionTestScenario(
-        id = "dns_filtering",
+        id = "synthetic_dns_parser",
         category = "DNS protection",
-        title = "Controlled DNS filtering check",
-        description = "Compares a synthetic DNS fixture with the production parser and policy helper.",
-        capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-        expectedOutcome = "Observed DNS decision matches the synthetic fixture expectation.",
-        limitation = "Requires the controlled test harness. Live traffic is not used."
+        title = "Synthetic DNS query parsing",
+        description = "Parses fixed synthetic IPv4 and IPv6 UDP/53 query packets with the production DNS parser.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The production parser extracts the expected domain, query type, address family, and port fields.",
+        limitation = "Synthetic packet bytes only. No DNS query is sent. This is not a live protection test.",
+        executable = true
     ),
     ProtectionTestScenario(
-        id = "sni_filtering",
+        id = "synthetic_dns_block_policy",
+        category = "DNS protection",
+        title = "Synthetic DNS block decision",
+        description = "Runs a fixed synthetic DNS query through the production DNS pipeline with a controlled website block rule.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The DNS pipeline returns BLOCKED and builds an NXDOMAIN response.",
+        limitation = "Synthetic packet bytes only. No query is sent upstream. A BLOCKED decision is not confirmed prevention.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_dns_quic_downgrade",
+        category = "DNS protection",
+        title = "Synthetic DNS QUIC downgrade",
+        description = "Runs a fixed synthetic SVCB/HTTPS DNS query through the production DNS pipeline with QUIC downgrade enabled.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The DNS pipeline returns a QUIC downgrade outcome and builds a NODATA response.",
+        limitation = "Synthetic packet bytes only. A local response decision is not proof of live QUIC behavior.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_dns_fail_open",
+        category = "DNS protection",
+        title = "Synthetic malformed DNS fail-open",
+        description = "Passes fixed malformed DNS packets to the production parser to check that unsupported input is rejected.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The production parser rejects every malformed packet and returns null so the packet is left alone.",
+        limitation = "Synthetic malformed bytes only. Rejection shows parser fail-open behavior, not live-traffic evidence.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_sni_block_match",
         category = "SNI protection",
-        title = "Controlled TLS SNI check",
-        description = "Uses a synthetic TLS ClientHello fixture and the production SNI parser.",
-        capability = ProtectionTestCapability.TEST_HARNESS_ONLY,
-        expectedOutcome = "Observed SNI decision matches the synthetic fixture expectation.",
-        limitation = "No in-app packet fixture runner. No TLS interception."
+        title = "Synthetic TLS SNI block match",
+        description = "Inspects a fixed synthetic TLS ClientHello with the production SNI inspector and a controlled blocking snapshot.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The SNI inspector extracts the synthetic host and returns BLOCKED with filter-list provenance.",
+        limitation = "Synthetic ClientHello bytes only. No connection is opened. A BLOCKED decision is not confirmed prevention.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_sni_allow_match",
+        category = "SNI protection",
+        title = "Synthetic TLS SNI exception allow",
+        description = "Inspects a fixed synthetic TLS ClientHello with both a synthetic block and filter exception in the production SNI inspector.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The SNI inspector extracts the synthetic host and the exception allows it.",
+        limitation = "Synthetic ClientHello bytes only. No connection is opened. This is not a live protection test.",
+        executable = true
+    ),
+    ProtectionTestScenario(
+        id = "synthetic_sni_fail_open",
+        category = "SNI protection",
+        title = "Synthetic SNI fail-open cases",
+        description = "Inspects fixed synthetic absent-SNI, ECH-like, incomplete, fragmented, UDP, and non-TLS inputs with the production SNI inspector.",
+        capability = ProtectionTestCapability.RUNNABLE_IN_APP,
+        expectedOutcome = "The SNI inspector fails open for every unsupported or incomplete input and never blocks it.",
+        limitation = "Synthetic packet bytes only. Fail-open decisions are not live-traffic evidence. No TLS interception.",
+        executable = true
     ),
     ProtectionTestScenario(
         id = "family_protection",

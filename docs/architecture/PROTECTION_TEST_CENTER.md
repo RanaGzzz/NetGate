@@ -317,12 +317,101 @@ Evidence and result semantics:
 
 The other catalog checks (DNS filtering, TLS SNI, family policy, and live per-app attribution) remain disabled with their existing capability labels.
 
+## Phase 10.11.3.4 — Synthetic DNS and SNI Execution
+
+Status: seven additional executable synthetic checks are in app (automated validation).
+Family-policy and live-traffic checks remain non-executable. Physical-device and
+live-traffic validation remain pending.
+
+Source references:
+- `app/src/main/java/com/aistudio/netgate/testcenter/runtime/ProtectionTestExecutor.kt`
+- `app/src/main/java/com/aistudio/netgate/testcenter/runtime/SyntheticPacketFixtures.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterModels.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/ProtectionTestCenterContent.kt`
+- `app/src/main/java/com/aistudio/netgate/ui/WebsiteBlockerScreen.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestDnsSniExecutorTest.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestExecutorTest.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterModelsTest.kt`
+- `app/src/test/java/com/aistudio/netgate/ProtectionTestCenterContentTest.kt`
+
+The two placeholder catalog IDs (`dns_filtering`, `sni_filtering`) were replaced by
+seven executable synthetic IDs. The catalog now has 15 scenarios: 13 executable
+synthetic checks and 2 disabled checks (`family_protection`,
+`per_app_attribution`).
+
+Stable executable DNS test IDs and production paths:
+- `synthetic_dns_parser`: `DnsEngine.parseUdpQuery` → `DnsPacketParser.parseUdpDnsQuery`
+  and `DnsPacketParser.extractQueryType` on fixed synthetic IPv4 and IPv6 UDP/53
+  query packets. Expects the production parser fields for domain, query type,
+  address family, and destination port.
+- `synthetic_dns_block_policy`: `DnsEngine.parseUdpQuery` → `DnsEngine.process`
+  with a controlled website BLOCK rule from `NetworkPolicy.fromPreferencesAndRules`.
+  Expects `DnsOutcome.Blocked` with `WEBSITE_BLOCKLIST` category and `CUSTOM_RULE` /
+  `GLOBAL` provenance, and a production-built NXDOMAIN response packet.
+- `synthetic_dns_quic_downgrade`: `DnsEngine.parseUdpQuery` → `DnsEngine.process`
+  on a synthetic SVCB/HTTPS query with QUIC downgrade enabled. Expects
+  `DnsOutcome.QuicDowngraded` and a production-built NODATA response packet.
+- `synthetic_dns_fail_open`: `DnsEngine.parseUdpQuery` → `DnsPacketParser.parseUdpDnsQuery`
+  on malformed, truncated, non-UDP, DNS-response, compressed-question, and
+  wrong-port synthetic packets. Expects every packet to return null (fail-open).
+
+Stable executable SNI test IDs and production paths:
+- `synthetic_sni_block_match`: synthetic IPv4 TCP TLS ClientHello for
+  `tracker.synthetic-sni.test` inspected by `TlsSniInspector.inspectPacket` with a
+  controlled `AdBlockMatcherSnapshot` carrying filter-list metadata. Expects the
+  extracted host and `BLOCKED` with `FILTER_LIST` provenance, list ID, list title,
+  and `TRACKER` reason.
+- `synthetic_sni_allow_match`: the same synthetic ClientHello with both a synthetic
+  block and filter exception. Expects `ALLOWED` with the `Filter exception` reason.
+- `synthetic_sni_fail_open`: fixed synthetic absent-SNI, ECH-like (ECH extension and
+  no server_name), incomplete ClientHello, fragmented IPv4, UDP, and non-TLS TCP
+  payloads inspected by `TlsSniInspector.inspectPacket` with a blocking snapshot.
+  Expects `NO_SNI`, `NO_SNI`, `INCOMPLETE`, `UNSUPPORTED`, `UNSUPPORTED`, and
+  `NOT_TLS`; no case may return `BLOCKED` or `ALLOWED`.
+
+Execution boundary rules:
+- Fixed allowlist of 13 test IDs. The UI cannot supply hostnames, package names,
+  or packet bytes.
+- Synthetic DNS and TLS packet bytes are built by `SyntheticPacketFixtures` and
+  never sent. No socket is opened. The DNS block and QUIC paths return before
+  transport resolution. The SNI inspector is called directly without VPN flow
+  state or TUN writes.
+- No persistent history. Results remain session-only and a new run replaces the
+  current result for that test.
+- The existing Run control, result cards, and four-tab navigation are unchanged.
+  The progress label now states that synthetic checks use no live traffic.
+
+Evidence and result semantics:
+- Parser and fail-open checks return `SYNTHETIC_PARSER` evidence.
+- DNS block, QUIC downgrade, and SNI decision checks return `SYNTHETIC_DECISION`
+  evidence.
+- Every check uses `EnforcementOutcome.DECISION_ONLY` and leaves
+  `independentConfirmationValidated` false.
+- Observations are derived from actual returned production parser, pipeline, and
+  inspector outputs. Unexpected outputs fail; missing or ambiguous evidence is
+  inconclusive; unknown test IDs return `UNSUPPORTED`.
+- No synthetic DNS or SNI result proves live traffic prevention, remote delivery
+  prevention, real-device coverage, or live OS network behavior.
+- Fail-open behavior is verified by the production code; production safety
+  behavior was not changed.
+
+Known limitations of this phase:
+- `FamilyProtection` and live per-app attribution checks remain disabled.
+- Synthetic DNS results do not show that the VPN TUN loop, upstream resolver,
+  cache, or remote DNS server behaves the same way on a real device.
+- Synthetic SNI results do not show that a real TCP/TLS flow is reset on a real
+  device or that remote delivery stopped.
+- The matcher snapshot lookup path still records in-memory lookup metrics
+  (existing production behavior).
+- Physical-device and live-traffic validation remain explicitly pending.
+
 ## Planned / Unimplemented
 
 The following capabilities are planned and are not implemented:
 
 - Synthetic malware/phishing detection benchmark.
-- In-app test execution runner and real result generation for Protection Test Center.
+- Family-policy execution and live per-app attribution checks in the Protection Test Center.
+- Live-traffic evidence collection for Protection Test Center checks.
 - Persistent test history storage.
 
 Neither capability should be represented as current protection or production

@@ -437,6 +437,33 @@ Limitations:
 - No production enforcement or UI integration exists.
 - No Android instrumented or physical-device validation was performed.
 
+### Phase 10.11.3.3 — Synthetic AdBlock Policy Execution
+
+Status: six synthetic AdBlock policy checks executable in app (automated validation).
+
+- Fixed allowlist of six synthetic IDs reusing `NetworkPolicyEngine.evaluate`,
+  `AdBlockMatcherSnapshot.matchBlockedRule`, and `AppAttributionResolver.resolve`.
+- All results are session-only and use synthetic evidence with `DECISION_ONLY`.
+- No result establishes confirmed prevention. Results replace the current result for a test.
+- Detailed record is in `docs/architecture/PROTECTION_TEST_CENTER.md`.
+
+### Phase 10.11.3.4 — Synthetic DNS and SNI Execution
+
+Status: seven synthetic DNS and SNI checks executable in app (automated validation).
+Physical-device and live-traffic validation remain pending.
+
+- Executable IDs: `synthetic_dns_parser`, `synthetic_dns_block_policy`,
+  `synthetic_dns_quic_downgrade`, `synthetic_dns_fail_open`,
+  `synthetic_sni_block_match`, `synthetic_sni_allow_match`,
+  `synthetic_sni_fail_open`.
+- Reuses `DnsEngine.parseUdpQuery`, `DnsPacketParser.parseUdpDnsQuery`,
+  `DnsEngine.process`, and `TlsSniInspector.inspectPacket` with fixed synthetic inputs.
+- No socket is opened and no network traffic is sent. Synthetic inputs are never
+  presented as live-traffic evidence or confirmed prevention.
+- Absent SNI, ECH-like, incomplete, fragmented, UDP, and non-TLS inputs fail open.
+- `family_protection` and `per_app_attribution` remain disabled. No persistent history.
+- Detailed record is in `docs/architecture/PROTECTION_TEST_CENTER.md`.
+
 ## Deferred validation
 
 This work is not complete. It must not be labeled as complete.

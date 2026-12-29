@@ -4,6 +4,7 @@ import com.aistudio.netgate.data.local.WebsiteRuleEntity
 import com.aistudio.netgate.data.local.WebsiteRuleType
 import com.aistudio.netgate.data.model.AdBlockReason
 import com.aistudio.netgate.data.model.AdRuleSource
+import com.aistudio.netgate.data.model.DnsTransportMode
 import com.aistudio.netgate.data.model.EnforcementOutcome
 import com.aistudio.netgate.data.model.FirewallPreferencesState
 import com.aistudio.netgate.data.model.RuleScope
@@ -14,6 +15,16 @@ import com.aistudio.netgate.service.AdRuleMatchMeta
 import com.aistudio.netgate.service.AppAttribution
 import com.aistudio.netgate.service.AppAttributionResolver
 import com.aistudio.netgate.service.AppAttributionType
+import com.aistudio.netgate.service.TlsSniInspection
+import com.aistudio.netgate.service.TlsSniInspectionStatus
+import com.aistudio.netgate.service.TlsSniInspector
+import com.aistudio.netgate.service.dns.DnsEngine
+import com.aistudio.netgate.service.dns.DnsOutcome
+import com.aistudio.netgate.service.dns.DnsPacketParser
+import com.aistudio.netgate.service.dns.DnsRecordType
+import com.aistudio.netgate.service.dns.DnsResolutionContext
+import com.aistudio.netgate.service.dns.DnsSocketPolicy
+import com.aistudio.netgate.service.dns.ParsedDnsQuery
 import com.aistudio.netgate.service.policy.NetworkPolicy
 import com.aistudio.netgate.service.policy.NetworkPolicyEngine
 import com.aistudio.netgate.service.policy.PolicyContext
@@ -29,10 +40,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * In-app runner for the six synthetic AdBlock policy checks.
+ * In-app runner for the synthetic Protection Test Center checks.
  *
- * It only calls existing production policy engines with fixed, reserved `.test` inputs.
- * It never opens a socket, downloads data, persists results, or changes production policy.
+ * It only calls existing production policy engines, DNS parsers, and the TLS SNI inspector
+ * with fixed, reserved `.test` inputs and inert packet bytes.
+ * It never opens a socket, sends network traffic, persists results, or changes production policy.
  */
 object ProtectionTestExecutor {
 
@@ -42,6 +54,13 @@ object ProtectionTestExecutor {
     const val FILTER_LIST_MATCH = "synthetic_filter_list_match"
     const val GLOBAL_CUSTOM_RULE = "synthetic_global_custom_rule"
     const val APP_ATTRIBUTION_FAILSAFE = "synthetic_app_attribution_failsafe"
+    const val DNS_PARSER = "synthetic_dns_parser"
+    const val DNS_BLOCK_POLICY = "synthetic_dns_block_policy"
+    const val DNS_QUIC_DOWNGRADE = "synthetic_dns_quic_downgrade"
+    const val DNS_FAIL_OPEN = "synthetic_dns_fail_open"
+    const val SNI_BLOCK_MATCH = "synthetic_sni_block_match"
+    const val SNI_ALLOW_MATCH = "synthetic_sni_allow_match"
+    const val SNI_FAIL_OPEN = "synthetic_sni_fail_open"
 
     /** Fixed allowlist. UI input can never add a test, hostname, or package name. */
     val executableIds: Set<String> = setOf(
@@ -50,7 +69,14 @@ object ProtectionTestExecutor {
         ESSENTIAL_PASSTHROUGH,
         FILTER_LIST_MATCH,
         GLOBAL_CUSTOM_RULE,
-        APP_ATTRIBUTION_FAILSAFE
+        APP_ATTRIBUTION_FAILSAFE,
+        DNS_PARSER,
+        DNS_BLOCK_POLICY,
+        DNS_QUIC_DOWNGRADE,
+        DNS_FAIL_OPEN,
+        SNI_BLOCK_MATCH,
+        SNI_ALLOW_MATCH,
+        SNI_FAIL_OPEN
     )
 
     private const val POLICY_TARGET = "ads.synthetic-policy.test"
@@ -65,11 +91,20 @@ object ProtectionTestExecutor {
     private const val APP_TARGET = "app-rule.synthetic-policy.test"
     private const val APP_RULE_ID = "synthetic_app_rule_1"
     private const val SYNTHETIC_PACKAGE = "com.example.syntheticapp"
+    private const val DNS_TARGET = "ads.synthetic-dns.test"
+    private const val DNS_IPV6_TARGET = "ads.synthetic-dns-v6.test"
+    private const val SNI_TARGET = "tracker.synthetic-sni.test"
+    private const val SNI_LIST_ID = "synthetic_sni_list"
+    private const val SNI_LIST_TITLE = "Synthetic SNI List"
 
     private const val CANNOT_ESTABLISH =
         "Network traffic prevention. A matching policy BLOCKED decision does not prove that network traffic was prevented."
+    private const val PARSER_CANNOT_ESTABLISH =
+        "Live network traffic, DNS resolution, or remote delivery prevention. Synthetic packet bytes are never sent, and a parser result does not prove live traffic behavior or prevention."
     private const val SYNTHETIC_EXPLANATION =
         "Synthetic policy check with fixed reserved inputs. This is not a live protection test."
+    private const val SYNTHETIC_PARSER_EXPLANATION =
+        "Synthetic parser check with fixed packet bytes. This is not a live protection test."
 
     fun isExecutable(scenarioId: String): Boolean = scenarioId in executableIds
 
@@ -88,6 +123,13 @@ object ProtectionTestExecutor {
                 FILTER_LIST_MATCH -> runFilterListMatch()
                 GLOBAL_CUSTOM_RULE -> runGlobalCustomRule()
                 APP_ATTRIBUTION_FAILSAFE -> runAppAttributionFailSafe()
+                DNS_PARSER -> runDnsParser()
+                DNS_BLOCK_POLICY -> runDnsBlockPolicy()
+                DNS_QUIC_DOWNGRADE -> runDnsQuicDowngrade()
+                DNS_FAIL_OPEN -> runDnsFailOpen()
+                SNI_BLOCK_MATCH -> runSniBlockMatch()
+                SNI_ALLOW_MATCH -> runSniAllowMatch()
+                SNI_FAIL_OPEN -> runSniFailOpen()
                 else -> ProtectionTestRunState(
                     result = ProtectionTestResult.UNSUPPORTED,
                     reason = "The allowlisted test has no implementation."
@@ -374,6 +416,477 @@ object ProtectionTestExecutor {
             collected = "Observed policy decisions: $observed",
             canEstablish = "An app-scoped rule fails safe without EXACT attribution and applies with EXACT synthetic attribution."
         )
+    }
+
+    // ---- Synthetic DNS checks ----------------------------------------------------------
+
+    private fun syntheticDnsResolutionContext(): DnsResolutionContext = DnsResolutionContext(
+        transportMode = DnsTransportMode.UDP_THEN_TCP,
+        useDohUpstream = false,
+        dohUrl = "",
+        upstreamTitle = "Synthetic disabled",
+        udpDnsServers = emptyList(),
+        antiDnsPoisonEnabled = false,
+        socketPolicy = DnsSocketPolicy(
+            protectSocket = { false },
+            protectDatagramSocket = { false },
+            selfDisallowedOnTunnel = false
+        )
+    )
+
+    private fun runDnsParser(): ProtectionTestRunState {
+        val engine = DnsEngine()
+        val ipv4Packet = SyntheticPacketFixtures.buildDnsUdpQueryPacket(DNS_TARGET, DnsRecordType.A, isIpv6 = false)
+        val ipv4 = engine.parseUdpQuery(ipv4Packet, ipv4Packet.size)
+        val ipv6Packet = SyntheticPacketFixtures.buildDnsUdpQueryPacket(DNS_IPV6_TARGET, DnsRecordType.AAAA, isIpv6 = true)
+        val ipv6 = engine.parseUdpQuery(ipv6Packet, ipv6Packet.size)
+        return classifyDnsParser(ipv4, ipv6)
+    }
+
+    internal fun classifyDnsParser(ipv4: ParsedDnsQuery?, ipv6: ParsedDnsQuery?): ProtectionTestRunState {
+        val tested = "Fixed synthetic IPv4 and IPv6 UDP/53 DNS query packets parsed by DnsEngine.parseUdpQuery (DnsPacketParser.parseUdpDnsQuery)."
+        val canEstablish = "The production DNS parser extracts the synthetic query domain, query type, address family, and port fields."
+        val observed = "${describeDnsParser("ipv4", ipv4)}; ${describeDnsParser("ipv6", ipv6)}"
+        val collected = "Observed parser result: $observed"
+        if (ipv4 == null || ipv6 == null) {
+            val missing = listOfNotNull(
+                if (ipv4 == null) "IPv4" else null,
+                if (ipv6 == null) "IPv6" else null
+            ).joinToString(" and ")
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the production parser to parse the synthetic $missing query, but it returned null.",
+                tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER
+            )
+        }
+        if (ipv4.domain.isBlank() || ipv6.domain.isBlank()) {
+            return inconclusive(observed, "The parser result has no domain text.", tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER)
+        }
+        val ipv4Type = DnsPacketParser.extractQueryType(ipv4)
+        val ipv6Type = DnsPacketParser.extractQueryType(ipv6)
+        if (ipv4.domain != DNS_TARGET || ipv4Type != DnsRecordType.A || ipv4.isIpv6 || ipv4.dstPort != 53) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The production parser returned unexpected IPv4 query fields.",
+                tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER
+            )
+        }
+        if (ipv6.domain != DNS_IPV6_TARGET || ipv6Type != DnsRecordType.AAAA || !ipv6.isIpv6 || ipv6.dstPort != 53) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The production parser returned unexpected IPv6 query fields.",
+                tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER)
+    }
+
+    private fun describeDnsParser(prefix: String, query: ParsedDnsQuery?): String {
+        if (query == null) return "$prefix.domain=rejected"
+        return "$prefix.domain=${query.domain} $prefix.qtype=${DnsPacketParser.extractQueryType(query)} " +
+            "$prefix.isIpv6=${query.isIpv6} $prefix.dstPort=${query.dstPort}"
+    }
+
+    private fun runDnsBlockPolicy(): ProtectionTestRunState {
+        val engine = DnsEngine()
+        val packet = SyntheticPacketFixtures.buildDnsUdpQueryPacket(DNS_TARGET, DnsRecordType.A)
+        val query = engine.parseUdpQuery(packet, packet.size)
+            ?: return finalize(
+                ProtectionTestResult.INCONCLUSIVE,
+                "parser=rejected",
+                "The production parser rejected the synthetic DNS query.",
+                "Fixed synthetic query $DNS_TARGET parsed by DnsEngine.parseUdpQuery and evaluated by DnsEngine.process with a controlled website BLOCK rule.",
+                "Observed parser result: rejected",
+                "The production DNS pipeline returns a BLOCKED outcome and builds an NXDOMAIN response without contacting an upstream resolver."
+            )
+        val policy = syntheticPolicy(
+            websiteRules = listOf(rule(DNS_TARGET, WebsiteRuleType.BLOCK)),
+            filterMode = WebsiteFilterMode.BLOCKLIST
+        )
+        val outcome = engine.process(
+            query = query,
+            policy = policy,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = syntheticDnsResolutionContext(),
+            quicDowngradeEnabled = false,
+            dnsCacheEnabled = false
+        )
+        return classifyDnsBlockOutcome(outcome)
+    }
+
+    internal fun classifyDnsBlockOutcome(outcome: DnsOutcome): ProtectionTestRunState {
+        val tested = "Fixed synthetic query $DNS_TARGET parsed by DnsEngine.parseUdpQuery and evaluated by DnsEngine.process with a controlled website BLOCK rule."
+        val canEstablish = "The production DNS pipeline returns a BLOCKED outcome and builds an NXDOMAIN response for the synthetic query without contacting an upstream resolver."
+        val observed = when (outcome) {
+            is DnsOutcome.Blocked -> "outcome=BLOCKED category=${outcome.category.name} reason=${outcome.reason.ifBlank { "-" }} source=${outcome.provenance.source.name} scope=${outcome.provenance.ruleScope.name} matchedRule=${outcome.provenance.matchedRuleDomain.ifBlank { "-" }} response=${describeDnsResponse(outcome.responsePacket, isIpv6 = false)}"
+            is DnsOutcome.QuicDowngraded -> "outcome=QUIC_DOWNGRADED response=${describeDnsResponse(outcome.responsePacket, isIpv6 = false)}"
+            is DnsOutcome.SafeRewrite -> "outcome=SAFE_REWRITE label=${outcome.label.ifBlank { "-" }}"
+            is DnsOutcome.Answered -> "outcome=ANSWERED transport=${outcome.transportLabel.ifBlank { "-" }}"
+            DnsOutcome.Dropped -> "outcome=DROPPED"
+        }
+        val collected = "Observed DNS outcome: $observed"
+        if (outcome !is DnsOutcome.Blocked) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a BLOCKED DNS outcome, but the pipeline returned a different outcome.",
+                tested, collected, canEstablish
+            )
+        }
+        if (outcome.provenance.source == AdRuleSource.UNKNOWN) {
+            return inconclusive(observed, "The BLOCKED DNS outcome has no rule provenance.", tested, collected, canEstablish)
+        }
+        if (outcome.responsePacket.size < 32) {
+            return inconclusive(observed, "The BLOCKED DNS outcome has no complete response packet.", tested, collected, canEstablish)
+        }
+        if (outcome.category != PolicyDecision.BlockCategory.WEBSITE_BLOCKLIST ||
+            outcome.provenance.source != AdRuleSource.CUSTOM_RULE ||
+            outcome.provenance.ruleScope != RuleScope.GLOBAL ||
+            outcome.provenance.matchedRuleDomain != DNS_TARGET
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The BLOCKED DNS outcome did not carry the expected website block rule provenance.",
+                tested, collected, canEstablish
+            )
+        }
+        val response = describeDnsResponse(outcome.responsePacket, isIpv6 = false)
+        if (response != "QR:1/RCODE:3/ANCOUNT:0") {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an NXDOMAIN DNS response, observed $response.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun runDnsQuicDowngrade(): ProtectionTestRunState {
+        val engine = DnsEngine()
+        val packet = SyntheticPacketFixtures.buildDnsUdpQueryPacket(DNS_TARGET, DnsRecordType.SVCB_HTTPS)
+        val query = engine.parseUdpQuery(packet, packet.size)
+            ?: return finalize(
+                ProtectionTestResult.INCONCLUSIVE,
+                "parser=rejected",
+                "The production parser rejected the synthetic SVCB/HTTPS DNS query.",
+                "Fixed synthetic SVCB/HTTPS query $DNS_TARGET parsed by DnsEngine.parseUdpQuery and evaluated by DnsEngine.process with QUIC downgrade enabled.",
+                "Observed parser result: rejected",
+                "The production DNS pipeline returns a QUIC downgrade outcome and builds a NODATA response."
+            )
+        val outcome = engine.process(
+            query = query,
+            policy = NetworkPolicy.EMPTY,
+            policyContext = PolicyContext.forFirewall(protocol = "DNS"),
+            resolutionContext = syntheticDnsResolutionContext(),
+            quicDowngradeEnabled = true,
+            dnsCacheEnabled = false
+        )
+        return classifyQuicDowngrade(outcome)
+    }
+
+    internal fun classifyQuicDowngrade(outcome: DnsOutcome): ProtectionTestRunState {
+        val tested = "Fixed synthetic SVCB/HTTPS query $DNS_TARGET parsed by DnsEngine.parseUdpQuery and evaluated by DnsEngine.process with QUIC downgrade enabled."
+        val canEstablish = "The production DNS pipeline returns a QUIC downgrade outcome and builds a NODATA response without contacting an upstream resolver."
+        val observed = when (outcome) {
+            is DnsOutcome.QuicDowngraded -> "outcome=QUIC_DOWNGRADED response=${describeDnsResponse(outcome.responsePacket, isIpv6 = false)}"
+            is DnsOutcome.Blocked -> "outcome=BLOCKED category=${outcome.category.name} response=${describeDnsResponse(outcome.responsePacket, isIpv6 = false)}"
+            is DnsOutcome.SafeRewrite -> "outcome=SAFE_REWRITE label=${outcome.label.ifBlank { "-" }}"
+            is DnsOutcome.Answered -> "outcome=ANSWERED transport=${outcome.transportLabel.ifBlank { "-" }}"
+            DnsOutcome.Dropped -> "outcome=DROPPED"
+        }
+        val collected = "Observed DNS outcome: $observed"
+        if (outcome !is DnsOutcome.QuicDowngraded) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a QUIC downgrade DNS outcome, but the pipeline returned a different outcome.",
+                tested, collected, canEstablish
+            )
+        }
+        if (outcome.responsePacket.size < 32) {
+            return inconclusive(observed, "The QUIC downgrade outcome has no complete response packet.", tested, collected, canEstablish)
+        }
+        val response = describeDnsResponse(outcome.responsePacket, isIpv6 = false)
+        if (response != "QR:1/RCODE:0/ANCOUNT:0") {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a NODATA DNS response, observed $response.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun describeDnsResponse(packet: ByteArray, isIpv6: Boolean): String {
+        val offset = if (isIpv6) 48 else 28
+        if (packet.size < offset + 12) return "truncated"
+        val qr = (packet[offset + 2].toInt() ushr 7) and 0x01
+        val rcode = packet[offset + 3].toInt() and 0x0F
+        val ancount = ((packet[offset + 6].toInt() and 0xFF) shl 8) or (packet[offset + 7].toInt() and 0xFF)
+        return "QR:$qr/RCODE:$rcode/ANCOUNT:$ancount"
+    }
+
+    private fun runDnsFailOpen(): ProtectionTestRunState {
+        val valid = SyntheticPacketFixtures.buildDnsUdpQueryPacket(DNS_TARGET)
+        val cases = listOf(
+            "truncated" to valid.copyOf(24),
+            "nonUdp" to valid.copyOf().also { it[9] = 6 },
+            "responseQr" to valid.copyOf().also { it[28 + 2] = 0x80.toByte() },
+            "compressedPointer" to valid.copyOf().also { it[28 + 12] = 0xC0.toByte() },
+            "wrongPort" to SyntheticPacketFixtures.buildDnsUdpQueryPacket(DNS_TARGET, dstPort = 5353)
+        )
+        val engine = DnsEngine()
+        val results = cases.map { (name, packet) -> name to engine.parseUdpQuery(packet, packet.size) }
+        return classifyDnsFailOpen(results)
+    }
+
+    internal fun classifyDnsFailOpen(results: List<Pair<String, ParsedDnsQuery?>>): ProtectionTestRunState {
+        val tested = "Fixed malformed synthetic DNS packets passed to DnsPacketParser.parseUdpDnsQuery through DnsEngine.parseUdpQuery."
+        val canEstablish = "The production DNS parser rejects malformed, truncated, non-UDP, response, compressed-question, and wrong-port inputs and returns null so the packet is left alone (fail-open)."
+        val observed = results.joinToString("; ") { (name, query) ->
+            if (query == null) "$name=rejected" else "$name=parsed(domain=${query.domain})"
+        }
+        val collected = "Observed fail-open results: $observed"
+        if (results.isEmpty()) {
+            return inconclusive(observed, "No synthetic malformed packets were evaluated.", tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER)
+        }
+        val parsed = results.filter { it.second != null }
+        if (parsed.isNotEmpty()) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected the production parser to reject malformed input, but it parsed ${parsed.joinToString(",") { it.first }}.",
+                tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER)
+    }
+
+    // ---- Synthetic SNI checks ----------------------------------------------------------
+
+    private fun sniMatcherSnapshot(exception: Boolean = false): AdBlockMatcherSnapshot = AdBlockMatcherSnapshot(
+        blockedDomains = setOf(SNI_TARGET),
+        exceptionDomains = if (exception) setOf(SNI_TARGET) else emptySet(),
+        domainMeta = mapOf(
+            SNI_TARGET to AdRuleMatchMeta(
+                listId = SNI_LIST_ID,
+                listTitle = SNI_LIST_TITLE,
+                blockReason = AdBlockReason.TRACKER
+            )
+        )
+    )
+
+    private fun runSniBlockMatch(): ProtectionTestRunState {
+        val snapshot = sniMatcherSnapshot()
+        val policy = syntheticPolicy(
+            adMatcher = snapshot,
+            isAdBlockerEnabled = true,
+            isEssentialPassthroughEnabled = false
+        )
+        val packet = SyntheticPacketFixtures.buildIpv4TcpPacket(
+            SyntheticPacketFixtures.buildClientHello(SNI_TARGET)
+        )
+        val inspection = TlsSniInspector.inspectPacket(
+            packet = packet,
+            length = packet.size,
+            snapshot = snapshot,
+            policy = policy,
+            isEssentialPassthroughEnabled = false
+        )
+        return classifySniBlockMatch(inspection)
+    }
+
+    internal fun classifySniBlockMatch(inspection: TlsSniInspection): ProtectionTestRunState {
+        val tested = "Fixed synthetic IPv4 TCP TLS ClientHello for $SNI_TARGET inspected by TlsSniInspector.inspectPacket against a controlled matcher snapshot."
+        val canEstablish = "The production SNI inspector extracts the synthetic host and returns a BLOCKED decision with filter-list provenance."
+        val observed = describeSni(inspection)
+        val collected = "Observed SNI inspection: $observed"
+        if (inspection.host == null) {
+            return inconclusive(observed, "The SNI inspection did not extract a host.", tested, collected, canEstablish)
+        }
+        if (inspection.status != TlsSniInspectionStatus.BLOCKED) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected a BLOCKED SNI inspection, observed ${inspection.status.name}.",
+                tested, collected, canEstablish
+            )
+        }
+        if (inspection.provenance.source == AdRuleSource.UNKNOWN) {
+            return inconclusive(observed, "The BLOCKED SNI inspection has no rule provenance.", tested, collected, canEstablish)
+        }
+        if (inspection.host != SNI_TARGET || inspection.matchedRuleDomain != SNI_TARGET) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The BLOCKED SNI inspection did not match the synthetic host.",
+                tested, collected, canEstablish
+            )
+        }
+        if (inspection.provenance.source != AdRuleSource.FILTER_LIST ||
+            inspection.provenance.sourceListId != SNI_LIST_ID ||
+            inspection.filterListName != SNI_LIST_TITLE ||
+            inspection.blockReason != AdBlockReason.TRACKER
+        ) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The BLOCKED SNI inspection did not carry the expected filter-list provenance.",
+                tested, collected, canEstablish
+            )
+        }
+        if (inspection.ipVersion != 4) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an IPv4 SNI inspection, observed ipVersion=${inspection.ipVersion}.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun runSniAllowMatch(): ProtectionTestRunState {
+        val snapshot = sniMatcherSnapshot(exception = true)
+        val policy = syntheticPolicy(
+            adMatcher = snapshot,
+            isAdBlockerEnabled = true,
+            isEssentialPassthroughEnabled = false
+        )
+        val packet = SyntheticPacketFixtures.buildIpv4TcpPacket(
+            SyntheticPacketFixtures.buildClientHello(SNI_TARGET)
+        )
+        val inspection = TlsSniInspector.inspectPacket(
+            packet = packet,
+            length = packet.size,
+            snapshot = snapshot,
+            policy = policy,
+            isEssentialPassthroughEnabled = false
+        )
+        return classifySniAllowMatch(inspection)
+    }
+
+    internal fun classifySniAllowMatch(inspection: TlsSniInspection): ProtectionTestRunState {
+        val tested = "Fixed synthetic IPv4 TCP TLS ClientHello for $SNI_TARGET with both a synthetic block and filter exception, inspected by TlsSniInspector.inspectPacket."
+        val canEstablish = "The production SNI inspector extracts the synthetic host and an exception allows it."
+        val observed = describeSni(inspection)
+        val collected = "Observed SNI inspection: $observed"
+        if (inspection.host == null) {
+            return inconclusive(observed, "The SNI inspection did not extract a host.", tested, collected, canEstablish)
+        }
+        if (inspection.status != TlsSniInspectionStatus.ALLOWED) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "Expected an ALLOWED SNI inspection, observed ${inspection.status.name}.",
+                tested, collected, canEstablish
+            )
+        }
+        if (inspection.allowReason.isBlank()) {
+            return inconclusive(observed, "The ALLOWED SNI inspection has no allow reason evidence.", tested, collected, canEstablish)
+        }
+        if (inspection.host != SNI_TARGET || inspection.allowReason != "Filter exception" || inspection.ipVersion != 4) {
+            return finalize(
+                ProtectionTestResult.FAILED,
+                observed,
+                "The ALLOWED SNI inspection did not carry the expected host and exception evidence.",
+                tested, collected, canEstablish
+            )
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish)
+    }
+
+    private fun runSniFailOpen(): ProtectionTestRunState {
+        val snapshot = sniMatcherSnapshot()
+        val policy = syntheticPolicy(
+            adMatcher = snapshot,
+            isAdBlockerEnabled = true,
+            isEssentialPassthroughEnabled = false
+        )
+        val hello = SyntheticPacketFixtures.buildClientHello(SNI_TARGET)
+        val cases = listOf(
+            "noSni" to SyntheticPacketFixtures.buildIpv4TcpPacket(
+                SyntheticPacketFixtures.buildClientHello(null, includeSni = false)
+            ),
+            "echLike" to SyntheticPacketFixtures.buildIpv4TcpPacket(
+                SyntheticPacketFixtures.buildClientHello(null, includeSni = false, echOnly = true)
+            ),
+            "incomplete" to SyntheticPacketFixtures.buildIpv4TcpPacket(hello.copyOf(20)),
+            "fragmented" to SyntheticPacketFixtures.buildIpv4TcpPacket(hello, fragmented = true),
+            "udp" to SyntheticPacketFixtures.buildIpv4UdpPacket(protocol = 17, dstPort = 443),
+            "nonTls" to SyntheticPacketFixtures.buildIpv4TcpPacket("hello".toByteArray(Charsets.US_ASCII))
+        )
+        val results = cases.map { (name, packet) ->
+            name to TlsSniInspector.inspectPacket(
+                packet = packet,
+                length = packet.size,
+                snapshot = snapshot,
+                blockedDomains = setOf(SNI_TARGET),
+                policy = policy,
+                isEssentialPassthroughEnabled = false
+            )
+        }
+        return classifySniFailOpen(results)
+    }
+
+    internal fun classifySniFailOpen(results: List<Pair<String, TlsSniInspection>>): ProtectionTestRunState {
+        val expected = mapOf(
+            "noSni" to TlsSniInspectionStatus.NO_SNI,
+            "echLike" to TlsSniInspectionStatus.NO_SNI,
+            "incomplete" to TlsSniInspectionStatus.INCOMPLETE,
+            "fragmented" to TlsSniInspectionStatus.UNSUPPORTED,
+            "udp" to TlsSniInspectionStatus.UNSUPPORTED,
+            "nonTls" to TlsSniInspectionStatus.NOT_TLS
+        )
+        val tested = "Fixed synthetic ClientHello without SNI, ECH-like ClientHello, incomplete and fragmented ClientHello, UDP packet, and non-TLS TCP payload passed to TlsSniInspector.inspectPacket with a blocking snapshot."
+        val canEstablish = "The production SNI inspector fails open for absent SNI, ECH-like, incomplete, fragmented, UDP, and non-TLS inputs and never blocks them."
+        val observed = results.joinToString("; ") { (name, inspection) -> "$name=${inspection.status.name}" }
+        val collected = "Observed fail-open results: $observed"
+        if (results.isEmpty()) {
+            return inconclusive(observed, "No synthetic fail-open packets were evaluated.", tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER)
+        }
+        for ((name, inspection) in results) {
+            if (inspection.status == TlsSniInspectionStatus.BLOCKED ||
+                inspection.status == TlsSniInspectionStatus.ALLOWED ||
+                inspection.host != null
+            ) {
+                return finalize(
+                    ProtectionTestResult.FAILED,
+                    observed,
+                    "Expected fail-open behavior for $name, observed ${inspection.status.name} host=${inspection.host ?: "-"}.",
+                    tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER
+                )
+            }
+            val wanted = expected[name]
+            if (wanted == null || inspection.status != wanted) {
+                return finalize(
+                    ProtectionTestResult.FAILED,
+                    observed,
+                    "Expected ${wanted?.name ?: "a known fail-open status"} for $name, observed ${inspection.status.name}.",
+                    tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER
+                )
+            }
+        }
+        return finalize(ProtectionTestResult.PASSED, observed, null, tested, collected, canEstablish, ProtectionTestEvidenceType.SYNTHETIC_PARSER)
+    }
+
+    private fun describeSni(inspection: TlsSniInspection): String = buildString {
+        append("host=${inspection.host ?: "-"}")
+        append(" status=${inspection.status.name}")
+        append(" ipVersion=${inspection.ipVersion}")
+        append(" protocol=${inspection.protocol.ifBlank { "-" }}")
+        append(" source=${inspection.provenance.source.name}")
+        append(" listId=${inspection.provenance.sourceListId.ifBlank { "-" }}")
+        append(" list=${inspection.filterListName.ifBlank { "-" }}")
+        append(" reason=${inspection.blockReason.name}")
+        append(" matchedRule=${inspection.matchedRuleDomain.ifBlank { "-" }}")
+        append(" allowReason=${inspection.allowReason.ifBlank { "-" }}")
     }
 
     internal data class PolicyExpectation(
@@ -676,14 +1189,16 @@ object ProtectionTestExecutor {
         reason: String,
         tested: String,
         collected: String,
-        canEstablish: String
+        canEstablish: String,
+        evidenceType: ProtectionTestEvidenceType = ProtectionTestEvidenceType.SYNTHETIC_DECISION
     ): ProtectionTestRunState = finalize(
         result = ProtectionTestResult.INCONCLUSIVE,
         observation = observed,
         reason = reason,
         tested = tested,
         collected = collected,
-        canEstablish = canEstablish
+        canEstablish = canEstablish,
+        evidenceType = evidenceType
     )
 
     private fun finalize(
@@ -692,19 +1207,28 @@ object ProtectionTestExecutor {
         reason: String?,
         tested: String,
         collected: String,
-        canEstablish: String
+        canEstablish: String,
+        evidenceType: ProtectionTestEvidenceType = ProtectionTestEvidenceType.SYNTHETIC_DECISION
     ): ProtectionTestRunState = ProtectionTestRunState(
         result = result,
         actualObservation = observation,
         reason = reason,
         evidence = ProtectionTestEvidence(
-            type = ProtectionTestEvidenceType.SYNTHETIC_DECISION,
+            type = evidenceType,
             enforcementOutcome = EnforcementOutcome.DECISION_ONLY,
             tested = tested,
             collected = collected,
             canEstablish = canEstablish,
-            cannotEstablish = CANNOT_ESTABLISH,
-            explanation = SYNTHETIC_EXPLANATION,
+            cannotEstablish = if (evidenceType == ProtectionTestEvidenceType.SYNTHETIC_PARSER) {
+                PARSER_CANNOT_ESTABLISH
+            } else {
+                CANNOT_ESTABLISH
+            },
+            explanation = if (evidenceType == ProtectionTestEvidenceType.SYNTHETIC_PARSER) {
+                SYNTHETIC_PARSER_EXPLANATION
+            } else {
+                SYNTHETIC_EXPLANATION
+            },
             independentConfirmationValidated = false
         )
     )

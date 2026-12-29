@@ -740,7 +740,7 @@ fun WebsiteBlockerContent(
                             runStates = testCenterRunStates,
                             isRunning = runningId != null,
                             runningScenarioId = runningId,
-                            progressLabel = if (runningId != null) "Running synthetic policy check..." else null
+                            progressLabel = if (runningId != null) "Running synthetic check (no live traffic)..." else null
                         )
                         ProtectionTestCenterContent(
                             state = testCenterState,

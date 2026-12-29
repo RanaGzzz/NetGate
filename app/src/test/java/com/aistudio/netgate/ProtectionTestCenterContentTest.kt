@@ -210,7 +210,7 @@ class ProtectionTestCenterContentTest {
     )
 
     @Test
-    fun `six executable checks enable run and other capabilities stay disabled`() {
+    fun `executable checks enable run and other capabilities stay disabled`() {
         setContent(buildState())
 
         for (id in ProtectionTestExecutor.executableIds) {
@@ -218,7 +218,7 @@ class ProtectionTestCenterContentTest {
                 .performScrollToNode(hasTestTag("run_test_$id"))
             composeRule.onNodeWithTag("run_test_$id").assertIsEnabled()
         }
-        for (id in listOf("dns_filtering", "sni_filtering", "family_protection", "per_app_attribution")) {
+        for (id in listOf("family_protection", "per_app_attribution")) {
             composeRule.onNodeWithTag("protection_test_center")
                 .performScrollToNode(hasTestTag("run_test_$id"))
             composeRule.onNodeWithTag("run_test_$id").assertIsNotEnabled()

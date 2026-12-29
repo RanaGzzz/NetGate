@@ -188,11 +188,11 @@ class ProtectionTestCenterModelsTest {
     )
 
     @Test
-    fun `catalog exposes six executable synthetic checks and keeps others disabled`() {
+    fun `catalog exposes executable synthetic checks and keeps unsupported checks disabled`() {
         val state = buildState()
-        assertEquals(10, state.scenarios.size)
+        assertEquals(15, state.scenarios.size)
         val executable = state.scenarios.filter { it.executable }
-        assertEquals(6, executable.size)
+        assertEquals(13, executable.size)
         assertEquals(
             com.aistudio.netgate.testcenter.runtime.ProtectionTestExecutor.executableIds,
             executable.map { it.id }.toSet()
@@ -200,7 +200,11 @@ class ProtectionTestCenterModelsTest {
         assertTrue(executable.all { it.capability == ProtectionTestCapability.RUNNABLE_IN_APP })
         assertTrue(executable.all { it.limitation.contains("Synthetic") })
         val disabled = state.scenarios.filterNot { it.executable }
-        assertEquals(4, disabled.size)
+        assertEquals(2, disabled.size)
+        assertEquals(
+            setOf("family_protection", "per_app_attribution"),
+            disabled.map { it.id }.toSet()
+        )
         assertTrue(disabled.any { it.capability == ProtectionTestCapability.TEST_HARNESS_ONLY })
         assertTrue(disabled.any { it.capability == ProtectionTestCapability.REQUIRES_LIVE_TRAFFIC })
         assertTrue(state.scenarios.none { it.result != ProtectionTestResult.NOT_RUN })
