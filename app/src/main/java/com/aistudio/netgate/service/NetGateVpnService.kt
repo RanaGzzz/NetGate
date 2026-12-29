@@ -4221,14 +4221,14 @@ appAttribution = ownerAttribution,
             drainJob = null
             drainToJoin?.cancel()
             val packetJoinResult = runCatching { withTimeoutOrNull(2000L) { drainToJoin?.join() } }
-            val packetJoinOk = (drainToJoin == null) || (packetJoinResult.isSuccess && packetJoinResult.getOrNull() != null)
+            val packetJoinOk = (drainToJoin == null) || barrierJoinSucceeded(packetJoinResult)
             val dnsDrainOk = awaitDnsDrain(2000L)
             // 5-6. Stop proxy admission and drain admitted requests.
             var proxyDrainOk = true
             // 7-8. Close VPN interface, then cancel+join scheduled flush.
             lifetimeCounterScheduledFlushJob?.cancel()
             val scheduledFlushJoinResult = runCatching { withTimeoutOrNull(2000L) { lifetimeCounterScheduledFlushJob?.join() } }
-            val scheduledFlushJoinOk = (lifetimeCounterScheduledFlushJob == null) || (scheduledFlushJoinResult.isSuccess && scheduledFlushJoinResult.getOrNull() != null)
+            val scheduledFlushJoinOk = (lifetimeCounterScheduledFlushJob == null) || barrierJoinSucceeded(scheduledFlushJoinResult)
             lifetimeCounterScheduledFlushJob = null
             tunnelMutex.withLock {
                 if (!isGenerationActive(expectedGeneration)) return@withLock
@@ -4240,7 +4240,7 @@ appAttribution = ownerAttribution,
                 activeTunnelSignature = null
                 teardownStarted = true
             }
-            val quiescenceOk = packetJoinOk && dnsDrainOk && proxyDrainOk && scheduledFlushJoinOk
+            val quiescenceOk = quiescenceSucceeded(packetJoinOk, dnsDrainOk, proxyDrainOk, scheduledFlushJoinOk)
             if (!quiescenceOk) {
                 shutdownQuiescenceFailed.set(true)
                 AppLogCollector.warn("Service", "Lifetime counter quiescence incomplete", "packetJoin=$packetJoinOk dnsDrain=$dnsDrainOk proxyDrain=$proxyDrainOk scheduledFlush=$scheduledFlushJoinOk remainingDns=${dnsInFlight.get()}")
@@ -4479,6 +4479,16 @@ appAttribution = ownerAttribution,
         private const val DNS_STATS_MIN_PUBLISH_INTERVAL_MS = 250L
         private const val MAX_IN_FLIGHT_DNS_QUERIES = 64
         private const val DNS_QUERY_CONCURRENCY = 16
+
+        internal fun barrierJoinSucceeded(joinResult: Result<Unit?>): Boolean =
+            joinResult.isSuccess && joinResult.getOrNull() != null
+
+        internal fun quiescenceSucceeded(
+            packetJoinOk: Boolean,
+            dnsDrainOk: Boolean,
+            proxyDrainOk: Boolean,
+            scheduledFlushJoinOk: Boolean
+        ): Boolean = packetJoinOk && dnsDrainOk && proxyDrainOk && scheduledFlushJoinOk
 
         private const val CHANNEL_ID = "netgate_firewall_channel"
         private const val NOTIFICATION_ID = 4041
